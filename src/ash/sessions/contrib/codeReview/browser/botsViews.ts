@@ -2,15 +2,13 @@ import { addDisposableListener, Dimension, getWindow, h, type IDimension } from 
 import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import { ObjectTreeElementCollapseState } from '../../../../base/browser/ui/tree/tree.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, observableSignalFromEvent, observableValue, type IReader } from '../../../../base/common/observable.js';
+import { autorun, derived, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { posix } from '../../../../base/common/path.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -29,7 +27,7 @@ import { WorkbenchObjectTree } from '../../../../platform/list/browser/listServi
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { ViewPane, ViewPaneShowActions, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
@@ -71,9 +69,31 @@ const userConversationKey = (name: string) => `sessions.bots.lastConversation.${
 
 export const IBotsViewState = createServiceIdentifier<BotsViewState>('botsViewState');
 
-export class BotsViewState {
+export class BotsViewState extends Disposable {
+	private readonly personalBots = observableValue<readonly AgentRoleDefinition[]>(this, []);
+	private userCatalogRevision = 0;
 	readonly activeBot = observableValue<BotId>(this, reviewGroupId);
-	readonly userBots = observableValue<readonly AgentRoleDefinition[]>(this, []);
+	readonly userBots: IObservable<readonly AgentRoleDefinition[]> = this.personalBots;
+	readonly entries = derived<readonly { id: BotId; title: string; description?: string; }[]>(reader => [
+		...botIds.map(id => ({ id, title: botNames[id] } as const)),
+		...this.userBots.read(reader).map(role => ({ id: userBotId(role.name), title: role.name, description: role.description } as const)),
+	]);
+
+	constructor(@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService) { super(); }
+
+	async refreshUserBots(): Promise<void> {
+		const revision = ++this.userCatalogRevision;
+		const scope = this.scopes.getProviderScope(LOCAL_AGENT_HOST_PROVIDER_ID);
+		const catalog = await scope.services.host.session.readRoleCatalog();
+		if (revision !== this.userCatalogRevision || this.isDisposed) return;
+		scope.assertCurrent();
+		this.personalBots.set(catalog.agents.filter(role => role.source.type === 'user'), undefined);
+	}
+
+	removeUserBot(name: string): void {
+		this.userCatalogRevision++;
+		this.personalBots.set(this.userBots.get().filter(bot => bot.name !== name), undefined);
+	}
 }
 
 type BotTreeItem =
@@ -133,14 +153,6 @@ export class BotsNavigationView extends ViewPane {
 			enabled: true,
 			run: () => commands.executeCommand('sessions.open.code').catch(error => notifications.error(error)),
 		}]);
-		const search = this._register(new InputBox(root, {
-			inputBoxStyles: defaultInputBoxStyles,
-			ariaLabel: localize('sessions.bots.search', 'Search Bots and Threads'),
-			type: 'search',
-			presentation: 'field',
-			leadingIcon: Lxicon.search,
-			placeholder: localize('sessions.bots.searchPlaceholder', 'Search'),
-		}));
 		const tree = this._register(new WorkbenchObjectTree<BotTreeItem>(root, {
 			configurationService: configuration,
 			ariaLabel: botsTitle,
@@ -165,17 +177,10 @@ export class BotsNavigationView extends ViewPane {
 			},
 		}));
 		tree.domNode.classList.add('ash-bots-tree');
-		const empty = h(document, 'p', { className: 'ash-bots-empty', attributes: { role: 'status' } });
+		const empty = h(document, 'p', { className: 'ash-bots-empty', attributes: { role: 'status' } },
+			localize('sessions.bots.noThreads', 'No review threads yet.'));
 		root.append(empty);
 
-		const searchChanged = observableSignalFromEvent(this, search.onDidChange);
-		// Searching reveals matches without replacing the unfiltered tree's collapse state.
-		let collapseBeforeSearch: boolean | undefined;
-		const clearSearchAfterToggle = (collapsed: boolean): void => {
-			if (collapseBeforeSearch === undefined) return;
-			collapseBeforeSearch = collapsed;
-			search.value = '';
-		};
 		const syncSelection = (entry: ReturnType<typeof reviews.activeEntry.get>): void => {
 			// Focus can move through the tree before the user opens a conversation.
 			const active = bots.activeBot.get();
@@ -188,17 +193,10 @@ export class BotsNavigationView extends ViewPane {
 			if (item.kind === 'thread') reviews.select(item.target);
 			bots.activeBot.set(item.kind === 'bot' ? item.id : reviewGroupId, undefined);
 		};
-		this._register(tree.onDidChangeCollapseState(({ browserEvent, collapsed, element }) => {
-			if (browserEvent && element.id === reviewGroupId) clearSearchAfterToggle(collapsed);
-			syncSelection(reviews.activeEntry.get());
-		}));
+		this._register(tree.onDidChangeCollapseState(() => syncSelection(reviews.activeEntry.get())));
 		this._register(tree.onDidAccept(({ element, node }) => {
 			open(element);
-			if (element.kind === 'bot' && node.collapsible) {
-				const collapsed = !node.collapsed;
-				tree.toggleCollapsed(element.id);
-				if (element.id === reviewGroupId) clearSearchAfterToggle(collapsed);
-			}
+			if (element.kind === 'bot' && node.collapsible) tree.toggleCollapsed(element.id);
 		}));
 		this._register(tree.onPointer(({ element, browserEvent }) => {
 			if (browserEvent.button === 0) open(element);
@@ -206,48 +204,26 @@ export class BotsNavigationView extends ViewPane {
 		this._register(tree.onDidChangeSelection(({ browserEvent }) => {
 			if (browserEvent) syncSelection(reviews.activeEntry.get());
 		}));
-		this._register(search.onKeyDown(event => {
-			if (event.key === 'Escape' && !event.isComposing && search.value) {
-				event.preventDefault();
-				event.stopPropagation();
-				search.value = '';
-			}
-		}));
 		this._register(autorun(reader => {
-			searchChanged.read(reader);
-			const query = search.value.trim().toLocaleLowerCase();
-			const matchingBot = reviewName.toLocaleLowerCase().includes(query);
-			const entries = reviews.entries.read(reader).filter(entry => matchingBot
-				|| [entry.label, entry.detail].some(value => value.toLocaleLowerCase().includes(query)));
-			const currentCollapse = tree.isCollapsed(reviewGroupId) ?? false;
-			if (query) collapseBeforeSearch ??= currentCollapse;
-			const collapsed = !query && (collapseBeforeSearch ?? currentCollapse)
-				? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
-			if (!query) collapseBeforeSearch = undefined;
-			const children = entries.map(entry => ({
+			const children = reviews.entries.read(reader).map(entry => ({
 				element: {
 					kind: 'thread', id: reviewThreadNodeId(entry.session.sessionId, entry.threadId), label: entry.label, detail: entry.detail,
 					target: { sessionId: entry.session.sessionId, threadId: entry.threadId },
 				} satisfies BotTreeItem,
 			}));
-			const personalBots = bots.userBots.read(reader).filter(role => role.name.includes(query) || role.description.toLocaleLowerCase().includes(query))
+			const personalBots = bots.userBots.read(reader)
 				.map(role => ({ element: { kind: 'bot', id: userBotId(role.name), label: role.name } satisfies BotTreeItem }));
-			const groups = botIds.flatMap(id => {
+			const groups = botIds.map(id => {
 				const element: BotTreeItem = { kind: 'bot', id, label: botNames[id] };
-				if (id === reviewGroupId) return matchingBot || children.length ? [{ element, collapsed, children }] : [];
-				if (id === 'user') return botNames[id].toLocaleLowerCase().includes(query) || personalBots.length
-					? [{ element, collapsed: query ? ObjectTreeElementCollapseState.Expanded : false, children: personalBots }] : [];
-				return botNames[id].toLocaleLowerCase().includes(query) ? [{ element }] : [];
+				if (id === reviewGroupId) return { element, children };
+				if (id === 'user') return { element, children: personalBots };
+				return { element };
 			});
 			const active = bots.activeBot.read(reader);
-			tree.domNode.hidden = !groups.length;
 			tree.setChildren(groups);
-			if (!tree.focus && groups.length) tree.setFocus(tree.isCollapsed(active) !== undefined ? active : groups[0]!.element.id);
+			if (!tree.focus) tree.setFocus(tree.isCollapsed(active) !== undefined ? active : reviewGroupId);
 			syncSelection(reviews.activeEntry.read(reader));
-			const noReviewThreads = active === reviewGroupId && matchingBot && children.length === 0;
-			empty.hidden = groups.length > 0 && !noReviewThreads;
-			empty.textContent = noReviewThreads ? localize('sessions.bots.noThreads', 'No review threads yet.')
-				: localize('sessions.bots.noMatches', 'No matching bots or threads.');
+			empty.hidden = active !== reviewGroupId || children.length > 0;
 		}));
 	}
 
@@ -276,7 +252,6 @@ export class BotsEditor extends EditorPane {
 	private comparisonError!: HTMLElement;
 	private closeButton!: Button;
 	private chatKey: string | undefined;
-	private userCatalogRevision = 0;
 
 	constructor(
 		@ISessionCodeReviewService private readonly reviews: SessionCodeReviewService,
@@ -488,19 +463,10 @@ export class BotsEditor extends EditorPane {
 		return session?.chats.some(chat => chat.threadId === id && chat.status === 'active') ? { session, threadId: id } : undefined;
 	}
 
-	private async refreshUserBots(): Promise<void> {
-		const revision = ++this.userCatalogRevision;
-		const scope = this.scopes.getProviderScope(LOCAL_AGENT_HOST_PROVIDER_ID);
-		const catalog = await scope.services.host.session.readRoleCatalog();
-		if (revision !== this.userCatalogRevision || !this.isVisible()) return;
-		scope.assertCurrent();
-		this.bots.userBots.set(catalog.agents.filter(role => role.source.type === 'user'), undefined);
-	}
-
 	private async editUserBot(trigger: Button): Promise<void> {
 		const selected = this.bots.activeBot.get();
 		await this.runAction(selected, async (isCurrent, token) => {
-			await this.refreshUserBots();
+			await this.bots.refreshUserBots();
 			if (!isCurrent()) return;
 			const role = this.bots.userBots.get().find(bot => userBotId(bot.name) === selected);
 			if (!role) throw new Error(localize('sessions.bots.userBotMissing', 'This Bot is no longer available.'));
@@ -513,7 +479,7 @@ export class BotsEditor extends EditorPane {
 		const selected = this.bots.activeBot.get();
 		let removed = false;
 		await this.runAction(selected, async isCurrent => {
-			await this.refreshUserBots();
+			await this.bots.refreshUserBots();
 			if (!isCurrent()) return;
 			const role = this.bots.userBots.get().find(bot => userBotId(bot.name) === selected);
 			if (!role) throw new Error(localize('sessions.bots.userBotMissing', 'This Bot is no longer available.'));
@@ -541,7 +507,6 @@ export class BotsEditor extends EditorPane {
 			this.storage.remove(userConversationKey(role.name), StorageScope.PROFILE);
 			removed = isCurrent();
 			if (removed) {
-				this.bots.userBots.set(this.bots.userBots.get().filter(bot => bot.name !== role.name), undefined);
 				this.bots.activeBot.set('user', undefined);
 				status(localize('sessions.bots.userBotDeleted', '{0} was deleted.', role.name));
 			}
@@ -562,6 +527,7 @@ export class BotsEditor extends EditorPane {
 				} else if (!role && session.createUserRole) {
 					await session.createUserRole(definition);
 				} else {
+					this.bots.removeUserBot(role.name);
 					throw new Error(localize('sessions.bots.userBotUnavailable', 'This Agent host cannot save personal Bots.'));
 				}
 			} catch (error) {
@@ -583,7 +549,7 @@ export class BotsEditor extends EditorPane {
 		if (!isCurrent()) return;
 		trigger.focus();
 		if (!name) return;
-		await this.refreshUserBots();
+		await this.bots.refreshUserBots();
 		if (!role && isCurrent()) this.bots.activeBot.set(userBotId(name), undefined);
 	}
 
@@ -854,14 +820,11 @@ export class BotsEditor extends EditorPane {
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
 		this.visible.set(visible, undefined);
-		if (!visible) {
-			this.userCatalogRevision++;
-			this.clearPendingAction();
-		}
+		if (!visible) this.clearPendingAction();
 		this.chat.value?.setVisible(visible);
 		this.comparisonEditor?.setVisible(visible);
 		if (visible) {
-			void this.refreshUserBots().catch(error => { if (this.isVisible() && !isCancellationError(error)) this.notifications.error(toErrorMessage(error)); });
+			void this.bots.refreshUserBots().catch(error => { if (this.isVisible() && !isCancellationError(error)) this.notifications.error(toErrorMessage(error)); });
 			this.markThreadViewed();
 		}
 	}

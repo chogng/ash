@@ -8,7 +8,7 @@ import { ISessionsManagementService } from '../../../services/sessions/common/se
 import type { SessionId, ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import { IProjectsService } from '../../projects/browser/projectsService.js';
 
-export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled';
+export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled' | 'bots';
 export type SearchTarget =
 	| { readonly kind: 'draft'; readonly id: string; }
 	| { readonly kind: 'session'; readonly sessionId: SessionId; readonly threadId: ThreadId; }
@@ -40,6 +40,7 @@ export class SessionsSearchModel extends Disposable {
 	private readonly query = observableValue(this, '');
 	private readonly category = observableValue<SearchCategory>(this, 'all');
 	private readonly error = observableValue<string | undefined>(this, undefined);
+	private readonly refreshingSources = observableValue(this, false);
 	readonly state;
 
 	constructor(
@@ -57,7 +58,8 @@ export class SessionsSearchModel extends Disposable {
 			const projectState = projects.state.read(reader);
 			const schedules = automations.automations.read(reader);
 			const scheduleState = automations.catalogueState.read(reader);
-			const results: SearchResult[] = [...sourceResults.read(reader)];
+			const contributed = sourceResults.read(reader);
+			const results: SearchResult[] = contributed.filter(result => result.category !== 'bots');
 			for (const draft of sessions.untitledSessions) {
 				results.push({
 					id: `draft:${draft.untitledSessionId}`, category: 'sessions',
@@ -101,12 +103,13 @@ export class SessionsSearchModel extends Disposable {
 					target: { kind: 'automation', id: plan.id },
 				});
 			}
+			results.push(...contributed.filter(result => result.category === 'bots'));
 			results.push({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.add, target: { kind: 'newSession' } });
 			const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
 			return {
 				query, category,
 				results: results.filter(result => (category === 'all' || result.category === category) && words.every(word => `${result.title} ${result.description ?? ''}`.toLocaleLowerCase().includes(word))),
-				loading: sessions.state === 'loading' || projectState.loading || scheduleState === 'loading',
+				loading: this.refreshingSources.read(reader) || sessions.state === 'loading' || projectState.loading || scheduleState === 'loading',
 				error: this.error.read(reader),
 			};
 		});
@@ -115,9 +118,13 @@ export class SessionsSearchModel extends Disposable {
 	setQuery(value: string): void { this.query.set(value); }
 	setCategory(value: SearchCategory): void { this.category.set(value); }
 
-	async refresh(): Promise<void> {
+	async refresh(refreshSources: () => Promise<unknown>): Promise<void> {
 		this.error.set(undefined);
-		await Promise.all([this.projects.reload(), this.automations.refresh().catch(() => {
+		this.refreshingSources.set(true);
+		const sources = refreshSources().finally(() => {
+			if (!this.isDisposed) this.refreshingSources.set(false);
+		});
+		await Promise.all([sources, this.projects.reload(), this.automations.refresh().catch(() => {
 			if (!this.isDisposed) { this.error.set(localize('sessions.search.schedulesFailed', 'Could not load tasks. Try opening Search again.')); }
 		})]);
 	}

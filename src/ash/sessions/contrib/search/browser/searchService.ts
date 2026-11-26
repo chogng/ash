@@ -10,7 +10,7 @@ import { SessionsSearchPicker } from './searchPicker.js';
 import type { SearchResult } from './searchModel.js';
 
 export interface ISessionsSearchService {
-	registerSource(results: IObservable<readonly SearchResult[]>): IDisposable;
+	registerSource(results: IObservable<readonly SearchResult[]>, refresh?: () => Promise<void>): IDisposable;
 	show(): Promise<void>;
 	focus(): void;
 }
@@ -20,8 +20,8 @@ export const ISessionsSearchService = createServiceIdentifier<ISessionsSearchSer
 /** One independent search surface per Sessions window, disposed with that window's service scope. */
 export class SessionsSearchService extends Disposable implements ISessionsSearchService {
 	private readonly active = this._register(new MutableDisposable<SessionsSearchPicker>());
-	private readonly sources = observableValue<readonly IObservable<readonly SearchResult[]>[]>(this, []);
-	private readonly sourceResults = derived(reader => this.sources.read(reader).flatMap(source => source.read(reader)));
+	private readonly sources = observableValue<readonly { results: IObservable<readonly SearchResult[]>; refresh?: () => Promise<void>; }[]>(this, []);
+	private readonly sourceResults = derived(reader => this.sources.read(reader).flatMap(source => source.results.read(reader)));
 
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -33,9 +33,10 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 	) { super(); }
 
 	/** Contributions retain their own catalogues; Search reads them only while its model is alive. */
-	registerSource(results: IObservable<readonly SearchResult[]>): IDisposable {
-		this.sources.set([...this.sources.get(), results]);
-		return toDisposable(() => this.sources.set(this.sources.get().filter(source => source !== results)));
+	registerSource(results: IObservable<readonly SearchResult[]>, refresh?: () => Promise<void>): IDisposable {
+		const source = { results, refresh };
+		this.sources.set([...this.sources.get(), source]);
+		return toDisposable(() => this.sources.set(this.sources.get().filter(candidate => candidate !== source)));
 	}
 
 	async show(): Promise<void> {
@@ -43,8 +44,9 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 		const picker = this.instantiation.createInstance(SessionsSearchPicker, this.layout.activeContainer, this.sourceResults);
 		this.active.value = picker;
 		let target;
-		try { target = await picker.show(); }
-		finally { this.active.clear(); }
+		try {
+			target = await picker.show(() => Promise.allSettled(this.sources.get().map(source => source.refresh?.())));
+		} finally { this.active.clear(); }
 		// Close the modal and release its model before handing focus to a domain page.
 		switch (target?.kind) {
 			case 'contributed': await target.open(); break;

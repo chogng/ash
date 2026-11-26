@@ -135,6 +135,7 @@ emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard togg
 
 test('Sessions Search opens categorized results and creates a new session', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	const search = page.locator('[data-action-id="sessions.search"] button');
 	await search.click();
 	const picker = page.locator('.ash-sessions-search-dialog');
@@ -144,12 +145,13 @@ test('Sessions Search opens categorized results and creates a new session', asyn
 		'All',
 		'Sessions',
 		'Projects',
-		'Scheduled',
+		'Tasks',
+		'Bots',
 	]);
 	await expect(page.locator('.ash-quick-input-host:not([hidden])')).toHaveCount(0);
 	await input.press('Alt+F1');
 	const help = page.getByRole('dialog', { name: 'Accessibility Help', exact: true });
-	await expect(help.getByRole('textbox')).toHaveValue(/Search finds saved sessions/);
+	await expect(help.getByRole('textbox')).toHaveValue(/Choose Bots to find a bot by name or description/);
 	await help.press('Escape');
 	await expect(help).toHaveCount(0);
 	await expect(input).toBeFocused();
@@ -168,12 +170,17 @@ test('Sessions Search opens categorized results and creates a new session', asyn
 		.click();
 	await expect(picker).toHaveCount(0);
 	await expect(active).not.toHaveAttribute('data-untitled-session-id', previous!);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await search.click();
 	await expect(input).toBeFocused();
 	await page.screenshot({ path: testInfo.outputPath('sessions-search.png') });
-	await input.press('Escape');
-	await expect(search).toBeFocused();
+	await input.fill('advisor');
+	await expect(picker.getByRole('option', { name: 'Advisor', exact: true })).toBeVisible();
+	await picker.getByRole('tab', { name: 'Bots', exact: true }).click();
+	await expect(picker.getByRole('option')).toHaveCount(1);
+	await expect(picker.getByRole('option')).toHaveAccessibleName('Advisor');
+	await input.press('Enter');
+	await expect(picker).toBeHidden();
+	await expect(page.locator('.ash-bots-page').getByRole('heading', { name: 'Advisor', exact: true })).toBeVisible();
 });
 
 test('Sessions keyboard layout commands inspect the active mapping and offer layout selection', async ({

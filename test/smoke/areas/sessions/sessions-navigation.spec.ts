@@ -84,7 +84,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });
 
-test('Bots keeps Code navigation and search separate', async ({ target, workbench }) => {
+test('Bots opens its sidebar tree and returns to Code', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
@@ -94,8 +94,8 @@ test('Bots keeps Code navigation and search separate', async ({ target, workbenc
 	const sidebarPart = page.locator('[data-part="sidebar"]');
 	const sidebar = sidebarPart.getByRole('region', { name: 'Bots', exact: true });
 	const back = sidebarPart.getByRole('button', { name: 'Back', exact: true });
-	const search = sidebar.getByRole('searchbox', { name: 'Search Bots and Threads' });
-	const bot = sidebar.getByRole('treeitem', { name: 'Code Review', exact: true });
+	const tree = sidebar.getByRole('tree');
+	const bot = tree.getByRole('treeitem', { name: 'Code Review', exact: true });
 	await expect(back).toBeVisible();
 	await expect(sidebarPart.locator('.ash-sidebar-title-label')).toHaveText('Bots');
 	await expect(sidebar.getByRole('heading', { name: 'Bots', exact: true })).toHaveCount(0);
@@ -112,16 +112,11 @@ test('Bots keeps Code navigation and search separate', async ({ target, workbenc
 	await expect(bot).toBeVisible();
 	await expect(bot).not.toHaveAttribute('aria-expanded');
 	await expect(sidebar.getByText('No review threads yet.', { exact: true })).toBeVisible();
-	await search.fill('no matching thread');
-	await expect(sidebar.getByText('No matching bots or threads.')).toBeVisible();
-	await expect(bot).toBeHidden();
-	await search.fill('Code Review');
-	await expect(bot).toBeVisible();
-	await expect(bot).not.toHaveAttribute('aria-expanded');
-	await search.press('Alt+F1');
+	await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
+	await tree.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Bots groups conversations by assistant/);
 	await page.keyboard.press('Escape');
-	await expect(search).toBeFocused();
+	await expect(tree).toBeFocused();
 	await back.click();
 	await expect(sidebar).toBeHidden();
 	await expect(navigation.getByRole('button', { name: 'Bots', exact: true })).toBeVisible();

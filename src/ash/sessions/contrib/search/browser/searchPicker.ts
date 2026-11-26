@@ -136,6 +136,7 @@ export class SessionsSearchPicker extends Disposable {
 			{ id: 'sessions', label: localize('sessions.search.sessions', 'Sessions') },
 			{ id: 'projects', label: localize('sessions.search.projects', 'Projects') },
 			{ id: 'scheduled', label: localize('sessions.search.scheduled', 'Tasks') },
+			{ id: 'bots', label: localize('sessions.search.bots', 'Bots') },
 		].map(item => ({
 			...item,
 			value: item.id as SearchCategory,
@@ -242,10 +243,10 @@ export class SessionsSearchPicker extends Disposable {
 		);
 	}
 
-	async show(): Promise<SearchTarget | undefined> {
+	async show(refreshSources: () => Promise<unknown>): Promise<SearchTarget | undefined> {
 		const closed = this.dialog.show();
 		this.focus();
-		void this.model.refresh();
+		void this.model.refresh(refreshSources);
 		await closed;
 		return this.accepted;
 	}

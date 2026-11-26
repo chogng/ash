@@ -17,11 +17,6 @@
 	overflow: auto;
 }
 
-.ash-bots-sidebar > .ash-input-box {
-	min-height: var(--ash-spacing-size360);
-	border-radius: var(--ash-cornerRadius-large);
-}
-
 .ash-user-bot-form,
 .ash-user-bot-field {
 	display: grid;

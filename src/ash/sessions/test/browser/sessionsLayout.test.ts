@@ -1067,7 +1067,7 @@ suite('sessions browser component', () => {
 		await expect(panel).toBeHidden();
 	});
 
-	for (const locale of ['en', 'zh-CN']) test(`Bots uses shared tree navigation and retains collapse through search (${locale})`, async () => {
+	for (const locale of ['en', 'zh-CN']) test(`Bots opens directly to its keyboard-navigable tree (${locale})`, async () => {
 		const { page, info } = browserTests;
 		const chinese = locale === 'zh-CN';
 		await page.goto(`/sessions.html?multiHost&sideThreads&inbox&botsInbox&locale=${locale}`);
@@ -1081,30 +1081,21 @@ suite('sessions browser component', () => {
 		const group = tree.getByRole('treeitem', { name: chinese ? '代码审查' : 'Code Review', exact: true });
 		await expect(tree.getByRole('treeitem', { name: chinese ? '顾问' : 'Advisor', exact: true })).toBeVisible();
 		const thread = tree.getByRole('treeitem', { name: /^Follow-up chat/ });
-		const search = sidebar.getByRole('searchbox', { name: chinese ? '搜索机器人和线程' : 'Search Bots and Threads' });
-		const searchIcon = sidebar.locator('.ash-input-box [data-ash-icon-id="search"]');
-		await expect(searchIcon).toBeVisible();
-		await expect(searchIcon).toHaveAttribute('aria-hidden', 'true');
+		await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
 		await expect(back).toBeFocused();
 		await back.press('Alt+F2');
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Follow-up chat/);
 		await page.keyboard.press('Escape');
 		await expect(back).toBeFocused();
 		await page.keyboard.press('Tab');
-		await expect(search).toBeFocused();
+		await expect(tree).toBeFocused();
 		await expect(thread).toHaveAttribute('aria-selected', 'true');
 		await group.click();
 		await expect(group).toHaveAttribute('aria-expanded', 'false');
 		await expect(thread).toHaveCount(0);
-
-		await search.fill('Follow-up');
-		await expect(group).toHaveAttribute('aria-expanded', 'true');
-		await expect(thread).toBeVisible();
-		await search.press('Escape');
-		await expect(search).toHaveValue('');
-		await expect(group).toHaveAttribute('aria-expanded', 'false');
 		await tree.press('Home');
 		await tree.press('ArrowRight');
+		await expect(group).toHaveAttribute('aria-expanded', 'true');
 		await expect(thread).toHaveAttribute('aria-selected', 'true');
 		await tree.press('ArrowDown');
 		await expect(tree).toHaveAttribute('aria-activedescendant', (await thread.getAttribute('id'))!);
@@ -1119,7 +1110,7 @@ suite('sessions browser component', () => {
 		await expect(group).toHaveAttribute('aria-expanded', 'true');
 		await expect(thread).toHaveAttribute('aria-selected', 'true');
 		await tree.press('Alt+F1');
-		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /按左、右方向键收起或展开/ : /Use Left and Right Arrow to collapse or expand Code Review/);
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /按左、右方向键收起或展开机器人分组/ : /Use Left and Right Arrow to collapse or expand bot groups/);
 		await page.keyboard.press('Escape');
 		await expect(tree).toBeFocused();
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));

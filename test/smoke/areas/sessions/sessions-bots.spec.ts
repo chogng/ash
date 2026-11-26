@@ -87,6 +87,33 @@ test.use({ gitRepository: true, electronUserSettings: { 'diffEditor.hideUnchange
 test.describe('Localized Bots', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 
+	test('Search finds an existing personal Bot from Chat', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
+		const page = await workbench.openAgentsWindow(target.kind);
+		const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, page);
+		try {
+			await client.request(APP_SERVER_METHODS['agent/roles/createUser'], {
+				name: 'release-helper', description: 'Coordinates the rollout', prompt: 'Check release notes.',
+			});
+			const code = page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true });
+			await expect(code).toHaveAttribute('aria-pressed', 'false');
+			await page.locator('[data-action-id="sessions.search"] button').press('Enter');
+			const search = page.getByRole('dialog', { name: '搜索', exact: true });
+			const tab = search.getByRole('tab', { name: '机器人', exact: true });
+			await tab.press('Enter');
+			await expect(tab).toHaveAttribute('aria-selected', 'true');
+			await expect(search.getByRole('option', { name: '代码审查', exact: true })).toBeVisible();
+			await expect(search.getByRole('option', { name: /^release-helper/ })).toBeVisible();
+			const input = search.getByRole('combobox');
+			await input.fill('rollout');
+			await expect(search.getByRole('option')).toHaveCount(1);
+			await expect(search.getByRole('option')).toHaveAccessibleName('release-helper, Coordinates the rollout');
+			await testInfo.attach('bots-search-zh-CN', { body: await search.screenshot(), contentType: 'image/png' });
+			await input.press('Enter');
+			await expect(search).toBeHidden();
+			await expect(page.locator('.ash-bots-page').getByRole('heading', { name: 'release-helper', exact: true })).toBeVisible();
+		} finally { await close(); }
+	});
+
 	test('My Bots manages a personal Agent and preserves conversations when removing it', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 		let page = await workbench.openAgentsWindow(target.kind);
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, page);

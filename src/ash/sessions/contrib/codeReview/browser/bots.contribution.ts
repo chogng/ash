@@ -1,4 +1,5 @@
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -11,21 +12,31 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
+import { ILogService } from '../../../../platform/log/common/log.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsSearchService } from '../../search/browser/searchService.js';
+import type { SearchResult } from '../../search/browser/searchModel.js';
 import { BotsEditor, BotsNavigationView, BotsViewState, IBotsViewState, botsFocusContext, botsNavigationId, botsResource } from './botsViews.js';
 
 const title = localize2('sessions.bots.title', 'Bots');
 const selectedContext = 'sessions.activity.botsSelected';
 const viewId = botsNavigationId + '.view';
+const botsEntry: ISessionsEntry = {
+	id: 'bots', workspaceMode: 'code', activityContext: selectedContext,
+	content: 'editor', sidebarContainerId: botsNavigationId, showWorkspaceModeControl: false, showEditorTabs: false,
+	restoreCommand: 'sessions.open.bots', focus: 'sidebar',
+	editorInput: { resource: botsResource, label: title.value, readOnly: true, showBreadcrumbs: false },
+};
 
 registerSingleton(IBotsViewState, BotsViewState, InstantiationType.Delayed);
 
@@ -52,13 +63,28 @@ registerAction2(class OpenBots extends Action2 {
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
 		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(SessionsWorkspaceModeContext.key) !== 'code') return;
-		await accessor.get(ISessionsEntryService).openEntry({
-			id: 'bots', workspaceMode: 'code', activityContext: selectedContext,
-			content: 'editor', sidebarContainerId: botsNavigationId, showWorkspaceModeControl: false, showEditorTabs: false,
-			restoreCommand: 'sessions.open.bots', focus: 'sidebar',
-			editorInput: { resource: botsResource, label: title.value, readOnly: true, showBreadcrumbs: false },
-		}, undefined, source === 'restore' ? { source } : undefined);
+		await accessor.get(ISessionsEntryService).openEntry(botsEntry, undefined, source === 'restore' ? { source } : undefined);
 	}
+});
+
+registerWorkbenchContribution('sessions.contrib.botsSearch', WorkbenchPhase.BlockRestore, accessor => {
+	const bots = accessor.get(IBotsViewState);
+	const layout = accessor.get(ISessionsEntryService);
+	const log = accessor.get(ILogService);
+	const results = bots.entries.map<readonly SearchResult[]>(entries => entries.map(bot => ({
+		id: `bot:${bot.id}`, category: 'bots', title: bot.title, description: bot.description, icon: Lxicon.bot,
+		target: {
+			kind: 'contributed',
+			// An accepted result is an explicit handoff from the current mode to the Bots entry.
+			open: () => layout.openEntry(botsEntry, () => {
+				bots.activeBot.set(bots.entries.get().some(entry => entry.id === bot.id) ? bot.id : 'user', undefined);
+				return botsEntry;
+			}),
+		},
+	})));
+	return accessor.get(ISessionsSearchService).registerSource(results, () => bots.refreshUserBots().catch(error => {
+		if (!isCancellationError(error)) log.warn('Failed to load personal Bots for Search', error);
+	}));
 });
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
@@ -85,7 +111,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const sidebar = view?.hasFocus() ? view : undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Use Back in the sidebar to return to Code. When the Activity Bar is on the left or right, its Code navigation stays available. Use Search to filter bots and review threads. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In My Bots, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation. In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.');
+					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Use Back in the sidebar to return to Code. When the Activity Bar is on the left or right, its Code navigation stays available. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In My Bots, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation. In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.');
 				}
 				return sidebar?.getAccessibleContent() ?? (pane instanceof BotsEditor ? pane.getAccessibleContent(focused) : '');
 			}, () => {
