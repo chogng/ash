@@ -11,8 +11,8 @@
 .ash-bots-sidebar {
 	display: flex;
 	flex-direction: column;
-	gap: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size80) var(--ash-sessions-sidebar-row-inset);
+	padding-block: var(--ash-spacing-size20) var(--ash-spacing-size80);
+	padding-inline: var(--ash-sessions-sidebar-row-inset);
 	min-height: 0;
 	overflow: auto;
 }
@@ -41,9 +41,40 @@
 	display: none;
 }
 
-.ash-bots-tree {
+.ash-bots-tree.ash-tree {
+	--ash-list-row-padding-start: var(--ash-spacing-size80);
+	--ash-list-row-padding-end: var(--ash-spacing-size80);
+	--ash-list-row-radius: var(--ash-cornerRadius-medium);
+	--ash-bot-avatar-size: var(--ash-spacing-size400);
 	min-width: 0;
 	flex: none;
+}
+
+.ash-bots-tree > .ash-tree-row:has(.ash-bots-tree-group) {
+	--ash-list-row-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-bots-tree > .ash-tree-row + .ash-tree-row {
+	margin-block-start: var(--ash-spacing-size20);
+}
+
+.ash-bots-tree .ash-tree-contents {
+	flex: 0 1 auto;
+}
+
+.ash-bots-tree .ash-tree-twistie {
+	order: 1;
+	margin-inline-start: var(--ash-spacing-size80);
+}
+
+.ash-bots-tree .ash-tree-row:not(.collapsible) .ash-tree-twistie {
+	display: none;
+}
+
+.ash-bots-tree .ash-tree-indent {
+	left: calc(
+		var(--ash-list-row-padding-start) + var(--ash-bot-avatar-size) / 2
+	);
 }
 
 .ash-bots-tree-group,
@@ -55,6 +86,33 @@
 .ash-bots-tree-group {
 	align-items: center;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-bots-tree-group > .ash-session-leading-icon {
+	--ash-session-leading-icon-size: var(--ash-bot-avatar-size);
+	--ash-session-leading-glyph-size: var(--ash-spacing-size240);
+	box-sizing: border-box;
+	flex: none;
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-toolbar-hoverBackground);
+	color: var(--ash-description-foreground);
+}
+
+.ash-bots-tree-labels {
+	display: grid;
+	min-width: 0;
+	gap: var(--ash-spacing-size20);
+	line-height: 1.4;
+}
+
+.ash-bots-tree-labels > .ash-bots-tree-label {
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-bots-tree-labels > .ash-bots-message-preview {
+	font-size: var(--ash-fontSize-body2);
 }
 
 .ash-bots-tree-thread {
@@ -71,12 +129,14 @@
 }
 
 .ash-bots-thread-detail,
+.ash-bots-message-preview,
 .ash-bots-empty,
 .ash-bots-heading p {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);
 }
 
+.ash-bots-message-preview,
 .ash-bots-tree-label,
 .ash-bots-thread-detail,
 .ash-bots-heading :is(h1, p) {
@@ -133,62 +193,20 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-bots-avatar,
+.ash-bots-header-icon {
+	display: inline-flex;
+	flex: none;
+	font-size: var(--ash-lxiconFontSize-large);
+}
+
 .ash-bots-page .ash-chat-participant-avatar {
 	display: grid;
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
 	place-items: center;
 	inline-size: var(--ash-spacing-size320);
 	block-size: var(--ash-spacing-size320);
 	flex: none;
-	border-radius: var(--ash-cornerRadius-large);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-	background: color-mix(
-		in srgb,
-		var(--ash-charts-green) 22%,
-		var(--ash-editor-background)
-	);
-}
-
-.ash-bots-avatar,
-.ash-bots-page .ash-chat-item-agentMessage .ash-chat-participant-avatar {
-	position: relative;
-}
-
-.ash-bots-avatar::before,
-.ash-bots-page
-	.ash-chat-item-agentMessage
-	.ash-chat-participant-avatar::before {
-	content: "";
-	inline-size: var(--ash-spacing-size160);
-	block-size: var(--ash-spacing-size120);
-	margin-block-start: var(--ash-spacing-size20);
-	border: var(--ash-strokeThickness) solid var(--ash-foreground);
-	border-radius: var(--ash-cornerRadius-small);
-	background:
-		radial-gradient(
-			circle at 28% 50%,
-			var(--ash-foreground) 1px,
-			transparent 1.5px
-		),
-		radial-gradient(
-			circle at 72% 50%,
-			var(--ash-foreground) 1px,
-			transparent 1.5px
-		);
-}
-
-.ash-bots-avatar::after,
-.ash-bots-page .ash-chat-item-agentMessage .ash-chat-participant-avatar::after {
-	content: "";
-	position: absolute;
-	inset-block-start: calc(50% - var(--ash-spacing-size80));
-	inline-size: var(--ash-strokeThickness);
-	block-size: var(--ash-spacing-size40);
-	background: var(--ash-foreground);
-}
-
-.ash-bots-page .ash-chat-user-message .ash-chat-participant-avatar {
 	border-radius: var(--ash-cornerRadius-circle);
 	background: var(--ash-list-hoverBackground);
 }

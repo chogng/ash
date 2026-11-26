@@ -78,37 +78,40 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	// Exercise the same user bindings in their owning modes.
 	await page.keyboard.press('Control+Alt+Shift+F8');
 	await expect(page.locator('.ash-bots-page')).toBeVisible();
-	await page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Back', exact: true }).click();
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
 	await chat.click();
 	await page.keyboard.press('Control+Alt+Shift+F9');
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });
 
-test('Bots opens its sidebar tree and returns to Code', async ({ target, workbench }) => {
+test('Bots keeps the workspace mode control available', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
+	const chat = modeControl.getByRole('button', { name: 'Chat / Agents', exact: true });
 	await code.click();
 	const navigation = page.locator('.ash-sessions-activity-content');
 	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
 	const sidebarPart = page.locator('[data-part="sidebar"]');
 	const sidebar = sidebarPart.getByRole('region', { name: 'Bots', exact: true });
-	const back = sidebarPart.getByRole('button', { name: 'Back', exact: true });
+	const back = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true });
 	const tree = sidebar.getByRole('tree');
 	const bot = tree.getByRole('treeitem', { name: 'Code Review', exact: true });
-	await expect(back).toBeVisible();
+	await expect(back).toBeEnabled();
+	await expect(sidebarPart.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
 	await expect(sidebarPart.locator('.ash-sidebar-title-label')).toHaveText('Bots');
 	await expect(sidebar.getByRole('heading', { name: 'Bots', exact: true })).toHaveCount(0);
 	await expect(page.locator('.ash-bots-page').getByRole('heading', { name: 'Code Review' })).toBeVisible();
 	await expect(navigation).toBeHidden();
-	await expect(modeControl).toBeHidden();
-	await expect(page.getByRole('toolbar', { name: 'Workspace mode', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('toolbar', { name: 'Workspace mode', exact: true })).toBeVisible();
+	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	const titlebar = page.locator('[data-part="titlebar"]');
 	await titlebar.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 	await expect(sidebar).toBeHidden();
+	await expect(modeControl).toBeHidden();
 	await titlebar.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 	await expect(back).toBeVisible();
-	await expect(modeControl).toBeHidden();
+	await expect(modeControl).toBeVisible();
 	await expect(bot).toBeVisible();
 	await expect(bot).not.toHaveAttribute('aria-expanded');
 	await expect(sidebar.getByText('No review threads yet.', { exact: true })).toBeVisible();
@@ -122,6 +125,15 @@ test('Bots opens its sidebar tree and returns to Code', async ({ target, workben
 	await expect(navigation.getByRole('button', { name: 'Bots', exact: true })).toBeVisible();
 	await expect(code).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
+	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
+	await code.press('Enter');
+	await expect(page.locator('.ash-bots-page')).toBeHidden();
+	await expect(code).toHaveAttribute('aria-pressed', 'true');
+	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
+	await chat.press('Enter');
+	await expect(page.locator('.ash-bots-page')).toBeHidden();
+	await expect(chat).toHaveAttribute('aria-pressed', 'true');
+	await expect(navigation.getByRole('button', { name: 'Bots', exact: true })).toHaveCount(0);
 });
 
 test.describe('Bots with a side Activity Bar', () => {
@@ -147,6 +159,8 @@ test.describe('Bots with a side Activity Bar', () => {
 			const order = await actions();
 			await bots.press('Enter');
 			await expect(botsPage).toBeVisible();
+			await expect(page.getByRole('toolbar', { name: '界面模式', exact: true })
+				.getByRole('button', { name: '代码', exact: true })).toHaveAttribute('aria-pressed', 'true');
 			await expect(sidebar).toHaveAttribute('data-activity-bar-side', side);
 			await expect(bots).toHaveAttribute('aria-current', 'page');
 			await expect.poll(actions).toEqual(order);

@@ -2,13 +2,15 @@ import { addDisposableListener, Dimension, getWindow, h, type IDimension } from 
 import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { findLast } from '../../../../base/common/arraysFind.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, derived, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
+import { autorun, derived, observableFromEvent, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { posix } from '../../../../base/common/path.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -27,19 +29,22 @@ import { WorkbenchObjectTree } from '../../../../platform/list/browser/listServi
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { ViewPane, ViewPaneShowActions, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
+import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { CONFIGURE_ADVISOR_COMMAND_ID } from '../../../../workbench/contrib/advisor/browser/advisor.js';
 import type { ChatMessagePresentation } from '../../../../workbench/contrib/chat/browser/chat.js';
-import { chatTranscriptListItems } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import { IChatService, type ChatAgent, type ThreadRead } from '../../../../workbench/services/chat/common/chatService.js';
-import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
+import { renderChatMarkdownPlaintext } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
+import { chatListItem, chatTranscriptListItems } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
+import { IChatService, type ChatAgent, type ThreadRead, type ThreadSnapshotHistory } from '../../../../workbench/services/chat/common/chatService.js';
+import type { IActiveSessionThread, ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { SessionLeadingIcon } from '../../../browser/ui/sessionLeadingIcon.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { NewChatView } from '../../chat/browser/chatView.js';
 import { SessionCodeReviewEditor } from './sessionCodeReviewEditor.js';
@@ -62,6 +67,7 @@ const issueDescription = localize('sessions.bots.issueDescription', 'Choose a re
 
 const botNames = { [reviewGroupId]: reviewName, advisor: advisorName, issue: issueName, workspace: workspaceBotsName, user: userBotsName };
 type BuiltInBotId = keyof typeof botNames;
+const botIcons = { [reviewGroupId]: Lxicon.codeReview, advisor: Lxicon.commentDiscussion, issue: Lxicon.issues, workspace: Lxicon.folder, user: Lxicon.account };
 type BotId = BuiltInBotId | `user:${string}`;
 const botIds: readonly BuiltInBotId[] = [reviewGroupId, 'advisor', 'issue', 'workspace', 'user'];
 const userBotId = (name: string): `user:${string}` => `user:${name}`;
@@ -97,10 +103,90 @@ export class BotsViewState extends Disposable {
 }
 
 type BotTreeItem =
-	| { readonly kind: 'bot'; readonly id: BotId; readonly label: string; }
+	| { readonly kind: 'bot'; readonly id: BotId; readonly label: string; readonly preview?: string; }
 	| { readonly kind: 'thread'; readonly id: string; readonly label: string; readonly detail: string; readonly target: CodeReviewTarget; };
 
 function reviewThreadNodeId(sessionId: string, threadId: string): string {
+	function activeCodeThread(sessions: ISessionsManagementService): IActiveSessionThread | undefined {
+		if (sessions.activeUntitledSession) return undefined;
+		const active = sessions.active;
+		if (active?.session.kind === 'code' && active.session.status === 'active'
+			&& active.session.chats.some(chat => chat.threadId === active.threadId && chat.status === 'active')) return active;
+		return undefined;
+	}
+
+	function userBotConversation(sessions: readonly ISession[], storage: IStorageService, name: string): IActiveSessionThread | undefined {
+		const id = storage.get(userConversationKey(name), StorageScope.PROFILE);
+		if (!id) return undefined;
+		const session = sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
+		return session?.chats.some(chat => chat.threadId === id && chat.status === 'active') ? { session, threadId: id } : undefined;
+	}
+
+	/** A visible row reads only the history needed for its latest durable message. */
+	class BotMessagePreview extends Disposable {
+		readonly text = observableValue<string | undefined>(this, undefined);
+		private activity: number | undefined;
+		private revision = 0;
+		private readonly refresh = this._register(new RunOnceScheduler(() => void this.load(), 100));
+
+		constructor(readonly target: CodeReviewTarget, private readonly advisor: boolean, @IChatService private readonly chat: IChatService) {
+			super();
+			this._register(chat.onDidUpdateThread(event => {
+				if (event.sessionId === target.sessionId && event.threadId === target.threadId && event.update.type === 'committed'
+					&& ['itemCompleted', 'turnCompleted', 'turnFailed', 'turnInterrupted'].includes(event.update.event.type)) this.schedule();
+			}));
+			this._register(chat.onDidBecomeReady(event => {
+				if (!event || event.affectsSession(target.sessionId)) this.schedule();
+			}));
+			this.refresh.schedule(0);
+		}
+
+		updateActivity(activity: number | undefined): void {
+			if (this.activity === activity) return;
+			this.activity = activity;
+			this.schedule();
+		}
+
+		private schedule(): void {
+			this.revision++;
+			this.refresh.schedule();
+		}
+
+		private async load(): Promise<void> {
+			const revision = ++this.revision;
+			const { sessionId, threadId } = this.target;
+			const turnLimit = this.advisor ? 20 : 3;
+			let history: ThreadSnapshotHistory = { type: 'latest', turnLimit, previewToolResults: true };
+			try {
+				for (; ;) {
+					const read = await this.chat.readThread(sessionId, threadId, history);
+					if (this.isDisposed || revision !== this.revision) return;
+					const { entries } = read.transcript;
+					const message = this.advisor
+						? findLast(chatTranscriptListItems(entries, undefined, read.thread.turns), item => item.type === 'advisor' && !item.transient)
+						: lastConversationMessage(entries);
+					if (message || this.advisor || !read.history?.hasOlderTurns || !read.history.oldestTurnId
+						|| (history.type === 'before' && history.turnId === read.history.oldestTurnId)) {
+						const text = message?.type === 'agentMessage' || message?.type === 'advisor'
+							? renderChatMarkdownPlaintext(message.text.slice(0, 2048), true) : message?.text;
+						this.text.set(text?.slice(0, 2048).replace(/\s+/gu, ' ').trim() || undefined);
+						return;
+					}
+					history = { type: 'before', turnId: read.history.oldestTurnId, turnLimit, previewToolResults: true };
+				}
+			} catch {
+				// Preview availability does not affect navigation to the conversation.
+			}
+		}
+	}
+
+	function lastConversationMessage(entries: ThreadRead['transcript']['entries']) {
+		const entry = findLast(entries, entry => entry.type === 'item' && !entry.transient
+			&& (entry.item.type === 'agentMessage' || entry.item.type === 'userMessage' || entry.item.type === 'userImage'
+				|| entry.item.type === 'userImageAttachment' || entry.item.type === 'userAudioAttachment'));
+		return entry?.type === 'item' ? chatListItem(entry.item) : undefined;
+	}
+
 	return JSON.stringify([sessionId, threadId]);
 }
 
@@ -127,14 +213,16 @@ export class BotsNavigationView extends ViewPane {
 		parent: HTMLElement, options: IViewPaneOptions,
 		@ISessionCodeReviewService reviews: SessionCodeReviewService,
 		@IBotsViewState bots: BotsViewState,
-		@ICommandService commands: ICommandService,
-		@INotificationService notifications: INotificationService,
 		@IContextKeyService contexts: IContextKeyService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IContextMenuService contextMenus: IContextMenuService,
 	) {
-		super(parent, { ...options, showActions: ViewPaneShowActions.Always });
+		@IEditorPart editors: IEditorPart,
+			@IInstantiationService instantiation: IInstantiationService,
+				@ISessionsManagementService sessions: ISessionsManagementService,
+					@IStorageService storage: IStorageService,
+						super(parent, { ...options, showActions: ViewPaneShowActions.Always });
 		const root = this.contentElement;
 		const document = root.ownerDocument;
 		root.classList.add('ash-bots-sidebar');
@@ -143,34 +231,103 @@ export class BotsNavigationView extends ViewPane {
 		bindAccessibility(root, this._store, contexts, accessibleViews, configuration);
 		// The sidebar projects title actions outside the view body.
 		this._register(contexts.createScoped(this.headerActionsElement)).createKey(botsFocusContext, true);
-		this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, { ariaLabel: botsTitle }));
-		const back = localize({ bundle: 'ash', key: 'sessions.navigation.back' }, 'Back');
-		this.toolbar.setActions([{
-			id: 'sessions.open.code',
-			label: back,
-			tooltip: back,
-			icon: Lxicon.arrowLeft,
-			enabled: true,
-			run: () => commands.executeCommand('sessions.open.code').catch(error => notifications.error(error)),
+		const createToolbar = this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, { ariaLabel: createUserBotLabel }));
+		const updateCreate = () => createToolbar.setActions([{
+			id: 'sessions.bots.create',
+			label: createUserBotLabel,
+			tooltip: createUserBotLabel,
+			icon: Lxicon.add,
+			enabled: !configuration.getValue<boolean>(ChatAIDisabledSettingId),
+			run: async () => {
+				const pane = editors.activePane;
+				if (pane instanceof BotsEditor) await pane.createUserBot(() => createToolbar.focus());
+			},
 		}]);
 		const tree = this._register(new WorkbenchObjectTree<BotTreeItem>(root, {
+			updateCreate();
+		this._register(configuration.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateCreate();
+			}));
+			const previewLoads = this._register(new DisposableMap<BotId, BotMessagePreview>());
+			const previews = observableValue<ReadonlyMap<BotId, BotMessagePreview>>(this, new Map());
+			const visible = observableFromEvent(this, this.onDidChangeBodyVisibility, () => this.isBodyVisible());
+			const sessionsChanged = observableSignalFromEvent(this, sessions.onDidChange);
+			const storageChanged = observableSignalFromEvent(this, storage.onDidChangeValue);
+			this._register(autorun(reader => {
+				const next = new Map<BotId, BotMessagePreview>();
+				const addPreview = (id: BotId, { session, threadId }: IActiveSessionThread): void => {
+					let preview = previewLoads.get(id);
+					if (preview?.target.sessionId !== session.sessionId || preview.target.threadId !== threadId) {
+						preview = instantiation.createInstance(BotMessagePreview, { sessionId: session.sessionId, threadId }, id === 'advisor');
+						previewLoads.set(id, preview);
+					}
+					preview.updateActivity(session.chats.find(chat => chat.threadId === threadId)?.updatedAt?.getTime());
+					next.set(id, preview);
+				};
+				if (visible.read(reader)) {
+					sessionsChanged.read(reader);
+					storageChanged.read(reader);
+					let latest: IActiveSessionThread | undefined;
+					let latestActivity = -Infinity;
+					for (const entry of reviews.entries.read(reader)) {
+						const thread = entry.session.chats.find(chat => chat.threadId === entry.threadId);
+						const activity = thread?.updatedAt?.getTime() ?? entry.createdAt ?? 0;
+						if (thread?.status === 'active' && activity > latestActivity) {
+							latest = { session: entry.session, threadId: entry.threadId };
+							latestActivity = activity;
+						}
+					}
+					if (latest) addPreview(reviewGroupId, latest);
+					const active = activeCodeThread(sessions);
+					if (active) addPreview('advisor', active);
+					for (const role of bots.userBots.read(reader)) {
+						const conversation = userBotConversation(sessions.sessions, storage, role.name);
+						if (conversation) addPreview(userBotId(role.name), conversation);
+					}
+				}
+				for (const [id] of previewLoads) {
+					if (!next.has(id)) previewLoads.deleteAndDispose(id);
+				}
+				const previous = previews.get();
+				if (previous.size !== next.size || [...next].some(([id, preview]) => previous.get(id) !== preview)) previews.set(next);
+			}));
+			const leadingIcons = this._register(new DisposableMap<HTMLElement, SessionLeadingIcon>());
 			configurationService: configuration,
 			ariaLabel: botsTitle,
 			scrolling: 'external',
+			styles: {
+				...defaultListStyles,
+				listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
+				listActiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
+				listInactiveSelectionBackground: 'var(--ash-sessions-selectionBackground)',
+				listActiveSelectionForeground: 'var(--ash-foreground)',
+			},
 			multipleSelectionSupport: false,
+			indent: 24,
 			expandOnlyOnTwistieClick: false,
 			expandOnDoubleClick: false,
 			modelOptions: { identityProvider: { getId: item => item.id } },
 			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item.label },
 			accessibilityProvider: {
-				getAriaLabel: item => item.kind === 'thread' && item.detail ? `${item.label}, ${item.detail}` : item.label,
+				getAriaLabel: item => {
+					const detail = item.kind === 'thread' ? item.detail : item.preview;
+					return detail ? `${item.label}, ${detail}` : item.label;
+				},
 			},
-			getHeight: item => item.kind === 'bot' ? 36 : 40,
+			getHeight: item => item.kind === 'bot' ? 64 : 40,
+			onDidRemoveRow: row => {
+				const icon = row.querySelector<HTMLElement>('.ash-session-leading-icon');
+				if (icon) leadingIcons.deleteAndDispose(icon);
+			},
 			renderElement: item => {
 				const label = h(document, 'span', { className: 'ash-bots-tree-label' }, item.label);
 				if (item.kind === 'bot') {
-					const avatar = h(document, 'span', { className: 'ash-bots-avatar', attributes: { 'aria-hidden': 'true' } });
-					return h(document, 'span', { className: 'ash-bots-tree-group' }, avatar, label);
+					const leading = instantiation.createInstance(SessionLeadingIcon, document, item.label, undefined);
+					leading.setRestingIcon(botIcons[item.id as BuiltInBotId] ?? Lxicon.bot);
+					leadingIcons.set(leading.element, leading);
+					const labels = h(document, 'div', { className: 'ash-bots-tree-labels' }, label);
+					if (item.preview) labels.append(h(document, 'span', { className: 'ash-bots-message-preview', properties: { title: item.preview } }, item.preview));
+					return h(document, 'div', { className: 'ash-bots-tree-group' }, leading.element, labels);
 				}
 				const detail = h(document, 'span', { className: 'ash-bots-thread-detail', attributes: { 'aria-hidden': 'true' } }, item.detail);
 				return h(document, 'span', { className: 'ash-bots-tree-thread' }, label, detail);
@@ -203,6 +360,10 @@ export class BotsNavigationView extends ViewPane {
 		}));
 		this._register(tree.onDidChangeSelection(({ browserEvent }) => {
 			if (browserEvent) syncSelection(reviews.activeEntry.get());
+			const messages = previews.read(reader);
+			const botItem = (id: BotId, label: string): BotTreeItem => ({
+				kind: 'bot', id, label, preview: messages.get(id)?.text.read(reader),
+			});
 		}));
 		this._register(autorun(reader => {
 			const children = reviews.entries.read(reader).map(entry => ({
@@ -212,9 +373,9 @@ export class BotsNavigationView extends ViewPane {
 				} satisfies BotTreeItem,
 			}));
 			const personalBots = bots.userBots.read(reader)
-				.map(role => ({ element: { kind: 'bot', id: userBotId(role.name), label: role.name } satisfies BotTreeItem }));
+				.map(role => ({ element: botItem(userBotId(role.name), role.name) }));
 			const groups = botIds.map(id => {
-				const element: BotTreeItem = { kind: 'bot', id, label: botNames[id] };
+				const element = botItem(id, botNames[id]);
 				if (id === reviewGroupId) return { element, children };
 				if (id === 'user') return { element, children: personalBots };
 				return { element };
@@ -282,15 +443,17 @@ export class BotsEditor extends EditorPane {
 		this._register(toDisposable(() => this.root.remove()));
 		bindAccessibility(this.root, this._store, this.contexts, this.accessibleViews, this.configuration);
 
-		const avatar = h(document, 'span', { className: 'ash-bots-avatar', attributes: { 'aria-hidden': 'true' } });
 		const title = h(document, 'h1', reviewName);
 		const context = h(document, 'p', reviewName);
-		const header = h(document, 'header', { className: 'ash-bots-header' }, avatar, h(document, 'div', { className: 'ash-bots-heading' }, title, context));
+		const icon = h(document, 'span', { className: 'ash-bots-header-icon', attributes: { 'aria-hidden': 'true' } });
+		appendIcon(Lxicon.bot, icon);
+		const header = h(document, 'header', { className: 'ash-bots-header' }, icon,
+			h(document, 'div', { className: 'ash-bots-heading' }, title, context));
 		const review = this._register(new Button(header, {
 			...defaultButtonStyles, label: localize('sessions.codeReview.reviewChanges', 'Review Changes'),
 			icon: Lxicon.codeReview, presentation: 'secondary',
 			onClick: () => {
-				const active = this.activeCodeThread();
+				const active = activeCodeThread(this.sessions);
 				if (!active) return;
 				void this.openComparison(codeReviewResource({ sessionId: active.session.sessionId, threadId: active.threadId }), review.domNode);
 			},
@@ -317,7 +480,7 @@ export class BotsEditor extends EditorPane {
 		}));
 		const createBot = this._register(new Button(header, {
 			...defaultButtonStyles, label: createUserBotLabel, presentation: 'secondary',
-			onClick: () => this.runAction(this.bots.activeBot.get(), (isCurrent, token) => this.saveUserBot(createBot, isCurrent, token)),
+			onClick: () => this.createUserBot(() => createBot.focus()),
 		}));
 		const editBot = this._register(new Button(header, {
 			...defaultButtonStyles, label: editUserBotLabel, presentation: 'secondary',
@@ -370,12 +533,12 @@ export class BotsEditor extends EditorPane {
 			recentUserChatChanged.read(reader);
 			const bot = this.bots.activeBot.read(reader);
 			const userBot = this.bots.userBots.read(reader).find(role => userBotId(role.name) === bot);
-			const personal = userBot && this.userConversation(userBot.name);
+			const personal = userBot && userBotConversation(this.sessions.sessions, this.storage, userBot.name);
 			if (bot !== previousBot) {
 				previousBot = bot;
 				this.clearPendingAction();
 			}
-			const active = this.activeCodeThread();
+			const active = activeCodeThread(this.sessions);
 			const entry = bot === reviewGroupId ? this.reviews.activeEntry.read(reader) : undefined;
 			const busy = this.busy.read(reader);
 			const aiEnabled = !this.configuration.getValue<boolean>(ChatAIDisabledSettingId);
@@ -426,14 +589,14 @@ export class BotsEditor extends EditorPane {
 				},
 				createNewSession: () => { if (userBot) this.openUserBotConversation(); else if (review.enabled) review.domNode.click(); },
 				onDidChangeInfo: () => { },
-				messagePresentation: userBot ? { assistant: { name: userBot.name } } : this.messagePresentation(target),
+				messagePresentation: userBot ? { assistant: { name: userBot.name, icon: Lxicon.bot } } : this.messagePresentation(target),
 			});
 			this.chat.value.setVisible(this.isVisible());
 		}));
 		let advisorSource: string | undefined;
 		this._register(autorun(reader => {
 			sessionsChanged.read(reader);
-			const active = this.visible.read(reader) && this.bots.activeBot.read(reader) === 'advisor' ? this.activeCodeThread() : undefined;
+			const active = this.visible.read(reader) && this.bots.activeBot.read(reader) === 'advisor' ? activeCodeThread(this.sessions) : undefined;
 			const key = active && JSON.stringify([active.session.sessionId, active.threadId]);
 			if (advisorSource === key) return;
 			advisorSource = key;
@@ -448,21 +611,6 @@ export class BotsEditor extends EditorPane {
 		this._register(autorun(reader => this.markThreadViewed(reader)));
 	}
 
-	private activeCodeThread(): IActiveSessionThread | undefined {
-		if (this.sessions.activeUntitledSession) return undefined;
-		const active = this.sessions.active;
-		if (active?.session.kind === 'code' && active.session.status === 'active'
-			&& active.session.chats.some(chat => chat.threadId === active.threadId && chat.status === 'active')) return active;
-		return undefined;
-	}
-
-	private userConversation(name: string): IActiveSessionThread | undefined {
-		const id = this.storage.get(userConversationKey(name), StorageScope.PROFILE);
-		if (!id) return undefined;
-		const session = this.sessions.sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
-		return session?.chats.some(chat => chat.threadId === id && chat.status === 'active') ? { session, threadId: id } : undefined;
-	}
-
 	private async editUserBot(trigger: Button): Promise<void> {
 		const selected = this.bots.activeBot.get();
 		await this.runAction(selected, async (isCurrent, token) => {
@@ -470,7 +618,7 @@ export class BotsEditor extends EditorPane {
 			if (!isCurrent()) return;
 			const role = this.bots.userBots.get().find(bot => userBotId(bot.name) === selected);
 			if (!role) throw new Error(localize('sessions.bots.userBotMissing', 'This Bot is no longer available.'));
-			await this.saveUserBot(trigger, isCurrent, token, role);
+			await this.saveUserBot(() => trigger.focus(), isCurrent, token, role);
 		});
 		if (this.isVisible() && this.bots.activeBot.get() === selected && !trigger.domNode.hidden) trigger.focus();
 	}
@@ -516,7 +664,11 @@ export class BotsEditor extends EditorPane {
 		else if (this.bots.activeBot.get() === selected && !trigger.domNode.hidden) trigger.focus();
 	}
 
-	private async saveUserBot(trigger: Button, isCurrent: () => boolean, token: CancellationToken, role?: AgentRoleDefinition): Promise<void> {
+	public createUserBot(restoreFocus: () => void): Promise<void> {
+		return this.runAction(this.bots.activeBot.get(), (isCurrent, token) => this.saveUserBot(restoreFocus, isCurrent, token));
+	}
+
+	private async saveUserBot(restoreFocus: () => void, isCurrent: () => boolean, token: CancellationToken, role?: AgentRoleDefinition): Promise<void> {
 		const scope = this.scopes.getProviderScope(LOCAL_AGENT_HOST_PROVIDER_ID);
 		const name = await showUserBotDialog(this.root, token, async definition => {
 			const { session } = scope.services.host;
@@ -547,7 +699,7 @@ export class BotsEditor extends EditorPane {
 			}
 		}, role);
 		if (!isCurrent()) return;
-		trigger.focus();
+		restoreFocus();
 		if (!name) return;
 		await this.bots.refreshUserBots();
 		if (!role && isCurrent()) this.bots.activeBot.set(userBotId(name), undefined);
@@ -597,7 +749,7 @@ export class BotsEditor extends EditorPane {
 	}
 
 	private async runReviewer(isCurrent: () => boolean, token: CancellationToken): Promise<void> {
-		const active = this.activeCodeThread();
+		const active = activeCodeThread(this.sessions);
 		if (!active) return;
 		const focus = await this.quickInput.input({
 			title: localize('sessions.bots.reviewFocus', 'Review Focus'),
@@ -610,7 +762,7 @@ export class BotsEditor extends EditorPane {
 	}
 
 	private async askAdvisor(isCurrent: () => boolean, token: CancellationToken): Promise<void> {
-		const active = this.activeCodeThread();
+		const active = activeCodeThread(this.sessions);
 		if (!active) return;
 		const sessionId = active.session.sessionId;
 		const threadId = active.threadId;
@@ -726,7 +878,7 @@ export class BotsEditor extends EditorPane {
 	private markThreadViewed(reader?: IReader): void {
 		const bot = this.bots.activeBot.read(reader);
 		const entry = bot === reviewGroupId ? this.reviews.activeEntry.read(reader)
-			: bot.startsWith('user:') ? this.userConversation(bot.slice('user:'.length)) : undefined;
+			: bot.startsWith('user:') ? userBotConversation(this.sessions.sessions, this.storage, bot.slice('user:'.length)) : undefined;
 		if (!entry || !this.chat.value || !this.isVisible()) return;
 		const document = this.root.ownerDocument;
 		if (!document.hidden && document.hasFocus() && isAncestorOfActiveElement(this.root)) {
@@ -737,7 +889,7 @@ export class BotsEditor extends EditorPane {
 	private messagePresentation(target: CodeReviewTarget): ChatMessagePresentation {
 		return {
 			user: { name: localize('sessions.bots.you', 'You'), icon: Lxicon.account },
-			assistant: { name: reviewName },
+			assistant: { name: reviewName, icon: Lxicon.bot },
 			getReferences: item => {
 				const id = item.requestClientId;
 				if (item.type !== 'userMessage' || !id?.startsWith(codeReviewRequestPrefix)) return [];

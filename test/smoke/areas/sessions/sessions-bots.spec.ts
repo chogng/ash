@@ -133,8 +133,13 @@ test.describe('Localized Bots', () => {
 			const readUserRole = async () => (await client.request(APP_SERVER_METHODS['agent/roles/catalog'], {})).agents.find(role => role.name === botName);
 			await codeMode().click();
 			await openBots();
-			await botTree().getByRole('treeitem', { name: '我的机器人', exact: true }).click();
-			await botPage().getByRole('button', { name: '创建机器人', exact: true }).click();
+			const sidebarTitle = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
+			const back = sidebarTitle.getByRole('button', { name: '后退', exact: true });
+			const create = sidebarTitle.getByRole('button', { name: '创建机器人', exact: true });
+			const titleBounds = (await sidebarTitle.locator('.ash-sidebar-title-label').boundingBox())!;
+			await expect(back).toHaveCount(0);
+			expect((await create.boundingBox())!.x).toBeGreaterThan(titleBounds.x);
+			await create.press('Enter');
 			const dialog = page.getByRole('dialog', { name: '创建机器人', exact: true });
 			await expect(dialog.getByRole('textbox', { name: '机器人名称', exact: true })).toBeFocused();
 			await dialog.getByRole('textbox', { name: '机器人名称', exact: true }).fill(botName);
@@ -164,9 +169,9 @@ test.describe('Localized Bots', () => {
 				await codeMode().click();
 				await openBots();
 			}
-			await botTree().getByRole('treeitem', { name: botName, exact: true }).click();
+			await botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u }).click();
 			await expect(botPage().getByRole('log')).toContainText('Personal helper followed its instructions.');
-			await page.locator('[data-part="sidebar"]').getByRole('button', { name: '后退', exact: true }).press('Enter');
+			await returnToCode();
 			const project = page.getByRole('button', { name: 'Personal Bot project', exact: true });
 			const manager = page.getByRole('dialog', { name: '机器人管理', exact: true });
 			const botRow = (name: string) => manager.getByRole('list', { name: '项目机器人', exact: true }).getByRole('listitem')
@@ -182,6 +187,10 @@ test.describe('Localized Bots', () => {
 				await expect(search).toBeFocused();
 				await search.fill(botName);
 				await manager.getByRole('button', { name: `添加 ${botName}`, exact: true }).press('Enter');
+				const returnToCode = async () => {
+					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
+					if (await codeMode().getAttribute('aria-pressed') !== 'true') await codeMode().click();
+				};
 				await expect(search).toBeFocused();
 				await expect(botRow(botName)).toContainText('@personal-helper · 我的机器人');
 			};
@@ -215,6 +224,8 @@ test.describe('Localized Bots', () => {
 			await project.press('Shift+F10');
 			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
+			await expect(botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u })
+				.locator('.ash-bots-message-preview')).toHaveText('Personal helper followed its instructions.');
 			await send(chat, 'Use the personal role instructions in the project');
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
 			await expect(chat.getByRole('log')).not.toContainText('Use the personal role instructions in Bots');
@@ -223,7 +234,7 @@ test.describe('Localized Bots', () => {
 
 			const teamBeforeEdit = await readTeam();
 			await openBots();
-			await botTree().getByRole('treeitem', { name: botName, exact: true }).click();
+			await botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u }).click();
 			const editButton = botPage().getByRole('button', { name: '编辑机器人', exact: true });
 			await editButton.press('Enter');
 			const edit = page.getByRole('dialog', { name: '编辑机器人', exact: true });
@@ -243,7 +254,7 @@ test.describe('Localized Bots', () => {
 			await expect(editButton).toBeFocused();
 			await expect(botPage().getByText('Updated personal engineering helper', { exact: true })).toBeVisible();
 			expect(await readTeam()).toEqual(teamBeforeEdit);
-			await page.locator('[data-part="sidebar"]').getByRole('button', { name: '后退', exact: true }).press('Enter');
+			await returnToCode();
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
 			await send(chat, '@personal-helper Use the personal role instructions in a branch');
 			await expect.poll(async () => {
@@ -318,7 +329,7 @@ test.describe('Localized Bots', () => {
 			});
 
 			await openBots();
-			const personalBot = botTree().getByRole('treeitem', { name: botName, exact: true });
+			const personalBot = botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u });
 			await personalBot.click();
 			await botPage().getByRole('button', { name: '删除机器人', exact: true }).press('Enter');
 			const confirmDelete = page.getByRole('dialog').filter({ hasText: `删除机器人「${botName}」？` });
@@ -341,7 +352,7 @@ test.describe('Localized Bots', () => {
 			expect((await readProject()).sessionIds).toEqual(expect.arrayContaining(originalTasks));
 			const { session: preserved } = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId: sessionId! });
 			expect(preserved?.threads.some(thread => thread.title === botName)).toBe(true);
-			await page.locator('[data-part="sidebar"]').getByRole('button', { name: '后退', exact: true }).press('Enter');
+			await returnToCode();
 			await page.locator(`[data-item="session:${personalSession!.sessionId}"]`).getByText(botName, { exact: true }).click();
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
 			await send(chat, 'Use the personal role instructions after deletion');
@@ -594,7 +605,9 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		const modifiedLines = detail.locator('.stanza-diff-editor-side.modified .view-line');
 		const reviewedLine = modifiedLines.filter({ hasText: reviewedText });
 		await expect(detail).toContainText('const answer = 42;');
-		await expect(modeControl).toBeHidden();
+		const reviewPreview = page.locator('.ash-bots-sidebar').getByRole('treeitem', { name: /^Code Review(?:,|$)/u }).locator('.ash-bots-message-preview');
+		await expect(reviewPreview).toHaveText('Review reply from Code Review');
+		await expect(modeControl).toBeVisible();
 		await expect(reviewedLine).not.toBeInViewport();
 		const lineHeight = await modifiedLines.filter({ hasText: 'const answer = 42;' }).evaluate(element => element.getBoundingClientRect().height);
 		await multiDiff.hover();
@@ -608,7 +621,7 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		await expect(detail).toBeHidden();
 		const transcript = bots.getByRole('log', { name: 'Chat transcript' });
 		await expect(transcript).toContainText('Review reply from Code Review');
-		await expect(modeControl).toBeHidden();
+		await expect(modeControl).toBeVisible();
 		const pageBackground = await page.locator('.ash-desktop-editor-area').evaluate(element => getComputedStyle(element).backgroundColor);
 		await expect(bots.locator('.ash-chat')).toHaveCSS('background-color', pageBackground);
 		await expect(transcript).not.toContainText('Source-only prompt');
@@ -637,8 +650,8 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		expect(assistantAvatar!.x + assistantAvatar!.width).toBeLessThan(userAvatar!.x);
 		expect((await read()).thread.turns).toHaveLength(1);
 		await testInfo.attach('bots-review', { body: await page.screenshot(), contentType: 'image/png' });
-		const sidebar = page.locator('[data-part="sidebar"]');
-		await sidebar.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+		const titlebar = page.locator('[data-part="titlebar"]');
+		await titlebar.getByRole('button', { name: 'Back', exact: true }).press('Enter');
 		await expect(bots).toBeHidden();
 		await expect(code).toBeVisible();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');

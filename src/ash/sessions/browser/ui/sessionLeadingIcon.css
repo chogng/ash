@@ -1,7 +1,7 @@
 .ash-session-leading-icon {
 	display: grid;
-	width: var(--ash-toolbar-actionSize);
-	height: var(--ash-toolbar-actionSize);
+	width: var(--ash-session-leading-icon-size, var(--ash-toolbar-actionSize));
+	height: var(--ash-session-leading-icon-size, var(--ash-toolbar-actionSize));
 	place-items: center;
 }
 
@@ -15,9 +15,18 @@
 }
 
 .ash-session-leading-graphic {
-	width: var(--ash-lxiconFontSize-large);
-	height: var(--ash-lxiconFontSize-large);
-	font-size: var(--ash-lxiconFontSize-large);
+	width: var(
+		--ash-session-leading-glyph-size,
+		var(--ash-lxiconFontSize-large)
+	);
+	height: var(
+		--ash-session-leading-glyph-size,
+		var(--ash-lxiconFontSize-large)
+	);
+	font-size: var(
+		--ash-session-leading-glyph-size,
+		var(--ash-lxiconFontSize-large)
+	);
 }
 
 .ash-session-leading-graphic

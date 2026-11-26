@@ -27,7 +27,7 @@ import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { ISessionsEntryService, type ISessionsEntry, type ISessionsEntryOpenOptions } from '../../../services/layout/common/sessionsEntryService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, NewSessionDraftVisibleContext, SessionsEntryDetailsContext, SessionsEntryShowsWorkspaceModeControlContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, NewSessionDraftVisibleContext, SessionsEntryDetailsContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { BaseLayoutController } from './baseSessionLayoutController.js';
 import { DesktopLayoutController, type IDesktopLayoutContext } from './desktopLayoutController.js';
 import { registerDesktopEditorLayoutActions } from '../../../browser/layoutActions.js';
@@ -404,12 +404,10 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		}));
 		const newDraftVisible = NewSessionDraftVisibleContext.bindTo(this.contextKeys);
 		const chatNavigationSelected = ChatNavigationSelectedContext.bindTo(this.contextKeys);
-		const entryShowsWorkspaceModeControl = SessionsEntryShowsWorkspaceModeControlContext.bindTo(this.contextKeys);
 		const entryDetails = SessionsEntryDetailsContext.bindTo(this.contextKeys);
 		this._register(toDisposable(() => {
 			newDraftVisible.reset();
 			chatNavigationSelected.reset();
-			entryShowsWorkspaceModeControl.reset();
 			entryDetails.reset();
 		}));
 		const followBrowser = observableConfigValue(BROWSER_FOLLOWS_SESSION_SETTING, false, configuration);
@@ -445,7 +443,6 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 				activeActivities = activities;
 				newDraftVisible.set(showingDraft);
 				chatNavigationSelected.set(showingChat);
-				entryShowsWorkspaceModeControl.set(covered || entry?.showWorkspaceModeControl !== false);
 				entryDetails.set(covered ? undefined : entry?.detailsContainerId);
 			});
 		}));

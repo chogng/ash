@@ -8,11 +8,9 @@ export const ArtifactKindContext = new RawContextKey<ChatCreationKind | undefine
 /** The product workspace owning the current page and its sidebar navigation. */
 export const SessionsWorkspaceModeContext = new RawContextKey<'chat' | 'code'>('sessions.workspaceMode', 'chat');
 
-/** Whether the visible entry allows the title bar workspace mode control. */
-export const SessionsEntryShowsWorkspaceModeControlContext = new RawContextKey<boolean>('sessions.entryShowsWorkspaceModeControl', true);
-
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
 
+export const BotsPageContext = new RawContextKey<boolean>('sessions.activity.botsSelected', false);
 /** The Code conversation page is active. Other pages can share its workspace mode. */
 export const CodeConversationPageContext = new RawContextKey<boolean>('sessions.activity.codeSelected', false);
 export const ChatConversationPageContext = new RawContextKey<boolean>('sessions.chatConversationPage', false);

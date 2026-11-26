@@ -21,7 +21,7 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { BotsPageContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
@@ -29,11 +29,10 @@ import type { SearchResult } from '../../search/browser/searchModel.js';
 import { BotsEditor, BotsNavigationView, BotsViewState, IBotsViewState, botsFocusContext, botsNavigationId, botsResource } from './botsViews.js';
 
 const title = localize2('sessions.bots.title', 'Bots');
-const selectedContext = 'sessions.activity.botsSelected';
 const viewId = botsNavigationId + '.view';
 const botsEntry: ISessionsEntry = {
-	id: 'bots', workspaceMode: 'code', activityContext: selectedContext,
-	content: 'editor', sidebarContainerId: botsNavigationId, showWorkspaceModeControl: false, showEditorTabs: false,
+	id: 'bots', workspaceMode: 'code', activityContext: BotsPageContext.key,
+	content: 'editor', sidebarContainerId: botsNavigationId, showEditorTabs: false,
 	restoreCommand: 'sessions.open.bots', focus: 'sidebar',
 	editorInput: { resource: botsResource, label: title.value, readOnly: true, showBreadcrumbs: false },
 };
@@ -57,7 +56,7 @@ registerAction2(class OpenBots extends Action2 {
 		super({
 			id: 'sessions.open.bots', title, icon: Lxicon.bot, f1: true,
 			precondition: SessionsWorkspaceModeContext.isEqualTo('code'),
-			toggled: ContextKeyExpr.has(selectedContext),
+			toggled: BotsPageContext.isEqualTo(true),
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 25, when: SessionsWorkspaceModeContext.isEqualTo('code') },
 		});
 	}
@@ -111,7 +110,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const sidebar = view?.hasFocus() ? view : undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Use Back in the sidebar to return to Code. When the Activity Bar is on the left or right, its Code navigation stays available. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In My Bots, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation. In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.');
+					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Each bot row includes its latest message when available. Select Chat or Code in the window title bar to return to that workspace. Use Back to return to the previous page. When the Activity Bar is on the left or right, its Code navigation stays available. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In the sidebar title, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation. In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.');
 				}
 				return sidebar?.getAccessibleContent() ?? (pane instanceof BotsEditor ? pane.getAccessibleContent(focused) : '');
 			}, () => {

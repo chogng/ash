@@ -19,7 +19,7 @@ import { activityBarPositionCommandPrefix, Menus } from '../menus.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { WindowModeControl } from './titlebar/windowModeControl.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsEntryShowsWorkspaceModeControlContext, SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
 import { autorun, observableFromEvent } from '../../../base/common/observable.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
@@ -136,14 +136,13 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			code: 'sessions.open.code',
 		}));
 		const updateModeVisibility = (): void => {
-			const visible = contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false
-				&& contextKeys.getValue<boolean>(SessionsEntryShowsWorkspaceModeControlContext.key) !== false;
+			const visible = contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false;
 			if (!visible && modeHost.contains(container.ownerDocument.activeElement)) {
 				menubar.domNode.querySelector<HTMLElement>('[data-action-id="ash.sessions.toggleSidebar"] button')?.focus();
 			}
 			modeHost.hidden = !visible;
 		};
-		const modeVisibilityKeys = new Set([SideBarVisibleContext.key, SessionsEntryShowsWorkspaceModeControlContext.key]);
+		const modeVisibilityKeys = new Set([SideBarVisibleContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(modeVisibilityKeys)) updateModeVisibility();
 		}));

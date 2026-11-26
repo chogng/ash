@@ -13,7 +13,7 @@ import { Lxicon } from '../../base/common/lxicons.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { autorun, type IObservable } from '../../base/common/observable.js';
 import { MenusRegistry, MenuId, Action2, registerAction2 } from '../../platform/actions/common/actions.js';
-import { CommandsRegistry } from '../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../platform/commands/common/commands.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import type { IWorkspaceContextService } from '../../platform/workspace/common/workspace.js';
 import {
@@ -27,7 +27,7 @@ import type { ISessionsService } from '../services/sessions/browser/sessionsServ
 import type { IAgentWorkbenchLayoutService } from './workbench.js';
 import { EditorHasMultipleToolsContext, Menus, SessionActivityBarVisibleContext } from './menus.js';
 import { CanGoBackContext, CanGoForwardContext } from '../../workbench/contrib/sessions/common/contextkeys.js';
-import { ChatConversationPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../common/contextkeys.js';
+import { BotsPageContext, ChatConversationPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../common/contextkeys.js';
 
 const sessionsPartHidden = new RawContextKey<boolean>('sessions.sessionPartHidden', false);
 const conversationCovered = new RawContextKey<boolean>('sessions.conversationCovered', false);
@@ -172,7 +172,14 @@ export function registerLayoutActions(
 			layout.focus();
 		}
 	}));
-	disposables.add(CommandsRegistry.register('ash.sessions.back', () => sessions.openPreviousSession()));
+	disposables.add(CommandsRegistry.register('ash.sessions.back', async accessor => {
+		const commands = accessor.get(ICommandService);
+		const fromBots = contextKeys.getValue(BotsPageContext.key);
+		await sessions.openPreviousSession();
+		if (fromBots && contextKeys.getValue(BotsPageContext.key)) {
+			await commands.executeCommand('sessions.open.code');
+		}
+	}));
 	disposables.add(CommandsRegistry.register('ash.sessions.forward', () => sessions.openNextSession()));
 	disposables.add(registerAction2(class ShowConversationAction extends Action2 {
 		constructor() {
@@ -227,7 +234,7 @@ export function registerLayoutActions(
 			'ash.sessions.back',
 			localize2({ bundle: 'ash', key: 'sessions.navigation.back' }, 'Back'),
 			Lxicon.chevronLeft,
-			CanGoBackContext.isEqualTo(true),
+			ContextKeyExpr.or(CanGoBackContext.isEqualTo(true), BotsPageContext.isEqualTo(true)),
 			1,
 		],
 		[

@@ -25,8 +25,6 @@ export interface ISessionsEntry {
 	readonly conversation?: 'visible' | 'optional';
 	/** Overrides workspace navigation; omission uses the workspace sidebar or its registered default. */
 	readonly sidebarContainerId?: string;
-	/** Whether this entry allows the title bar workspace mode control. Defaults to true. */
-	readonly showWorkspaceModeControl?: boolean;
 	readonly showEditorTabs?: boolean;
 	/** An editor entry docks this view container in its EditorPart. */
 	readonly detailsContainerId?: string;
