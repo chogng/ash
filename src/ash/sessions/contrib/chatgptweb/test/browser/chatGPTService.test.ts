@@ -1087,6 +1087,7 @@ suite('ChatGPT shared service', () => {
 		using chat = fixture(async (path, _signal, request) => {
 			if (request.method === 'PATCH') { return Response.json({ success: true }); }
 			if (path.includes('/pins?')) { return Response.json([{ item: { id: 'old-pin', title: 'Old pin' } }, { item: { id: 'one', title: 'One' } }]); }
+			if (path.endsWith('/conversation/old-pin')) { return Response.json({ current_node: 'root', mapping: {}, update_time: 900 }); }
 			if (path.includes('/gizmos/snorlax/sidebar?')) { return Response.json({ items: [{ gizmo: { id: 'g-p-project', display: { name: 'Project' } } }], cursor: null }); }
 			if (path.includes('/conversations?')) {
 				const query = new URL(path, 'https://test.invalid').searchParams;
@@ -1116,6 +1117,10 @@ suite('ChatGPT shared service', () => {
 		assert.equal(chat.state.get().historyListFailed, false);
 		assert.equal(chat.state.get().conversations.filter(item => item.id === 'one').length, 1);
 		assert.equal(chat.state.get().conversations.find(item => item.id === 'three')?.projectId, 'g-p-project');
+		await chat.loadPinnedConversationTimestamp('old-pin', new AbortController().signal);
+		assert.equal(chat.state.get().conversations.find(item => item.id === 'old-pin')?.updatedAt, 900_000);
+		await chat.reload();
+		assert.equal(chat.state.get().conversations.find(item => item.id === 'old-pin')?.updatedAt, 900_000);
 	});
 
 	test('project and pin failures leave recent chats usable and report the error', async () => {

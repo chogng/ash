@@ -162,6 +162,15 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 					title, pinned,
 					createdAt: conversation.createdAt,
 					updatedAt: conversation.updatedAt,
+					timestampSource: pinned && !conversation.local && conversation.updatedAt === undefined && conversation.createdAt === undefined && state.connected && state.networkAvailable ? {
+						key: JSON.stringify([catalogId, state.catalogScope]),
+						load: async token => {
+							if (token.isCancellationRequested || !currentAccount()) return;
+							const controller = new AbortController();
+							using cancellation = token.onCancellationRequested(() => controller.abort());
+							await chat.loadPinnedConversationTimestamp(id, controller.signal);
+						},
+					} : undefined,
 					projectId: currentProject,
 					selected: selected && showSelection,
 					status: state.loading?.kind === 'conversation' && state.loading.id === id ? this.loadingStatus

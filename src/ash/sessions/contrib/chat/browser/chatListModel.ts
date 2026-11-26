@@ -68,6 +68,7 @@ export interface ChatListEntry extends SessionListOrganization {
 	/** Milliseconds since the Unix epoch, when supplied by the catalog. */
 	readonly createdAt?: number;
 	readonly updatedAt?: number;
+	readonly timestampSource?: SessionsCatalogRow['timestampSource'];
 	readonly projectId?: string;
 	readonly selected: boolean;
 	readonly selectedThreadId?: string;
@@ -919,6 +920,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			groupingContext: entry.groupingContext,
 			createdAt: entry.createdAt,
 			updatedAt: entry.updatedAt,
+			timestampSource: entry.timestampSource,
 			selected: entry.selected,
 			status: entry.status,
 			disabled: entry.disabled,

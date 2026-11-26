@@ -299,6 +299,7 @@ export interface IChatGPTService {
 	readonly onDidCreateFork?: Event<{ readonly id: string; readonly parentId: string; }>;
 	readForkEvidence?(id: string, signal: AbortSignal): ReturnType<ChatGPTClient['readForkEvidence']>;
 	readConversationMessages?(id: string, accountScope: string): Promise<readonly ChatGPTMessage[]>;
+	loadPinnedConversationTimestamp(id: string, signal: AbortSignal): Promise<void>;
 	initialize(): void;
 	refresh(): Promise<void>;
 	setNetworkAvailable(available: boolean): void;
@@ -1217,6 +1218,20 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		}
 		await assertAccount();
 		return [...new Map(pages.reverse().flatMap(page => page.map(message => [message.id, message] as const))).values()];
+	}
+
+	public async loadPinnedConversationTimestamp(id: string, signal: AbortSignal): Promise<void> {
+		const request = AbortSignal.any([signal, this.management.signal, this.historyConnection.signal, AbortSignal.timeout(15_000)]);
+		request.throwIfAborted();
+		const history = await this.client.history(id, request);
+		request.throwIfAborted();
+		const { createdAt, updatedAt } = history;
+		if (history.archived || (createdAt === undefined && updatedAt === undefined)) return;
+
+		const { conversations } = this.model.get();
+		const row = conversations.find(item => item.id === id);
+		if (!row?.pinned || row.updatedAt !== undefined || row.createdAt !== undefined) return;
+		this.updateCatalog({ conversations: conversations.map(item => item === row ? { ...row, createdAt, updatedAt } : item) });
 	}
 
 	public async fork(id: string, messageId: string): Promise<void> {
@@ -2315,10 +2330,18 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			if (readPins) { this.pinsFetchedAt = pins.status === 'fulfilled' ? fetchedAt : undefined; }
 			const state = this.model.get();
 			const currentProjects = (projects.status === 'fulfilled' ? projects.value : undefined) ?? state.projects;
-			if (recent) {
-				const projectIds = new Set(currentProjects.map(project => project.id));
+			if (recent || pinned) {
+				const projectIds = recent && new Set(currentProjects.map(project => project.id));
 				for (const item of state.conversations) {
-					if (item.projectOnly && item.projectId && projectIds.has(item.projectId) && !items.has(item.id) && !hidden.has(item.id) && !this.outbox?.isDeleted(item.id)) {
+					const listed = items.get(item.id);
+					if (listed?.pinned) {
+						// A sparse list refresh can finish after a hover has loaded this metadata.
+						const createdAt = listed.createdAt ?? item.createdAt;
+						const updatedAt = listed.updatedAt ?? item.updatedAt;
+						if (createdAt !== listed.createdAt || updatedAt !== listed.updatedAt) {
+							items.set(item.id, { ...listed, createdAt, updatedAt });
+						}
+					} else if (!listed && projectIds && item.projectOnly && item.projectId && projectIds.has(item.projectId) && !hidden.has(item.id) && !this.outbox?.isDeleted(item.id)) {
 						items.set(item.id, item.pinned && pinned ? { ...item, pinned: false } : item);
 					}
 				}

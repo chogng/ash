@@ -31,6 +31,7 @@ export interface SessionsCatalogRow {
 	readonly groupingContext?: SessionGroupingContext;
 	readonly createdAt?: number;
 	readonly updatedAt?: number;
+	readonly timestampSource?: { readonly key: string; load(token: CancellationToken): Promise<void>; };
 	readonly selected: boolean;
 	readonly status?: ISessionStatusIcon;
 	readonly disabled?: boolean;

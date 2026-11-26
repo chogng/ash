@@ -162,6 +162,40 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		expect(projectHistoryReads).toBe(1);
 	});
 
+	test('An undated pinned ChatGPT preview reads its conversation time on demand', async () => {
+		const { page } = browserTests;
+		const updatedAt = '2026-11-05T12:00:00Z';
+		await page.clock.install({ time: new Date('2026-11-08T12:00:00Z') });
+		await mockChatGPTRequests(page);
+		const title = 'Pinned conversation';
+		await page.route('**/service/backend-api/pins?*', route => route.fulfill({
+			json: [{ item: { id: 'old-pin', title } }, { item: { id: 'dated-pin', title: 'Dated pin', updated_at: updatedAt } }],
+		}));
+		const historyReads: string[] = [];
+		await page.route(/\/service\/backend-api\/conversation\/(old|dated)-pin$/u, route => {
+			historyReads.push(new URL(route.request().url()).pathname.split('/').at(-1)!);
+			return route.fulfill({ json: { title, update_time: updatedAt, current_node: 'root', mapping: {} } });
+		});
+		await page.goto('/chatgptNavigation.html?projectPreview&locale=zh-CN');
+		const pinnedRows = page.locator('[data-parent-section="pinned"]');
+		const pinned = pinnedRows.getByRole('button', { name: title, exact: true });
+		await expect(pinned).toBeVisible();
+		expect(historyReads).toEqual([]);
+		const heading = page.getByRole('tooltip').locator('.ash-sessions-list-preview-heading');
+		const time = heading.locator('time');
+		await pinned.hover();
+		await expect(heading.locator('strong')).toHaveText(title);
+		await expect(time).toHaveText('3天前');
+		await expect(time).toHaveAttribute('datetime', new Date(updatedAt).toISOString());
+		await pinnedRows.getByRole('button', { name: 'Dated pin', exact: true }).hover();
+		await expect(heading.locator('strong')).toHaveText('Dated pin');
+		await expect(time).toHaveText('3天前');
+		await pinned.hover();
+		await expect(heading.locator('strong')).toHaveText(title);
+		await expect(time).toHaveText('3天前');
+		expect(historyReads).toEqual(['old-pin']);
+	});
+
 	test('Project content filter keeps projects visible and shows their own chats and files', async () => {
 		const { page, info } = browserTests;
 		await mockChatGPTRequests(page);

@@ -1447,6 +1447,7 @@ export class SessionsList extends DomWidget {
 				hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference);
 			item.preview.update(this.hoverService, {
 				kind: 'chatConversation', title: row.title, projectName, timestamp: row.updatedAt ?? row.createdAt,
+				timestampSource: row.timestampSource,
 			});
 			if (hasForks) {
 				this.catalogForks.set(item.domNode, {

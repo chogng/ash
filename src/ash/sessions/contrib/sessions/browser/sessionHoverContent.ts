@@ -15,7 +15,7 @@ import type { ISessionProviderScopeService } from '../../../browser/agentHost/se
 import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, type IChat, type ISession, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import type { SessionsCatalogProject } from './views/sessionsCatalogList.js';
+import type { SessionsCatalogProject, SessionsCatalogRow } from './views/sessionsCatalogList.js';
 
 interface ConversationPreview {
 	readonly title: string;
@@ -34,7 +34,7 @@ interface PreviewPathLabel {
 }
 
 export type SessionListPreviewContent =
-	| (ConversationPreview & { readonly kind: 'chatConversation'; })
+	| (ConversationPreview & { readonly kind: 'chatConversation'; readonly timestampSource?: SessionsCatalogRow['timestampSource']; })
 	| (ConversationPreview & { readonly kind: 'codeConversation'; readonly branch?: PreviewSource; })
 	| {
 		readonly kind: 'project';
@@ -122,6 +122,8 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 				if (preview.kind === 'codeConversation') {
 					if (time) insertDetail(time);
 					if (preview.branch) insertLoadedDetail(preview.branch, branch => detail(branch, 'branch'), time ?? null);
+				} else if (preview.timestamp === undefined && preview.timestampSource && !token.isCancellationRequested) {
+					void preview.timestampSource.load(token).catch(() => { /* History can be unavailable independently of the row. */ });
 				}
 				break;
 			}

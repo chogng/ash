@@ -100,8 +100,8 @@ function conversationTimestamp(value: unknown): number | undefined {
 }
 
 function conversationTimestamps(item: Record<string, unknown>): Pick<ChatGPTConversation, 'createdAt' | 'updatedAt'> {
-	const createdAt = conversationTimestamp(item.create_time);
-	const updatedAt = conversationTimestamp(item.update_time);
+	const createdAt = conversationTimestamp(item.create_time) ?? conversationTimestamp(item.created_at);
+	const updatedAt = conversationTimestamp(item.update_time) ?? conversationTimestamp(item.updated_at);
 	return {
 		...(createdAt === undefined ? {} : { createdAt }),
 		...(updatedAt === undefined ? {} : { updatedAt }),
