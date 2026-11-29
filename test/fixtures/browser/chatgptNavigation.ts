@@ -61,7 +61,7 @@ import { ChatGPTList } from '../../../src/ash/sessions/contrib/chatgptweb/electr
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../src/ash/sessions/common/chatWorkspace.js';
 import { registerChatWorkspaceNavigation } from '../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js';
 import { PaneComposite } from '../../../src/ash/workbench/browser/panecomposite.js';
-import { IChatListCatalog, NativeChatCatalogSource, type ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
+import { IChatListCatalog, IChatWorkspaceListModel, NativeChatCatalogSource, type ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
 import { ChatListForks } from '../../../src/ash/sessions/contrib/chat/browser/chatListForks.js';
 import { SessionActionsService } from '../../../src/ash/sessions/browser/sessionActionsService.js';
 import { IAgentSessionActionsService } from '../../../src/ash/workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -78,6 +78,7 @@ import { IAccessibleViewService } from '../../../src/ash/platform/accessibility/
 import { IAgentVoiceService } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { IVoiceModeOnboardingService } from '../../../src/ash/workbench/contrib/agentsVoice/browser/voiceModeOnboarding.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
+import { IProgressService } from '../../../src/ash/platform/progress/common/progress.js';
 import { IMenuService } from '../../../src/ash/platform/actions/common/actions.js';
 import { IChatContextService } from '../../../src/ash/workbench/contrib/chat/browser/contextContrib/chatContextService.js';
 import { ChatAttachmentResolveService, IChatAttachmentResolveService } from '../../../src/ash/workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
@@ -107,7 +108,11 @@ import { BrowserContextViewService } from '../../../src/ash/platform/contextview
 import { HoverService, IHoverService } from '../../../src/ash/platform/hover/browser/hoverService.js';
 import { registerCodeEditorServices } from '../../../src/ash/editor/test/browser/testCodeEditor.js';
 import { SessionsViewRegistry } from '../../../src/ash/sessions/common/views.js';
+import { IViewDescriptorService, ViewContainerLocation } from '../../../src/ash/workbench/common/views.js';
+import { IPaneCompositePartService, type PaneCompositeEvent } from '../../../src/ash/workbench/services/panecomposite/browser/panecomposite.js';
 import { ViewDescriptorService } from '../../../src/ash/workbench/services/views/browser/viewDescriptorService.js';
+import { ViewsService } from '../../../src/ash/workbench/services/views/browser/viewsService.js';
+import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { ISessionsSearchService } from '../../../src/ash/sessions/contrib/search/browser/searchService.js';
 import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
@@ -153,6 +158,8 @@ declare global {
 			isMaterialReadPaused(): boolean;
 			resumeMaterialRead(): Promise<void>;
 			writeSavedMaterial(name: string, text: string): Promise<void>;
+			openProjects(): Promise<void>;
+			showChatSidebar(): Promise<void>;
 			seedProjectPdfDraft(name: string): Promise<string>;
 			readProjectPdfDraft(uri: string): Promise<{ backup: boolean; conversation: boolean; }>;
 		};
@@ -212,16 +219,17 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 	...getSingletonServiceDescriptors().filter(([id]) =>
 		id === IChatWidgetService || id === IActionViewItemService || id === IChatSlashCommandService
 		|| id === IChatPasteTargetService || id === IChatResponseResourceFileSystemProvider
-		|| id === IProjectsService),
+		|| id === IProjectsService || id === IChatWorkspaceListModel),
 	[IAgentVoiceService, undefined],
 	[IMessageHistoryService, undefined],
 	[IVoiceModeOnboardingService, { showIfNeeded() { }, registerHost: () => toDisposable(() => { }) } as unknown as IVoiceModeOnboardingService],
 	[IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService],
 	[INotificationService, notifications],
+	[IProgressService, { withProgress: (_options, task) => task({ report() { } }) } satisfies IProgressService],
 	[ILayoutService, resources.add(new BrowserLayoutService({ root: document.body }))],
 	// The standalone page has no embedded browser or Sessions window layout.
 	[IBrowserViewWorkbenchService, undefined],
-	[ISessionsEntryService, undefined],
+	[ISessionsEntryService, { openEntry: openProjectsEntry } as Pick<ISessionsEntryService, 'openEntry'>],
 	[IImageEditorService, {} as IImageEditorService],
 	[IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService()],
 	[IAppServerApi, testAppServerApi({})],
@@ -466,6 +474,8 @@ window.ashChatGPTIntegration = {
 	setAshChatSelected: selected => ashChatSelected.set(selected),
 	notifications: () => notifications.model.getNotifications().map(({ id, message }) => ({ id, message })),
 	toggleArchivedProjects: () => commands.executeCommand('sessions.toggleArchivedProjects'),
+	openProjects: () => commands.executeCommand('sessions.open.projects'),
+	showChatSidebar: async () => { await views.openViewContainer(CHAT_WORKSPACE_NAVIGATION_ID); },
 	retryHistory: async () => {
 		const retry = notifications.model.getNotifications().flatMap(item => item.actions?.primary ?? []).find(action => action.id === 'sessions.chatgpt.retryHistory');
 		if (!retry) { throw new Error('Missing history retry action'); }
@@ -585,22 +595,77 @@ services.registerSingleton(IWorkingCopyService, () => services.createInstance(Br
 services.registerSingleton(IPdfWorkingCopyService, () => services.createInstance(PdfWorkingCopyService));
 services.registerInstance(IHistoryService, { getHistory: () => [], remove() { }, goBack: async () => { }, goForward: async () => { }, reopenLastClosedEditor: async () => { } });
 const descriptors = resources.add(services.createInstance(ViewDescriptorService, { registry: SessionsViewRegistry }));
-const descriptor = descriptors.getViewContainerById(showProjectsPreview ? projectsViewContainerId : CHAT_WORKSPACE_NAVIGATION_ID)!;
-const view = resources.add(services.createInstance(PaneComposite, host, {
-	viewContainer: descriptor, model: descriptors.getViewContainerModel(descriptor.id)!,
-	paneLayout: 'fill', mergeViewWithContainerWhenSingleView: true,
-	onDidFailCreateView: (error: unknown) => { throw error; },
-}));
-view.setVisible(true);
-view.setMergedTitleActionsHost(title);
-if (parameters.has('projects')) {
-	const projects = resources.add(services.createInstance(ProjectsEditorPane));
-	projects.create(document.getElementById('editor')!);
-	projects.setVisible(true);
-	activePane = projects;
+services.registerInstance(IViewDescriptorService, descriptors);
+const composites = new Map<string, PaneComposite>();
+const compositeOpened = resources.add(new Emitter<PaneCompositeEvent>());
+const compositeClosed = resources.add(new Emitter<PaneCompositeEvent>());
+let activeSidebar: PaneComposite | undefined;
+const layoutSidebar = () => activeSidebar?.layout({ height: host.clientHeight - title.offsetHeight, width: host.clientWidth });
+const closeSidebar = (): void => {
+	const previous = activeSidebar;
+	if (!previous) return;
+	activeSidebar = undefined;
+	previous.setMergedTitleActionsHost(undefined);
+	previous.setVisible(false);
+	previous.element.remove();
+	compositeClosed.fire({ composite: previous, viewContainerLocation: ViewContainerLocation.Sidebar });
+};
+services.registerInstance(IPaneCompositePartService, {
+	onDidPaneCompositeOpen: compositeOpened.event,
+	onDidPaneCompositeClose: compositeClosed.event,
+	getActivePaneComposite: location => location === ViewContainerLocation.Sidebar ? activeSidebar : undefined,
+	getLastActivePaneCompositeId: location => location === ViewContainerLocation.Sidebar ? activeSidebar?.id : undefined,
+	getPartId: () => 'sidebar',
+	getProgressIndicator: id => composites.get(id)?.panes[0]?.getProgressIndicator(),
+	hideActivePaneComposite: closeSidebar,
+	async openPaneComposite(id, location, focus) {
+		if (!id || location !== ViewContainerLocation.Sidebar) return undefined;
+		const descriptor = descriptors.getViewContainerById(id);
+		if (!descriptor) return undefined;
+		let composite = composites.get(id);
+		if (composite !== activeSidebar || !composite) {
+			closeSidebar();
+			if (!composite) {
+				composite = resources.add(services.createInstance(PaneComposite, host, {
+					viewContainer: descriptor, model: descriptors.getViewContainerModel(id),
+					paneLayout: 'fill', mergeViewWithContainerWhenSingleView: true,
+					onDidFailCreateView: (error: unknown) => { throw error; },
+				}));
+				composites.set(id, composite);
+			} else {
+				host.append(composite.element);
+			}
+			activeSidebar = composite;
+			composite.setVisible(true);
+			composite.setMergedTitleActionsHost(title);
+			layoutSidebar();
+			compositeOpened.fire({ composite, viewContainerLocation: location });
+		}
+		if (focus) composite.focus();
+		return composite;
+	},
+});
+const views = resources.add(services.createInstance(ViewsService));
+services.registerInstance(IViewsService, views);
+Object.assign(services.get(ILayoutService), { showPart: () => { host.hidden = false; } });
+
+function showProjectsEditor(): void {
+	if (!activePane) {
+		activePane = resources.add(services.createInstance(ProjectsEditorPane));
+		activePane.create(document.getElementById('editor')!);
+		activePane.setVisible(true);
+	}
 }
+async function openProjectsEntry(entry: Parameters<ISessionsEntryService['openEntry']>[0]): Promise<void> {
+	if (entry.sidebarContainerId !== projectsViewContainerId) throw new Error(`Unsupported fixture entry: ${entry.id}`);
+	showProjectsEditor();
+	await views.openViewContainer(projectsViewContainerId);
+}
+const showProjectsSidebar = showProjectsPreview || parameters.has('projects') && !parameters.has('chatSidebar');
+await views.openViewContainer(showProjectsSidebar ? projectsViewContainerId : CHAT_WORKSPACE_NAVIGATION_ID);
+if (parameters.has('projects')) showProjectsEditor();
 resources.add(services.createInstance(ProjectTitleBarContribution));
-const resize = new ResizeObserver(() => view.layout({ height: host.clientHeight - title.offsetHeight, width: host.clientWidth }));
+const resize = new ResizeObserver(layoutSidebar);
 resize.observe(host);
 resize.observe(title);
 resources.add(toDisposable(() => resize.disconnect()));

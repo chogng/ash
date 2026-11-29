@@ -135,7 +135,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		const main = h(document, 'div', { className: 'ash-projects-main' });
 		this.projectActions = this._register(this.instantiationService.createInstance(ProjectsActions, {
 			showDialog: (edit?: ChatProjectEdit) => this.showProjectDialog(edit),
-			focusList: () => this.focusNavigation(),
 			isVisible: () => this.isVisible(),
 		}));
 		const feedback = h(document, 'div', { className: 'ash-projects-feedback' });
@@ -237,7 +236,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.projectActions.createProject();
 	}
 
-	public showProjectDialog(edit?: ChatProjectEdit, restoreFocus?: () => boolean): void {
+	public showProjectDialog(edit?: ChatProjectEdit, restoreFocus?: () => boolean, creator?: CatalogProjectCreator): void {
 		const instructionsProject = edit && 'instructionsOnly' in edit && edit.instructionsOnly
 			? this.body.querySelector<HTMLElement>('[data-project-detail]')?.dataset.projectDetail
 			: undefined;
@@ -258,7 +257,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 				}
 			}
 			this.focus();
-		}, edit);
+		}, edit, creator);
 	}
 
 	public override async setInput(_input: IResourceEditorInput, _signal: AbortSignal): Promise<void> { }

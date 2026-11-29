@@ -35,12 +35,14 @@ import { IChatTipService } from '../../../../workbench/contrib/chat/browser/chat
 import { ChatInputArtifactPill } from './chatInputArtifactPill.js';
 import { SessionsChatCopyActionRendering } from './chatCopyActionRendering.js';
 import { INativeChatModelPreferencesService, NativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
+import { ChatWorkspaceListModel, IChatWorkspaceListModel } from './chatListModel.js';
 
 registerWorkbenchContribution(SessionsChatCopyActionRendering.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(SessionsChatCopyActionRendering));
 
 registerSingleton(IChatViewFactory, ChatViewFactory, InstantiationType.Delayed);
 registerSingleton(ISessionsChatViewStateService, SessionsChatViewStateService, InstantiationType.Delayed);
 registerSingleton(INativeChatModelPreferencesService, NativeChatModelPreferencesService, InstantiationType.Delayed);
+registerSingleton(IChatWorkspaceListModel, ChatWorkspaceListModel, InstantiationType.Delayed);
 
 registerAction2(NewChatInSessionsWindowAction);
 registerAction2(NewSessionFromNavigationAction);

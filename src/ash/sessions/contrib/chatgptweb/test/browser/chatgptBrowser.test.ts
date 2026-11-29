@@ -978,7 +978,9 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 			await page.route('**/service/backend-api/models?*', route => route.fulfill({ json: catalog }));
 			const submitted: { model: string; thinking_effort?: string; }[] = [];
 			await page.route('**/service/backend-api/f/conversation/prepare', async route => {
-				submitted.push(route.request().postDataJSON());
+				const body = route.request().postDataJSON();
+				// Draft prewarming carries routing context and no submitted message.
+				if (body.messages.length) submitted.push(body);
 				await route.fulfill({ json: { conduit_token: 'fixture' } });
 			});
 			await page.route('**/service/backend-api/f/conversation', async route => {

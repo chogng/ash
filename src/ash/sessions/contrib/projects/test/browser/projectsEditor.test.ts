@@ -255,7 +255,7 @@ suite('Projects toolbar', () => {
 				{ provider: 'fixture', model: 'layout-model', visible: true },
 			]));
 			const projectsEntry = page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item');
-			const card = page.locator('.ash-projects-card');
+			const card = page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle');
 			await projectsEntry.click();
 			await card.click();
 			const composer = page.locator('.ash-projects-composer');
@@ -369,6 +369,9 @@ suite('Projects toolbar', () => {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 				for (const width of [1280, 600]) {
 					await page.setViewportSize({ width, height: 720 });
+					const projectPane = page.locator('.ash-projects');
+					if (width === 600) await expect(projectPane).toHaveClass(/\bstack-project-details\b/);
+					else await expect(projectPane).not.toHaveClass(/\bstack-project-details\b/);
 					await expect.poll(async () => {
 						const bounds = await composer.boundingBox();
 						return bounds ? bounds.x + bounds.width : Number.POSITIVE_INFINITY;
@@ -465,7 +468,7 @@ suite('Projects toolbar', () => {
 			await page.goto(`/sessions.html?search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			await page.locator('.ash-projects-card').click();
+			await page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle').click();
 			const breadcrumb = page.locator('.ash-projects-breadcrumb');
 			const rename = breadcrumb.getByRole('button', {
 				name: chinese ? '重命名项目 Search project fixture' : 'Rename project Search project fixture',
@@ -533,7 +536,7 @@ suite('Projects toolbar', () => {
 			);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			const card = page.locator('.ash-projects-card');
+			const card = page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle');
 			await expect(card).toHaveAccessibleName('Search project fixture');
 			await expect(card).toHaveText('Search project fixture');
 			await expect(card.locator('time')).toHaveCount(0);
@@ -563,7 +566,7 @@ suite('Projects toolbar', () => {
 			await page.goto(`/sessions.html?search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			const row = page.locator('.ash-projects-row');
+			const row = page.locator('.ash-projects-view [data-project-id]');
 			const card = row.getByRole('button', { name: 'Search project fixture', exact: true });
 			const heading = page.locator('.ash-projects-empty h2');
 			const toolbar = row.getByRole('toolbar');
@@ -582,6 +585,12 @@ suite('Projects toolbar', () => {
 			await card.press('Shift+F10');
 			await expect(pin).toBeFocused();
 			await expect(more).toHaveAttribute('aria-expanded', 'false');
+			await page.keyboard.press('Escape');
+			await expect(card).toBeFocused();
+			await card.press('Alt+F1');
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
+				chinese ? /按右方向键展开项目/ : /Press Right Arrow to expand a project/,
+			);
 			await page.keyboard.press('Escape');
 			await expect(card).toBeFocused();
 			await page.keyboard.press('Tab');
@@ -694,7 +703,7 @@ suite('Projects toolbar', () => {
 			await expect(input).toBeVisible();
 			await close.press('Tab');
 			await expect(input).toBeHidden();
-			await expect(projects.locator('.ash-projects-card')).toBeFocused();
+			await expect(projects.locator('[data-project-id] .ash-sessions-list-section-toggle')).toBeFocused();
 			await search.click();
 			await sort.click();
 			await expect(input).toBeHidden();
@@ -706,7 +715,7 @@ suite('Projects toolbar', () => {
 			await heading.focus();
 			await expect(input).toBeVisible();
 			await expect(input).toHaveValue('Search project');
-			await expect(page.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
+			await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
 			await close.click();
 			await expect(input).toBeHidden();
 			await expect(input).toHaveValue('');
@@ -791,7 +800,7 @@ suite('Projects toolbar', () => {
 			await expect(input).toBeFocused();
 			await input.fill('Search project');
 			await expect(input).toBeFocused();
-			await expect(page.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
+			await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
 			await create.focus();
 			await page.keyboard.press('Home');
 			await expect(input).toBeFocused();
@@ -807,7 +816,7 @@ suite('Projects toolbar', () => {
 			await expect(input).toBeHidden();
 			await expect(search).toBeFocused();
 			await expect(input).toHaveValue('');
-			await expect(page.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
+			await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
 			await sort.focus();
 			await page.keyboard.press('ArrowUp');
 			await expect(menu).toBeVisible();
@@ -821,13 +830,13 @@ suite('Projects toolbar', () => {
 			);
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
 				chinese
-					? /按 Tab 可到达置顶和更多操作/
-					: /Press Tab on a project to reach Pin and More Actions/,
+					? /按 Tab 可到达更多项目操作/
+					: /Press Tab on a project to reach More project actions/,
 			);
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
 				chinese
-					? /按 Enter 在主区域打开所选项目/
-					: /Press Enter to open the selected project in the main area/,
+					? /按 Enter 打开详情并切换展开状态/
+					: /Press Enter on a project to open its details and toggle expansion/,
 			);
 			await page.keyboard.press('Escape');
 			await expect(sort).toBeFocused();
@@ -841,7 +850,7 @@ suite('Projects toolbar', () => {
 				if (heading === 'Archived' || heading === '已归档') {
 					await expect(page.locator('.ash-projects-view').getByRole('heading', { name: heading, exact: true })).toBeFocused();
 				} else {
-					await expect(page.locator('.ash-projects-view .ash-projects-card')).toBeFocused();
+					await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle')).toBeFocused();
 				}
 			}
 		});
@@ -899,19 +908,19 @@ suite('Projects toolbar', () => {
 					await expect(close).toBeInViewport();
 					expect((await input.boundingBox())!.width, `${theme} at ${width}px, search field ${field.width}px`).toBeGreaterThan(0);
 					await input.fill('Search project');
-					await expect(page.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
+					await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
 					if (theme === 'ash-light') {
 						await page.screenshot({
 							path: browser.info.outputPath(`projects-inline-search-${locale}-${width}.png`),
 						});
 					}
 					await input.fill('No matching project');
-					await expect(page.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveCount(0);
+					await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveCount(0);
 					await close.click();
 					await expect(input).toBeHidden();
 					await expect(search).toBeFocused();
 					await expect(input).toHaveValue('');
-					await expect(page.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
+					await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(['Search project fixture']);
 				}
 			}
 		});
@@ -1041,7 +1050,7 @@ suite('Projects loading states', () => {
 				await firstLoad.evaluate(gate => gate.release());
 				await expect(body).toHaveAttribute('aria-busy', 'false');
 				await expect(listSkeleton).toHaveCount(0);
-				const after = (await sidebar.locator('.ash-projects-card').boundingBox())!;
+				const after = (await sidebar.locator('[data-project-id] .ash-sessions-list-section-toggle').boundingBox())!;
 				expect({ x: after.x, y: after.y, width: after.width, height: after.height }).toEqual(before);
 			} finally {
 				await firstLoad.evaluate(gate => gate.release());
@@ -1062,9 +1071,10 @@ suite('Projects loading states', () => {
 				for (const width of [1280, 720]) {
 					await page.setViewportSize({ width, height: 720 });
 					await page.emulateMedia({ reducedMotion: 'reduce' });
-					const content = (await skeleton.locator('.ash-projects-detail-content').boundingBox())!;
-					const detail = (await skeleton.boundingBox())!;
-					expect(content.width).toBeCloseTo(detail.width);
+					await expect.poll(() => skeleton.evaluate(element => {
+						const content = element.querySelector('.ash-projects-detail-content')!;
+						return content.getBoundingClientRect().width - element.getBoundingClientRect().width;
+					})).toBeCloseTo(0);
 					expect(await skeleton.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 					expect(await skeleton.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
 					await page.screenshot({ path: info.outputPath(`projects-detail-loading-${locale}-${width}.png`) });
@@ -1092,7 +1102,7 @@ suite('Projects loading states', () => {
 					.getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true })
 					.click();
 				await expect(body).toHaveAttribute('aria-busy', 'true');
-				await expect(sidebar.locator('.ash-projects-card .ash-sessions-list-section-label')).toHaveText('Search project fixture');
+				await expect(sidebar.locator('[data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText('Search project fixture');
 				await expect(skeleton).toHaveCount(0);
 				await refresh.evaluate(gate => gate.release());
 				await expect(body).toHaveAttribute('aria-busy', 'false');

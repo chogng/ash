@@ -4,12 +4,11 @@
 	box-sizing: border-box;
 	height: 100%;
 	min-height: 0;
-	padding: var(--ash-spacing-size120) var(--ash-sessions-sidebar-row-inset) 0;
 	color: var(--ash-foreground);
 }
 
 .ash-projects-archived-heading {
-	margin: 0 0 var(--ash-spacing-size80);
+	margin: var(--ash-spacing-size120) var(--ash-sessions-sidebar-row-inset) 0;
 	padding-inline: var(--ash-sessions-sidebar-item-inset);
 	font: inherit;
 	font-weight: var(--ash-fontWeight-semiBold);
@@ -30,8 +29,35 @@
 }
 
 .ash-projects-view-list {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.ash-projects-active-list {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.ash-projects-active-list[hidden] {
+	display: none;
+}
+
+.ash-projects-active-list
+	.ash-tree-row
+	+ .ash-tree-row:has(.ash-sessions-list-project-row) {
+	margin-block-start: var(--ash-spacing-size20);
+}
+
+.ash-projects-list-feedback {
 	min-height: 0;
 	overflow: auto;
+	padding-inline: var(--ash-sessions-sidebar-row-inset);
+}
+
+.ash-projects-active-list[hidden] + .ash-projects-list-feedback {
+	padding-block-start: var(--ash-spacing-size120);
 }
 
 .ash-projects-view-status {
@@ -50,21 +76,6 @@
 
 .ash-projects-grid li {
 	min-width: 0;
-}
-
-.ash-projects-view .ash-sessions-list-project-row {
-	border-radius: var(--ash-cornerRadius-medium);
-}
-
-.ash-projects-view .ash-projects-row:is(:hover, .ash-context-menu-target) {
-	background: var(--ash-sessions-sidebar-hover-background);
-}
-
-.ash-projects-view .ash-projects-row.selected {
-	background: var(--ash-sessions-selectionBackground);
-	outline: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-	outline-offset: -1px;
 }
 
 .ash-projects-skeleton-name {

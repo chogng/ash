@@ -120,11 +120,12 @@ export type SessionsListPresentation = 'chat' | 'code'
 	| { readonly createChatProject: () => Promise<void>; }
 	| { readonly openCommand: string; readonly activeContext: string; }
 	| {
-		readonly catalog: SessionsCatalogListInput; readonly accessibility: SessionsCatalogAccessibility;
+		readonly catalog: SessionsCatalogListInput;
 		readonly createChatProject?: () => Promise<void>;
 		readonly createProjectForConversation?: (creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void;
 		readonly editProject?: (read: (signal: AbortSignal) => Promise<ChatProjectEdit>, restoreFocus: () => void) => Promise<void>;
-	};
+	} & ({ readonly accessibility: SessionsCatalogAccessibility; readonly projectsOnly?: never; }
+		| { readonly projectsOnly: true; readonly accessibility?: never; });
 
 interface SessionsListDragOptions {
 	organization(element: HTMLElement): SessionListOrganization | undefined;
@@ -232,7 +233,8 @@ export class SessionsList extends DomWidget {
 	private readonly editCatalogProject: Extract<SessionsListPresentation, { catalog: SessionsCatalogListInput; }>['editProject'];
 	private readonly editCodeProject: Extract<SessionsListPresentation, { createProject: unknown; }>['editProject'] | undefined;
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
-	private readonly search: SessionsListSearch;
+	private readonly projectsOnly: boolean;
+	private readonly search: SessionsListSearch | undefined;
 	private readonly tree: SessionsListTree;
 	private readonly feedback = this._register(new SessionActionFeedback());
 	private readonly rowMenu = this._register(new MutableDisposable<DisposableStore>());
@@ -240,7 +242,7 @@ export class SessionsList extends DomWidget {
 	readonly domNode: HTMLElement;
 	readonly loading: IObservable<boolean>;
 	private readonly list: HTMLDivElement;
-	private readonly listToolbar: MenuWorkbenchToolBar;
+	private readonly listToolbar: MenuWorkbenchToolBar | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
 	private projects: readonly Project[] = [];
@@ -273,9 +275,9 @@ export class SessionsList extends DomWidget {
 	private readonly catalogPaging = this._register(new RunOnceScheduler(() => {
 		if (!this.domNode.isConnected || !this.domNode.clientHeight) return;
 		const viewport = this.catalogViewport;
-		if (viewport && !this.search.hasQuery && this.tree.isCollapsed('section:recent') === false
+		if (viewport && !this.search?.hasQuery && this.tree.isCollapsed('section:recent') === false
 			&& viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 32) {
-			this.catalog?.loadMore();
+			this.catalog?.loadMore?.();
 		}
 		for (const [key, project] of this.catalogProjects) {
 			const id = `section:${key}`;
@@ -288,7 +290,10 @@ export class SessionsList extends DomWidget {
 	private readonly instantiation: IInstantiationService;
 
 	public get element(): HTMLElement { return this.domNode; }
-	public get titleActions(): HTMLElement { return this.listToolbar.element; }
+	public get titleActions(): HTMLElement {
+		assertDefined(this.listToolbar, 'Sessions list title actions');
+		return this.listToolbar.element;
+	}
 
 	constructor(container: HTMLElement, title: string, presentation: SessionsListPresentation,
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
@@ -319,6 +324,7 @@ export class SessionsList extends DomWidget {
 		assertDefined(instantiation, 'Sessions list instantiation service');
 		this.instantiation = instantiation;
 		const contributed = typeof presentation !== 'string' && 'catalog' in presentation ? presentation : undefined;
+		this.projectsOnly = contributed?.projectsOnly === true;
 		this.catalog = contributed?.catalog;
 		this.createProjectForConversation = contributed?.createProjectForConversation;
 		this.editCatalogProject = contributed?.editProject;
@@ -327,10 +333,10 @@ export class SessionsList extends DomWidget {
 		this.manageProjectBots = code?.manageProjectBots;
 		const mode = this.mode = typeof presentation === 'string' ? presentation : code ? 'code' : 'chat';
 		this.entry = typeof presentation !== 'string' && 'openCommand' in presentation ? presentation : undefined;
-		const showAttention = observableFromEvent(this, listModel.onDidChange, () => !this.entry && listModel.showAttentionGroup);
+		const showAttention = observableFromEvent(this, listModel.onDidChange, () => !this.entry && !this.projectsOnly && listModel.showAttentionGroup);
 		this.attention = derived(reader => new Map(showAttention.read(reader)
 			? indicator.blockedSessions.read(reader).map(alert => [alert.session.sessionId, alert] as const) : []));
-		const nativeLoading = observableFromEvent(this, sessionService.onDidChange, () => sessionService.state === 'loading' && sessionService.sessions.length > 0);
+		const nativeLoading = observableFromEvent(this, sessionService.onDidChange, () => !this.projectsOnly && sessionService.state === 'loading' && sessionService.sessions.length > 0);
 		this.loading = nativeLoading.map((loading, reader) => loading || !!this.catalog?.snapshot.read(reader).loading);
 		const ownerDocument = container.ownerDocument;
 		this.domNode = h(ownerDocument, 'section');
@@ -366,8 +372,10 @@ export class SessionsList extends DomWidget {
 		this.list = this.tree.domNode;
 		this.list.classList.add('ash-sessions-list-items');
 		if (contributed) {
-			this.list.classList.add('ash-chat-navigation-scrollable');
-			this.tree.element.classList.add('ash-chat-navigation-list');
+			if (!this.projectsOnly) {
+				this.list.classList.add('ash-chat-navigation-scrollable');
+				this.tree.element.classList.add('ash-chat-navigation-list');
+			}
 			this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
 		}
 		if (mode === 'code' || contributed) {
@@ -390,7 +398,7 @@ export class SessionsList extends DomWidget {
 				if (collapsed) this.catalogFileLoads.deleteAndDispose(key);
 				else this.catalogPaging.schedule();
 			}
-			if (key === undefined || this.search.hasQuery) return;
+			if (key === undefined || this.search?.hasQuery) return;
 			this.storage.store(this.collapseKey(key), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
 		}));
 		const menuContext = this.menuContext = contextKeys && this._register(contextKeys.createScoped(this.domNode));
@@ -404,16 +412,18 @@ export class SessionsList extends DomWidget {
 			enabled: true,
 			run: create,
 		} : undefined;
-		this.listToolbar = createSessionsListToolbar(
-			this.domNode, this._store, this.instantiation, contextMenus, menuContext,
-			Menus.SidebarSessionsHeader, Menus.SessionsViewFilter, actions => this.getFilterActions(actions), createProject,
-		);
-		this.domNode.prepend(this.titleActions);
-		this.search = this._register(new SessionsListSearch(this.domNode, this.list, this.titleActions, () => this.render(), () => {
-			const row = [...this.list.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => !button.closest('[hidden]'));
-			row?.focus();
-		}));
-		if (!this.entry) this._register(listModel.registerTree(mode, () => this.readTree()));
+		if (!this.projectsOnly) {
+			this.listToolbar = createSessionsListToolbar(
+				this.domNode, this._store, this.instantiation, contextMenus, menuContext,
+				Menus.SidebarSessionsHeader, Menus.SessionsViewFilter, actions => this.getFilterActions(actions), createProject,
+			);
+			this.domNode.prepend(this.titleActions);
+			this.search = this._register(new SessionsListSearch(this.domNode, this.list, this.titleActions, () => this.render(), () => {
+				const row = [...this.list.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => !button.closest('[hidden]'));
+				row?.focus();
+			}));
+			if (!this.entry) this._register(listModel.registerTree(mode, () => this.readTree()));
+		}
 		const activeContext = this.entry?.activeContext ?? (mode === 'code' ? CodeConversationPageContext.key : undefined);
 		if (activeContext && contextKeys) {
 			const keys = new Set([activeContext]);
@@ -464,13 +474,15 @@ export class SessionsList extends DomWidget {
 		this._register(groups.onDidChange(() => this.render()));
 		if (contributed) {
 			const { accessibility, catalog } = contributed;
-			menuContext?.createKey(accessibility.focusContext, true);
-			if (contextKeys) this._register(contextKeys.createScoped(this.titleActions)).createKey(accessibility.focusContext, true);
-			this._register(addDisposableListener(this.domNode, 'focusin', event => {
-				if (!this.domNode.contains(event.relatedTarget as Node) && config.getValue<boolean>(accessibility.verbositySetting)) {
-					status(accessibility.hint());
-				}
-			}));
+			if (accessibility) {
+				menuContext?.createKey(accessibility.focusContext, true);
+				if (contextKeys) this._register(contextKeys.createScoped(this.titleActions)).createKey(accessibility.focusContext, true);
+				this._register(addDisposableListener(this.domNode, 'focusin', event => {
+					if (!this.domNode.contains(event.relatedTarget as Node) && config.getValue<boolean>(accessibility.verbositySetting)) {
+						status(accessibility.hint());
+					}
+				}));
+			}
 			this._register(this.tree.onDidScroll(() => this.catalogPaging.schedule()));
 			this._register(addDisposableListener(this.list, 'focusin', () => this.catalogPaging.schedule()));
 			this._register(observeResize(this.domNode, () => this.catalogPaging.schedule()));
@@ -554,7 +566,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private loadExpandedProjectFiles(): void {
-		if (this.search.hasQuery) return;
+		if (this.search?.hasQuery) return;
 		for (const [key, source] of this.catalogFileSources) {
 			const id = `section:${key}`;
 			if (!source.load || this.catalogFileLoads.has(key) || this.tree.isCollapsed(id) !== false || this.tree.getRelativeTop(id) === null) continue;
@@ -588,9 +600,10 @@ export class SessionsList extends DomWidget {
 	}
 
 	focus(): void {
-		const firstItem = this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button)');
+		const currentProject = this.projectsOnly && this.list.querySelector<HTMLButtonElement>('[aria-current="true"]');
+		const firstItem = currentProject || this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button)');
 		if (firstItem) firstItem.focus();
-		else if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
+		else if (this.listToolbar?.getItemsLength()) this.listToolbar.focus();
 		else this.domNode.focus();
 	}
 
@@ -598,19 +611,19 @@ export class SessionsList extends DomWidget {
 		const active = this.domNode.ownerDocument.activeElement;
 		const item = [...this.items].find(([, item]) => item.domNode.contains(active));
 		const section = [...this.sections].find(([, section]) => section.button === active);
-		const focus = this.search.focused ? 'search' : section ? `section:${section[0]}` : item?.[0];
-		return { top: this.tree.scrollTop, focus, query: this.search.query };
+		const focus = this.search?.focused ? 'search' : section ? `section:${section[0]}` : item?.[0];
+		return { top: this.tree.scrollTop, focus, query: this.search?.query };
 	}
 
 	public closePopups(): void {
-		if (this.titleActions.classList.contains('ash-toolbar-menu-visible')) this.contextMenus.hideContextMenu();
+		if (this.listToolbar?.element.classList.contains('ash-toolbar-menu-visible')) this.contextMenus.hideContextMenu();
 		this.catalogMenu.clear();
 		this.rowMenu.clear();
 		for (const [, item] of this.items) { item.leadingIcon?.closePicker(); }
 	}
 
 	public restoreViewState(state: ReturnType<SessionsList['getViewState']>): void {
-		if (state.query !== undefined) this.search.restore(state.query, state.focus === 'search');
+		if (state.query !== undefined) this.search?.restore(state.query, state.focus === 'search');
 		this.render();
 		this.tree.scrollTop = state.top;
 		if (state.focus && state.focus !== 'search') {
@@ -902,7 +915,12 @@ export class SessionsList extends DomWidget {
 			}), restoreFocus));
 		this.showProjectMenu(project.id, title, {
 			archive: () => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.id, this.mode),
-			remove: { removesContents: false, run: () => this.projectService.remove(project) },
+			remove: {
+				removesContents: false, run: async () => {
+					if (this.projectsOnly) return this.projectPreferences.remove(project);
+					else await this.projectService.remove(project);
+				}
+			},
 		}, row, anchor, edit, manageBots && (restoreFocus => manageBots(project.id, restoreFocus)));
 	}
 
@@ -912,12 +930,19 @@ export class SessionsList extends DomWidget {
 		if (!this.menuContext) return;
 		const { archive, remove } = operations;
 		const trigger = row.getMenuTrigger(anchor);
-		const restoreFocus = () => {
+		const restoreFocus = (preventScroll = true) => {
 			const target = trigger ?? row.button;
-			if (target.isConnected) target.focus({ preventScroll: true });
+			if (target.isConnected) target.focus({ preventScroll });
 			else this.focus();
 		};
+		const setPinned = (pinned: boolean): void => {
+			if (this.isDisposed) return;
+			if (this.projectPreferences.isPinned(projectId) !== pinned) this.projectPreferences.togglePinned(projectId);
+			this.tree.setSectionCollapsed(pinned ? 'pinned' : 'projects', false);
+			restoreFocus(false);
+		};
 		const pinned = this.projectPreferences.isPinned(projectId);
+		const busy = this.projectsOnly && this.projectPreferences.state.get().busy;
 		const runRemoval = async (operation: () => Promise<boolean | void>): Promise<void> => {
 			if (this.isDisposed) return;
 			const completed = await operation();
@@ -926,31 +951,23 @@ export class SessionsList extends DomWidget {
 		showSidebarProjectMenu(this.contextMenus, this.menuContext, this.mode, {
 			projectId,
 			actions: {
-				pin: pinned ? undefined : () => this.setProjectPinned(projectId, true),
-				unpin: pinned ? () => this.setProjectPinned(projectId, false) : undefined,
-				edit: edit && (() => edit(restoreFocus)),
+				pin: busy || pinned ? undefined : () => setPinned(true),
+				unpin: !busy && pinned ? () => setPinned(false) : undefined,
+				edit: !busy && edit ? () => edit(restoreFocus) : undefined,
 				manageBots: manageBots && (() => manageBots(restoreFocus)),
-				archive: archive && (() => runRemoval(archive)),
-				remove: remove && (async () => {
+				archive: !busy && archive ? () => runRemoval(archive) : undefined,
+				remove: !busy && remove ? async () => {
 					if (!await confirmProjectDelete(this.dialogs, title, remove.removesContents)) return;
 					await runRemoval(async () => {
-						await remove.run();
+						if (await remove.run() === false) return false;
 						if (this.projectPreferences.isPinned(projectId)) this.projectPreferences.togglePinned(projectId);
 					});
-				}),
+				} : undefined,
 			},
 		}, {
 			getAnchor: () => anchor,
 			menuTarget: { element: row.domNode, getExpandedTrigger: trigger === row.moreButton ? () => row.moreButton : undefined },
 		});
-	}
-
-	private setProjectPinned(projectId: string, pinned: boolean): void {
-		if (this.isDisposed) return;
-		if (this.projectPreferences.isPinned(projectId) !== pinned) this.projectPreferences.togglePinned(projectId);
-		this.tree.setSectionCollapsed(pinned ? 'pinned' : 'projects', false);
-		const row = this.tree.getVisibleElements().find(element => element.dataset.projectId === projectId);
-		if (row) this.tree.focusRow(row);
 	}
 
 	private renameConversation(
@@ -1271,7 +1288,7 @@ export class SessionsList extends DomWidget {
 		const remaining = new Map<string, HTMLElement>();
 		const childrenByRow = new Map<HTMLElement, readonly HTMLElement[]>();
 		const sort = this.listModel.getSort(this.mode);
-		const grouping = this.listModel.getGrouping(this.mode);
+		const grouping = this.projectsOnly ? 'projects' : this.listModel.getGrouping(this.mode);
 		const flat = grouping === 'none';
 		const projectType = this.listModel.getProjectTypeFilter();
 		const groupRecents = grouping !== 'projects' && grouping !== 'none';
@@ -1314,7 +1331,7 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const sectionFor = (key: string, title: string, children: readonly HTMLElement[], kind: SessionListSectionKind = 'section',
-			options?: { readonly open?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
+			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
 			activeSections.add(key);
 			const projectId = this.mode === 'code' ? options?.project?.id : undefined;
 			const section = this.sections.get(key) ?? this.sections.set(key, this.instantiation.createInstance(SessionListSection, ownerDocument, key, kind, this.mode,
@@ -1327,6 +1344,7 @@ export class SessionsList extends DomWidget {
 			const appearance = project ?? projectAppearance ?? group;
 			section.update(title, {
 				open,
+				select: options?.select,
 				actionLabel: open ? localize('sessions.list.openComparison', 'Open comparison {0}', title) : undefined,
 				icon: appearance?.icon ? getRegisteredIcon(appearance.icon, ownerDocument) : undefined,
 				color: appearance?.color ? `var(${colorCssVariable(appearance.color)})` : undefined,
@@ -1417,7 +1435,7 @@ export class SessionsList extends DomWidget {
 			const children: HTMLElement[] = [];
 			for (const row of rows) {
 				const alert = sectionKey !== 'pinned' && !row.pinned && !row.disabled && row.sessionId ? alerts.get(row.sessionId) : undefined;
-				if (!this.search.matches(row.title, project?.title, alert && attentionLabel)) continue;
+				if (this.search?.matches(row.title, project?.title, alert && attentionLabel) === false) continue;
 				if (flat && sectionKey === 'recent') {
 					if (row.pinned || flatRecentIds.has(row.id)) continue;
 					flatRecentIds.add(row.id);
@@ -1454,7 +1472,7 @@ export class SessionsList extends DomWidget {
 				const files = projectType !== 'chat' ? project.files : undefined;
 				const chatAnchor = children.at(-1);
 				for (const file of files?.rows ?? []) {
-					if (!this.search.matches(file.name, project.title)) continue;
+					if (this.search?.matches(file.name, project.title) === false) continue;
 					const fileKey = JSON.stringify(['file', project.key, file.id]);
 					const item = itemFor(fileKey, 'file', getBuiltinFileIcon(file.name));
 					item.update(file.name, false, () => this.openProjectFile(fileKey, file.open));
@@ -1462,7 +1480,7 @@ export class SessionsList extends DomWidget {
 						? anchor => this.showProjectFileMenu(file, item, anchor) : undefined);
 					children.push(item.domNode);
 				}
-				if (!children.length && !this.search.matches(project.title)) continue;
+				if (!children.length && this.search?.matches(project.title) === false) continue;
 				if (files) this.catalogFileSources.set(key, files);
 				if (showChats && project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
 				else if (showChats && project.loadMore) this.catalogProjects.set(key, { load: project.loadMore, anchor: chatAnchor });
@@ -1487,6 +1505,14 @@ export class SessionsList extends DomWidget {
 					children.push(item.domNode);
 				}
 				const node = sectionFor(key, project.title, children, 'project', {
+					select: this.projectsOnly ? () => {
+						const { selectedId, conversationProjectId, message } = this.projectPreferences.state.get();
+						if (project.localProject) {
+							if (selectedId !== project.key || message) void this.projectPreferences.openProject(project.key);
+						} else if (conversationProjectId !== project.key) {
+							this.projectPreferences.openConversationProject(project.key);
+						}
+					} : undefined,
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
 					preview: { kind: 'project', title: project.title, details: project.preview },
 					projectOperations: project.operations && {
@@ -1500,7 +1526,15 @@ export class SessionsList extends DomWidget {
 				node.classList.add('ash-chat-navigation-project');
 				const loadingFiles = files?.load && files.rows === undefined && !this.storage.getBoolean(this.collapseKey(key), StorageScope.PROFILE, true)
 					&& (fileLoad?.source !== files.key || fileLoad.pending);
-				this.sections.get(key)!.setLoading(showChats && project.loading || !!loadingFiles);
+				const sectionRow = this.sections.get(key)!;
+				sectionRow.setLoading(showChats && project.loading || !!loadingFiles);
+				if (this.projectsOnly) {
+					const { selectedId, conversationProjectId } = this.projectPreferences.state.get();
+					const selected = (selectedId ?? conversationProjectId) === project.key;
+					node.classList.toggle('selected', selected);
+					if (selected) sectionRow.button.setAttribute('aria-current', 'true');
+					else sectionRow.button.removeAttribute('aria-current');
+				}
 				(section.key === 'pinned' ? pinned : projectRows).push(node);
 			}
 		}
@@ -1514,7 +1548,7 @@ export class SessionsList extends DomWidget {
 			try { draft = readNewChatDraftState(this.storage, `untitled:${session.untitledSessionId}`); }
 			catch { continue; } // The composer reports unreadable drafts; one must not break the whole list.
 			if (!session.forkSource && (!draft || (!draft.text.trim() && draft.contexts.length === 0))) continue;
-			if (!this.search.matches(session.title)) continue;
+			if (this.search?.matches(session.title) === false) continue;
 			const selected = activeSelection?.kind === 'untitled' && activeSelection.session.untitledSessionId === session.untitledSessionId;
 			const item = itemFor(`untitled:${session.untitledSessionId}`, 'draft');
 			item.update(localize('sessions.list.draft', '{0} (draft)', session.title || localize('chat.sessions.new', 'New Session')), selected, () => this.openRow(options => this.viewService.openUntitledSession(session.untitledSessionId, options)));
@@ -1551,9 +1585,9 @@ export class SessionsList extends DomWidget {
 			const requests = this.github.getSessionPullRequests(session.sessionId);
 			const fields = [session.title, session.providerLabel, session.workspace?.root, groupNames.get(session.sessionId), projectNames.get(session.sessionId), alert && attentionLabel,
 			...requests.map(getPullRequestLabel)];
-			const matchesSession = this.search.matches(thread.title, ...fields);
+			const matchesSession = this.search?.matches(thread.title, ...fields) !== false;
 			const nested = activeChats.filter(chat => chat !== thread && chat.origin.type !== 'agentSpawn'
-				&& (matchesSession || this.search.matches(chat.title, chat.workspace?.root, ...fields)));
+				&& (matchesSession || this.search?.matches(chat.title, chat.workspace?.root, ...fields) !== false));
 			if (!matchesSession && !nested.length && !nestedDrafts.has(session.sessionId)) continue;
 			const item = itemFor(`session:${session.sessionId}`, 'conversation', restingIcon ?? Lxicon.cowork);
 			sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
@@ -1562,7 +1596,7 @@ export class SessionsList extends DomWidget {
 			const open = () => this.openRow(options => this.viewService.openSession(target.sessionId, target.threadId, options));
 			const management = alert?.reason === 'input' ? activeChats.find(chat => chat.threadId === alert.threadId)?.management ?? session.management : session.management;
 			const selected = current !== undefined && (current.threadId === thread.threadId
-				|| this.search.hasQuery && !nested.some(chat => chat.threadId === current.threadId));
+				|| this.search?.hasQuery === true && !nested.some(chat => chat.threadId === current.threadId));
 			item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected, open, management);
 			item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
 			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requests.map(getPullRequestLabel).join('\n'));
@@ -1594,7 +1628,7 @@ export class SessionsList extends DomWidget {
 			}) : [];
 			hasProjectConversations ||= members.length > 0;
 			const drafts = projectDrafts.get(project.id) ?? [];
-			if (!members.length && !drafts.length && !this.search.matches(project.name)) continue;
+			if (!members.length && !drafts.length && this.search?.matches(project.name) === false) continue;
 			const key = `project:${project.id}`;
 			const destination = this.projectPreferences.isPinned(project.id) ? pinned : projects;
 			if (this.mode === 'code') {
@@ -1627,7 +1661,7 @@ export class SessionsList extends DomWidget {
 				const item = remaining.get(id);
 				if (item) { members.push(item); remaining.delete(id); }
 			}
-			if (this.search.hasQuery && !members.length && !this.search.matches(group.name)) continue;
+			if (this.search?.hasQuery && !members.length && this.search?.matches(group.name) === false) continue;
 			(this.mode === 'code' ? recent : chatGroups).push(sectionFor(`group:${group.sectionId}`, group.name, members, this.mode === 'code' ? 'subgroup' : 'section', {
 				open: group.kind === 'comparison' ? () => {
 					void this.commands.executeCommand(OPEN_SESSION_COMPARISON_COMMAND_ID, group.sectionId).catch(error => this.notifications.error(String(error)));
@@ -1665,19 +1699,22 @@ export class SessionsList extends DomWidget {
 		const loading = this.sessionService.state === 'loading' || external?.loading;
 		this.tree.element.setAttribute('aria-busy', String(loading || this.projectsLoading));
 		const emptyStatus = loading ? localize('sessions.list.loading', 'Loading sessions…') : this.sessionService.error
-			?? (this.search.hasQuery ? localize({ bundle: 'ash.sessions', key: 'sessions.list.searchEmpty' }, 'No matching sessions.') : undefined);
+			?? (this.search?.hasQuery ? localize({ bundle: 'ash.sessions', key: 'sessions.list.searchEmpty' }, 'No matching sessions.') : undefined);
 		if (showEmpty && emptyStatus) { this.empty.textContent = emptyStatus; }
 		const ordered: HTMLElement[] = [];
-		if (pinned.length) ordered.push(sectionFor('pinned', localize('sessions.list.pinned', 'Pinned'), pinned));
-		if (attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
-		const projectsHeader = flat ? undefined : sectionFor('projects', localize('projects.title', 'Projects'), projects);
-		if (projectsHeader) ordered.push(projectsHeader);
-		ordered.push(...reorderChildren(chatGroups, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId'));
-		if (flat || orderedRecent.length || !this.search.hasQuery && (pinned.length || hasProjectConversations)) {
-			const label = !flat && this.mode === 'chat' && !this.catalog ? localize('sessions.list.chats', 'Chats') : localize('sessions.list.recents', 'Recents');
-			ordered.push(sectionFor('recent', label, orderedRecent));
+		if (this.projectsOnly) {
+			ordered.push(...projectRows);
+		} else {
+			if (pinned.length) ordered.push(sectionFor('pinned', localize('sessions.list.pinned', 'Pinned'), pinned));
+			if (attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
+			if (!flat) ordered.push(sectionFor('projects', localize('projects.title', 'Projects'), projects));
+			ordered.push(...reorderChildren(chatGroups, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId'));
+			if (flat || orderedRecent.length || !this.search?.hasQuery && (pinned.length || hasProjectConversations)) {
+				const label = !flat && this.mode === 'chat' && !this.catalog ? localize('sessions.list.chats', 'Chats') : localize('sessions.list.recents', 'Recents');
+				ordered.push(sectionFor('recent', label, orderedRecent));
+			}
+			if (showEmpty && emptyStatus) ordered.push(this.empty);
 		}
-		if (showEmpty && emptyStatus) ordered.push(this.empty);
 		const project = (element: HTMLElement, parent?: HTMLElement): ObjectTreeElement<HTMLElement> => {
 			const key = element.dataset.section;
 			const rowChildren = childrenByRow.get(element) ?? [];
@@ -1697,7 +1734,7 @@ export class SessionsList extends DomWidget {
 				collapseRenderers.get(element)?.renderCollapse(isCollapsed, true);
 			} else if (key !== undefined && collapsible) {
 				const saved = this.storage.getBoolean(this.collapseKey(key), StorageScope.PROFILE, element.dataset.catalogProject === 'true');
-				collapsed = saved && !this.search.hasQuery ? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
+				collapsed = saved && !this.search?.hasQuery ? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded;
 			}
 			const parentProject = parent?.dataset.projectId;
 			const projectId = parentProject ?? parent?.dataset.parentProjectId;
@@ -1717,7 +1754,7 @@ export class SessionsList extends DomWidget {
 		};
 		const branches = ordered.map(element => project(element));
 		// Keep filtered rows available so closing search can restore the original focus target.
-		if (!this.search.hasQuery) {
+		if (!this.search?.hasQuery) {
 			for (const key of this.items.keys()) if (!present.has(key)) this.items.deleteAndDispose(key);
 			for (const key of this.sections.keys()) if (!activeSections.has(key)) this.sections.deleteAndDispose(key);
 		}

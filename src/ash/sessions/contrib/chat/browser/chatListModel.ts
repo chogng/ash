@@ -23,8 +23,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IProjectsService } from '../../projects/browser/projectsService.js';
-import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogProject, SessionsCatalogProjectFile, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
-import type { SessionsCatalogListModel } from '../../sessions/browser/views/sessionsView.js';
+import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectFile, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableMap, DisposableStore, isDisposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -445,7 +444,7 @@ export interface ChatListGroup {
 
 type ChatProjectPreview = NonNullable<SessionsCatalogProject['preview']>;
 
-export function getLocalProjectPreview(project: ProjectSummary, readDescription: () => Promise<string>, description?: string): ChatProjectPreview {
+function getLocalProjectPreview(project: ProjectSummary, readDescription: () => Promise<string>, description?: string): ChatProjectPreview {
 	return {
 		conversationCount: project.sessionCount,
 		updatedAt: project.updatedAtMs,
@@ -458,9 +457,9 @@ export function getLocalProjectPreview(project: ProjectSummary, readDescription:
 	};
 }
 
-export function getCatalogProjectPreview(group: ChatListGroup, reader?: IReader): ChatProjectPreview {
+function getCatalogProjectPreview(group: ChatListGroup, reader: IReader): ChatProjectPreview {
 	const details = group.project?.details;
-	const description = reader && details?.data.read(reader)?.description;
+	const description = details?.data.read(reader)?.description;
 	return {
 		conversationCount: new Set(group.rows.map(row => row.id)).size,
 		updatedAt: group.project?.updatedAt,
@@ -527,8 +526,14 @@ interface ProjectMembership {
 	failed?: boolean;
 }
 
-/** Combines the desktop conversation sources into the sidebar's ordered tree. */
-export class ChatWorkspaceListModel extends Disposable implements SessionsCatalogListModel {
+export interface IChatWorkspaceListModel extends SessionsCatalogListInput {
+	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
+}
+
+export const IChatWorkspaceListModel = createServiceIdentifier<IChatWorkspaceListModel>('chatWorkspaceListModel');
+
+/** Projects the shared conversation catalog for both Chat and Projects navigation. */
+export class ChatWorkspaceListModel extends Disposable implements IChatWorkspaceListModel {
 	private readonly membership = new Map<string, ProjectMembership>();
 	private readonly membershipVersion = observableValue(this, 0);
 	private readonly opening = this._register(new MutableDisposable());
@@ -608,9 +613,9 @@ export class ChatWorkspaceListModel extends Disposable implements SessionsCatalo
 		});
 	}
 
-	attach(window: Window & typeof globalThis, isVisible: () => boolean): void {
+	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable {
 		void this.projects.reload();
-		this._register(this.catalog.attach(window, isVisible));
+		return this.catalog.attach(window, isVisible);
 	}
 
 	loadMore(): void {

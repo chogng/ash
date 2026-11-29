@@ -330,10 +330,14 @@ test('ChatGPT sidebar groups align rows and keep the selected background when sh
 	await page.mouse.move(350, 1);
 	await item.press('Shift+F10');
 	const more = actions.getByRole('button', { name: '更多操作', exact: true });
-	await expect(more).toHaveAttribute('aria-expanded', 'true');
+	await expect(more).toHaveAttribute('aria-expanded', 'false');
 	await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(item).toBeFocused();
+	await more.click();
+	await expect(more).toHaveAttribute('aria-expanded', 'true');
+	await page.keyboard.press('Escape');
+	await expect(more).toBeFocused();
 	await item.click({ button: 'right' });
 	await expect(page.getByRole('menuitem', { name: '重命名' })).toBeVisible();
 	await page.keyboard.press('Escape');

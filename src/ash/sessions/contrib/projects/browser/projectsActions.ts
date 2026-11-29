@@ -5,12 +5,12 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { groupChatList, IChatListCatalog, type ChatListGroup } from '../../chat/browser/chatListModel.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
-import { readCatalogProjectEdit, type ChatProjectEdit } from './projectDialogService.js';
+import type { ChatProjectEdit } from './projectDialogService.js';
 import { IProjectsService, type ProjectSortOrder } from './projectsService.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -161,7 +161,6 @@ async function finishProjectArchive(title: string, archive: () => Promise<boolea
 
 interface ProjectsActionOptions {
 	readonly showDialog: (edit?: ChatProjectEdit) => void;
-	readonly focusList: () => void;
 	readonly isVisible: () => boolean;
 }
 
@@ -172,9 +171,7 @@ export class ProjectsActions extends Disposable {
 	constructor(
 		private readonly options: ProjectsActionOptions,
 		@IProjectsService private readonly projects: IProjectsService,
-		@IDialogService private readonly dialogs: IDialogService,
 		@INotificationService private readonly notifications: INotificationService,
-		@ICommandService private readonly commands: ICommandService,
 	) {
 		super();
 	}
@@ -185,47 +182,6 @@ export class ProjectsActions extends Disposable {
 
 	createProject(): void {
 		this.options.showDialog();
-	}
-
-	getProjectMenuTarget(project: ProjectSummary | ChatListGroup): SidebarProjectMenuTarget {
-		const local = 'sessionCount' in project;
-		const projectId = local ? project.id : project.key;
-		const title = local ? project.name : project.title;
-		const busy = this.projects.state.get().busy;
-		const pinned = this.projects.isPinned(projectId);
-		const togglePin = () => {
-			if (this.projects.isPinned(projectId) === pinned) this.projects.togglePinned(projectId);
-		};
-		const archive = !busy && (local || project.project?.archive);
-		const remove = busy ? undefined : local
-			? { removesContents: false, run: async () => { await this.projects.remove(project); } }
-			: project.project?.remove;
-		const edit = local ? (!busy ? async () => {
-			const current = await this.projects.readProject(projectId);
-			if (current && !this.isDisposed && this.options.isVisible()) this.options.showDialog({ project: current });
-		} : undefined) : this.getCatalogProjectEdit(project);
-		return {
-			projectId,
-			actions: {
-				pin: !busy && !pinned ? togglePin : undefined,
-				unpin: !busy && pinned ? togglePin : undefined,
-				edit,
-				archive: archive ? () => this.runRemoval(() => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, projectId, local ? 'chat' : 'catalog')) : undefined,
-				remove: remove && (async () => {
-					if (await confirmProjectDelete(this.dialogs, title, remove.removesContents)) await this.runRemoval(remove.run);
-				}),
-			},
-		};
-	}
-
-	private getCatalogProjectEdit(project: ChatListGroup): (() => Promise<void>) | undefined {
-		const editor = project.project?.editDetails;
-		const key = project.project?.preferenceKey;
-		if (!editor && !key) return undefined;
-		return () => {
-			const appearance = key ? this.projects.getCatalogProjectAppearance(key) : undefined;
-			return this.loadProjectEdit(signal => readCatalogProjectEdit(project.title, appearance, editor, signal));
-		};
 	}
 
 	restoreProject(restore: () => void | Promise<void | boolean>): void {
@@ -251,20 +207,11 @@ export class ProjectsActions extends Disposable {
 		}));
 	}
 
-	private async runRemoval(operation: () => Promise<boolean | void>): Promise<void> {
-		try {
-			const completed = await operation();
-			if (completed !== false && !this.isDisposed && this.options.isVisible()) this.options.focusList();
-		} catch (error) {
-			this.notifications.error(toErrorMessage(error));
-		}
-	}
-
 	editConversationProject(read: (signal: AbortSignal) => Promise<ConversationProjectEditor>, instructionsOnly?: boolean): Promise<void> {
-		return this.loadProjectEdit(async signal => ({ conversation: await read(signal), instructionsOnly }));
+		return this.editProject(async signal => ({ conversation: await read(signal), instructionsOnly }));
 	}
 
-	private async loadProjectEdit(read: (signal: AbortSignal) => Promise<ChatProjectEdit>): Promise<void> {
+	async editProject(read: (signal: AbortSignal) => Promise<ChatProjectEdit>): Promise<void> {
 		const controller = new AbortController();
 		this.readConversationProject.value = toDisposable(() => controller.abort());
 		try {

@@ -9,7 +9,8 @@ import { SessionsViewRegistry } from '../../../../common/views.js';
 import { localize } from '../../../../../nls.js';
 import { ViewContainerLocation } from '../../../../../workbench/common/views.js';
 import { SessionsList, type SessionsListPresentation } from './sessionsList.js';
-import type { SessionsCatalogAccessibility, SessionsCatalogListInput } from './sessionsCatalogList.js';
+import type { SessionsCatalogAccessibility } from './sessionsCatalogList.js';
+import { IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
 import { CHAT_WORKSPACE_NAVIGATION_ID } from '../../../../common/chatWorkspace.js';
 import { IProjectDialogService, type ChatProjectEdit } from '../../../projects/browser/projectDialogService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -33,24 +34,16 @@ export function registerSessionsNavigation(): IDisposable {
 	return registrations;
 }
 
-export interface SessionsCatalogListModel extends SessionsCatalogListInput, IDisposable {
-	attach(window: Window & typeof globalThis, isVisible: () => boolean): void;
-}
-
-interface SessionsCatalogPresentation {
-	readonly input: SyncDescriptor<SessionsCatalogListModel>;
-	readonly accessibility: SessionsCatalogAccessibility;
-}
-
 export class SessionsView extends ViewPane {
 	private list?: SessionsList;
 	private hiddenListState: ReturnType<SessionsList['getViewState']> | undefined;
 	private readonly embedded: boolean;
 	private readonly restoreListState?: AnimationFrameScheduler;
-	constructor(presentation: SessionsListPresentation | SessionsCatalogPresentation, parent: HTMLElement, options: IViewPaneOptions,
+	constructor(presentation: SessionsListPresentation | { readonly chatAccessibility: SessionsCatalogAccessibility; }, parent: HTMLElement, options: IViewPaneOptions,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@ICommandService commands: ICommandService,
+		@IChatWorkspaceListModel chatCatalog: IChatWorkspaceListModel,
 	) {
 		const embedded = typeof presentation !== 'string' && 'openCommand' in presentation;
 		super(parent, embedded ? { ...options, headerSize: 32, minimumBodySize: 0 } : options);
@@ -58,14 +51,13 @@ export class SessionsView extends ViewPane {
 		this.contentElement.classList.add('ash-sessions-navigation-view');
 		this.contentElement.classList.toggle('embedded', embedded);
 		const createChatProject = () => commands.executeCommand<void>('sessions.createProject');
-		if (typeof presentation !== 'string' && 'input' in presentation) {
-			const input = this._register(instantiation.createInstance(presentation.input));
-			input.attach(getWindow(this.element), () => this.isBodyVisible());
+		if (typeof presentation !== 'string' && 'chatAccessibility' in presentation) {
+			this._register(chatCatalog.attach(getWindow(this.element), () => this.isBodyVisible()));
 			this._register(toDisposable(() => this.projectDialogs.close(this.element)));
 			const pendingEdit = this._register(new MutableDisposable());
 			presentation = {
-				catalog: input,
-				accessibility: presentation.accessibility,
+				catalog: chatCatalog,
+				accessibility: presentation.chatAccessibility,
 				createChatProject,
 				createProjectForConversation: (creator, restoreFocus) => {
 					if (!this.isBodyVisible()) return;

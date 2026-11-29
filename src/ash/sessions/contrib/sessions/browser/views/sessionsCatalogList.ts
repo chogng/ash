@@ -96,7 +96,7 @@ export interface CatalogProjectCreator {
 export interface SessionsCatalogProjectOperations {
 	readonly editDetails?: (signal: AbortSignal) => Promise<ConversationProjectEditor>;
 	readonly archive?: () => Promise<boolean>;
-	readonly remove?: { readonly removesContents: boolean; run(): Promise<void>; };
+	readonly remove?: { readonly removesContents: boolean; run(): Promise<boolean | void>; };
 }
 
 interface SessionsCatalogSection {
@@ -113,5 +113,5 @@ export interface SessionsCatalogSnapshot {
 
 export interface SessionsCatalogListInput {
 	readonly snapshot: IObservable<SessionsCatalogSnapshot>;
-	loadMore(): void;
+	loadMore?(): void;
 }

@@ -43,6 +43,7 @@ export class SessionListSection extends Disposable {
 	private spinner: HTMLSpanElement | undefined;
 	private open: (() => void) | undefined;
 	private contextMenu: ((anchor: ContextMenuAnchor) => void) | undefined;
+	private select: (() => void) | undefined;
 	private projectIcon: Icon | undefined;
 	private collapsed = true;
 
@@ -97,7 +98,10 @@ export class SessionListSection extends Disposable {
 		this._register(addDisposableListener(this.button, 'click', event => {
 			event.stopPropagation();
 			if (this.open) this.open();
-			else if (this.button.hasAttribute('aria-expanded')) toggle?.();
+			else {
+				if (this.button.hasAttribute('aria-expanded')) toggle?.();
+				this.select?.();
+			}
 		}));
 		this._register(addDisposableListener(this.domNode, 'contextmenu', event => {
 			if (!this.contextMenu) return;
@@ -166,8 +170,9 @@ export class SessionListSection extends Disposable {
 		}
 	}
 
-	update(title: string, options?: { readonly open?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {
+	update(title: string, options?: { readonly open?: () => void; readonly select?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {
 		this.open = options?.open;
+		this.select = options?.select;
 		this.label.setTitle(title);
 		if (!this.preview?.registered) this.button.title = options?.actionLabel ?? title;
 		if (options?.actionLabel) this.button.setAttribute('aria-label', options.actionLabel);
