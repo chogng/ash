@@ -2,6 +2,7 @@ import { IDocsService } from '../../docs/common/docsService.js';
 import { IArtifactCatalogService } from '../../../services/artifactCatalog/common/artifactCatalogService.js';
 import { expandChatRichContentForCopy } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
 import { ChatTimelineStorage, type ChatTimeline, type ChatTimelineTask } from './chatTimelineStorage.js';
+import { equals as arrayEquals } from '../../../../base/common/arrays.js';
 import { ResourceQueue } from '../../../../base/common/async.js';
 import { ChatLinkedTasks } from '../../chat/browser/chatLinkedTasks.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -36,7 +37,7 @@ import { chatGPTWritingSource, decodeChatGPTReply } from './chatGPTRichContent.j
 import { renderChatRichContentText } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
 import type { ChatGPTVoiceSession } from './chatGPTVoiceSession.js';
 
-const catalogKey = 'sessions.chatgpt.catalog.v1';
+const catalogKey = 'sessions.chatgpt.catalog.v2';
 const historyFreshnessMs = 60_000;
 const recentFreshnessMs = 5 * 60_000;
 const sidebarFreshnessMs = 15 * 60_000;
@@ -52,6 +53,12 @@ function projectInstructionsKey(scope: string, id: string): string {
 
 function isCachedTimestamp(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(new Date(value).getTime());
+}
+
+function sameCatalogConversation(a: ChatGPTConversation, b: ChatGPTConversation): boolean {
+	return a === b || (a.id === b.id && a.title === b.title && a.createdAt === b.createdAt && a.updatedAt === b.updatedAt
+		&& a.projectId === b.projectId && !!a.pinned === !!b.pinned && !!a.local === !!b.local
+		&& !!a.archived === !!b.archived && !!a.projectOnly === !!b.projectOnly);
 }
 
 type HistoryValidation = Pick<ChatGPTHistory, 'parentId' | 'model' | 'thinkingEffort'> & { readonly validatedAt: number; };
@@ -1833,12 +1840,12 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		}) : [];
 		const recent = value.recent;
 		const now = Date.now();
+		const freshAt = (timestamp: unknown) =>
+			typeof timestamp === 'number' && Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= now ? timestamp : undefined;
 		const restoredRecent = isRecord(recent)
-			&& typeof recent.fetchedAt === 'number' && Number.isSafeInteger(recent.fetchedAt)
-			&& recent.fetchedAt > 0 && recent.fetchedAt <= now
 			&& typeof recent.offset === 'number' && Number.isSafeInteger(recent.offset) && recent.offset >= 0
 			&& typeof recent.hasMore === 'boolean'
-			? { fetchedAt: recent.fetchedAt, offset: recent.offset, hasMore: recent.hasMore } : undefined;
+			? { fetchedAt: freshAt(recent.fetchedAt), offset: recent.offset, hasMore: recent.hasMore, ids: recent.ids } : undefined;
 		if (restoredRecent) {
 			this.recentFetchedAt = restoredRecent.fetchedAt;
 			this.recentOffset = restoredRecent.offset;
@@ -1846,16 +1853,13 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				for (const item of conversations) {
 					if (!item.pinned && !item.projectOnly) this.recentIds.add(item.id);
 				}
-			} else if (isRecord(recent) && Array.isArray(recent.ids)) {
-				for (const id of recent.ids) {
+			} else if (Array.isArray(restoredRecent.ids)) {
+				for (const id of restoredRecent.ids) {
 					if (typeof id === 'string') { this.recentIds.add(id); }
 				}
 			}
 		}
-		const freshAt = (timestamp: unknown) =>
-			typeof timestamp === 'number' && Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp <= now ? timestamp : undefined;
-		// Older catalogs recorded projectsFetchedAt before project timestamps were decoded.
-		this.projectsFetchedAt = freshAt(value.projectMetadataFetchedAt);
+		this.projectsFetchedAt = freshAt(value.projectsFetchedAt);
 		this.pinsFetchedAt = freshAt(value.pinsFetchedAt);
 		this.projectDetails.set(details);
 		this.update({ conversations: this.withLocalConversations(conversations), projects, ...(restoredRecent ? { hasMore: restoredRecent.hasMore } : {}) });
@@ -1863,9 +1867,15 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 
 	private updateCatalog(change: Partial<ChatGPTState>): void {
 		const state = this.model.get();
-		const projectHistory = change.projectHistory ?? state.projectHistory;
-		const projectIds = change.projects && new Set(change.projects.map(project => project.id));
-		if (projectIds) {
+		const candidate = change.conversations && this.withLocalConversations(change.conversations);
+		const conversations = candidate && !arrayEquals(state.conversations, candidate, sameCatalogConversation) ? candidate : state.conversations;
+		const projects = change.projects && !equals(state.projects, change.projects) ? change.projects : state.projects;
+		let projectHistory = change.projectHistory ?? state.projectHistory;
+		if (projects !== state.projects) {
+			const projectIds = new Set(projects.map(project => project.id));
+			if ([...projectHistory.keys()].some(id => !projectIds.has(id))) {
+				projectHistory = new Map([...projectHistory].filter(([id]) => projectIds.has(id)));
+			}
 			const details = this.projectDetails.get();
 			const retained = new Map([...details].filter(([id]) => projectIds.has(id)));
 			if (retained.size !== details.size) this.projectDetails.set(retained);
@@ -1875,25 +1885,23 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				}
 			}
 		}
-		this.update({
-			...change,
-			...(change.conversations ? { conversations: this.withLocalConversations(change.conversations) } : {}),
-			...(projectIds ? { projectHistory: new Map([...projectHistory].filter(([id]) => projectIds.has(id))) } : {}),
+		this.update({ ...change, conversations, projects, projectHistory }, true);
+		const scope = this.cacheScope;
+		if (!scope) return;
+		const key = `${catalogKey}:${scope}`;
+		const snapshot = this.model.get();
+		const serialized = JSON.stringify({
+			conversations: snapshot.conversations.filter(item => !item.local),
+			projects: snapshot.projects,
+			recent: { fetchedAt: this.recentFetchedAt, offset: this.recentOffset, hasMore: snapshot.hasMore, ids: this.native ? undefined : [...this.recentIds] },
+			projectsFetchedAt: this.projectsFetchedAt,
+			pinsFetchedAt: this.pinsFetchedAt,
 		});
-		if (this.cacheScope) {
-			const { conversations, projects, hasMore } = this.model.get();
-			this.storage.store(`${catalogKey}:${this.cacheScope}`, JSON.stringify({
-				conversations: conversations.filter(item => !item.local),
-				projects,
-				...(this.recentFetchedAt !== undefined ? {
-					recent: { fetchedAt: this.recentFetchedAt, offset: this.recentOffset, hasMore, ids: this.native ? undefined : [...this.recentIds] },
-				} : {}),
-				projectMetadataFetchedAt: this.projectsFetchedAt,
-				pinsFetchedAt: this.pinsFetchedAt,
-			}), StorageScope.PROFILE, StorageTarget.MACHINE);
+		if (this.storage.get(key, StorageScope.PROFILE) !== serialized) {
+			this.storage.store(key, serialized, StorageScope.PROFILE, StorageTarget.MACHINE);
 		}
 	}
-	private update(change: Partial<ChatGPTState>): void {
+	private update(change: Partial<ChatGPTState>, checkForChanges = false): void {
 		if (this.isDisposed) { return; }
 		const previous = this.model.get();
 		const next = { ...previous, ...change };
@@ -1911,14 +1919,17 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		const creation = !next.conversationId ? this.outbox?.creation(next.localConversationId) : undefined;
 		next.pendingCreation = creation && !creation.cancelled ? creation.submittedAgainst ? 'submitted' : 'queued' : undefined;
 		const draft = this.drafts.get(next.localConversationId);
-		this.model.set({
+		const state: ChatGPTState = {
 			...next, catalogScope: this.cacheScope, canQueue: !!this.outbox, pendingSync: this.outbox?.hasPending() === true,
 			sendingDraft: this.stream?.kind === 'draft',
 			uncertain: next.uncertain || this.pendingVoiceHistory.has(next.localConversationId),
 			draftCreationKind: next.localConversationId === this.newConversationId && isChatGPTNewDraft(next) ? this.newDraftCreationKind : undefined,
 			explicitDraftModel: !next.conversationId && !!draft?.selection,
 			draftTarget: !next.conversationId && !creation ? draft?.target : undefined,
-		});
+		};
+		if (!checkForChanges || (Object.keys(state) as (keyof ChatGPTState)[]).some(key => state[key] !== previous[key])) {
+			this.model.set(state);
+		}
 		this.primeConversation(this.model.get());
 	}
 
@@ -2101,18 +2112,17 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			const stateBeforeReads = this.model.get();
 			const refreshRetainedHistory = this.native && !!(this.retainedConversation() ?? stateBeforeReads.conversationId);
 			if (background && !readRecent && !readProjects && !readPins && !refreshRetainedHistory) { return; }
-			const fullRecent = this.native || forceReload;
 			const [catalog, [projects, pins, conversations]] = await Promise.all([
 				!background && (!stateBeforeReads.connected || !stateBeforeReads.conversationId) ? this.client.models(signal) : undefined,
 				Promise.allSettled([
 					readProjects ? this.client.projects(signal) : undefined,
 					readPins ? this.client.pinnedConversations(signal) : undefined,
-					readRecent ? this.readRecentPages(signal, fullRecent) : undefined,
+					readRecent ? this.readRecentPages(signal) : undefined,
 				]),
 			]);
 			if (generation !== this.generation || background?.signal.aborted) { return; }
 			const recent = conversations.status === 'fulfilled' ? conversations.value : undefined;
-			const recentFailed = conversations.status === 'rejected' || recent?.rateLimit !== undefined;
+			const recentFailed = conversations.status === 'rejected' || recent?.failure !== undefined;
 			// Recent history is auxiliary to restoring a known conversation and its
 			// continuation. Its rate limit must not disable an otherwise usable chat.
 			const cachedItems = new Map(this.model.get().conversations.filter(item => !item.local).map(item => [item.id, item]));
@@ -2158,7 +2168,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			const missing = recent ? before.conversations.filter(item => !item.local && !item.projectOnly && !items.has(item.id) && !hidden.has(item.id)) : [];
 			const retained = this.retainedConversation() ?? before.conversationId;
 			const histories = new Map<string, PromiseSettledResult<ChatGPTHistory>>();
-			const ids = fullRecent && !recentFailed ? missing.filter(item => item.id !== retained && (pinned || !item.pinned)).map(item => item.id) : [];
+			const ids = !recentFailed ? missing.filter(item => item.id !== retained && (pinned || !item.pinned)).map(item => item.id) : [];
 			if (retained && !retained.startsWith('local:') && !retained.startsWith('pending:') && !this.outbox?.isDeleted(retained) && retained.length < 1024) {
 				const needsHistory = before.uncertain || !this.freshHistory(retained, before.parentId);
 				if (!background || this.native || readRecent && needsHistory) { ids.unshift(retained); }
@@ -2215,13 +2225,13 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				connected: true, busy: false, loading: undefined,
 				...(catalog ? { models: catalog.models } : {}),
 				...(selected ? { model: selected.id, modelPreset: this.resolveModelPreset(selected, state.modelPreset) } : {}),
-				conversations: this.withLocalConversations([...items.values()]), hasMore: recent?.hasMore ?? state.hasMore,
+				conversations: [...items.values()], hasMore: recent?.hasMore ?? state.hasMore,
 				historyListFailed: readRecent ? recentFailed : state.historyListFailed,
 				projects: currentProjects,
 				...(!background ? { error: modelError } : {}),
 			});
-			const failures = [conversations, projects, pins].filter(result => result.status === 'rejected');
-			const failure = recent?.rateLimit ?? (failures.find(result => isChatGPTRateLimit(result.reason)) ?? failures[0])?.reason;
+			const failures = [recent?.failure?.error, ...[conversations, projects, pins].filter(result => result.status === 'rejected').map(result => result.reason)];
+			const failure = failures.find(isChatGPTRateLimit) ?? failures.find(error => error !== undefined);
 			this.setHistoryFailure('catalog', failure && { error: failure, retry: this.reloadHistory });
 			const requested = this.retainedConversation();
 			if (!background && requested && requested !== retained && !requested.startsWith('local:')) {
@@ -2260,17 +2270,15 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		}
 	}
 
-	private async readRecentPages(signal: AbortSignal, includeOlder: boolean): Promise<Awaited<ReturnType<ChatGPTClient['conversations']>> & { rateLimit?: ChatGPTRequestError; }> {
-		if (!includeOlder) { return this.client.conversations(0, signal); }
+	private async readRecentPages(signal: AbortSignal): Promise<Awaited<ReturnType<ChatGPTClient['conversations']>> & { failure?: { error: unknown; }; }> {
 		const depth = Math.max(this.recentOffset, this.model.get().conversations.filter(item => !item.local && !item.pinned && !item.projectOnly).length);
 		let page = await this.client.conversations(0, signal);
 		const items = [...page.items];
 		while (page.hasMore && page.nextOffset < depth) {
 			try { page = await this.client.conversations(page.nextOffset, signal); }
 			catch (error) {
-				// Publish the pages already read while the unread tail is cooling down.
-				if (isChatGPTRateLimit(error)) { return { ...page, items, rateLimit: error }; }
-				break;
+				// Keep the pages read so far and let the next refresh check the unread tail.
+				return { ...page, items, failure: { error } };
 			}
 			items.push(...page.items);
 		}
@@ -2616,7 +2624,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				return item ? [item] : [];
 			});
 			this.updateCatalog({
-				conversations: this.withLocalConversations([...ordered, ...items.values()]),
+				conversations: [...ordered, ...items.values()],
 				hasMore: result.hasMore, busy: false, loading: undefined, historyListFailed: false,
 			});
 			this.setHistoryFailure('recentPage', undefined);

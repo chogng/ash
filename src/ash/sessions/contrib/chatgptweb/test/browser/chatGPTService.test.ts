@@ -226,21 +226,25 @@ suite('ChatGPT shared service', () => {
 		});
 	}
 
-	test('refreshes the project list when a fresh legacy catalog lacks project timestamps', async () => {
+	test('builds the new sidebar cache without mutating older profile keys', async () => {
 		const now = Date.now();
 		const updatedAt = new Date(now - 60_000);
-		const values = new Map([[`sessions.chatgpt.catalog.v1:${'a'.repeat(64)}`, JSON.stringify({
-			projects: [{ id: 'g-p-project', title: 'Project' }],
-			projectsFetchedAt: now,
-			pinsFetchedAt: now,
-		})]]);
-		let projectReads = 0;
+		const scope = 'a'.repeat(64);
+		const oldCatalogKey = `sessions.chatgpt.catalog.v1:${scope}`;
+		const oldValidationKey = `sessions.chatgpt.catalog.validation.v1:${scope}`;
+		const catalogKey = `sessions.chatgpt.catalog.v2:${scope}`;
+		const values = new Map([
+			[oldCatalogKey, JSON.stringify({ projects: [{ id: 'g-p-old', title: 'Old project' }], projectMetadataFetchedAt: now, pinsFetchedAt: now })],
+			[oldValidationKey, JSON.stringify({ projectMetadataFetchedAt: now, pinsFetchedAt: now })],
+		]);
+		const oldValues = new Map(values);
+		const reads = { projects: 0, pins: 0 };
 		using chat = fixture(async path => {
 			if (path.includes('/gizmos/snorlax/sidebar?')) {
-				projectReads++;
+				reads.projects++;
 				return Response.json({ items: [{ gizmo: { id: 'g-p-project', display: { name: 'Project' }, updated_at: updatedAt.toISOString() } }], cursor: null });
 			}
-			assert.ok(!path.includes('/pins?'), 'Legacy pins still have a fresh cache');
+			if (path.includes('/pins?')) reads.pins++;
 			return response(path);
 		}, { values });
 		const connected = new DeferredPromise<void>();
@@ -249,8 +253,11 @@ suite('ChatGPT shared service', () => {
 		});
 		chat.initialize();
 		await connected.p;
-		assert.equal(projectReads, 1);
-		assert.equal(chat.state.get().projects[0]?.updatedAt, updatedAt.getTime());
+		assert.deepEqual(reads, { projects: 1, pins: 1 });
+		assert.deepEqual(chat.state.get().projects, [{ id: 'g-p-project', title: 'Project', updatedAt: updatedAt.getTime() }]);
+		assert.ok(values.has(catalogKey));
+		assert.equal(values.get(oldCatalogKey), oldValues.get(oldCatalogKey));
+		assert.equal(values.get(oldValidationKey), oldValues.get(oldValidationKey));
 	});
 
 	test('restores confirmed project instructions offline within their account scope', async () => {
@@ -1375,7 +1382,7 @@ suite('ChatGPT shared service', () => {
 		assert.equal(chat.state.get().uncertain, false);
 	});
 
-	test('refresh reads only the recent head and keeps cached pages and the active chat usable', async () => {
+	test('refresh revalidates loaded pages and keeps the active chat usable', async () => {
 		mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
 		using clock = toDisposable(() => mock.timers.reset());
 		const values = new Map<string, string>();
@@ -1414,7 +1421,7 @@ suite('ChatGPT shared service', () => {
 		revised = true;
 		mock.timers.tick(5 * 60_000);
 		await Promise.all([chat.refresh(), chat.refresh()]);
-		assert.deepEqual(offsets, [0, 2, 0]);
+		assert.deepEqual(offsets, [0, 2, 0, 2]);
 		assert.equal(sidebarReads, 2);
 		assert.equal(chat.state.get().messages[0]?.text, 'Updated remotely');
 		assert.equal(chat.state.get().draft, 'Unsent text');
@@ -1423,10 +1430,8 @@ suite('ChatGPT shared service', () => {
 		unavailable = true;
 		mock.timers.tick(5 * 60_000);
 		await chat.refresh();
-		assert.deepEqual(offsets, [0, 2, 0, 0]);
-		assert.deepEqual(chat.state.get().conversations.map(item => item.id), ['new', 'one', 'two', 'older']);
-		await chat.loadMore();
-		assert.deepEqual(offsets, [0, 2, 0, 0, 2]);
+		assert.deepEqual(offsets, [0, 2, 0, 2, 0, 2]);
+		assert.deepEqual(chat.state.get().conversations.map(item => item.id), ['new', 'one', 'older', 'two']);
 		assert.equal(chat.state.get().conversationId, 'two');
 		assert.equal(chat.state.get().messages[0]?.text, 'Updated remotely');
 		unavailable = false;
@@ -1474,38 +1479,79 @@ suite('ChatGPT shared service', () => {
 		assert.equal(chat.state.get().conversations[0]?.id, 'new');
 		mock.timers.tick(1);
 		await chat.refresh();
-		assert.deepEqual(offsets, [0, 2, 0, 2, 0]);
-		assert.equal(chat.state.get().historyListFailed, false);
-		await chat.loadMore();
 		assert.deepEqual(offsets, [0, 2, 0, 2, 0, 2]);
+		assert.equal(chat.state.get().historyListFailed, false);
 		assert.deepEqual(chat.state.get().conversations.map(item => item.id), ids);
 		assert.equal(chat.state.get().hasMore, false);
 	});
 
-	test('refresh recalibrates recent pagination when a later page changes but the head stays the same', async () => {
+	test('refresh reuses unchanged sidebar lists and checks for edits and deletions on loaded later pages', async () => {
 		mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
 		using clock = toDisposable(() => mock.timers.reset());
+		const scope = 'a'.repeat(64);
+		const catalogKey = `sessions.chatgpt.catalog.v2:${scope}`;
+		const values = new Map<string, string>();
+		const writes = mock.method(values, 'set');
 		const offsets: number[] = [];
 		let ids = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'];
-		using chat = fixture(async path => {
+		let laterTitle = 'four';
+		const respond = async (path: string) => {
+			if (path.includes('/gizmos/snorlax/sidebar?')) {
+				return Response.json({ items: [{ gizmo: { id: 'g-p-project', display: { name: 'Project' } } }] });
+			}
+			if (path.includes('/pins?')) return Response.json([{ item: { id: 'pin', title: 'Pin' } }]);
+			if (path.endsWith('/conversation/three') && !ids.includes('three')) return new Response(null, { status: 404 });
 			if (!path.includes('/conversations?')) { return response(path); }
 			const offset = Number(new URL(path, 'https://fixture.invalid').searchParams.get('offset'));
 			offsets.push(offset);
-			return Response.json({ items: ids.slice(offset, offset + 2).map(id => ({ id, title: id })), total: ids.length });
-		});
+			return Response.json({ items: ids.slice(offset, offset + 2).map(id => ({ id, title: id === 'four' ? laterTitle : id })), total: ids.length });
+		};
+		using chat = fixture(respond, { values });
 		await chat.reload();
 		await chat.loadMore();
-		assert.deepEqual(chat.state.get().conversations.map(item => item.id), ids.slice(0, 4));
+		const previous = chat.state.get();
+		const cached = JSON.parse(values.get(catalogKey)!);
+		assert.deepEqual(previous.conversations.map(item => item.id), ['one', 'two', 'three', 'four', 'pin']);
+		writes.mock.resetCalls();
+		mock.timers.tick(15 * 60_000);
+		await chat.refresh();
+		assert.deepEqual(offsets, [0, 2, 0, 2]);
+		assert.strictEqual(chat.state.get(), previous);
+		assert.deepEqual(writes.mock.calls.map(call => call.arguments[0]), [catalogKey]);
+		assert.deepEqual(JSON.parse(values.get(catalogKey)!), {
+			...cached,
+			recent: { ...cached.recent, fetchedAt: Date.now() },
+			projectsFetchedAt: Date.now(),
+			pinsFetchedAt: Date.now(),
+		});
+
+		{
+			using reopened = fixture(respond, { values });
+			const connected = new DeferredPromise<void>();
+			using ready = autorun(reader => {
+				if (reopened.state.read(reader).connected) void connected.complete();
+			});
+			reopened.initialize();
+			await connected.p;
+			assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ['one', 'two', 'three', 'four', 'pin']);
+			assert.deepEqual(offsets, [0, 2, 0, 2]);
+		}
+
+		laterTitle = 'Renamed on the second page';
+		mock.timers.tick(5 * 60_000);
+		await chat.refresh();
+		assert.notStrictEqual(chat.state.get().conversations, previous.conversations);
+		assert.strictEqual(chat.state.get().projects, previous.projects);
+		assert.equal(chat.state.get().conversations.find(item => item.id === 'four')?.title, laterTitle);
 
 		ids = ids.filter(id => id !== 'three');
 		mock.timers.tick(5 * 60_000);
 		await chat.refresh();
-		assert.deepEqual(chat.state.get().conversations.map(item => item.id), ['one', 'two', 'three', 'four']);
-		await chat.loadMore();
+		assert.deepEqual(chat.state.get().conversations.map(item => item.id), ['one', 'two', 'four', 'five', 'pin']);
 		await chat.loadMore();
 
-		assert.deepEqual(offsets, [0, 2, 0, 2, 4]);
-		assert.deepEqual(chat.state.get().conversations.map(item => item.id).slice(0, ids.length), ids);
+		assert.deepEqual(offsets, [0, 2, 0, 2, 0, 2, 0, 2, 4]);
+		assert.deepEqual(chat.state.get().conversations.map(item => item.id), [...ids, 'pin']);
 		assert.equal(chat.state.get().hasMore, false);
 	});
 
