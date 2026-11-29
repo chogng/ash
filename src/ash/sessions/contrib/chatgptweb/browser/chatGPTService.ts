@@ -1508,8 +1508,20 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		}
 	}
 
-	private markHistoryValidated({ id, parentId, model, thinkingEffort }: ChatGPTHistory): void {
+	private recordValidatedHistory({ id, parentId, model, thinkingEffort, archived, createdAt, updatedAt }: ChatGPTHistory): void {
 		this.historyValidations.set(id, { parentId, model, thinkingEffort, validatedAt: Date.now() });
+		if (archived || (createdAt === undefined && updatedAt === undefined)) return;
+		const { conversations } = this.model.get();
+		const index = conversations.findIndex(item => item.id === id && !item.local);
+		const conversation = conversations[index];
+		if (!conversation) return;
+		// Backfill in place so a detail read does not advance catalog pagination.
+		const recoveredCreatedAt = conversation.createdAt ?? createdAt;
+		const recoveredUpdatedAt = conversation.updatedAt ?? updatedAt;
+		if (recoveredCreatedAt === conversation.createdAt && recoveredUpdatedAt === conversation.updatedAt) return;
+		const updated = conversations.slice();
+		updated[index] = { ...conversation, createdAt: recoveredCreatedAt, updatedAt: recoveredUpdatedAt };
+		this.updateCatalog({ conversations: updated });
 	}
 
 	private freshHistory(id: string, parentId: string): HistoryValidation | undefined {
@@ -1733,7 +1745,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			this.rememberConversation(history.id);
 		} else {
 			this.persistHistory(history);
-			this.markHistoryValidated(history);
+			this.recordValidatedHistory(history);
 		}
 		this.rememberHistory(history, { projectId: projectMove ? projectMove.projectId : undefined });
 		if (selected && projectMove && projectMove.error) this.update({ error: projectMove.error });
@@ -1803,6 +1815,8 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			if (!isRecord(item) || typeof item.id !== 'string' || item.id.startsWith('local:') || typeof item.title !== 'string') { return []; }
 			return [{
 				id: item.id, title: item.title, pinned: item.pinned === true, projectId: typeof item.projectId === 'string' ? item.projectId : undefined,
+				...(isCachedTimestamp(item.createdAt) ? { createdAt: item.createdAt } : {}),
+				...(isCachedTimestamp(item.updatedAt) ? { updatedAt: item.updatedAt } : {}),
 				...(item.projectOnly === true ? { projectOnly: true } : {}),
 			}];
 		}) : [];
@@ -2101,28 +2115,38 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			const recentFailed = conversations.status === 'rejected' || recent?.rateLimit !== undefined;
 			// Recent history is auxiliary to restoring a known conversation and its
 			// continuation. Its rate limit must not disable an otherwise usable chat.
-			const items = new Map((recent?.items ?? this.model.get().conversations.filter(item => !item.local)).map(item => [item.id, item]));
+			const cachedItems = new Map(this.model.get().conversations.filter(item => !item.local).map(item => [item.id, item]));
+			const items = recent ? new Map(recent.items.map(item => [item.id, item])) : new Map(cachedItems);
 			const pinned = pins.status === 'fulfilled' ? pins.value : undefined;
 			if (pinned) {
 				if (!recent) {
 					for (const item of items.values()) {
-						if (!item.local && item.pinned) { items.set(item.id, { ...item, pinned: false }); }
+						if (item.pinned) { items.set(item.id, { ...item, pinned: false }); }
 					}
 				}
 				for (const item of pinned) {
-					const listed = items.get(item.id);
-					const previous = listed ?? this.model.get().conversations.find(candidate => candidate.id === item.id);
+					const listed = recent ? items.get(item.id) : undefined;
+					const previous = listed ?? cachedItems.get(item.id);
 					items.set(item.id, {
 						...item, projectId: item.projectId ?? previous?.projectId,
-						createdAt: item.createdAt ?? previous?.createdAt,
-						updatedAt: listed?.updatedAt ?? item.updatedAt ?? previous?.updatedAt,
+						createdAt: item.createdAt ?? listed?.createdAt,
+						updatedAt: listed?.updatedAt ?? item.updatedAt,
 						...(previous?.projectOnly ? { projectOnly: true } : {}),
 					});
 				}
 			} else if (recent && !this.native) {
-				for (const previous of this.model.get().conversations) {
+				for (const previous of cachedItems.values()) {
 					const item = items.get(previous.id);
 					if (item && previous.pinned && !item.pinned) { items.set(item.id, { ...item, pinned: true }); }
+				}
+			}
+			// A partial listing can omit dates even for a conversation we already know.
+			for (const [id, item] of items) {
+				const cached = cachedItems.get(id);
+				const createdAt = item.createdAt ?? cached?.createdAt;
+				const updatedAt = item.updatedAt ?? cached?.updatedAt;
+				if (createdAt !== item.createdAt || updatedAt !== item.updatedAt) {
+					items.set(id, { ...item, createdAt, updatedAt });
 				}
 			}
 			const hidden = await this.reconcilePendingCreations(items, signal);
@@ -2220,7 +2244,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 					this.restoreHistory(value, !!background);
 					this.rememberConversation(value.id);
 				} else {
-					this.markHistoryValidated(value);
+					this.recordValidatedHistory(value);
 				}
 				if (conversations.status === 'rejected' && !items.has(value.id) && !value.archived) { this.rememberHistory(value); }
 				await this.refreshCachedNativeImages(history.value, signal);
@@ -2502,7 +2526,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		} else {
 			this.publishWriting(history);
 		}
-		this.markHistoryValidated(history);
+		this.recordValidatedHistory(history);
 		if (legacy) { this.timeline.remove(history.id); }
 		const draft = this.readDraft(localId);
 		this.update({
@@ -2830,7 +2854,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 					const history = this.retainNativeHistory(await this.client.history(currentId, signal), this.timelineFor(currentId).read(currentId)?.history);
 					if (this.stream !== stream || controller.signal.aborted) { return; }
 					this.persistHistory(history);
-					this.markHistoryValidated(history);
+					this.recordValidatedHistory(history);
 					this.update({ title: history.title, parentId: history.parentId, messages: history.messages, olderCursor: history.olderCursor });
 					this.rememberHistory(history);
 					this.setHistoryFailure('conversation', undefined);

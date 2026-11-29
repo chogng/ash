@@ -93,6 +93,11 @@ export class SessionListPreview extends Disposable {
 export function createSessionPreviewHover(document: Document, preview: SessionListPreviewContent): (token: CancellationToken) => HTMLElement {
 	return token => {
 		const heading = h(document, 'div', { className: 'ash-sessions-list-preview-heading' }, h(document, 'strong', preview.title));
+		const timestamp = preview.kind === 'project'
+			? preview.details?.updatedAt ?? preview.details?.createdAt
+			: preview.timestamp;
+		const time = createPreviewTime(document, timestamp);
+		if (time && preview.kind !== 'codeConversation') heading.append(' ', time);
 		const card = h(document, 'div', { className: 'ash-sessions-list-preview' }, heading);
 		const detail = (content: string | HTMLElement, kind: keyof typeof previewDetailIcons): HTMLElement => {
 			const row = h(document, 'div', { className: `ash-sessions-list-preview-${kind}` });
@@ -114,18 +119,15 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 			case 'chatConversation':
 			case 'codeConversation': {
 				if (preview.projectName) insertDetail(detail(preview.projectName, 'project'));
-				const time = createPreviewTime(document, preview.timestamp);
-				if (time) insertDetail(time);
-				if (preview.kind === 'codeConversation' && preview.branch) {
-					insertLoadedDetail(preview.branch, branch => detail(branch, 'branch'), time ?? null);
+				if (preview.kind === 'codeConversation') {
+					if (time) insertDetail(time);
+					if (preview.branch) insertLoadedDetail(preview.branch, branch => detail(branch, 'branch'), time ?? null);
 				}
 				break;
 			}
 			case 'project': {
 				const { details, paths } = preview;
 				if (!details) break;
-				const time = createPreviewTime(document, details.updatedAt ?? details.createdAt);
-				if (time) heading.append(' ', time);
 				if (details.description?.trim()) insertDetail(h(document, 'div', details.description));
 				if (paths) {
 					for (const folder of paths.folders) insertDetail(detail(createPreviewPath(document, paths.formatPath(folder)), 'path'));

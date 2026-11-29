@@ -1022,8 +1022,79 @@ suite('ChatGPT shared service', () => {
 		assert.equal(chat.state.get().conversationId, 'one');
 	});
 
+	test('preserves known conversation timestamps when refreshed lists omit them', async () => {
+		const createdAt = '2026-10-01T12:00:00Z';
+		const updatedAt = '2026-10-03T12:00:00Z';
+		const refreshedAt = '2026-10-05T12:00:00Z';
+		let recentHasTimestamps = true;
+		let pinUpdatedAt: string | undefined = createdAt;
+		using chat = fixture(async path => {
+			if (path.includes('/pins?')) {
+				return Response.json([{ item: { id: 'one', title: 'One', update_time: pinUpdatedAt } }]);
+			}
+			if (path.includes('/conversations?')) {
+				const timestamps = recentHasTimestamps ? { create_time: createdAt, update_time: updatedAt } : {};
+				return Response.json({ items: [{ id: 'one', title: 'One', ...timestamps }, { id: 'two', title: 'Two', ...timestamps }], total: 2 });
+			}
+			return response(path);
+		});
+		const timestamps = () => chat.state.get().conversations.map(item => [item.id, item.createdAt, item.updatedAt]);
+		await chat.reload();
+		assert.deepEqual(timestamps(), [
+			['one', Date.parse(createdAt), Date.parse(updatedAt)], ['two', Date.parse(createdAt), Date.parse(updatedAt)],
+		]);
+
+		recentHasTimestamps = false;
+		pinUpdatedAt = refreshedAt;
+		await chat.reload();
+		const expected = [['one', Date.parse(createdAt), Date.parse(refreshedAt)], ['two', Date.parse(createdAt), Date.parse(updatedAt)]];
+		assert.deepEqual(timestamps(), expected);
+
+		pinUpdatedAt = undefined;
+		await chat.reload();
+		assert.deepEqual(timestamps(), expected);
+	});
+
+	for (const native of [undefined, true] as const) {
+		test(`${native ? 'Native' : 'Web'} opening a conversation fills missing sidebar timestamps and caches them`, async () => {
+			const values = new Map<string, string>();
+			const createdAt = Date.UTC(2026, 9, 1, 12);
+			const updatedAt = Date.UTC(2026, 9, 3, 12);
+			const existingCreatedAt = Date.UTC(2026, 9, 2, 12);
+			let detailReads = 0;
+			{
+				using chat = fixture(async path => {
+					if (path.includes('/pins?')) return Response.json([{ item: { id: 'pin', title: 'Pinned', create_time: existingCreatedAt / 1000 } }]);
+					if (path.includes('/conversations?')) return Response.json({ items: [{ id: 'one', title: 'Recent' }], total: 1 });
+					const detail = new URL(path, 'https://test.invalid').pathname;
+					if (detail.endsWith('/pin') || detail.endsWith('/one')) {
+						detailReads++;
+						const metadata = { title: 'Detail title', create_time: createdAt / 1000, update_time: new Date(updatedAt).toISOString(), current_node: 'answer' };
+						return Response.json(native ? { ...metadata, messages: [], page_info: { has_previous_page: false } } : { ...metadata, mapping: { answer: { parent: null } } });
+					}
+					return response(path);
+				}, { values, native });
+				await chat.reload();
+				const rows = () => chat.state.get().conversations.map(item => [item.id, item.title, item.pinned, item.createdAt, item.updatedAt]);
+				assert.deepEqual(rows(), [['one', 'Recent', false, undefined, undefined], ['pin', 'Pinned', true, existingCreatedAt, undefined]]);
+				await chat.select('pin');
+				await chat.select('one');
+				assert.equal(detailReads, 2);
+				assert.deepEqual(rows(), [['one', 'Recent', false, createdAt, updatedAt], ['pin', 'Pinned', true, existingCreatedAt, updatedAt]]);
+			}
+			using reopened = fixture(async () => { throw new Error('Offline catalog restore should need no requests'); }, { values, native });
+			reopened.setNetworkAvailable(false);
+			await reopened.reload();
+			assert.deepEqual(reopened.state.get().conversations.map(item => [item.id, item.createdAt, item.updatedAt]), [
+				['one', createdAt, updatedAt], ['pin', existingCreatedAt, updatedAt],
+			]);
+		});
+	}
+
 	test('reopens cached sidebar groups and history before the network answers, and refreshes on retry', async () => {
 		const values = new Map<string, string>();
+		const createdAt = '2026-10-01T12:00:00Z';
+		const updatedAt = '2026-10-03T12:00:00Z';
 		using initial = fixture(async (path, _signal, request) => {
 			if (request.method === 'PATCH') { return Response.json({ success: true }); }
 			if (path.includes('/pins?')) { return Response.json([{ item: { id: 'one', title: 'One' } }]); }
@@ -1031,7 +1102,7 @@ suite('ChatGPT shared service', () => {
 				return Response.json({ items: [{ gizmo: { id: 'g-p-project', display: { name: 'Project' } } }], cursor: null });
 			}
 			if (path.includes('/conversations?')) {
-				return Response.json({ items: [{ id: 'one', title: 'One' }, { id: 'two', title: 'Two', gizmo_id: 'g-p-project' }, { id: 'archived', title: 'Archived' }], total: 3 });
+				return Response.json({ items: [{ id: 'one', title: 'One', create_time: createdAt, update_time: updatedAt }, { id: 'two', title: 'Two', gizmo_id: 'g-p-project' }, { id: 'archived', title: 'Archived' }], total: 3 });
 			}
 			return response(path);
 		}, { values });
@@ -1062,8 +1133,8 @@ suite('ChatGPT shared service', () => {
 		}, { values });
 		const pending = reopened.reload();
 		await entered.p;
-		assert.deepEqual(reopened.state.get().conversations.map(item => [item.id, item.title, item.pinned, item.projectId]), [
-			['one', 'Renamed pin', true, undefined], ['two', 'Two', false, 'g-p-project'],
+		assert.deepEqual(reopened.state.get().conversations.map(item => [item.id, item.title, item.pinned, item.projectId, item.createdAt, item.updatedAt]), [
+			['one', 'Renamed pin', true, undefined, Date.parse(createdAt), Date.parse(updatedAt)], ['two', 'Two', false, 'g-p-project', undefined, undefined],
 		]);
 		assert.deepEqual(reopened.state.get().projects, [{ id: 'g-p-project', title: 'Project' }]);
 		assert.equal(reopened.state.get().title, 'Renamed pin');

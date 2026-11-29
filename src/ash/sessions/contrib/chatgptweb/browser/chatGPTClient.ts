@@ -92,7 +92,7 @@ export type ChatGPTProjectCursor = { readonly kind: 'project'; readonly value: s
 
 function conversationTimestamp(value: unknown): number | undefined {
 	const time = typeof value === 'number' ? value * 1000 : typeof value === 'string' ? Date.parse(value) : NaN;
-	return Number.isFinite(time) ? time : undefined;
+	return Number.isFinite(new Date(time).getTime()) ? time : undefined;
 }
 
 function conversationTimestamps(item: Record<string, unknown>): Pick<ChatGPTConversation, 'createdAt' | 'updatedAt'> {
@@ -167,7 +167,7 @@ export interface ChatGPTMessageVersion {
 	readonly text: string;
 	readonly selected: boolean;
 }
-export interface ChatGPTHistory {
+export interface ChatGPTHistory extends Pick<ChatGPTConversation, 'createdAt' | 'updatedAt'> {
 	readonly id: string;
 	readonly title: string;
 	readonly parentId: string;
@@ -621,7 +621,7 @@ export class ChatGPTClient {
 	async history(id: string, signal: AbortSignal): Promise<ChatGPTHistory> {
 		if (this.native) { return this.nativeHistory(id, signal); }
 		const { value, mapping, head } = await this.conversationGraph(id, signal);
-		return { id, ...this.readGraphHistory(value, mapping, head, id), ...historyProjectId(value) };
+		return { id, ...this.readGraphHistory(value, mapping, head, id), ...historyProjectId(value), ...conversationTimestamps(value) };
 	}
 
 	async readForkEvidence(id: string, signal: AbortSignal) {
@@ -757,6 +757,7 @@ export class ChatGPTClient {
 			id, title: typeof head.title === 'string' ? head.title : 'ChatGPT', parentId: head.current_node,
 			...(head.is_archived === true ? { archived: true } : {}),
 			...historyProjectId(head),
+			...conversationTimestamps(head),
 			model: typeof head.default_model_slug === 'string' ? head.default_model_slug : undefined,
 			thinkingEffort, ...page,
 		};

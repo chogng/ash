@@ -432,10 +432,11 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	};
 	assert.equal(button.hasAttribute('title'), false);
 	const initial = preview();
-	assert.equal(initial.querySelector('strong')?.textContent, row.title);
-	assert.equal(initial.querySelector('time')?.dateTime, updatedAt.toISOString());
+	const initialHeading = initial.querySelector('.ash-sessions-list-preview-heading');
+	assert.equal(initialHeading?.querySelector('strong')?.textContent, row.title);
+	assert.equal(initialHeading?.querySelector('time')?.dateTime, updatedAt.toISOString());
 	assert.equal(initial.querySelector('.ash-sessions-list-preview-project')?.textContent, 'Research');
-	assert.deepEqual([...initial.children].map(child => child.localName), ['div', 'div', 'time']);
+	assert.deepEqual([...initial.children].map(child => child.localName), ['div', 'div']);
 	const project = list.domNode.querySelector<HTMLButtonElement>('[data-project-id="research"] .ash-sessions-list-section-toggle')!;
 	assert.equal(project.hasAttribute('title'), false);
 	assert.deepEqual([...preview(project).children].map(child => child.textContent), ['Research', 'Project notes', '8 chats']);
@@ -444,7 +445,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	assert.equal(list.domNode.querySelector('[data-item="chat-preview"] .ash-sessions-list-item'), button);
 	const updated = preview();
 	assert.equal(updated.querySelector('strong')?.textContent, 'Updated conversation');
-	assert.equal(updated.querySelector('time')?.dateTime, createdAt.toISOString());
+	assert.equal(updated.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, createdAt.toISOString());
 	assert.equal(updated.querySelector('.ash-sessions-list-preview-project')?.textContent, 'New project name');
 	const updatedProject = preview(project);
 	assert.equal(updatedProject.querySelector('.ash-sessions-list-preview-heading > strong')?.textContent, 'New project name');
