@@ -35,7 +35,7 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 	private readonly current = this._register(new MutableDisposable<DisposableStore>());
 	private cancelOnHide = true;
 	private list: ActionList<unknown> | undefined;
-	private notifyHide: ((didCancel: boolean) => void) | undefined;
+	private notifyHide: ((didCancel: boolean, reason: ContextViewHideReason) => void) | undefined;
 
 	constructor(
 		@IContextViewService private readonly contextViewService: IContextViewService,
@@ -67,13 +67,30 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 		const list = lifetime.add(this.instantiationService.createInstance(ActionList<T>, user, items, delegate, this.contextViewService.container, ariaHint, supportsPreview, listOptions));
 		this.list = list as ActionList<unknown>;
 		lifetime.add(toDisposable(() => { this.list = undefined; }));
+		const source = getActiveElement(document);
+		let focused = source;
+		lifetime.add(addDisposableListener(document, 'focusin', () => { focused = getActiveElement(document); }));
 		let didNotifyHide = false;
-		const notifyHide = this.notifyHide = (didCancel: boolean): void => {
+		const notifyHide = this.notifyHide = (didCancel: boolean, reason: ContextViewHideReason, hadMenuFocus = focused !== null && list.contains(focused)): void => {
 			if (didNotifyHide) {
 				return;
 			}
 			didNotifyHide = true;
+			// Making the menu inert or detaching it can blur its last focused item.
+			const shouldRestoreFocus = hadMenuFocus && isHTMLElement(source) &&
+				(reason === ContextViewHideReason.Escape || reason === ContextViewHideReason.Programmatic || reason === ContextViewHideReason.OutsidePointer);
+			const activeAtClose = shouldRestoreFocus ? getActiveElement(document) : null;
+			// Clear the trigger's expanded state before focus returns to it.
 			delegate.onHide(didCancel);
+			const current = this.current.value;
+			if (shouldRestoreFocus && source.isConnected && (!current || current === lifetime) && getActiveElement(document) === activeAtClose) {
+				// The pointer shield consumes the click, so there is no native pointer target.
+				const focusOptions: FocusOptions & { focusVisible?: boolean; } = { preventScroll: true };
+				if (reason === ContextViewHideReason.OutsidePointer) {
+					focusOptions.focusVisible = false;
+				}
+				source.focus(focusOptions);
+			}
 		};
 		lifetime.add(toDisposable(() => {
 			if (this.notifyHide === notifyHide) {
@@ -88,9 +105,6 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 		};
 		lifetime.add(list.onDidRequestLayout(layout));
 		lifetime.add(addDisposableListener(getWindow(document), 'resize', layout));
-		const source = getActiveElement(document);
-		let focused = source;
-		lifetime.add(addDisposableListener(document, 'focusin', () => { focused = getActiveElement(document); }));
 		this.current.value = lifetime;
 		this.cancelOnHide = true;
 		delegate.onShow?.(list.domNode);
@@ -109,23 +123,11 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 			onEscape: event => !event.shiftKey && list.clearFocusedFilter(),
 			onHide: reason => {
 				const didCancel = this.cancelOnHide;
-				// ContextView detaches content before this callback, so remember the last focused node.
-				const shouldRestoreFocus = focused !== null && list.contains(focused) && isHTMLElement(source) &&
-					(reason === ContextViewHideReason.Escape || reason === ContextViewHideReason.Programmatic || reason === ContextViewHideReason.OutsidePointer);
+				const hadMenuFocus = focused !== null && list.contains(focused);
 				if (this.current.value === lifetime) {
 					this.current.clear();
 				}
-				const activeAfterClose = shouldRestoreFocus ? getActiveElement(document) : null;
-				// Let the owner clear the trigger's expanded state before assistive technology reads it on focus.
-				notifyHide(didCancel);
-				if (shouldRestoreFocus && source.isConnected && !this.isVisible && getActiveElement(document) === activeAfterClose) {
-					// The pointer shield consumes the click, so restoring focus here has no native pointer target.
-					const focusOptions: FocusOptions & { focusVisible?: boolean; } = { preventScroll: true };
-					if (reason === ContextViewHideReason.OutsidePointer) {
-						focusOptions.focusVisible = false;
-					}
-					source.focus(focusOptions);
-				}
+				notifyHide(didCancel, reason, hadMenuFocus);
 			},
 		});
 		if (shown) {
@@ -172,8 +174,8 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 						this.contextViewService.hide();
 					}
 				});
-				// Action owners can open a replacement or a dialog before the visual exit ends.
-				this.notifyHide?.(didCancel);
+				// Return keyboard focus as soon as the widget stops accepting input.
+				this.notifyHide?.(didCancel, ContextViewHideReason.Programmatic);
 				return;
 			}
 		}

@@ -584,6 +584,7 @@ suite('actionWidget browser component', () => {
 			const state = {
 				inert: root.inert, attached: root.isConnected, pointerEvents: getComputedStyle(root).pointerEvents,
 				expanded: anchor.getAttribute('aria-expanded'),
+				focused: document.activeElement === anchor,
 				anchorMoved: anchor.getBoundingClientRect().left !== anchorBefore,
 				popupDisplacement: after.left - before.left,
 				popupWidthChange: after.width - before.width,
@@ -592,7 +593,7 @@ suite('actionWidget browser component', () => {
 			return state;
 		});
 		expect(closing).toEqual({
-			inert: true, attached: true, pointerEvents: 'none', expanded: 'false',
+			inert: true, attached: true, pointerEvents: 'none', expanded: 'false', focused: true,
 			anchorMoved: true, popupDisplacement: 0, popupWidthChange: 0,
 		});
 		await expect(trigger).toHaveAttribute('aria-expanded', 'false');

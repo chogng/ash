@@ -14,6 +14,9 @@ import { developmentAshPackagePath } from '../../../../src/ash/platform/environm
 
 const repository = resolve(import.meta.dirname, '../../../..');
 const execute = promisify(execFile);
+const desktopRendererDebugPort = 19222;
+const desktopDebugPorts = [5183, desktopRendererDebugPort, 9229];
+const nativeDebugEndpoint = `http://127.0.0.1:${desktopRendererDebugPort}`;
 // Native and Web self hosting open this checkout without rewriting its launch.json.
 const test = base.extend<{ selfHostToolchain: void; }>({
 	selfHostToolchain: [async ({ }, use) => {
@@ -49,7 +52,7 @@ const test = base.extend<{ selfHostToolchain: void; }>({
 const desktopTest = test.extend<{ debugTarget: { directory: string; profile: string; endpoint: string; inspectorPort: number; }; }>({
 	debugTarget: async ({ }, use) => {
 		const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-debug-watcher-')));
-		const servers = Array.from({ length: 3 }, () => createServer());
+		const servers = desktopDebugPorts.map(() => createServer());
 		try {
 			await Promise.all(servers.map(server => new Promise<void>((resolveReady, reject) => {
 				server.once('error', reject);
@@ -63,11 +66,11 @@ const desktopTest = test.extend<{ debugTarget: { directory: string; profile: str
 				['${workspaceFolder}/.build/desktop/debug/profile', profile],
 				['${workspaceFolder}/.build/desktop/debug/user-data', join(directory, 'user-data')],
 				['${workspaceFolder}', repository],
-				...['5183', '9222', '9229'].map((port, index) => [port, String(ports[index])] as const),
+				...desktopDebugPorts.map((port, index) => [String(port), String(ports[index])] as const),
 			];
 			const replace = (value: unknown): unknown => {
 				if (typeof value === 'number') {
-					const port = ['5183', '9222', '9229'].indexOf(String(value));
+					const port = desktopDebugPorts.indexOf(value);
 					return port < 0 ? value : ports[port];
 				}
 				if (typeof value === 'string') {
@@ -376,8 +379,8 @@ test('Ash self hosts its symbol-bearing Rust App Server through CodeLLDB attach'
 	let failed = false;
 	try {
 		await start(workbench, 'Ash (Native Debug)');
-		await expect.poll(async () => fetch('http://127.0.0.1:9222/json/list').then(response => response.ok, () => false), { timeout: 240_000 }).toBe(true);
-		browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+		await expect.poll(async () => fetch(`${nativeDebugEndpoint}/json/list`).then(response => response.ok, () => false), { timeout: 240_000 }).toBe(true);
+		browser = await chromium.connectOverCDP(nativeDebugEndpoint);
 		await expect.poll(() => browser!.contexts()[0]!.pages().some(candidate => candidate.url().includes('workbench.html')), { timeout: 60_000 }).toBe(true);
 		const target = browser.contexts()[0]!.pages().find(candidate => candidate.url().includes('workbench.html'))!;
 		await readyTarget(target);

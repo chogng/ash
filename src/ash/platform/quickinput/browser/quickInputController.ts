@@ -1,6 +1,7 @@
 import './media/quickInput.css';
-import { addDisposableListener, h, isHTMLElement } from '../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
+import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
 import { setAriaAttribute, setRole } from '../../../base/browser/ui/aria/aria.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
@@ -340,8 +341,10 @@ export class QuickInputController extends Disposable {
 		const anchor = quickPick.anchor;
 		quickPick.element.classList.toggle('anchored', !!anchor);
 		if (!anchor) for (const property of ['width', 'left', 'top']) quickPick.element.style.removeProperty(property);
+		// Laying out the results can resize the picker during observer delivery.
+		const resizeLayout = this.visibleListeners.add(new AnimationFrameScheduler(getWindow(quickPick.element), () => this.layoutActiveInput()));
 		if (!isHTMLElement(anchor)) {
-			this.visibleListeners.add(observeResize(quickPick.element, () => this.layoutActiveInput()));
+			this.visibleListeners.add(observeResize(quickPick.element, () => resizeLayout.schedule()));
 		}
 		const checkFocus = this.visibleListeners.add(new RunOnceScheduler(() => {
 			const focused = this.host.ownerDocument.activeElement;
@@ -358,7 +361,7 @@ export class QuickInputController extends Disposable {
 			// Composer content can move a toolbar button without changing the button's own size.
 			const containers: HTMLElement[] = [];
 			for (let container = anchor.parentElement; container; container = container.parentElement) containers.push(container);
-			this.visibleListeners.add(observeResize([quickPick.element, anchor, ...containers], layout));
+			this.visibleListeners.add(observeResize([quickPick.element, anchor, ...containers], () => resizeLayout.schedule()));
 			this.visibleListeners.add(addDisposableListener(this.host.ownerDocument.defaultView!, 'resize', layout));
 			this.visibleListeners.add(addDisposableListener(this.host.ownerDocument, 'scroll', layout, true));
 			const viewport = this.host.ownerDocument.defaultView!.visualViewport;

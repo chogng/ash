@@ -53,7 +53,7 @@ IDE 和 Agents 窗口的“开发人员：调试本地 App Server”附加到当
 在 Ash 中打开本仓库，通过“选择并启动调试”使用 `.vscode/launch.json`：
 
 - `Ash`、`Ash Agents` 和 `Ash (Hot Reload)` 先通过 pre-launch 任务准备 Electron、生成资源和开发后端，再启动 Electron launcher。launcher 管理 Vite。`Ash` 和 `Ash Agents` 还会启动 Rust watcher，并在成功构建后自动切换后端。`Ash (Hot Reload)` 只监听前端和 Electron 宿主。Electron 确认 Inspector 已监听后，server-ready 才启动 `Ash Main Process` 子会话。主进程构建输出的 source map 用于绑定 TypeScript 断点。停止任一受管会话会关闭整组进程，准备阶段也可以取消。
-- 启动后选择 `Ash Renderer` 或 `Ash Agents Renderer`，通过 loopback 端口 `9222` 附加对应页面。Vite 提供渲染端 TS source map，可与主进程同时设置断点和单步。Desktop 调试的 Vite 首选 `5183`，端口被占用时自动选择可用端口。`9229`、`9222` 和 debug profile 同时供一个被调试实例使用，切换配置前先停止当前调试会话。
+- 启动后选择 `Ash Renderer` 或 `Ash Agents Renderer`，通过 Ash 专用的 loopback 端口 `19222` 附加对应页面。Vite 提供渲染端 TS source map，可与主进程同时设置断点和单步。Desktop 调试的 Vite 首选 `5183`，端口被占用时自动选择可用端口。`9229`、`19222` 和 debug profile 同时供一个被调试实例使用，切换配置前先停止当前调试会话。
 - `Ash (Native Debug)` 额外运行 `pnpm debug:backend`：仅为 `ash-app-server` 和 `ash-app-server-runtime` 启用完整调试信息，复用 `dev-small` 的其他设置，并发布独立的 `.build/desktop/debug/app-server/current.json`。macOS 的 packed dSYM 和 Windows 的 PDB 与二进制一起发布，避免 Cargo 后续构建改写已运行实例的符号。Electron 沿既有 generation 选择和 daemon 链路运行这个后端。原有优化仍生效，部分局部变量可能被优化掉。
 - 在终端运行 `pnpm debug:backend:status`，将输出中的 `pid` 填入 `Ash App Server (Attach)` 的输入框，即可通过同一个 CodeLLDB provider 调试当前 App Server 的 Rust 源码。配置关闭自动解引用及 Rust 1.99 的通用结构体摘要，避免暂停时遍历整个 AppServer；需要时手动展开指针。Rust provider 限制通用结构体摘要的递归深度、字段数和总量，防止读取 AppServer 大对象时阻塞适配器；成员仍可按需展开。
 

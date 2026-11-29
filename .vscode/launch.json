@@ -52,7 +52,7 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=9222",
+				"--remote-debugging-port=19222",
 				"--user-data-dir=${workspaceFolder}/.build/desktop/dev/debug-user-data"
 			],
 			"autoAttachChildProcesses": false,
@@ -86,7 +86,7 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=9222",
+				"--remote-debugging-port=19222",
 				"--user-data-dir=${workspaceFolder}/.build/desktop/dev/debug-user-data"
 			],
 			"autoAttachChildProcesses": false,
@@ -121,7 +121,7 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=9222",
+				"--remote-debugging-port=19222",
 				"--user-data-dir=${workspaceFolder}/.build/desktop/dev/debug-user-data"
 			],
 			"autoAttachChildProcesses": false,
@@ -165,7 +165,7 @@
 			"type": "chrome",
 			"request": "attach",
 			"address": "127.0.0.1",
-			"port": 9222,
+			"port": 19222,
 			"urlFilter": "*electron-browser/workbench/workbench.html*",
 			"webRoot": "${workspaceFolder}/src/ash/code",
 			"sourceMaps": true,
@@ -180,7 +180,7 @@
 			"type": "chrome",
 			"request": "attach",
 			"address": "127.0.0.1",
-			"port": 9222,
+			"port": 19222,
 			"urlFilter": "*sessions/electron-browser/sessions.html*",
 			"webRoot": "${workspaceFolder}/src/ash/code",
 			"sourceMaps": true,
@@ -202,7 +202,7 @@
 				"--backend-prepared",
 				"--inspect-brk=127.0.0.1:9229",
 				"--remote-debugging-address=127.0.0.1",
-				"--remote-debugging-port=9222",
+				"--remote-debugging-port=19222",
 				"--user-data-dir=${workspaceFolder}/.build/desktop/debug/user-data"
 			],
 			"cwd": "${workspaceFolder}",
