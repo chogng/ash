@@ -28,7 +28,7 @@ export class QuickAccessController extends Disposable implements IQuickAccessCon
 		}
 		this.active?.hide();
 		const session = new DisposableStore();
-		const picker = session.add(this.quickInputService.createQuickPick<IQuickPickItem>());
+		const picker = session.add(this.quickInputService.createQuickPick<IQuickPickItem>(options?.pickerOptions));
 		picker.anchor = options?.anchor;
 		picker.anchorPosition = options?.anchorPosition;
 		const provider = session.add(new MutableDisposable());

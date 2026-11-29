@@ -34,7 +34,7 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
 	/** Filter shares its containing surface and keeps a field boundary only in high contrast. */
-	readonly presentation?: 'default' | 'field' | 'compact' | 'filter';
+	readonly presentation?: 'default' | 'field' | 'search' | 'compact' | 'filter';
 	readonly readOnly?: boolean;
 	readonly enabled?: boolean;
 	/** Select the entire value when focus enters; subsequent clicks retain native caret placement. Defaults to false. */
@@ -90,9 +90,11 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 				if (value !== undefined) this.element.style.setProperty(property, value);
 			}
 		}
-		if (options.presentation === 'field' || options.presentation === 'compact' || options.presentation === 'filter') this.element.classList.add('ash-input-box-field');
-		if (options.presentation === 'compact' || options.presentation === 'filter') this.element.classList.add('ash-input-box-compact');
-		if (options.presentation === 'filter') this.element.classList.add('ash-input-box-filter');
+		const presentation = options.presentation ?? 'default';
+		this.element.classList.toggle('ash-input-box-field', presentation !== 'default');
+		this.element.classList.toggle('ash-input-box-search', presentation === 'search');
+		this.element.classList.toggle('ash-input-box-compact', presentation === 'compact' || presentation === 'filter');
+		this.element.classList.toggle('ash-input-box-filter', presentation === 'filter');
 		this._register(toDisposable(() => this.element.remove()));
 
 		this.maxHeight = Math.max(24, options.flexibleMaxHeight ?? 134);

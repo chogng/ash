@@ -121,8 +121,32 @@
 	border-color: var(--ash-contrastBorder, var(--ash-widget-border));
 }
 
+.ash-quick-pick-attached {
+	border: 0;
+	overflow: visible;
+	background: transparent;
+	box-shadow: none;
+}
+
+.ash-quick-pick-attached-results {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-widget-border));
+	border-block-start: 0;
+	border-end-start-radius: var(--ash-cornerRadius-large);
+	border-end-end-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-quickInput-background);
+	box-shadow: 0 4px 12px var(--ash-widget-shadow);
+}
+
 .ash-quick-pick-input {
 	position: relative;
+}
+
+.ash-quick-pick-input:where(:not(.ash-quick-pick-input-attached)) {
 	padding: var(--ash-spacing-size60) var(--ash-spacing-size60)
 		var(--ash-spacing-size40);
 }
@@ -131,7 +155,7 @@
 	cursor: grab;
 }
 
-.ash-quick-pick-input input {
+.ash-quick-pick-input:where(:not(.ash-quick-pick-input-attached)) input {
 	cursor: text;
 	height: 26px;
 	padding: 0 var(--ash-spacing-size80);
@@ -146,7 +170,7 @@
 	);
 }
 
-.ash-quick-pick-input input:focus {
+.ash-quick-pick-input:where(:not(.ash-quick-pick-input-attached)) input:focus {
 	border-color: var(--ash-focusBorder);
 }
 
@@ -164,7 +188,7 @@
 }
 
 .ash-quick-pick-input.has-value input {
-	padding-right: calc(
+	padding-inline-end: calc(
 		var(--ash-toolbar-actionSize) + var(--ash-spacing-size80)
 	);
 }
@@ -172,11 +196,21 @@
 .ash-quick-pick-input-actions {
 	position: absolute;
 	top: var(--ash-spacing-size80);
-	right: var(--ash-spacing-size80);
+	inset-inline-end: var(--ash-spacing-size80);
 }
 
 .ash-quick-pick-input-actions[hidden] {
 	display: none;
+}
+
+.ash-quick-pick-input-attached {
+	z-index: 1;
+	flex: none;
+}
+
+.ash-quick-pick-input-attached > .ash-quick-pick-input-actions {
+	top: 50%;
+	transform: translateY(-50%);
 }
 
 .ash-quick-pick-input-actions .ash-action-label {

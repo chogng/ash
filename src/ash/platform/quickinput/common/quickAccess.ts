@@ -2,7 +2,7 @@ import { toDisposable, type IDisposable } from '../../../base/common/lifecycle.j
 import type { Event } from '../../../base/common/event.js';
 import type { Constructor, SyncDescriptor } from '../../instantiation/common/descriptors.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
-import type { IQuickPick, IQuickPickItem, IQuickPickSeparator } from './quickInput.js';
+import type { IQuickPick, IQuickPickItem, IQuickPickOptions, IQuickPickSeparator } from './quickInput.js';
 
 export interface IQuickAccessProviderRunOptions {
 	readonly handleAccept?: (item: IQuickPickItem, isBackgroundAccept: boolean) => void;
@@ -18,6 +18,7 @@ export interface IQuickAccessOptions {
 	readonly placeholder?: string;
 	readonly anchor?: unknown;
 	readonly anchorPosition?: 'above' | 'below' | 'overlay';
+	readonly pickerOptions?: IQuickPickOptions;
 	readonly enabledProviderPrefixes?: readonly string[];
 	readonly providerOptions?: IQuickAccessProviderRunOptions;
 }

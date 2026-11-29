@@ -7,7 +7,7 @@ import { Disposable, DisposableStore, toDisposable } from '../../../base/common/
 import { CancellationToken } from '../../../base/common/cancellation.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { localize } from '../../../nls.js';
-import { QuickInputHideReason, QuickInputType, type IInputOptions, type IQuickInput, type IQuickPick, type IQuickPickItem, type IQuickTree, type IQuickTreeItem, type IQuickWidget } from '../common/quickInput.js';
+import { QuickInputHideReason, QuickInputType, type IInputOptions, type IQuickInput, type IQuickPick, type IQuickPickItem, type IQuickPickOptions, type IQuickTree, type IQuickTreeItem, type IQuickWidget } from '../common/quickInput.js';
 import { QuickTree } from './tree/quickTree.js';
 import type { Context } from '../../contextkey/common/contextkey.js';
 import { dispatchQuickInputKeyDown } from './quickInputActions.js';
@@ -119,7 +119,7 @@ export class QuickInputController extends Disposable {
 	/** The controller's own host is the boundary for scoped keybinding context. */
 	public getDomNode(): HTMLElement { return this.host; }
 
-	public createQuickPick<TItem extends IQuickPickItem>(): IQuickPick<TItem> {
+	public createQuickPick<TItem extends IQuickPickItem>(options?: IQuickPickOptions): IQuickPick<TItem> {
 		this.assertNotDisposed();
 		const quickPick = this.instantiationService.createInstance(QuickPick<TItem>, this.host, {
 			onContextKeyChange: candidate => this.callbacks.onContextKeyChange?.(candidate),
@@ -129,7 +129,7 @@ export class QuickInputController extends Disposable {
 				this.quickInputs.delete(candidate);
 				this.hide(candidate);
 			},
-		} satisfies BrowserQuickInputHostOptions);
+		} satisfies BrowserQuickInputHostOptions, options);
 		this.quickInputs.add(quickPick);
 		return quickPick;
 	}
@@ -352,7 +352,8 @@ export class QuickInputController extends Disposable {
 			if (!quickPick.ignoreFocusOut && !quickPick.isContextMenuVisible) quickPick.hide(QuickInputHideReason.Blur);
 		}));
 		if (isHTMLElement(anchor)) {
-			this.focusToRestore = anchor;
+			// A field can anchor to its border box while the native input owns focus.
+			if (!anchor.contains(this.focusToRestore ?? null)) this.focusToRestore = anchor;
 			const layout = (): void => quickPick.layout();
 			// Composer content can move a toolbar button without changing the button's own size.
 			const containers: HTMLElement[] = [];

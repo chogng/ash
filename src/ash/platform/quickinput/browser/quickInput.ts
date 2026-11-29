@@ -24,6 +24,7 @@ import type {
 	IQuickPick,
 	IQuickPickItem,
 	IQuickPickItemButton,
+	IQuickPickOptions,
 	IQuickPickSeparator,
 	IQuickInputNavigation,
 	IKeyMods,
@@ -70,7 +71,7 @@ export abstract class QuickInput extends Disposable implements IBrowserQuickInpu
 	protected visible = false;
 	protected readonly descriptionElement: HTMLDivElement;
 	protected readonly progress: HTMLDivElement;
-	private readonly header: HTMLDivElement;
+	protected readonly header: HTMLDivElement;
 	private readonly heading: HTMLSpanElement;
 	private readonly steps: HTMLSpanElement;
 	private readonly actions: HTMLDivElement;
@@ -99,6 +100,7 @@ export abstract class QuickInput extends Disposable implements IBrowserQuickInpu
 	anchorPosition?: 'above' | 'below' | 'overlay';
 	anchorAlignment?: 'left' | 'right';
 	width?: number;
+	protected readonly overlaysAnchorSurface: boolean = false;
 
 	constructor(
 		protected readonly host: HTMLElement,
@@ -243,7 +245,17 @@ export abstract class QuickInput extends Disposable implements IBrowserQuickInpu
 		const rect = isHTMLElement(anchor) ? anchor.getBoundingClientRect() : undefined;
 		const point = anchor as { x: number; y: number; };
 		const target = rect ?? { left: point.x, top: point.y, right: point.x, bottom: point.y, width: 0, height: 0 };
-		this.element.style.width = `${Math.min(this.anchorPosition === 'overlay' && rect ? rect.width : this.width ?? 380, bounds.width)}px`;
+		const width = Math.min(this.anchorPosition === 'overlay' && rect ? rect.width : this.width ?? 380, bounds.width);
+		this.element.style.width = `${width}px`;
+		if (this.overlaysAnchorSurface && this.anchorPosition === 'overlay' && rect) {
+			const left = Math.max(bounds.left, Math.min(rect.left, bounds.left + bounds.width - width));
+			const top = Math.max(bounds.top, rect.top);
+			this.element.style.left = `${left}px`;
+			this.element.style.top = `${top}px`;
+			// Limit the results before they reach the viewport edge. Their height must not move the field.
+			this.layoutContents(Math.max(0, Math.min(360, bounds.top + bounds.height - top)));
+			return;
+		}
 		const room = this.anchorPosition === 'overlay' ? bounds.height : Math.max(target.top - bounds.top - 4, bounds.top + bounds.height - target.bottom - 4, 0);
 		this.layoutContents(Math.min(360, room));
 		const size = this.element.getBoundingClientRect();
@@ -335,6 +347,8 @@ export class QuickPick<TItem extends IQuickPickItem>
 	private readonly inputBox: InputBox;
 	private readonly inputActions: ActionBar;
 	private readonly list: QuickInputList<TItem>;
+	private readonly resultsSurface: HTMLElement;
+	protected override readonly overlaysAnchorSurface: boolean;
 	private readonly navigationHost: HTMLDivElement;
 	private readonly navigationTabs = this._register(new MutableDisposable<TabList<string>>());
 	private navigationValue: IQuickInputNavigation | undefined;
@@ -396,12 +410,17 @@ export class QuickPick<TItem extends IQuickPickItem>
 	constructor(
 		host: HTMLElement,
 		options: BrowserQuickInputHostOptions,
+		pickerOptions: IQuickPickOptions | undefined,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IOpenerService opener: IOpenerService,
 		@IContextMenuService menus: IContextMenuService,
 	) {
 		super(host, options, opener, menus, 'ash-quick-pick');
 		const ownerDocument = host.ownerDocument;
+		const attached = pickerOptions?.presentation === 'attached';
+		this.overlaysAnchorSurface = attached;
+		this.element.classList.toggle('ash-quick-pick-attached', attached);
+		this.resultsSurface = attached ? h(ownerDocument, 'div', { className: 'ash-quick-pick-attached-results' }) : this.element;
 		setRole(this.element, 'dialog');
 		setAriaAttribute(this.element, 'label', this._ariaLabel);
 		try {
@@ -414,6 +433,8 @@ export class QuickPick<TItem extends IQuickPickItem>
 		this.list.element.id = `${this.list.listId}-panel`;
 		this.inputBox = this._register(new InputBox(this.element, {
 			inputBoxStyles: defaultInputBoxStyles,
+			presentation: attached ? 'search' : undefined,
+			leadingIcon: pickerOptions?.inputIcon,
 			type: 'text',
 			ariaLabel: localize('quickInput.title', 'Quick Pick'),
 			role: 'combobox',
@@ -421,7 +442,7 @@ export class QuickPick<TItem extends IQuickPickItem>
 			ariaControls: this.list.listId,
 			ariaExpanded: true,
 		}));
-		this.inputBox.element.classList.add('ash-quick-pick-input', 'ash-quick-pick-filter');
+		this.inputBox.element.classList.add('ash-quick-pick-input', attached ? 'ash-quick-pick-input-attached' : 'ash-quick-pick-filter');
 		const clearLabel = localize('quickInput.clearInput', 'Clear input');
 		this.inputActions = this._register(new ActionBar(this.inputBox.element, {
 			ariaLabel: clearLabel,
@@ -450,8 +471,12 @@ export class QuickPick<TItem extends IQuickPickItem>
 				this.inputBox.focus();
 			}
 		}));
-		this.element.append(
-			this.inputBox.element,
+		this.element.append(this.inputBox.element);
+		if (attached) {
+			this.element.append(this.resultsSurface);
+			this.resultsSurface.append(this.header);
+		}
+		this.resultsSurface.append(
 			this.descriptionElement,
 			this.navigationHost,
 			this.progress,
@@ -540,10 +565,10 @@ export class QuickPick<TItem extends IQuickPickItem>
 
 	protected override layoutContents(anchoredHeight?: number): void {
 		const ownerWindow = this.element.ownerDocument.defaultView!;
-		const chromeHeight = [...this.element.children].filter(child => child !== this.list.element)
+		const chromeHeight = [this.header, this.inputBox.element, this.descriptionElement, this.navigationHost, this.progress]
 			.reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
 		if (anchoredHeight !== undefined) {
-			const style = ownerWindow.getComputedStyle(this.element);
+			const style = ownerWindow.getComputedStyle(this.resultsSurface);
 			const listStyle = ownerWindow.getComputedStyle(this.list.element);
 			const reservedHeight = chromeHeight
 				+ Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth)

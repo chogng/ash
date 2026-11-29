@@ -1,6 +1,7 @@
 import type { Event } from '../../../base/common/event.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
+import type { Icon } from '../../../base/common/icon.js';
 import type { ResolvedKeybinding } from '../../../base/common/keybindings.js';
 import type { URI } from '../../../base/common/uri.js';
 import type Severity from '../../../base/common/severity.js';
@@ -197,10 +198,17 @@ export interface IQuickInputService {
 	navigate(next: boolean): void;
 	accept(keyMods?: IKeyMods): Promise<void>;
 	cancel(): Promise<void>;
-	createQuickPick<TItem extends IQuickPickItem>(): IQuickPick<TItem>;
+	createQuickPick<TItem extends IQuickPickItem>(options?: IQuickPickOptions): IQuickPick<TItem>;
 	createQuickTree<TItem extends IQuickTreeItem>(): IQuickTree<TItem>;
 	createQuickWidget(): IQuickWidget;
 	input(options: IInputOptions, token?: CancellationToken): Promise<string | undefined>;
+}
+
+export interface IQuickPickOptions {
+	/** Decorative icon at the start of the query field. */
+	readonly inputIcon?: Icon;
+	/** Overlays an anchor the size of a search field and attaches results below it. */
+	readonly presentation?: 'attached';
 }
 
 export const IQuickInputService =

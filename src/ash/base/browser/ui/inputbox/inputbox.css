@@ -18,6 +18,10 @@
 	);
 }
 
+.ash-input-box-field.ash-input-box-search {
+	border-radius: var(--ash-cornerRadius-large);
+}
+
 .ash-input-box-field input,
 .ash-input-box-field textarea {
 	min-height: 28px;

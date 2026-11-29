@@ -2,6 +2,7 @@ import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -27,7 +28,11 @@ export class EmptyFileEditorSearch extends Disposable {
 		super();
 		const searchLabel = localize('sessions.emptyFileEditor.searchFiles', 'Search files');
 		const input = this.input = this._register(new InputBox(container, {
-			inputBoxStyles: defaultInputBoxStyles, presentation: 'field', ariaLabel: searchLabel, placeholder: searchLabel,
+			inputBoxStyles: defaultInputBoxStyles,
+			presentation: 'search',
+			leadingIcon: Lxicon.search,
+			ariaLabel: searchLabel,
+			placeholder: searchLabel,
 		}));
 		const field = input.inputElement;
 		const showInline = () => {
@@ -48,8 +53,9 @@ export class EmptyFileEditorSearch extends Disposable {
 		const value = anchor?.value ?? '';
 		const selection = anchor && { start: anchor.selectionStart ?? value.length, end: anchor.selectionEnd ?? value.length };
 		this.quickInput.quickAccess.show(value, {
-			anchor,
+			anchor: anchor ? this.input.element : undefined,
 			anchorPosition: anchor ? 'overlay' : undefined,
+			pickerOptions: anchor ? { presentation: 'attached', inputIcon: Lxicon.search } : undefined,
 			placeholder: this.input.placeholder,
 			enabledProviderPrefixes: [''],
 			providerOptions: {

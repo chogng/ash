@@ -8,7 +8,7 @@ import type { IContextKey } from '../../contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { ILayoutService } from '../../layout/browser/layoutService.js';
 import type { IQuickAccessController } from '../common/quickAccess.js';
-import { QuickInputHideReason, QuickInputType, QuickPickFocus, type IInputOptions, type IKeyMods, type IQuickInput, type IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickWidget } from '../common/quickInput.js';
+import { QuickInputHideReason, QuickInputType, QuickPickFocus, type IInputOptions, type IKeyMods, type IQuickInput, type IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickPickOptions, type IQuickWidget } from '../common/quickInput.js';
 import { endOfQuickInputBoxContext, inQuickInputContext, quickInputFocusContext, quickInputTypeContextKey } from './quickInput.js';
 import { QuickAccessController } from './quickAccess.js';
 import { QuickInputController } from './quickInputController.js';
@@ -144,8 +144,8 @@ export class QuickInputService extends Disposable implements IQuickInputService 
 			?? this.inputControllers.get(this.layoutService.activeContainer)?.currentQuickInput;
 	}
 
-	public createQuickPick<TItem extends IQuickPickItem>(): IQuickPick<TItem> {
-		return this.controller.createQuickPick<TItem>();
+	public createQuickPick<TItem extends IQuickPickItem>(options?: IQuickPickOptions): IQuickPick<TItem> {
+		return this.controller.createQuickPick<TItem>(options);
 	}
 
 	public createQuickWidget(): IQuickWidget {

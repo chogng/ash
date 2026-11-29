@@ -271,7 +271,7 @@ export class SessionsPreferences extends Disposable {
 			inputBoxStyles: defaultInputBoxStyles,
 			type: 'search',
 			leadingIcon: Lxicon.search,
-			presentation: 'field',
+			presentation: 'search',
 			placeholder: localize('sessions.settings.searchPlaceholder', 'Search'),
 			ariaLabel: localize('sessions.settings.search', 'Search settings'),
 			ariaControls: page.id,
