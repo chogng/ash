@@ -256,6 +256,33 @@ test('provider worktree choices stay on the conversation host and exclude other 
 	assert.deepEqual(await provider.getWorktrees({ type: 'local', root: '/project' }, CancellationToken.None), []);
 });
 
+test('local worktree choices read the selected source before falling back to window repositories', async () => {
+	const source = { type: 'local' as const, root: '/project' };
+	const current = { label: 'main', path: source.root, sourcePath: source.root };
+	const foreign = { label: 'foreign', path: '/other-project', sourcePath: '/other-project' };
+	const reads: (string | undefined)[] = [];
+	let hasSourceGrant = true;
+	const fake = sessionHost([]);
+	Object.assign(fake.host, {
+		localGit: {
+			async listWorktrees(_token: CancellationToken, sourcePath?: string) {
+				reads.push(sourcePath);
+				return sourcePath ? (hasSourceGrant ? [current] : []) : [current, foreign];
+			},
+		},
+	});
+	using provider = createProvider(fake);
+	await provider.list();
+	const choices = [{ label: 'main', target: source }];
+	assert.deepEqual(await provider.getWorktrees(source, CancellationToken.None), choices);
+	assert.deepEqual(reads, [source.root]);
+
+	reads.length = 0;
+	hasSourceGrant = false;
+	assert.deepEqual(await provider.getWorktrees(source, CancellationToken.None), choices);
+	assert.deepEqual(reads, [source.root, undefined]);
+});
+
 test('a selected local checkout is available before the window worktree catalog', async () => {
 	const source = { type: 'local' as const, root: '/project' };
 	const other = { type: 'local' as const, root: '/other-project' };
@@ -952,6 +979,9 @@ function createProvider(fake: ReturnType<typeof sessionHost>, omitted?: unknown,
 		services.registerInstance(IDevContainerAgentHostService, containers ?? {
 			_serviceBrand: undefined,
 			isAvailable: async () => false,
+			waitForAvailability: async () => undefined,
+			observeEngineAvailability: () => undefined,
+			checkWorkspaceConfiguration: async () => undefined,
 			connect: async () => { throw new Error('Unexpected container preparation'); },
 			getTargets: async () => [], stopContainer: async () => { }, removeContainer: async () => { },
 		} as IDevContainerAgentHostService);

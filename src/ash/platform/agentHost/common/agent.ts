@@ -996,11 +996,16 @@ export interface ThreadSubscription extends ThreadRead {
 	readonly updates: readonly ThreadUpdateEnvelope[];
 }
 
-export type SessionRuntimeRequest = { readonly operation: 'list'; } | { readonly operation: 'probe' | 'prepare' | 'stop' | 'remove'; readonly workspace: string; };
+export type SessionRuntimeRequest =
+	| { readonly operation: 'list'; }
+	| { readonly operation: 'probe' | 'checkWorkspaceConfiguration' | 'prepare' | 'stop' | 'remove'; readonly workspace: string; }
+	| { readonly operation: 'waitForAvailability'; readonly workspace: string; readonly available: boolean; }
+	| { readonly operation: 'observeEngineAvailability'; readonly available?: boolean; };
 
 export type SessionRuntimeResult =
 	| { readonly type: 'targets'; readonly targets: readonly NonNullable<SessionCreateParams['executionTarget']>[]; }
 	| { readonly type: 'availability'; readonly available: boolean; }
+	| { readonly type: 'availabilityWatchUnsupported'; }
 	| { readonly type: 'target'; readonly target: NonNullable<SessionCreateParams['executionTarget']>; }
 	| { readonly type: 'released'; };
 

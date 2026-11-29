@@ -36,6 +36,27 @@ test('Agent role catalog maps source paths to the owning local or SSH editor res
 suite('Session runtime connection ownership', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('Availability waits are only sent to hosts that announce the contract', async () => {
+		using changed = new Emitter<AppServerConnectionState>();
+		const requests: unknown[] = [];
+		const request = { operation: 'waitForAvailability', workspace: '/Source', available: false } as const;
+		const connection = {
+			generation: 1, state: 'ready', onStateChange: changed.event,
+			capabilities: { contracts: { sessionRuntimes: { version: 1 }, sessionRuntimeAvailabilityWatch: undefined as { version: number; } | undefined } },
+			request: async (_method: unknown, params: { request: unknown; }) => {
+				requests.push(params.request);
+				return { type: 'availability', available: true };
+			},
+		};
+		const api = createAppServerAgentSessionService(connection as unknown as AppServerProtocolClient);
+		const signal = new AbortController().signal;
+		assert.deepEqual(await api.invokeRuntime!('ash.dev-containers', request, signal), { type: 'availabilityWatchUnsupported' });
+		assert.deepEqual(requests, []);
+		connection.capabilities.contracts.sessionRuntimeAvailabilityWatch = { version: 1 };
+		assert.deepEqual(await api.invokeRuntime!('ash.dev-containers', request, signal), { type: 'availability', available: true });
+		assert.deepEqual(requests, [request]);
+	});
+
 	for (const source of ['build-host', { authority: 'wsl+5562756e7475' }, { authority: 'tunnel+68747470' }]) {
 		test(`qualifies runtime targets and removes frontend host identity on create for ${JSON.stringify(source)}`, async () => {
 			using changed = new Emitter<AppServerConnectionState>();

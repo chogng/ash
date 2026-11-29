@@ -15,6 +15,21 @@ pub enum SessionRuntimeRequest {
     Probe {
         workspace: PathBuf,
     },
+    /// Wait for an invalidation or a bounded rescan without blocking runtime mutations.
+    WaitForAvailability {
+        workspace: PathBuf,
+        available: bool,
+    },
+    /// Observe the host's shared engine state independently of any workspace.
+    ObserveEngineAvailability {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        available: Option<bool>,
+    },
+    /// Checks the source configuration without consulting the engine.
+    CheckWorkspaceConfiguration {
+        workspace: PathBuf,
+    },
     Prepare {
         workspace: PathBuf,
     },

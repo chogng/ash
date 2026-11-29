@@ -1053,6 +1053,28 @@ pub struct GitWorktreeListResult {
     pub worktrees: Vec<GitWorktreeDto>,
 }
 
+/// Watches repository metadata for an explicitly trusted source on this connection.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeWatchParams {
+    pub watch_id: ash_protocol::CommandId,
+    pub source_path: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeUnwatchParams {
+    pub watch_id: ash_protocol::CommandId,
+}
+
+/// Invalidates the listed choices, or retires observation when coverage is lost.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeChanged {
+    pub watch_id: ash_protocol::CommandId,
+    pub watching: bool,
+}
+
 /// Revalidates one listed checkout before opening it as a workspace.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

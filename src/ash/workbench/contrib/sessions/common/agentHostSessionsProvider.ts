@@ -4,6 +4,7 @@ import type { ISessionsProvider } from './sessionsProvider.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { SessionExecutionTarget } from '../../../services/sessions/common/session.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
+import type { Event } from '../../../../base/common/event.js';
 import { agentHostConnectionAddress, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { isSSHAgentHost } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
 
@@ -24,5 +25,12 @@ export function remoteAgentHostProviderId(info: IAgentHostConnectionInfo): strin
 export interface IAgentHostSessionsProvider extends ISessionsProvider {
 	readonly connectionStatus: IObservable<'connecting' | 'connected' | 'disconnected'>;
 	authorizeWorkspace?(target: SessionExecutionTarget, signal: AbortSignal, onTrustDeclined?: () => void): Promise<boolean>;
+	readonly onDidChangeDevContainerAvailability?: Event<void>;
 	isDevContainerWorkspaceAvailable?(workspaceUri: URI, token?: CancellationToken): Promise<boolean>;
+	/** Returns undefined when this host does not support observing availability. */
+	waitForDevContainerAvailability?(workspaceUri: URI, available: boolean, token: CancellationToken): Promise<boolean | undefined>;
+	/** Window-scoped snapshot of the host's shared engine. Undefined means no shared capability. */
+	observeDevContainerEngineAvailability?(workspaceUri: URI): IObservable<boolean | undefined> | undefined;
+	/** Checks the project configuration independently of the engine. */
+	checkDevContainerWorkspaceConfiguration?(workspaceUri: URI, token: CancellationToken): Promise<boolean | undefined>;
 }

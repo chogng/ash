@@ -167,6 +167,7 @@ export interface IAgentSessionService {
 	}>;
 	/** Optional runtime capability; cancellation belongs to the originating connection. */
 	invokeRuntime?(providerId: string, request: Agent.SessionRuntimeRequest, signal: AbortSignal): Promise<Agent.SessionRuntimeResult>;
+	canObserveRuntimeEngineAvailability?(): boolean;
 	create(params: Agent.SessionCreateParams): Promise<Agent.SessionResult>;
 	canChangeDirectory?(): boolean;
 	canClearDirectory?(): boolean;

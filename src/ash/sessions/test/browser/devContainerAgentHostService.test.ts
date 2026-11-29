@@ -3,10 +3,40 @@ import { test } from 'mocha';
 import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { isCancellationError } from '../../../base/common/errors.js';
+import { Event } from '../../../base/common/event.js';
+import { observableValue } from '../../../base/common/observable.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
 import { type SessionRuntimeResult } from '../../../platform/agentHost/common/agent.js';
 import { DevContainerAgentHostService } from '../../contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+
+test('The window keeps one engine observation across consumers and cancels it on disposal', async () => {
+	using services = new InstantiationService();
+	const calls: { request: unknown; signal: AbortSignal; reply: DeferredPromise<SessionRuntimeResult>; }[] = [];
+	services.registerInstance(IAgentSessionService, {
+		canObserveRuntimeEngineAvailability: () => true,
+		invokeRuntime(_provider, request, signal) {
+			const reply = new DeferredPromise<SessionRuntimeResult>();
+			calls.push({ request, signal, reply });
+			return reply.p;
+		},
+	} as IAgentSessionService);
+	using containers = services.createInstance(DevContainerAgentHostService);
+	const connection = observableValue<'connected' | 'connecting' | 'disconnected'>('connection', 'connected');
+	const first = containers.observeEngineAvailability(connection, Event.None)!;
+	const second = containers.observeEngineAvailability(connection, Event.None);
+	assert.equal(first, second);
+	assert.deepEqual(calls.map(call => call.request), [{ operation: 'observeEngineAvailability' }]);
+	await calls[0]!.reply.complete({ type: 'availability', available: true });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(first.get(), true);
+	assert.deepEqual(calls[1]?.request, { operation: 'observeEngineAvailability', available: true });
+	assert.equal(containers.observeEngineAvailability(connection, Event.None), first);
+	assert.equal(calls.length, 2);
+
+	containers.dispose();
+	assert.equal(calls[1]!.signal.aborted, true);
+});
 
 test('Docker service uses the admitted backend capability and retires a cancelled preparation', async () => {
 	using services = new InstantiationService();

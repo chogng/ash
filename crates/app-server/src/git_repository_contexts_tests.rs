@@ -27,6 +27,97 @@ fn initialize_repository(root: &std::path::Path, branch: &str, remote: &str) {
 }
 
 #[test]
+fn draft_worktree_watch_observes_detached_checkouts_and_retires_on_revocation() {
+    let directories = tempfile::tempdir().unwrap();
+    let repo = directories.path().join("draft");
+    initialize_repository(&repo, "draft-main", "https://example.invalid/draft.git");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output.stderr);
+    };
+    git(&[
+        "-c",
+        "user.name=Ash Test",
+        "-c",
+        "user.email=ash@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "initial",
+    ]);
+    let config = Arc::new(ConfigStore::open(&directories.path().join("state.sqlite3")).unwrap());
+    let server = server()
+        .with_config_store(Arc::clone(&config))
+        .with_ephemeral_env_state()
+        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .unwrap();
+    let mut connection = server.product_host_connection();
+    let initialized = call(
+        &server,
+        &mut connection,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "clientInfo":{"name":"draft-watch-fixture","version":"1"},"capabilities":{"directoryGrantsHost":{"version":1}}
+        }}),
+    );
+    assert!(initialized.get("error").is_none(), "{initialized}");
+    let watch = |id| json!({"jsonrpc":"2.0","id":id,"method":"git/worktree/watch","params":{"sourcePath":repo,"watchId":"draft-watch"}});
+    let denied = call(&server, &mut connection, watch(2));
+    assert_eq!(denied["error"]["message"], "PermissionRequired", "{denied}");
+    let grant = |id, command_id, permissions| {
+        json!({"jsonrpc":"2.0","id":id,"method":"config/directoryGrants/set","params":{
+            "commandId":command_id,"expectedRevision":config.read_snapshot().unwrap().revision,"path":repo,"permissions":permissions
+        }})
+    };
+    let granted = call(
+        &server,
+        &mut connection,
+        grant(3, "grant-watch", vec!["watchFiles", "inspectRepository"]),
+    );
+    assert!(granted.get("error").is_none(), "{granted}");
+    let armed = call(&server, &mut connection, watch(4));
+    assert!(armed.get("error").is_none(), "{armed}");
+    let wait_for_watch = |connection: &mut _, watching| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            for raw in server.drain_notifications(connection) {
+                let event: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                if event["method"] == "git/worktree/changed"
+                    && event["params"] == json!({"watchId":"draft-watch","watching":watching})
+                {
+                    return;
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing draft worktree watch event: {watching}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+    };
+    let checkout = directories.path().join("detached");
+    git(&["worktree", "add", "--detach", checkout.to_str().unwrap()]);
+    wait_for_watch(&mut connection, true);
+    let revoked = call(
+        &server,
+        &mut connection,
+        grant(5, "revoke-watch", vec!["inspectRepository"]),
+    );
+    assert!(revoked.get("error").is_none(), "{revoked}");
+    wait_for_watch(&mut connection, false);
+    let released = call(
+        &server,
+        &mut connection,
+        json!({"jsonrpc":"2.0","id":6,"method":"git/worktree/unwatch","params":{"watchId":"draft-watch"}}),
+    );
+    assert!(released.get("error").is_none(), "{released}");
+    server.close_connection(connection);
+}
+
+#[test]
 fn historical_session_repository_contexts_use_its_grant_without_environment_fallback() {
     let directories = tempfile::tempdir().unwrap();
     let primary = directories.path().join("primary");

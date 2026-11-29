@@ -1,5 +1,9 @@
 # 待办
 
+## Dev Container · Windows 桌面验收
+
+- [ ] 在 Windows 上用 Ash Desktop 和 Docker Desktop 实测。打开含 Dev Container 配置的项目，切换 Docker context，再修改当前 context 的 endpoint，确认旧状态失效、菜单自动更新、旧目标状态变化不再触发探测。反复开菜单和切项目时确认没有新增 `docker info`，关闭最后一个观察窗口后确认监听释放。停止并重启 Docker Desktop，确认命名管道走 30 秒健康探测。macOS 桌面回归和 Windows GNU 交叉编译已通过，Windows 桌面尚未实测。验收后删除本条。
+
 ## CI · 远端矩阵验收
 
 - [ ] CI 修复已发布至 `4b932cd2db`；截图专项和 Linux Bazel TUI 场景已通过，本机 TUI、daemon、后端工具及警告检查通过。完整产品矩阵仍按[固定提交 CI](https://github.com/chogng/ash/actions/runs/43903186720)验收，当前后端、stdio／SSH、前端和 TUI 仍有失败。V8、LiveKit 生产工具已完全迁入独立仓库，Ash 仅消费固定产物；独立生产不再依赖 Ash checkout。证据和本机环境限制见 [CI 记录](ci-project-todo.md#2026-11-17-固定基线复验)。通过后删除本条。

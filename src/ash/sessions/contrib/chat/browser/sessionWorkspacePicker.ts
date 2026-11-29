@@ -6,21 +6,22 @@ import { projectFolders, projectForFolder, readCodeProjects } from './sessionWor
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
-import { autorun, observableValue, type ISettableObservable } from '../../../../base/common/observable.js';
-import { raceCancellation } from '../../../../base/common/async.js';
+import { autorun, observableValue, type IObservable, type ISettableObservable } from '../../../../base/common/observable.js';
+import { disposableTimeout, raceCancellation, RunOnceScheduler } from '../../../../base/common/async.js';
 import { IWorkspacesService, type IRecentlyOpened } from '../../../../platform/workspaces/common/workspaces.js';
 import { isRemoteResource } from '../../../../platform/remote/common/remote.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
-import { structuralEquals } from '../../../../base/common/equals.js';
+import { arrayEquals, equalsIfDefined, structuralEquals } from '../../../../base/common/equals.js';
 import { getErrorMessage, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { FileKind, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { ILocalGitService } from '../../../../platform/git/common/localGitService.js';
 import { cloneRepository } from '../../../services/sessions/browser/cloneRepository.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -45,17 +46,36 @@ import { ISessionFolderTrustRetryService } from '../../../services/workspace/bro
 
 const MAX_NEW_PICKER_RECENT_WORKSPACES = 10;
 const MAX_SETUP_RECENT_PROJECTS = 3;
+const DEV_CONTAINER_PROBE_INTERVAL_MS = 30_000;
+const DEV_CONTAINER_PROBE_TIMEOUT_MS = 8_000;
+const DEV_CONTAINER_WATCH_TIMEOUT_MS = 60_000;
 
 type RecentFolder = { readonly label: string; readonly target: SessionExecutionTarget; };
+
+interface IWorkspaceProjectChoice {
+	readonly id: string;
+	readonly revision: number;
+	readonly name: string;
+	/** Archived projects still label existing drafts, but have no menu entry. */
+	readonly folders: readonly URI[] | undefined;
+}
+
+interface IWorkspaceContainerQuery {
+	readonly provider: IAgentHostSessionsProvider;
+	readonly workspaceKey: string;
+	readonly available: IObservable<boolean>;
+}
 
 type WorktreeCatalog = Awaited<ReturnType<NonNullable<IAgentHostSessionsProvider['getWorktrees']>>>;
 
 interface IWorkspaceWorktreeQuery {
 	readonly provider: IAgentHostSessionsProvider;
 	readonly sourceKey: string;
-	readonly result: Promise<void>;
+	readonly includeOtherRepositories: boolean;
 	readonly worktrees: ISettableObservable<WorktreeCatalog | undefined>;
-	complete?: boolean;
+	readonly refresh: () => void;
+	watchState: 'pending' | 'ready' | 'unavailable';
+	request?: Promise<void>;
 	opened?: boolean;
 	error?: unknown;
 }
@@ -92,8 +112,11 @@ export class SessionWorkspacePicker extends Disposable {
 	private visible = true;
 	private readonly worktreeRequest = this._register(new MutableDisposable());
 	private worktreeQuery: IWorkspaceWorktreeQuery | undefined;
-	private selectedProject: { readonly id: string; readonly name: string; } | undefined;
-	private projectRead = 0;
+	private readonly containerRequest = this._register(new MutableDisposable<DisposableStore>());
+	private containerQuery: IWorkspaceContainerQuery | undefined;
+	private readonly projectChoices = observableValue<readonly IWorkspaceProjectChoice[]>(this, []);
+	private needsProjectChoices = true;
+	private loadingProjectChoices = false;
 
 	constructor(
 		container: HTMLElement,
@@ -105,6 +128,7 @@ export class SessionWorkspacePicker extends Disposable {
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IFileDialogService private readonly fileDialogs: IFileDialogService,
+		@IFileService private readonly files: IFileService,
 		@IActionWidgetService actionWidget: IActionWidgetService,
 		@IWorkspacesService private readonly workspaces: IWorkspacesService,
 		@ILocalGitService private readonly git: ILocalGitService,
@@ -141,7 +165,10 @@ export class SessionWorkspacePicker extends Disposable {
 		this._register(model.onDidChange(() => this.render()));
 		this._register(workspace.onDidChangeWorkspaceFolders(() => this.render()));
 		this._register(providers.onDidChangeProviders(() => this.render()));
-		this._register(projects.onDidChange(() => this.readSelectedProject()));
+		this._register(projects.onDidChange(() => {
+			this.needsProjectChoices = true;
+			void this.refreshProjectChoices();
+		}));
 		this._register(contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(new Set([SessionsWorkspaceModeContext.key]))) {
 				this.picker.hide();
@@ -167,27 +194,60 @@ export class SessionWorkspacePicker extends Disposable {
 		return this.usesLocalProjects(draft) && (!source || source.type === 'local');
 	}
 
-	private readSelectedProject(): void {
-		const draft = this.draft;
-		const generation = ++this.projectRead;
-		const id = draft && this.usesLocalProjects(draft) ? draft.projectId : undefined;
-		if (!id) return;
-		void this.projects.read(id, 'code').then(project => {
-			if (this.isDisposed || this.projectRead !== generation || this.draft?.projectId !== id) return;
-			this.selectedProject = { id, name: project.name };
-			this.render();
-		}, () => { /* The picker can still show the selected folder during a reconnect. */ });
+	private async refreshProjectChoices(draft = this.draft): Promise<void> {
+		if (this.isDisposed || !this.visible || !draft || !this.needsProjectChoices || this.loadingProjectChoices
+			|| !this.usesLocalProjects(draft) || (!draft.projectId && !this.usesProjectPicker(draft, this.workspaceSource(draft)))) { return; }
+		this.needsProjectChoices = false;
+		this.loadingProjectChoices = true;
+		const choices = await this.readProjectChoices().catch(() => undefined);
+		this.loadingProjectChoices = false;
+		if (this.isDisposed) { return; }
+		if (this.needsProjectChoices) {
+			// An invalidation during the read makes its result stale and schedules one follow-up read.
+			void this.refreshProjectChoices();
+			return;
+		}
+		if (!choices) {
+			this.needsProjectChoices = true;
+			return;
+		}
+		const previous = this.projectChoices.get();
+		if (!arrayEquals(previous, choices)) {
+			this.projectChoices.set(choices, undefined);
+			const current = this.draft;
+			const projectId = current && this.usesLocalProjects(current) ? current.projectId : undefined;
+			if (projectId && previous.find(choice => choice.id === projectId)?.name !== choices.find(choice => choice.id === projectId)?.name) {
+				this.render();
+			}
+		}
+	}
+
+	private async readProjectChoices(): Promise<readonly IWorkspaceProjectChoice[]> {
+		const summaries = await this.projects.list('code');
+		const cached = new Map(this.projectChoices.get().map(choice => [choice.id, choice]));
+		return Promise.all(summaries.map(async summary => {
+			const previous = cached.get(summary.id);
+			if (previous?.revision === summary.revision) { return previous; }
+			if (summary.archived) { return { id: summary.id, revision: summary.revision, name: summary.name, folders: undefined }; }
+			const project = await this.projects.read(summary.id, 'code');
+			return {
+				id: project.id, revision: project.revision, name: project.name, folders: project.archived ? undefined : projectFolders(project),
+			};
+		}));
 	}
 
 	public setVisible(visible: boolean): void {
 		this.visible = visible;
 		if (visible) {
 			this.prepareWorktrees(this.draft);
+			this.prepareContainerAvailability(this.enabled ? this.draft : undefined);
+			void this.refreshProjectChoices();
 		} else {
 			this.pending.clear();
 			this.trustRetry.clear();
 			this.picker.hide();
 			this.prepareWorktrees(undefined);
+			this.prepareContainerAvailability(undefined);
 		}
 		this.presentationChanged.fire();
 	}
@@ -278,11 +338,6 @@ export class SessionWorkspacePicker extends Disposable {
 	private render(): void {
 		const draft = this.draft;
 		if (this.trustRetry.value && !this.trustRetry.value.isCurrent()) this.trustRetry.clear();
-		const projectId = draft && this.usesLocalProjects(draft) ? draft.projectId : undefined;
-		if (this.selectedProject?.id !== projectId) {
-			this.selectedProject = projectId ? { id: projectId, name: '' } : undefined;
-			this.readSelectedProject();
-		}
 		this.host.hidden = !draft;
 		const session = this.sessions.sessions.find(session => session.sessionId === this.model.sessionId);
 		const selection = draft?.workspace;
@@ -290,8 +345,11 @@ export class SessionWorkspacePicker extends Disposable {
 		const folderName = root?.replace(/[/\\]+$/, '').split(/[/\\]/).pop()
 			|| this.workspace.getWorkspace().folders.map(folder => folder.name).join(', ');
 		const chooseProject = localize({ bundle: 'ash.sessions', key: 'sessions.project.choose' }, 'Choose project');
-		const name = draft && this.usesLocalProjects(draft)
-			? (draft.projectId && (this.selectedProject?.name || folderName)) || chooseProject
+		const localProjects = draft && this.usesLocalProjects(draft);
+		const projectId = localProjects ? draft.projectId : undefined;
+		const project = projectId ? this.projectChoices.get().find(choice => choice.id === projectId) : undefined;
+		const name = localProjects
+			? (projectId && (project?.name || folderName)) || chooseProject
 			: folderName || (this.isCode ? chooseProject : localize('sessions.workspace.select', 'Choose folder'));
 		const label = draft?.devContainer || session?.workspace?.runtime?.providerId === 'ash.dev-containers'
 			? localize('sessions.workspace.containerLabel', 'Dev Container · {0}', name) : name;
@@ -302,10 +360,15 @@ export class SessionWorkspacePicker extends Disposable {
 			: localize('sessions.workspace.label', 'Folder: {0}', detail);
 		this.enabled = !!draft && !this.model.inputState.aiDisabled && this.model.inputState.phase !== 'submitting';
 		if (!this.enabled || this.pendingDraftId && this.pendingDraftId !== draft?.untitledSessionId) { this.pending.clear(); }
-		if (this.pickerDraft && (this.pickerDraft.untitledSessionId !== draft?.untitledSessionId || this.pickerDraft.workspace !== draft?.workspace)) {
+		if (this.pickerDraft && (this.pickerDraft.untitledSessionId !== draft?.untitledSessionId || this.pickerDraft.workspace !== draft?.workspace
+			|| this.pickerDraft.providerId !== draft?.providerId || this.pickerDraft.projectId !== draft?.projectId
+			|| this.pickerDraft.devContainer !== draft?.devContainer)) {
 			this.picker.hide();
 		}
 		this.prepareWorktrees(this.visible ? draft : undefined);
+		const previousContainerQuery = this.containerQuery;
+		if (previousContainerQuery !== this.prepareContainerAvailability(this.visible && this.enabled ? draft : undefined)) this.picker.hide();
+		void this.refreshProjectChoices(draft);
 		this.presentationChanged.fire();
 	}
 
@@ -320,51 +383,208 @@ export class SessionWorkspacePicker extends Disposable {
 		return selected.type === 'local' || selected.type === 'ssh' || selected.type === 'remote' ? selected : undefined;
 	}
 
+	private prepareContainerAvailability(draft: IUntitledChatSession | undefined): IWorkspaceContainerQuery | undefined {
+		const source = draft && this.workspaceSource(draft);
+		const provider = draft && this.providers.getProvider(draft.providerId ?? '') as IAgentHostSessionsProvider | undefined;
+		if (!source || !provider?.isDevContainerWorkspaceAvailable) {
+			this.containerRequest.clear();
+			return this.containerQuery = undefined;
+		}
+		const workspace = sessionWorkspaceUri(buildAgentHostSessionWorkspace(source)!);
+		const workspaceKey = workspace.toString();
+		const previous = this.containerQuery;
+		if (previous?.provider === provider && previous.workspaceKey === workspaceKey) return previous;
+
+		const lifetime = new DisposableStore();
+		this.containerRequest.value = lifetime;
+		const available = observableValue(this, false);
+		const probe = lifetime.add(new MutableDisposable());
+		const engineObservation = lifetime.add(new MutableDisposable());
+		const configs = [workspace.joinPathSegment('.devcontainer.json'), workspace.joinPathSegment('.devcontainer').joinPathSegment('devcontainer.json')];
+		let pending: Promise<void> | undefined;
+		let configured: boolean | undefined;
+		let checkConfiguration = true;
+		let supportsWatch = !!provider.waitForDevContainerAvailability;
+		const refresh = (): void => {
+			if (lifetime.isDisposed || provider.connectionStatus.get() !== 'connected' || pending) return;
+			const cancellation = new CancellationTokenSource();
+			const token = cancellation.token;
+			probe.value = toDisposable(() => cancellation.dispose(true));
+			const watch = !checkConfiguration && supportsWatch && configured === true;
+			const request = (async () => {
+				if (checkConfiguration) {
+					let observed = await this.hasDevContainerConfiguration(configs);
+					if (!token.isCancellationRequested && observed === undefined && provider.checkDevContainerWorkspaceConfiguration) {
+						using deadline = disposableTimeout(() => cancellation.cancel(), DEV_CONTAINER_PROBE_TIMEOUT_MS);
+						observed = await raceCancellation(provider.checkDevContainerWorkspaceConfiguration(workspace, token).catch(() => undefined), token);
+					}
+					if (token.isCancellationRequested) return;
+					configured = observed;
+					checkConfiguration = false;
+				}
+				if (configured === false) {
+					available.set(false, undefined);
+					return;
+				}
+				const engine = configured && provider.observeDevContainerEngineAvailability?.(workspace);
+				if (engine) {
+					engineObservation.value = autorun(reader => available.set(engine.read(reader) === true, undefined));
+					return;
+				}
+				using deadline = disposableTimeout(() => {
+					if (watch) supportsWatch = false;
+					cancellation.cancel();
+				}, watch ? DEV_CONTAINER_WATCH_TIMEOUT_MS : DEV_CONTAINER_PROBE_TIMEOUT_MS);
+				const result = await raceCancellation(watch
+					? provider.waitForDevContainerAvailability!(workspace, available.get(), token)
+					: provider.isDevContainerWorkspaceAvailable!(workspace, token), token);
+				if (token.isCancellationRequested) return;
+				if (result === undefined) {
+					supportsWatch = false;
+					return;
+				}
+				if (result) configured = true;
+				available.set(result, undefined);
+			})().catch(() => {
+				if (watch && !token.isCancellationRequested) supportsWatch = false;
+			}).finally(() => {
+				if (pending !== request) return;
+				pending = undefined;
+				probe.clear();
+				// Re-arm the host watch promptly; older or unavailable hosts get a low-frequency probe.
+				if (configured && !lifetime.isDisposed && !engineObservation.value) scheduled.schedule(supportsWatch ? 0 : DEV_CONTAINER_PROBE_INTERVAL_MS);
+			});
+			pending = request;
+		};
+		const scheduled = lifetime.add(new RunOnceScheduler(refresh, DEV_CONTAINER_PROBE_INTERVAL_MS));
+		const invalidate = (): void => {
+			checkConfiguration = true;
+			supportsWatch = !!provider.waitForDevContainerAvailability;
+			pending = undefined;
+			probe.clear();
+			engineObservation.clear();
+			scheduled.schedule(100);
+		};
+		lifetime.add(this.files.onDidChangeFiles(({ resources }) => {
+			if (resources?.some(resource => configs.some(config => extUriBiasedIgnorePathCase.isEqualOrParent(config, resource)))) invalidate();
+		}));
+		lifetime.add(this.workspace.onDidChangeWorkspaceFolders(({ added, changed }) => {
+			// Selecting a draft folder can finish binding its filesystem route after the first check.
+			if ([...added, ...changed].some(folder => extUriBiasedIgnorePathCase.isEqualOrParent(workspace, folder.uri))) {
+				invalidate();
+			}
+		}));
+		if (provider.onDidChangeDevContainerAvailability) lifetime.add(provider.onDidChangeDevContainerAvailability(invalidate));
+		lifetime.add(autorun(reader => {
+			const state = provider.connectionStatus.read(reader);
+			scheduled.cancel();
+			checkConfiguration = true;
+			supportsWatch = !!provider.waitForDevContainerAvailability;
+			pending = undefined;
+			probe.clear();
+			engineObservation.clear();
+			if (state === 'connected') {
+				refresh();
+			} else {
+				available.set(false, undefined);
+			}
+		}));
+		return this.containerQuery = { provider, workspaceKey, available };
+	}
+
+	private async hasDevContainerConfiguration(configs: readonly URI[]): Promise<boolean | undefined> {
+		let missing = true;
+		for (const resource of configs) {
+			try {
+				const { kind } = await this.files.stat(resource);
+				if (kind === FileKind.File) return true;
+				// A metadata read doesn't follow a symlink to prove that its target exists.
+				if (kind === FileKind.SymbolicLink) missing = false;
+			} catch (error) {
+				// If metadata is unavailable, the runtime can still answer for its own workspace.
+				if (toFileSystemProviderErrorCode(error as Error) !== FileSystemProviderErrorCode.FileNotFound) missing = false;
+			}
+		}
+		return missing ? false : undefined;
+	}
+
 	private prepareWorktrees(draft: IUntitledChatSession | undefined, refresh = false): IWorkspaceWorktreeQuery | undefined {
 		const source = draft && this.workspaceSource(draft);
 		const provider = draft && this.providers.getProvider(draft.providerId ?? '') as IAgentHostSessionsProvider | undefined;
-		if (!source || !provider?.getWorktrees) {
+		if (!draft || !source || !provider?.getWorktrees) {
 			this.worktreeRequest.clear();
 			return this.worktreeQuery = undefined;
 		}
 		const sourceKey = sessionWorkspaceUri(buildAgentHostSessionWorkspace(source)!).toString();
+		// The Code project menu only displays the selected repository's worktree choices.
+		const includeOtherRepositories = !this.usesProjectPicker(draft, source);
 		const previous = this.worktreeQuery;
 		const sameSource = previous?.provider === provider && previous.sourceKey === sourceKey;
-		if (sameSource && (!refresh || !previous.complete || (!previous.opened && previous.error === undefined))) {
-			if (refresh) previous.opened = true;
+		if (sameSource && previous.includeOtherRepositories === includeOtherRepositories) {
+			if (refresh) {
+				if (!previous.request && (previous.error !== undefined || (previous.watchState === 'unavailable' && previous.opened))) {
+					previous.refresh();
+				}
+				previous.opened = true;
+			}
 			return previous;
 		}
 
+		const lifetime = new DisposableStore();
 		const cancellation = new CancellationTokenSource();
-		this.worktreeRequest.value = toDisposable(() => cancellation.dispose(true));
+		lifetime.add(toDisposable(() => cancellation.dispose(true)));
+		this.worktreeRequest.value = lifetime;
 		const worktrees = observableValue<WorktreeCatalog | undefined>(this, sameSource ? previous.worktrees.get() : undefined);
 		const publish = (result: WorktreeCatalog): void => {
 			if (!cancellation.token.isCancellationRequested && !structuralEquals(worktrees.get(), result)) {
 				worktrees.set(result, undefined);
 			}
 		};
-		const query: IWorkspaceWorktreeQuery = {
-			provider, sourceKey, opened: refresh, worktrees,
-			result: Promise.resolve().then(async () => {
-				if (cancellation.token.isCancellationRequested) return;
+		let refreshPending = false;
+		const refreshWorktrees = (): void => {
+			if (cancellation.token.isCancellationRequested) { return; }
+			if (query.request) { refreshPending = true; return; }
+			query.error = undefined;
+			const request = Promise.resolve().then(async () => {
 				try {
+					if (cancellation.token.isCancellationRequested) return;
 					const result = await provider.getWorktrees!(source, cancellation.token, {
-						includeOtherRepositories: true,
-						onSourceWorktrees: result => {
+						includeOtherRepositories,
+						onSourceWorktrees: includeOtherRepositories ? result => {
 							// Keep other repositories' checkout metadata while refreshing a warm menu.
-							if (!query.complete && !worktrees.get()?.length) publish(result);
-						},
+							if (query.request === request && !worktrees.get()?.length) publish(result);
+						} : undefined,
 					});
-					publish(result);
+					if (!refreshPending) publish(result);
 				} catch (error) {
 					if (!cancellation.token.isCancellationRequested) query.error = error;
 					if (worktrees.get() === undefined) publish([]);
 				} finally {
-					query.complete = true;
+					query.request = undefined;
+					if (refreshPending) {
+						refreshPending = false;
+						refreshWorktrees();
+					}
 				}
-			}),
+			});
+			query.request = request;
 		};
-		return this.worktreeQuery = query;
+		const query: IWorkspaceWorktreeQuery = {
+			provider, sourceKey, includeOtherRepositories, opened: refresh, worktrees,
+			watchState: 'pending', refresh: refreshWorktrees,
+		};
+		this.worktreeQuery = query;
+		const watch = !includeOtherRepositories ? provider.watchWorktrees?.(source, event => {
+			if (event !== 'changed') { query.watchState = event; }
+			refreshWorktrees();
+		}) : undefined;
+		if (watch) {
+			lifetime.add(watch);
+		} else {
+			query.watchState = 'unavailable';
+			refreshWorktrees();
+		}
+		return query;
 	}
 
 	private openPicker(): void {
@@ -373,16 +593,19 @@ export class SessionWorkspacePicker extends Disposable {
 		this.pending.clear();
 		this.pickerDraft = draft;
 		const source = this.workspaceSource(draft);
-		const projectCatalog = this.usesProjectPicker(draft, source) ? readCodeProjects(this.projects) : undefined;
-		let projectActions: IWorkspacePickerAction[] = [];
+		const usesProjects = this.usesProjectPicker(draft, source);
+		const readProjectCatalog = usesProjects ? () => readCodeProjects(this.projects) : undefined;
+		let projectChoices = usesProjects ? this.projectChoices.get() : [];
 		const worktreeQuery = this.prepareWorktrees(draft, true);
+		const containerQuery = this.containerQuery;
 		const isCurrent = (): boolean => !this.isDisposed && this.visible && this.enabled
 			&& this.draft?.untitledSessionId === draft.untitledSessionId
 			&& this.draft.workspace === draft.workspace && this.draft.providerId === draft.providerId
 			&& this.draft.projectId === draft.projectId;
+		const folderUri = (target: SessionExecutionTarget): URI => sessionWorkspaceUri(buildAgentHostSessionWorkspace(target)!);
 		const toAction = (item: IWorkspaceModeItem): IWorkspacePickerAction => ({
 			recent: item.recent,
-			id: `sessions.workspace.${item.mode}.${item.target?.root ?? ''}`,
+			id: `sessions.workspace.${item.mode}.${item.target ? folderUri(item.target).toString() : ''}`,
 			label: item.label, rowTooltip: item.mode === 'folder' ? item.target?.root : undefined,
 			tooltip: item.target?.root ?? '', enabled: true, checked: item.picked,
 			icon: item.mode === 'worktree' ? Lxicon.gitBranch
@@ -391,7 +614,7 @@ export class SessionWorkspacePicker extends Disposable {
 			run: async () => {
 				if (!isCurrent()) return;
 				if (item.mode === 'browse' || item.mode === 'clone' || item.mode === 'folder' || item.mode === 'worktree') {
-					await this.selectWorkspace(draft, item.mode, item.target ?? source, undefined, projectCatalog && (() => projectCatalog));
+					await this.selectWorkspace(draft, item.mode, item.target ?? source, undefined, readProjectCatalog);
 				} else {
 					this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, item.target ?? source ?? draft.workspace, {
 						devContainer: item.mode === 'container',
@@ -401,13 +624,32 @@ export class SessionWorkspacePicker extends Disposable {
 				}
 			},
 		});
+		const toProjectAction = (project: IWorkspaceProjectChoice, folders: readonly URI[]): IWorkspacePickerAction => {
+			const chooseFolder = (folder: URI): IWorkspacePickerAction => ({
+				id: `sessions.project.${project.id}.${folder.toString()}`,
+				label: basename(folder) || folder.fsPath, tooltip: folder.fsPath, rowTooltip: folder.fsPath,
+				enabled: true, icon: Lxicon.folder,
+				run: () => { if (isCurrent()) return this.selectWorkspace(draft, 'folder', selectionFromResource(folder), project.id); },
+			});
+			return {
+				id: `sessions.project.${project.id}`, label: project.name, icon: Lxicon.folder,
+				tooltip: folders.length === 1 ? folders[0]!.fsPath : project.name, enabled: true,
+				checked: draft.projectId === project.id,
+				submenu: folders.length > 1 ? folders.map(chooseFolder) : undefined,
+				run: () => {
+					if (!isCurrent()) return;
+					if (folders.length === 1) return chooseFolder(folders[0]!).run();
+					if (!folders.length) return this.selectWorkspace(draft, 'browse', source, project.id);
+				},
+			};
+		};
 		const openFolder = toAction({ label: localize('sessions.workspace.changeFolder', 'Open Folder…'), mode: 'browse' });
 		const actions: IWorkspacePickerAction[] = [];
 		if ((!draft.providerId || draft.providerId === LOCAL_AGENT_HOST_PROVIDER_ID) && (!source || source.type === 'local')) {
 			actions.push(toAction({ label: localize('sessions.workspace.cloneRepository', 'Clone Repository…'), mode: 'clone' }));
 		}
 		let allWorktrees = worktreeQuery?.worktrees.get();
-		let hasContainer = false;
+		let hasContainer = containerQuery?.available.get() ?? false;
 		const workspace = this.workspace.getWorkspace();
 		const folders = selectionFromWorkspace(workspace);
 		const workspaceFolders = folders.type === 'multiple' ? folders.folders
@@ -416,7 +658,6 @@ export class SessionWorkspacePicker extends Disposable {
 		const windowFolders = workspaceFolders.filter(folder => accepts(folder.target));
 		let candidates: readonly RecentFolder[] = [];
 		let recents: readonly RecentFolder[] = [];
-		const folderUri = (target: SessionExecutionTarget): URI => sessionWorkspaceUri(buildAgentHostSessionWorkspace(target)!);
 		const buildActions = () => {
 			const environmentItems: IWorkspaceModeItem[] = [];
 			if (hasContainer) {
@@ -501,61 +742,59 @@ export class SessionWorkspacePicker extends Disposable {
 				}).map(folder => folderAction(folder, true)),
 			];
 			return Separator.join(
-				[...projectActions, ...folderActions, ...environmentItems.map(toAction)],
+				[...projectChoices.flatMap(project => project.folders ? [toProjectAction(project, project.folders)] : []), ...folderActions, ...environmentItems.map(toAction)],
 				[...actions, openFolder],
 				worktreeActions,
 			);
 		};
-		this.picker.showPicker(buildActions(), async (token, publish) => {
+		let shownActions = buildActions();
+		this.picker.showPicker(shownActions, async (token, publish) => {
 			const update = () => {
-				if (!token.isCancellationRequested && isCurrent()) publish(buildActions());
+				if (token.isCancellationRequested || !isCurrent()) { return; }
+				const actions = buildActions();
+				// The host catalog can change outside the repositories represented in this menu.
+				if (arrayEquals(shownActions, actions, sameWorkspacePickerAction)) { return; }
+				shownActions = actions;
+				publish(actions);
 			};
-			const provider = this.providers.getProvider(draft.providerId ?? '') as IAgentHostSessionsProvider | undefined;
-			await Promise.all([
-				projectCatalog?.then(projects => {
-					projectActions = projects.filter(project => !project.archived).map(project => {
-						const folders = projectFolders(project);
-						const chooseFolder = (folder: URI): IWorkspacePickerAction => ({
-							id: `sessions.project.${project.id}.${folder.toString()}`,
-							label: basename(folder) || folder.fsPath, tooltip: folder.fsPath, rowTooltip: folder.fsPath,
-							enabled: true, icon: Lxicon.folder,
-							run: () => { if (isCurrent()) return this.selectWorkspace(draft, 'folder', selectionFromResource(folder), project.id); },
-						});
-						return {
-							id: `sessions.project.${project.id}`, label: project.name, icon: Lxicon.folder,
-							tooltip: folders.length === 1 ? folders[0]!.fsPath : project.name, enabled: true,
-							checked: draft.projectId === project.id,
-							submenu: folders.length > 1 ? folders.map(chooseFolder) : undefined,
-							run: () => {
-								if (!isCurrent()) return;
-								if (folders.length === 1) return chooseFolder(folders[0]!).run();
-								if (!folders.length) return this.selectWorkspace(draft, 'browse', source, project.id);
-							},
-						};
-					});
+			if (usesProjects) {
+				const subscription = autorun(reader => {
+					const choices = this.projectChoices.read(reader);
+					if (choices === projectChoices) return;
+					projectChoices = choices;
 					update();
-				}, () => { /* Commands and worktrees remain available while the project catalog is unavailable. */ }),
+				});
+				token.onCancellationRequested(() => subscription.dispose());
+				void this.refreshProjectChoices(draft);
+			}
+			if (containerQuery) {
+				const subscription = autorun(reader => {
+					const available = containerQuery.available.read(reader);
+					if (available === hasContainer) return;
+					hasContainer = available;
+					update();
+				});
+				token.onCancellationRequested(() => subscription.dispose());
+			}
+			await Promise.all([
 				worktreeQuery && (async () => {
-					using subscription = autorun(reader => {
+					const subscription = autorun(reader => {
 						const result = worktreeQuery.worktrees.read(reader);
 						if (result === allWorktrees) return;
 						allWorktrees = result;
 						update();
 					});
-					await raceCancellation(worktreeQuery.result, token);
+					token.onCancellationRequested(() => subscription.dispose());
+					if (worktreeQuery.request) await raceCancellation(worktreeQuery.request, token);
 					if (!token.isCancellationRequested && isCurrent() && worktreeQuery.error !== undefined && !isCancellationError(worktreeQuery.error)) {
 						this.notifications.error(getErrorMessage(worktreeQuery.error));
 					}
 				})(),
-				Promise.resolve(source && provider?.isDevContainerWorkspaceAvailable?.(sessionWorkspaceUri(buildAgentHostSessionWorkspace(source)!), token))
-					.then(available => { if (available) { hasContainer = true; update(); } }, error => {
-						if (!token.isCancellationRequested && !isCancellationError(error)) this.notifications.error(error);
-					}),
-				!projectCatalog && this.trustedFolders(windowFolders).then(result => {
+				!usesProjects && this.trustedFolders(windowFolders).then(result => {
 					candidates = result;
 					if (candidates.length) update();
 				}),
-				!projectCatalog && this.picker.getRecentFolders(windowFolders, accepts).catch(() => []).then(async history => {
+				!usesProjects && this.picker.getRecentFolders(windowFolders, accepts).catch(() => []).then(async history => {
 					if (token.isCancellationRequested || !isCurrent()) return;
 					const known = new Set([...windowFolders, ...history].map(({ target }) => folderUri(target).toString()));
 					const sessionFolders = this.workspaceFallback.getWorkspaces(draft.providerId, known, accepts);
@@ -708,6 +947,15 @@ export class SessionWorkspacePicker extends Disposable {
 
 }
 
+function sameWorkspacePickerAction(left: IWorkspacePickerAction, right: IWorkspacePickerAction): boolean {
+	// Action IDs include the destination. Callbacks for the same ID share the popup's draft and source.
+	return left.id === right.id && left.label === right.label && left.enabled === right.enabled
+		&& left.tooltip === right.tooltip && left.rowTooltip === right.rowTooltip
+		&& left.checked === right.checked && left.icon?.id === right.icon?.id && left.recent === right.recent
+		&& equalsIfDefined(left.standaloneToggle, right.standaloneToggle, (a, b) => a.label === b.label && a.checked === b.checked && a.disabled === b.disabled)
+		&& equalsIfDefined(left.submenu, right.submenu, (a, b) => arrayEquals(a, b, sameWorkspacePickerAction));
+}
+
 function acceptsWorkspaceTarget(candidate: SessionExecutionTarget, source: SessionExecutionTarget | undefined): boolean {
 	if (source?.type === 'ssh') return candidate.type === 'ssh' && candidate.host === source.host;
 	if (source?.type === 'remote') return candidate.type === 'remote' && candidate.authority === source.authority;
@@ -776,12 +1024,21 @@ export class WorkspacePicker extends Disposable {
 		dropdown.element.classList.add('ash-sessions-workspace-picker');
 		this.renderDisposables.add(trackChatInputPickerFocus(slot));
 		const hover = this.renderDisposables.add(getHoverDelegate().setupHover({ target: dropdown.element, content: trigger.action.tooltip }));
+		let currentEnabled: boolean | undefined;
+		let currentTooltip = trigger.action.tooltip;
 		const update = (): void => {
-			dropdown.setLabel(trigger.action.label);
-			dropdown.setEnabled(trigger.action.enabled);
-			dropdown.element.tabIndex = trigger.action.enabled ? 0 : -1;
-			dropdown.element.setAttribute('aria-label', trigger.action.tooltip);
-			hover.update(trigger.action.tooltip);
+			const { label, enabled, tooltip } = trigger.action;
+			dropdown.setLabel(label, { keepOpen: true });
+			if (enabled !== currentEnabled) {
+				currentEnabled = enabled;
+				dropdown.setEnabled(enabled);
+				dropdown.element.tabIndex = enabled ? 0 : -1;
+			}
+			if (tooltip !== currentTooltip) {
+				currentTooltip = tooltip;
+				dropdown.element.setAttribute('aria-label', tooltip);
+				hover.update(tooltip);
+			}
 		};
 		this.renderDisposables.add(trigger.onDidChange(update));
 		this.renderDisposables.add(toDisposable(() => {

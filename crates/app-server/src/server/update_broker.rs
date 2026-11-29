@@ -17,6 +17,7 @@ use ash_app_server_protocol::protocol::fs::FsChanged;
 use ash_app_server_protocol::protocol::git::GitIgnoreChanged;
 use ash_app_server_protocol::protocol::git::GitStatusChanged;
 use ash_app_server_protocol::protocol::git::GitStatusResult;
+use ash_app_server_protocol::protocol::git::GitWorktreeChanged;
 use ash_app_server_protocol::protocol::goal::ThreadGoalClearedNotification;
 use ash_app_server_protocol::protocol::goal::ThreadGoalUpdatedNotification;
 use ash_app_server_protocol::protocol::language::LanguageDiagnosticsNotification;
@@ -1418,6 +1419,28 @@ impl UpdateBroker {
             }
             true
         });
+    }
+
+    pub(super) fn publish_git_worktree_changed(
+        &self,
+        connection_id: u64,
+        change: &GitWorktreeChanged,
+    ) {
+        let Ok(state) = self.state.lock() else {
+            return;
+        };
+        let Some(queue) = state
+            .subscribers
+            .get(&connection_id)
+            .filter(|subscriber| subscriber.scope_id == self.scope_id)
+            .and_then(|subscriber| subscriber.queue.upgrade())
+        else {
+            return;
+        };
+        queue.push(notification(
+            ServerNotificationMethod::GitWorktreeChanged,
+            change,
+        ));
     }
 
     pub(super) fn publish_fs_changed(&self, changed: FsChanged) {

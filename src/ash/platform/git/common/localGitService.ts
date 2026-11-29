@@ -1,4 +1,5 @@
 import type { CancellationToken } from '../../../base/common/cancellation.js';
+import type { IDisposable } from '../../../base/common/lifecycle.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 
 export const ILocalGitService = createDecorator<ILocalGitService>('localGitService');
@@ -53,11 +54,15 @@ export interface GitWorktreeEditSnapshot extends GitWorktreeIdentity {
 	}[];
 }
 
+export type GitWorktreeWatchEvent = 'ready' | 'changed' | 'unavailable';
+
 /** Host Git operations for App workflows, independent of the optional SCM extension. */
 export interface ILocalGitService {
 	readonly _serviceBrand: undefined;
 	/** Ready checkouts for a trusted source path, or for the connection's workspace repositories. */
 	listWorktrees(token: CancellationToken, sourcePath?: string): Promise<readonly { readonly label: string; readonly path: string; readonly sourcePath: string; }[]>;
+	/** The initial and reconnected ready events follow registration on the Git host. */
+	watchWorktrees?(sourcePath: string, listener: (event: GitWorktreeWatchEvent) => void): IDisposable;
 	/** Read-only repository metadata for this Session's execution directory. Returns an empty list when inspection is not authorized. */
 	readRepositoryContexts(directory: { readonly sessionId: string; readonly path: string; }, token?: CancellationToken): Promise<readonly GitRepositoryContext[]>;
 	readSessionComparison(directory: { readonly sessionId: string; readonly path: string; }, repositoryId: string, comparison: GitSessionComparison, signal: AbortSignal): Promise<GitSessionComparisonSnapshot>;

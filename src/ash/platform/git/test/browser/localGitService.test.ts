@@ -5,7 +5,8 @@ import { AppServerLocalGitService } from '../../browser/appServerLocalGitService
 import { decodeAppServerRequestParams } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 import { AppServerRemoteError } from '../../../agentHost/common/appServerError.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { Event } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
+import type { ServerNotification } from '../../../../../../.build/protocol/typescript/index.js';
 
 test('worktree choices use the captured workspace repositories and exclude unavailable or owned checkouts', async () => {
 	const calls: unknown[] = [];
@@ -53,6 +54,41 @@ test('worktrees for a draft outside the window use the selected source and exclu
 		{ label: 'main', path: sourcePath, sourcePath },
 		{ label: 'review', path: '/review', sourcePath },
 	]);
+});
+
+test('worktree watchers ignore old connection notifications and release the current lease', async () => {
+	using notifications = new Emitter<ServerNotification>();
+	using states = new Emitter<AppServerProtocolClient['state']>();
+	const calls: { method: string; watchId: string; sourcePath?: string; }[] = [];
+	const connection = {
+		generation: 1, state: 'ready' as AppServerProtocolClient['state'],
+		onNotification: notifications.event, onStateChange: states.event,
+		async request(definition: { method: 'git/worktree/watch' | 'git/worktree/unwatch'; }, params: { watchId: string; sourcePath?: string; }) {
+			decodeAppServerRequestParams(definition.method, params);
+			calls.push({ method: definition.method, ...params });
+		},
+	};
+	const service = new AppServerLocalGitService(connection as unknown as AppServerProtocolClient);
+	const events: string[] = [];
+	using watch = service.watchWorktrees('/repo', event => events.push(event));
+	await Promise.resolve();
+	assert.equal(calls[0]?.sourcePath, '/repo');
+	const firstId = calls[0]!.watchId;
+	const notify = (watchId: string) => notifications.fire({ method: 'git/worktree/changed', params: { watchId, watching: true } });
+	notify(firstId);
+	connection.state = 'stopped';
+	states.fire('stopped');
+	connection.generation++;
+	connection.state = 'ready';
+	states.fire('ready');
+	await Promise.resolve();
+	const currentId = calls[1]!.watchId;
+	assert.notEqual(currentId, firstId);
+	notify(firstId);
+	notify(currentId);
+	assert.deepEqual(events, ['ready', 'changed', 'ready', 'changed']);
+	watch.dispose();
+	assert.deepEqual(calls.at(-1), { method: 'git/worktree/unwatch', watchId: currentId });
 });
 
 test('App local Git sends typed clone and cancellation requests with the same operation identity', async () => {

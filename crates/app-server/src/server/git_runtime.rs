@@ -244,7 +244,7 @@ impl WatcherRefresh {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct GitWatcher {
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     cancellation: Option<CancellationSource>,
@@ -3415,6 +3415,74 @@ fn minimal_watch_paths(mut paths: Vec<WatchPath>) -> Vec<WatchPath> {
 }
 
 impl GitWatcher {
+    /// Watches just the repository metadata needed by the worktree picker.
+    pub(super) fn start_worktree_watch(
+        repository: GitRepository,
+        authorization: Authorization,
+        config: Option<Arc<ConfigStore>>,
+        notify: impl Fn(bool) + Send + 'static,
+    ) -> Option<Self> {
+        let (ready, started) = mpsc::channel();
+        let (shutdown, mut shutdown_rx) = tokio::sync::oneshot::channel();
+        let thread = std::thread::Builder::new()
+            .name("ash-worktree-watcher".into())
+            .spawn(move || {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return; };
+                runtime.block_on(async move {
+                    let linked_worktrees = repository.common_dir().join("worktrees");
+                    let paths = [
+                        (repository.git_dir().join("HEAD"), false),
+                        (repository.common_dir().join("HEAD"), false),
+                        (repository.common_dir().join("packed-refs"), false),
+                        (repository.common_dir().join("refs/heads"), true),
+                        (repository.common_dir().join("reftable"), true),
+                        (linked_worktrees.clone(), true),
+                    ].into_iter().map(|(path, recursive)| WatchPath { path, recursive }).collect();
+                    let Ok(watcher) = FileWatcher::new() else { return; };
+                    let watcher = Arc::new(watcher);
+                    let (subscriber, receiver) = watcher.add_subscriber();
+                    let Ok(_registration) = subscriber.register_paths(paths) else { return; };
+                    let mut changes = config.as_ref().map(|config| config.subscribe_committed());
+                    let authorized = |changes: &Option<tokio::sync::watch::Receiver<ash_config::ResolvedConfigSnapshot>>| {
+                        authorization.is_active() && changes.as_ref().is_none_or(|changes| {
+                            changes.borrow().values.directory_grants.explicit_permissions_for(&authorization.dir().id())
+                                .is_some_and(|permissions| permissions.allows(ash_file_access::Permission::WatchFiles)
+                                    && permissions.allows(ash_file_access::Permission::InspectRepository))
+                        })
+                    };
+                    if !authorized(&changes) || ready.send(()).is_err() { return; }
+                    let mut receiver = DebouncedWatchReceiver::new(receiver, GIT_WATCH_INTERVAL);
+                    loop {
+                        tokio::select! {
+                            _ = &mut shutdown_rx => return,
+                            changed = async { changes.as_mut().expect("configured watcher").changed().await }, if changes.is_some() => {
+                                if changed.is_err() || !authorized(&changes) { break; }
+                            }
+                            event = receiver.recv() => {
+                                let Some(event) = event else { break; };
+                                if !authorized(&changes) { break; }
+                                // Git can update a linked checkout's index without changing its branch or membership.
+                                if !matches!(event, FileWatcherEvent::PathsChanged { paths } if paths.iter().all(|path| path.starts_with(&linked_worktrees) && path.file_name().is_some_and(|name| name == "index" || name == "index.lock"))) {
+                                    notify(true);
+                                }
+                            }
+                        }
+                    }
+                    notify(false);
+                });
+            }).ok()?;
+        let watcher = Self {
+            shutdown: Some(shutdown),
+            cancellation: None,
+            thread: Some(thread),
+            children: Vec::new(),
+        };
+        started
+            .recv_timeout(Duration::from_secs(10))
+            .is_ok()
+            .then_some(watcher)
+    }
+
     fn signal_shutdown(&mut self) {
         if let Some(cancellation) = self.cancellation.take() {
             cancellation.cancel();

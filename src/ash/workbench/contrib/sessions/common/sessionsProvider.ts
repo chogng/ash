@@ -6,6 +6,7 @@ import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/commo
 import type { IAutomationStore } from '../../chat/common/automations/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
+import type { GitWorktreeWatchEvent } from '../../../../platform/git/common/localGitService.js';
 
 export interface ISessionWorktree {
 	readonly label: string;
@@ -63,6 +64,7 @@ export interface ISessionsProvider extends IDisposable {
 	canReuseWorkspace?(target: SessionExecutionTarget, devContainer?: boolean): Promise<boolean>;
 	/** Available checkouts on this provider's host. The selected source can be published before the full catalog. */
 	getWorktrees?(workspace: SessionExecutionTarget, token: CancellationToken, options?: ISessionWorktreeQueryOptions): Promise<readonly ISessionWorktree[]>;
+	watchWorktrees?(workspace: SessionExecutionTarget, listener: (event: GitWorktreeWatchEvent) => void): IDisposable | undefined;
 	/** Creation identity is stable across retries; model defaults are applied by the first Turn's owner. */
 	create(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId?: string, options?: ISessionCreateOptions): Promise<IActiveSessionThread>;
 	forkChat?(sessionId: SessionId, threadId: ThreadId, title: string, creationId: string): Promise<IActiveSessionThread>;

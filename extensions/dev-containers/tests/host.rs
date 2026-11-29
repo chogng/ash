@@ -5,6 +5,10 @@ mod host;
 #[path = "support/bootstrap.rs"]
 mod bootstrap;
 
+#[cfg(unix)]
+#[path = "support/docker_context.rs"]
+mod docker_context;
+
 use ash_async_utils::CancellationSource;
 use ash_core_plugins::EditorExtensionPolicy;
 use ash_core_plugins::EditorExtensionPolicyAction;
@@ -111,6 +115,7 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     std::fs::create_dir_all(workspace.join(".devcontainer")).unwrap();
     std::fs::write(workspace.join(".devcontainer/devcontainer.json"), "{}").unwrap();
     let log = profile.path().join("docker.log");
+    let daemon_ready = profile.path().join("docker-ready");
     let cli = tool(
         profile.path(),
         "devcontainer",
@@ -122,13 +127,15 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     );
     let docker_source = if cfg!(windows) {
         format!(
-            "@echo off\r\necho %* >> \"{}\"\r\nif \"%1\"==\"ps\" echo 0123456789012345678901234567890123456789012345678901234567890123\r\nexit /b 0\r\n",
-            log.display()
+            "@echo off\r\necho %* >> \"{}\"\r\nif \"%1\"==\"info\" if not exist \"{}\" exit /b 1\r\nif \"%1\"==\"ps\" echo 0123456789012345678901234567890123456789012345678901234567890123\r\nexit /b 0\r\n",
+            log.display(),
+            daemon_ready.display()
         )
     } else {
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = ps ]; then printf '%s\\n' 0123456789012345678901234567890123456789012345678901234567890123; fi\n",
-            log.display()
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = info ] && [ ! -f '{}' ]; then exit 1; fi\nif [ \"$1\" = ps ]; then printf '%s\\n' 0123456789012345678901234567890123456789012345678901234567890123; fi\n",
+            log.display(),
+            daemon_ready.display()
         )
     };
     let docker = tool(profile.path(), "docker", &docker_source);
@@ -152,6 +159,67 @@ fn actual_provider_prepares_and_retires_a_target_using_owned_tool_processes() {
     )
     .unwrap();
     let source = CancellationSource::new();
+    let second_window = CancellationSource::new();
+    let observe = |token| {
+        runtime
+            .invoke(
+                "ash.dev-containers",
+                SessionRuntimeRequest::ObserveEngineAvailability { available: None },
+                &token,
+            )
+            .unwrap()
+    };
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| observe(source.token()));
+        let second = scope.spawn(|| observe(second_window.token()));
+        for response in [first.join().unwrap(), second.join().unwrap()] {
+            assert!(matches!(
+                response,
+                SessionRuntimeResult::Availability { available: false }
+            ));
+        }
+    });
+    assert!(matches!(
+        runtime
+            .invoke(
+                "ash.dev-containers",
+                SessionRuntimeRequest::CheckWorkspaceConfiguration {
+                    workspace: workspace.clone()
+                },
+                &source.token(),
+            )
+            .unwrap(),
+        SessionRuntimeResult::Availability { available: true }
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("info "))
+            .count(),
+        1
+    );
+
+    let available = || {
+        matches!(
+            runtime
+                .invoke(
+                    "ash.dev-containers",
+                    SessionRuntimeRequest::Probe {
+                        workspace: workspace.clone(),
+                    },
+                    &source.token(),
+                )
+                .unwrap(),
+            SessionRuntimeResult::Availability { available: true }
+        )
+    };
+    assert!(!available());
+    std::fs::write(&daemon_ready, "").unwrap();
+    assert!(available());
+    std::fs::remove_file(&daemon_ready).unwrap();
+    assert!(!available());
+
     let target = match runtime
         .invoke(
             "ash.dev-containers",

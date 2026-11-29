@@ -275,19 +275,28 @@ impl SessionRuntimeProvider {
             };
             return Ok(SessionRuntimeResult::Targets { targets });
         }
-        // Serialize the whole preparation, including readiness and admission. Serializing only
-        // the SDK tool call lets a concurrent Stop finish before an older probe republishes it.
-        let _operation = loop {
-            cancellation.check().map_err(|error| error.to_string())?;
-            match self.operations.try_lock() {
-                Ok(operation) => break operation,
-                Err(std::sync::TryLockError::WouldBlock) => {
-                    std::thread::sleep(Duration::from_millis(25))
+        // Serialize preparation through target admission. A read-only availability wait cannot
+        // hold this lock while the user is preparing or stopping a container.
+        let _operation = if matches!(
+            request,
+            SessionRuntimeRequest::WaitForAvailability { .. }
+                | SessionRuntimeRequest::ObserveEngineAvailability { .. }
+                | SessionRuntimeRequest::CheckWorkspaceConfiguration { .. }
+        ) {
+            None
+        } else {
+            Some(loop {
+                cancellation.check().map_err(|error| error.to_string())?;
+                match self.operations.try_lock() {
+                    Ok(operation) => break operation,
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        std::thread::sleep(Duration::from_millis(25))
+                    }
+                    Err(std::sync::TryLockError::Poisoned(_)) => {
+                        return Err("runtime operation lock poisoned".into());
+                    }
                 }
-                Err(std::sync::TryLockError::Poisoned(_)) => {
-                    return Err("runtime operation lock poisoned".into());
-                }
-            }
+            })
         };
         let generation = self.generation();
         let expected_workspace = match &request {

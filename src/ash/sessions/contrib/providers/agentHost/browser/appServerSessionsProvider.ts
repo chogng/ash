@@ -3,9 +3,10 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
 import type { AgentExecutionNode, AgentSession, ThreadSubscription, TurnStatus } from '../../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../../nls.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { canceled } from '../../../../../base/common/errors.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import type { GitWorktreeWatchEvent } from '../../../../../platform/git/common/localGitService.js';
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
@@ -60,6 +61,15 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	readonly onDidChangeCatalog = this._onDidChangeCatalog.event;
 	private readonly _onDidChangeSession = this._register(new Emitter<{ sessionId: SessionId; detailChanged: boolean; }>());
 	readonly onDidChangeSession = this._onDidChangeSession.event;
+	readonly onDidChangeDevContainerAvailability: Event<void> = (listener, thisArgs, disposables) => {
+		const stream = this.rendererHost.events?.subscribe(event => {
+			if (event.method === 'extensions/changed') listener.call(thisArgs);
+		});
+		const subscription = toDisposable(() => stream?.dispose());
+		if (Array.isArray(disposables)) disposables.push(subscription);
+		else disposables?.add(subscription);
+		return subscription;
+	};
 
 	constructor(
 		private readonly host: AppServerSessionsProviderHost,
@@ -236,39 +246,55 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 
 	currentWorkspace(): SessionWorkspaceSelection { return this.host.workspace(); }
 
+	public watchWorktrees(workspace: SessionExecutionTarget, listener: (event: GitWorktreeWatchEvent) => void): IDisposable | undefined {
+		if (workspace.type !== 'local' || !this.ownsSourceAuthority('local')) { return undefined; }
+		return this.rendererHost.localGit.watchWorktrees?.(workspace.root, listener);
+	}
+
 	public async getWorktrees(workspace: SessionExecutionTarget, token: CancellationToken, options?: ISessionWorktreeQueryOptions): Promise<readonly ISessionWorktree[]> {
 		const source = buildAgentHostSessionWorkspace(workspace)!;
 		if (!this.ownsSourceAuthority(source.authorityId)) { return []; }
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
 		const git = this.rendererHost.localGit;
+		const includeOtherRepositories = options?.includeOtherRepositories === true;
+		const checkCurrent = (): void => {
+			this.assertCurrentConnection(generation, epoch);
+			if (token.isCancellationRequested) { throw canceled(); }
+		};
 		const matchesSource = (path: string): boolean => extUri.isEqual(sessionWorkspaceUri({ ...source, root: path }), sessionWorkspaceUri(source));
 		const toCheckout = (worktree: { readonly label: string; readonly path: string; readonly sourcePath: string; }): ISessionWorktree => ({
 			label: worktree.label,
 			target: { ...workspace, root: worktree.path },
-			...(options?.includeOtherRepositories ? { repository: { ...workspace, root: worktree.sourcePath } } : {}),
+			...(includeOtherRepositories ? { repository: { ...workspace, root: worktree.sourcePath } } : {}),
 		});
-		// The window catalog can be waiting on another repository's Git operations.
 		const publishSource = options?.onSourceWorktrees;
-		const sourceRead = workspace.type === 'local' && publishSource ? git.listWorktrees(token, workspace.root) : undefined;
-		void sourceRead?.then(worktrees => {
-			this.assertCurrentConnection(generation, epoch);
-			if (!token.isCancellationRequested && worktrees.length) publishSource?.(worktrees.map(toCheckout));
-		}).catch(() => { /* The full query handles catalog and source lookup errors. */ });
+		const sourceRead = workspace.type === 'local' && (!includeOtherRepositories || publishSource) ? git.listWorktrees(token, workspace.root) : undefined;
+		if (publishSource) {
+			void sourceRead?.then(worktrees => {
+				checkCurrent();
+				if (worktrees.length) publishSource(worktrees.map(toCheckout));
+			}).catch(() => { /* The full query handles catalog and source lookup errors. */ });
+		}
+		if (sourceRead && !includeOtherRepositories) {
+			const worktrees = await sourceRead.catch(() => undefined);
+			checkCurrent();
+			if (worktrees?.length) return worktrees.map(toCheckout);
+			// A window repository can be readable without an explicit source-path grant.
+		}
 		let worktrees = await git.listWorktrees(token).catch(error => {
 			if (workspace.type !== 'local') throw error;
-			this.assertCurrentConnection(generation, epoch);
-			if (token.isCancellationRequested) throw canceled();
+			checkCurrent();
 			return [];
 		});
 		// A draft can select a trusted folder outside the window's repository catalog.
 		if (workspace.type === 'local' && !worktrees.some(worktree => matchesSource(worktree.sourcePath) || matchesSource(worktree.path))) {
 			worktrees = [...worktrees, ...await (sourceRead ?? git.listWorktrees(token, workspace.root))];
 		}
-		this.assertCurrentConnection(generation, epoch);
-		if (token.isCancellationRequested) { throw canceled(); }
+		checkCurrent();
+		if (includeOtherRepositories) return worktrees.map(toCheckout);
 		const projectSources = new Set(worktrees.filter(worktree => matchesSource(worktree.sourcePath) || matchesSource(worktree.path)).map(worktree => worktree.sourcePath));
-		return worktrees.filter(worktree => options?.includeOtherRepositories || projectSources.has(worktree.sourcePath)).map(toCheckout);
+		return worktrees.filter(worktree => projectSources.has(worktree.sourcePath)).map(toCheckout);
 	}
 
 	private ownsSourceAuthority(authority: string): boolean {
@@ -294,6 +320,21 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	public isDevContainerWorkspaceAvailable(workspaceUri: URI, token = CancellationToken.None): Promise<boolean> {
 		if (!this.ownsSourceAuthority(workspaceUri.scheme === 'file' ? 'local' : workspaceUri.authority)) return Promise.resolve(false);
 		return this.containers.isAvailable(devContainerSourcePath(workspaceUri), token);
+	}
+
+	public waitForDevContainerAvailability(workspaceUri: URI, available: boolean, token: CancellationToken): Promise<boolean | undefined> {
+		if (!this.ownsSourceAuthority(workspaceUri.scheme === 'file' ? 'local' : workspaceUri.authority)) return Promise.resolve(undefined);
+		return this.containers.waitForAvailability(devContainerSourcePath(workspaceUri), available, token);
+	}
+
+	public observeDevContainerEngineAvailability(workspaceUri: URI): IObservable<boolean | undefined> | undefined {
+		if (!this.ownsSourceAuthority(workspaceUri.scheme === 'file' ? 'local' : workspaceUri.authority)) return undefined;
+		return this.containers.observeEngineAvailability(this.connectionStatus, this.onDidChangeDevContainerAvailability);
+	}
+
+	public checkDevContainerWorkspaceConfiguration(workspaceUri: URI, token: CancellationToken): Promise<boolean | undefined> {
+		if (!this.ownsSourceAuthority(workspaceUri.scheme === 'file' ? 'local' : workspaceUri.authority)) return Promise.resolve(false);
+		return this.containers.checkWorkspaceConfiguration(devContainerSourcePath(workspaceUri), token);
 	}
 
 	canChangeDirectory(): boolean {

@@ -4,7 +4,9 @@ import type { UnavailableOperation } from '../../agentHost/browser/disconnectedA
 import { CancellationTokenSource, type CancellationToken } from '../../../base/common/cancellation.js';
 import { raceCancellationError } from '../../../base/common/async.js';
 import { decodeBase64 } from '../../../base/common/buffer.js';
-import type { GitRepositoryContext, GitSessionComparison, GitSessionComparisonSnapshot, GitWorktreeChangesSnapshot, GitWorktreeEditSnapshot, GitWorktreeEditStatus, ILocalGitService } from '../common/localGitService.js';
+import { DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { generateUuid } from '../../../base/common/uuid.js';
+import type { GitRepositoryContext, GitSessionComparison, GitSessionComparisonSnapshot, GitWorktreeChangesSnapshot, GitWorktreeEditSnapshot, GitWorktreeEditStatus, GitWorktreeWatchEvent, ILocalGitService } from '../common/localGitService.js';
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import { canceled } from '../../../base/common/errors.js';
@@ -14,6 +16,53 @@ export class AppServerLocalGitService implements ILocalGitService {
 	declare readonly _serviceBrand: undefined;
 
 	constructor(private readonly connection: AppServerProtocolClient) { }
+
+	public watchWorktrees(sourcePath: string, listener: (event: GitWorktreeWatchEvent) => void): IDisposable {
+		const lifetime = new DisposableStore();
+		type Watch = { readonly id: string; readonly generation: number; ready: boolean; };
+		let current: Watch | undefined;
+		const release = (watch: Watch): void => {
+			if (watch.generation !== this.connection.generation || this.connection.state !== 'ready') { return; }
+			void appServerRequest(this.connection, 'git/worktree/unwatch', { watchId: watch.id }).catch(() => { });
+		};
+		const arm = (): void => {
+			if (current || this.connection.state !== 'ready' || lifetime.isDisposed) { return; }
+			const watch: Watch = { id: generateUuid(), generation: this.connection.generation, ready: false };
+			current = watch;
+			void appServerRequest(this.connection, 'git/worktree/watch', { watchId: watch.id, sourcePath }).then(() => {
+				if (current !== watch) { release(watch); return; }
+				watch.ready = true;
+				listener('ready');
+			}, () => {
+				if (current !== watch) { return; }
+				current = undefined;
+				listener('unavailable');
+			});
+		};
+		lifetime.add(this.connection.onNotification(event => {
+			if (event.method === 'config/changed') { arm(); return; }
+			const watch = current;
+			if (event.method !== 'git/worktree/changed' || !watch || watch.id !== event.params.watchId) { return; }
+			if (event.params.watching) {
+				if (watch.ready) { listener('changed'); }
+				return;
+			}
+			current = undefined;
+			if (watch.ready) { release(watch); }
+			listener('unavailable');
+		}));
+		lifetime.add(this.connection.onStateChange(state => {
+			if (state === 'ready') { arm(); }
+			else { current = undefined; }
+		}));
+		lifetime.add(toDisposable(() => {
+			const watch = current;
+			current = undefined;
+			if (watch?.ready) { release(watch); }
+		}));
+		arm();
+		return lifetime;
+	}
 
 	public async listWorktrees(token: CancellationToken, sourcePath?: string): ReturnType<ILocalGitService['listWorktrees']> {
 		const generation = this.connection.generation;

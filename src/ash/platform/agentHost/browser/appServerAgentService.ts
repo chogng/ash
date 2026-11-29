@@ -149,11 +149,13 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 	const catalogRequests = new TaskQueue();
 	const catalogOwners = new Set<object>();
 	let catalogGeneration: number | undefined;
+	const canObserveRuntimeEngineAvailability = () => connection.capabilities?.contracts.sessionRuntimeEngineAvailability?.version === 1;
 	const listCatalog = async (subscribe: boolean) => {
 		const result = await appServerRequest(connection, subscribe ? 'session/catalog/subscribe' : 'session/list', {});
 		return { sessions: result.sessions.map(session => toAgentSession(session, remoteHost)) };
 	};
 	return {
+		canObserveRuntimeEngineAvailability,
 		canChangeDirectory: () => !remoteHost && connection.capabilities?.contracts.bindSessionDirectory?.version === 1,
 		canClearDirectory: () => !remoteHost && connection.capabilities?.contracts.clearSessionDirectory?.version === 1,
 		async changeDirectory(params) {
@@ -206,6 +208,10 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 		},
 		async invokeRuntime(providerId, request, signal) {
 			throwIfCancelled(signal);
+			if ((request.operation === 'waitForAvailability' && connection.capabilities?.contracts.sessionRuntimeAvailabilityWatch?.version !== 1)
+				|| ((request.operation === 'observeEngineAvailability' || request.operation === 'checkWorkspaceConfiguration') && !canObserveRuntimeEngineAvailability())) {
+				return { type: 'availabilityWatchUnsupported' };
+			}
 			if (connection.capabilities?.contracts.sessionRuntimes?.version !== 1) {
 				if (request.operation === 'probe') { return { type: 'availability', available: false }; }
 				throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.runtime.unavailable' }, 'Session runtime Providers are unavailable on this connection.'));

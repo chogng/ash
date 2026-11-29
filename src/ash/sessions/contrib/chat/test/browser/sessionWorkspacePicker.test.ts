@@ -1,19 +1,23 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../services/workspace/browser/sessionFolderTrustRetryService.js';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
+import type { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { observableValue } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { FileKind, FileNotFoundError, IFileService, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { ILocalGitService } from '../../../../../platform/git/common/localGitService.js';
+import { ILocalGitService, type GitWorktreeWatchEvent } from '../../../../../platform/git/common/localGitService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionListItemKind, type IActionListItem, type IActionListDelegate } from '../../../../../platform/actionWidget/browser/actionList.js';
@@ -34,7 +38,7 @@ import type { ISessionWorktreeQueryOptions } from '../../../../../workbench/cont
 import { getSessionsChatAccessibilityHelp } from '../../browser/sessionsChatAccessibilityHelp.js';
 import { SessionWorkspacePicker } from '../../browser/sessionWorkspacePicker.js';
 
-function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.file('/project').fsPath }, catalog: readonly ISession[] = [], additionalRecents: readonly IRecent[] = [], worktrees?: readonly { readonly label: string; readonly target: SessionExecutionTarget; readonly repository: SessionExecutionTarget; }[], windowFolder?: { readonly name: string; readonly uri: URI; }, gates?: { readonly worktrees: Promise<void>; readonly sourceWorktrees?: Promise<void>; readonly container: Promise<boolean>; readonly history: Promise<void>; }, authorize: ISessionFolderAuthorizationService['authorize'] = async () => true, isTrusted: ISessionFolderAuthorizationService['isTrusted'] = async () => true, project?: Project) {
+function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.file('/project').fsPath }, catalog: readonly ISession[] = [], additionalRecents: readonly IRecent[] = [], worktrees?: readonly { readonly label: string; readonly target: SessionExecutionTarget; readonly repository: SessionExecutionTarget; }[], windowFolder?: { readonly name: string; readonly uri: URI; }, gates?: { readonly worktrees: Promise<void>; readonly sourceWorktrees?: Promise<void>; readonly container: Promise<boolean>; readonly history: Promise<void>; }, authorize: ISessionFolderAuthorizationService['authorize'] = async () => true, isTrusted: ISessionFolderAuthorizationService['isTrusted'] = async () => true, project?: Project, watcher?: Emitter<GitWorktreeWatchEvent>) {
 	const lifetime = new DisposableStore();
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	lifetime.add(toDisposable(() => dom.window.close()));
@@ -46,11 +50,25 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	SessionsWorkspaceModeContext.bindTo(contextKeys).set(project ? 'code' : 'chat');
 	services.registerInstance(IContextKeyService, contextKeys);
 	const projects = project ? [project] : [];
+	const projectsChanged = lifetime.add(new Emitter<void>());
+	let projectListRequests = 0;
+	let projectListGate: Promise<void> | undefined;
+	const projectDetailReads: string[] = [];
 	services.registerInstance(IProjectService, {
-		onDidChange: Event.None, list: async () => projects, read: async (id: string) => projects.find(project => project.id === id)!,
+		onDidChange: projectsChanged.event,
+		async list() {
+			projectListRequests++;
+			await projectListGate;
+			return projects;
+		},
+		async read(id: string) {
+			projectDetailReads.push(id);
+			return projects.find(project => project.id === id)!;
+		},
 		async create(id: string, name: string, description: string, materials: Project['materials']) {
 			const project: Project = { id, name, description, materials, revision: 1, archived: false, sessionIds: [], createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 };
 			projects.push(project);
+			projectsChanged.fire();
 			return project;
 		},
 	} as unknown as IProjectService);
@@ -96,17 +114,38 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 			changed.fire();
 		},
 	} as unknown as ISessionsManagementService);
-	let worktreeRequests = 0;
+	const worktreeCatalogScopes: (boolean | undefined)[] = [];
+	const containerRequests: { workspace: URI; token: CancellationToken; }[] = [];
+	const fileChanges = lifetime.add(new Emitter<IFileChangeEvent>());
+	const containerAvailabilityChanges = lifetime.add(new Emitter<void>());
+	let containerConfig: string | undefined;
+	services.registerInstance(IFileService, {
+		onDidChangeFiles: fileChanges.event,
+		async stat(resource: URI) {
+			await Promise.resolve();
+			if (resource.toString() !== containerConfig) throw new FileNotFoundError(resource);
+			return { kind: FileKind.File };
+		},
+	} as unknown as IFileService);
+	const connectionStatus = observableValue<'connecting' | 'connected' | 'disconnected'>('connectionStatus', 'connected');
+	let probeContainer = () => gates?.container ?? Promise.resolve(false);
 	const provider = {
-		isDevContainerWorkspaceAvailable: async () => gates?.container ?? false,
+		connectionStatus,
+		waitForDevContainerAvailability: undefined as ((workspace: URI, available: boolean, token: CancellationToken) => Promise<boolean | undefined>) | undefined,
+		onDidChangeDevContainerAvailability: containerAvailabilityChanges.event,
+		isDevContainerWorkspaceAvailable: async (workspace: URI, token: CancellationToken) => {
+			containerRequests.push({ workspace, token });
+			return probeContainer();
+		},
+		watchWorktrees: (_source: SessionExecutionTarget, listener: (event: GitWorktreeWatchEvent) => void) => watcher?.event(listener),
 		getWorktrees: async (source: SessionExecutionTarget, _token: unknown, options?: ISessionWorktreeQueryOptions) => {
-			worktreeRequests++;
+			worktreeCatalogScopes.push(options?.includeOtherRepositories);
 			if (gates?.sourceWorktrees) {
 				await gates.sourceWorktrees;
 				options?.onSourceWorktrees?.([{ label: 'main', target: source, repository: source }]);
 			}
 			await gates?.worktrees;
-			return worktrees ?? [{ label: 'main', target }, { label: 'review', target: { ...target, root: '/checkouts/review' } }];
+			return worktrees ? [...worktrees] : [{ label: 'main', target }, { label: 'review', target: { ...target, root: '/checkouts/review' } }];
 		},
 	};
 	services.registerInstance(ISessionsProvidersService, {
@@ -130,9 +169,18 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	const button = dom.window.document.querySelector('button')!;
 	return {
 		folderTrustRetry,
-		button, control, model, changed, updated, loaded: loaded.event, dialog, branch, errors, checkout, cloneStarted, cancelled, projects,
+		button, control, model, changed, updated, loaded: loaded.event, dialog, branch, errors, checkout, cloneStarted, cancelled, projects, projectsChanged,
+		projectDetailReads, worktreeCatalogScopes, containerRequests, connectionStatus, fileChanges, containerAvailabilityChanges,
 		get history() { return history; },
-		get worktreeRequests() { return worktreeRequests; },
+		get worktreeRequests() { return worktreeCatalogScopes.length; },
+		get projectListRequests() { return projectListRequests; },
+		setProjectListGate(gate: Promise<void>) { projectListGate = gate; },
+		setContainerProbe(probe: () => Promise<boolean>) { probeContainer = probe; },
+		setContainerWatch(watch: typeof provider.waitForDevContainerAvailability) {
+			provider.waitForDevContainerAvailability = watch;
+			containerAvailabilityChanges.fire();
+		},
+		setContainerConfig(resource: URI | undefined) { containerConfig = resource?.toString(); },
 		get items() { return items; },
 		get labels() { return items.map(item => item.label); }, get drafts() { return drafts; }, get inputOptions() { return inputOptions; }, get disposed() { return disposed; },
 		async open() {
@@ -211,6 +259,294 @@ test('Choose project authorizes its folder and binds only the current Code draft
 	await f.choose('Open Folder…');
 	assert.equal(f.drafts[0]!.projectId, folderProject?.id);
 	assert.equal(f.projects.length, 2);
+});
+
+test('Code project choices are available on open and refresh while the menu is visible', async () => {
+	const project: Project = {
+		id: 'saved', name: 'Saved Project', description: '', archived: false, revision: 1, sessionIds: [], sessionCount: 0,
+		materials: [{ kind: 'folder', name: 'source', resource: URI.file('/saved-project') }],
+	};
+	using f = fixture(undefined, [], [], undefined, undefined, undefined, undefined, undefined, project);
+	f.projects.push({ ...project, id: 'unchanged', name: 'Unchanged Project', materials: [] });
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.projectListRequests, 1);
+	assert.deepEqual(f.projectDetailReads, ['saved', 'unchanged']);
+	for (let open = 0; open < 2; open++) {
+		f.button.click();
+		assert.equal(f.button.getAttribute('aria-expanded'), 'true');
+		assert.equal(f.labels[0], 'Saved Project');
+		assert.equal(f.projectListRequests, 1);
+		f.button.click();
+	}
+
+	const refresh = new DeferredPromise<void>();
+	f.setProjectListGate(refresh.p);
+	f.projects[0] = { ...project, revision: 2, name: 'Renamed Project' };
+	f.projectsChanged.fire();
+	f.button.click();
+	assert.equal(f.labels[0], 'Saved Project');
+	assert.equal(f.projectListRequests, 2);
+	await refresh.complete();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.labels[0], 'Renamed Project');
+	assert.ok(f.labels.includes('Unchanged Project'));
+	assert.equal(f.projectListRequests, 2);
+	assert.deepEqual(f.projectDetailReads, ['saved', 'unchanged', 'saved']);
+	assert.equal(f.button.getAttribute('aria-expanded'), 'true');
+});
+
+test('The Code trigger uses the menu snapshot for selected project names', async () => {
+	const project: Project = {
+		id: 'saved', name: 'Saved Project', description: '', archived: false, revision: 1, sessionIds: [], sessionCount: 0,
+		materials: [{ kind: 'folder', name: 'source', resource: URI.file('/saved-project') }],
+	};
+	using f = fixture(undefined, [], [], undefined, undefined, undefined, undefined, undefined, project);
+	await f.open();
+	await f.choose(project.name);
+	assert.deepEqual(f.projectDetailReads, ['saved', 'saved']); // Initial menu projection and selection validation.
+	assert.equal(f.button.textContent, project.name);
+
+	await f.open();
+	f.projects[0] = { ...project, revision: 2, name: 'Renamed Project' };
+	f.projectsChanged.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(f.projectDetailReads, ['saved', 'saved', 'saved']);
+	assert.equal(f.button.textContent, 'Renamed Project');
+	assert.equal(f.items.find(item => item.label === 'Renamed Project')?.checked, true);
+	assert.equal(f.button.getAttribute('aria-expanded'), 'true');
+
+	f.projects[0] = { ...f.projects[0]!, revision: 3, archived: true };
+	f.projectsChanged.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.projectDetailReads.length, 3);
+	assert.equal(f.button.textContent, 'Renamed Project');
+	assert.ok(!f.labels.includes('Renamed Project'));
+});
+
+test('Reopening the menu shares a pending Dev Container probe and reuses its result in the first frame', async () => {
+	using f = fixture();
+	const available = new DeferredPromise<boolean>();
+	f.setContainerConfig(URI.file('/project/.devcontainer.json'));
+	f.setContainerProbe(() => available.p);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 1);
+	await f.open();
+	f.button.click();
+	await f.open();
+	assert.equal(f.containerRequests.length, 1);
+	assert.equal(f.containerRequests[0]!.token.isCancellationRequested, false);
+	assert.ok(!f.labels.includes('Use Dev Container'));
+	await available.complete(true);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.ok(f.labels.includes('Use Dev Container'));
+
+	f.button.click();
+	f.button.click();
+	assert.ok(f.labels.includes('Use Dev Container'));
+	assert.equal(f.containerRequests.length, 1);
+});
+
+test('Only relevant configuration and provider changes refresh the Dev Container rows', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	using restoreTimers = toDisposable(() => mock.timers.reset());
+	using f = fixture();
+	await f.open();
+	f.button.click();
+	f.fileChanges.fire({ resources: [URI.file('/project/README.md'), URI.file('/other/.devcontainer.json'), URI.file('/project/.devcontainer/README.md')] });
+	mock.timers.tick(60_000);
+	await f.open();
+	assert.equal(f.containerRequests.length, 0);
+	f.button.click();
+
+	f.setContainerProbe(async () => true);
+	f.setContainerConfig(URI.file('/project/.devcontainer/devcontainer.json'));
+	f.fileChanges.fire({ resources: [URI.file('/project/.devcontainer.json')] });
+	f.fileChanges.fire({ resources: [URI.file('/project/.devcontainer/devcontainer.json')] });
+	mock.timers.tick(100);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 1);
+	f.button.click();
+	assert.ok(f.labels.includes('Use Dev Container'));
+	assert.equal(f.containerRequests.length, 1);
+	await new Promise<void>(resolve => setImmediate(resolve));
+
+	const unchangedItems = f.items;
+	f.containerAvailabilityChanges.fire();
+	mock.timers.tick(100);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 2);
+	assert.equal(f.items, unchangedItems);
+
+	f.setContainerConfig(undefined);
+	f.fileChanges.fire({ resources: [URI.file('/project/.devcontainer')] });
+	mock.timers.tick(100);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 2);
+	assert.ok(!f.labels.includes('Use Dev Container'));
+	mock.timers.tick(30_000);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 2);
+});
+
+test('Hosts without a Docker watch update the cache at the low-frequency fallback interval', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	using restoreTimers = toDisposable(() => mock.timers.reset());
+	using f = fixture();
+	let engineAvailable = false;
+	f.setContainerConfig(URI.file('/project/.devcontainer.json'));
+	f.setContainerProbe(async () => engineAvailable);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 1);
+
+	engineAvailable = true;
+	mock.timers.tick(10_000);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 1);
+	mock.timers.tick(20_000);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 2);
+	f.button.click();
+	assert.ok(f.labels.includes('Use Dev Container'));
+	assert.equal(f.containerRequests.length, 2);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	const availableItems = f.items;
+	mock.timers.tick(30_000);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.items, availableItems);
+	assert.equal(f.containerRequests.length, 3);
+
+	engineAvailable = false;
+	mock.timers.tick(30_000);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.ok(!f.labels.includes('Use Dev Container'));
+	assert.equal(f.containerRequests.length, 4);
+	f.control.setVisible(false);
+	mock.timers.tick(60_000);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 4);
+});
+
+test('Docker watch results update the cached rows and re-arm without requesting an extra probe', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	using restoreTimers = toDisposable(() => mock.timers.reset());
+	using f = fixture();
+	const waits: { previous: boolean; token: CancellationToken; result: DeferredPromise<boolean>; }[] = [];
+	f.setContainerConfig(URI.file('/project/.devcontainer.json'));
+	f.setContainerWatch(async (_workspace, previous, token) => {
+		const result = new DeferredPromise<boolean>();
+		waits.push({ previous, token, result });
+		return result.p;
+	});
+	mock.timers.tick(100);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	mock.timers.tick(1);
+	assert.equal(f.containerRequests.length, 1);
+	assert.deepEqual(waits.map(wait => wait.previous), [false]);
+
+	await waits[0]!.result.complete(true);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	mock.timers.tick(1);
+	await f.open();
+	assert.ok(f.labels.includes('Use Dev Container'));
+	assert.deepEqual(waits.map(wait => wait.previous), [false, true]);
+
+	const shown = f.items;
+	await waits[1]!.result.complete(true);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	mock.timers.tick(1);
+	assert.equal(f.items, shown);
+	await waits[2]!.result.complete(false);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	mock.timers.tick(1);
+	assert.ok(!f.labels.includes('Use Dev Container'));
+	assert.deepEqual(waits.map(wait => wait.previous), [false, true, true, false]);
+	assert.equal(f.containerRequests.length, 1);
+	f.control.setVisible(false);
+	assert.equal(waits.at(-1)!.token.isCancellationRequested, true);
+});
+
+test('A retired Dev Container probe cannot publish after reconnect', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	using restoreTimers = toDisposable(() => mock.timers.reset());
+	using f = fixture();
+	f.setContainerConfig(URI.file('/project/.devcontainer.json'));
+	f.setContainerProbe(async () => true);
+	await f.open();
+
+	const pending = new DeferredPromise<boolean>();
+	f.setContainerProbe(() => pending.p);
+	f.fileChanges.fire({ resources: [URI.file('/project/.devcontainer.json')] });
+	mock.timers.tick(100);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 2);
+	assert.ok(f.labels.includes('Use Dev Container'));
+
+	f.connectionStatus.set('disconnected', undefined);
+	assert.equal(f.containerRequests[1]!.token.isCancellationRequested, true);
+	assert.ok(!f.labels.includes('Use Dev Container'));
+	f.setContainerProbe(async () => false);
+	f.connectionStatus.set('connected', undefined);
+	await pending.complete(true);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.containerRequests.length, 3);
+	assert.ok(!f.labels.includes('Use Dev Container'));
+	f.button.click();
+	await f.open();
+	assert.equal(f.containerRequests.length, 3);
+	assert.ok(!f.labels.includes('Use Dev Container'));
+});
+
+test('Code project picker skips unrelated worktree changes and updates a changed branch submenu', async () => {
+	const source = { type: 'local', root: URI.file('/project').fsPath } as const;
+	const other = { type: 'local', root: URI.file('/unrelated').fsPath } as const;
+	const worktrees = [{ label: 'main', target: source, repository: source }, { label: 'trunk', target: other, repository: other }];
+	const project: Project = { id: 'saved', name: 'Saved Project', description: '', archived: false, revision: 1, sessionIds: [], sessionCount: 0, materials: [] };
+	using f = fixture(source, [], [], worktrees, undefined, undefined, undefined, undefined, project);
+	await f.open();
+	assert.equal(f.worktreeRequests, 1);
+
+	f.button.click();
+	worktrees.pop();
+	f.button.click();
+	const beforeUnrelatedRefresh = f.items;
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.worktreeRequests, 2);
+	assert.equal(f.items, beforeUnrelatedRefresh);
+
+	f.button.click();
+	worktrees.push({ label: 'review', target: { type: 'local', root: URI.file('/checkouts/review').fsPath }, repository: source });
+	f.button.click();
+	const branchLabels = () => f.items.find(item => item.label === 'main')?.submenu?.map(item => item.label);
+	assert.deepEqual(branchLabels(), ['main']);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(f.worktreeCatalogScopes, [false, false, false]);
+	assert.deepEqual(branchLabels(), ['main', 'review']);
+});
+
+test('Watched worktrees refresh independently of opening the Code project menu', async () => {
+	const source = { type: 'local', root: URI.file('/project').fsPath } as const;
+	const worktrees = [{ label: 'main', target: source, repository: source }];
+	const project: Project = { id: 'saved', name: 'Saved Project', description: '', archived: false, revision: 1, sessionIds: [], sessionCount: 0, materials: [] };
+	using watcher = new Emitter<GitWorktreeWatchEvent>();
+	using f = fixture(source, [], [], worktrees, undefined, undefined, undefined, undefined, project, watcher);
+	await f.open();
+	assert.equal(f.worktreeRequests, 0);
+	watcher.fire('ready');
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.ok(f.labels.includes('main'));
+	f.button.click();
+	await f.open();
+	assert.equal(f.worktreeRequests, 1);
+	worktrees[0] = { ...worktrees[0]!, label: 'renamed' };
+	watcher.fire('changed');
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.ok(f.labels.includes('renamed'));
+	assert.equal(f.worktreeRequests, 2);
+
+	f.control.setVisible(false);
+	watcher.fire('changed');
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(f.worktreeRequests, 2);
 });
 
 test('Workspace picker hides when the composer moves from a draft to a session', () => {
@@ -308,6 +644,7 @@ test('Worktree controls are present while loading and become ready independently
 	assert.equal(f.worktreeRequests, 1);
 	await f.open();
 	assert.equal(f.worktreeRequests, 1);
+	assert.deepEqual(f.worktreeCatalogScopes, [true]);
 	assert.deepEqual(f.labels.slice(-2), ['Loading branches…', 'New worktree']);
 	assert.equal(f.items.at(-1)?.disabled, true);
 

@@ -501,6 +501,7 @@ enum ConnectionAuthority {
 #[derive(Debug, Default)]
 struct ConnectionMutableState {
     session_git: Option<Arc<git_runtime::SessionGitScope>>,
+    git_worktree_watches: BTreeMap<ash_protocol::CommandId, git_runtime::GitWatcher>,
     extension_hosts: Option<extension_host_runtime::ExtensionHostRuntime>,
     closed: bool,
     initialized: bool,
@@ -560,9 +561,11 @@ impl ConnectionState {
         let was_open = !state.closed;
         state.closed = true;
         let git_scope = state.session_git.take();
+        let git_worktree_watches = std::mem::take(&mut state.git_worktree_watches);
         let uploads = std::mem::take(&mut state.file_uploads);
         drop(state);
         drop(git_scope);
+        drop(git_worktree_watches);
         drop(uploads);
         was_open
     }
@@ -5097,6 +5100,8 @@ impl AppServer {
             Some(ClientMethod::GitWorktreeList) => {
                 git().git_worktree_list(connection, &request.params)
             }
+            Some(ClientMethod::GitWorktreeWatch) => git().git_worktree_watch(&request.params),
+            Some(ClientMethod::GitWorktreeUnwatch) => git().git_worktree_unwatch(&request.params),
             Some(ClientMethod::GitWorktreeResolve) => git().git_worktree_resolve(&request.params),
             Some(ClientMethod::GitStage) => git().git_stage(&request.params),
             Some(ClientMethod::GitUnstage) => git().git_unstage(&request.params),

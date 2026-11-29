@@ -325,6 +325,14 @@ impl AppServer {
                 "sessionRuntimes".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
+            capabilities.contracts.insert(
+                "sessionRuntimeAvailabilityWatch".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "sessionRuntimeEngineAvailability".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
         }
         result(&InitializeResult {
             server_info: ServerInfo {

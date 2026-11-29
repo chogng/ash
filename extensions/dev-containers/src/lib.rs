@@ -24,7 +24,13 @@ use std::time::Instant;
 pub const PROVIDER_ID: &str = "ash.dev-containers";
 const MAX_OUTPUT: usize = 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(600);
+const AVAILABILITY_DEADLINE: Duration = Duration::from_secs(3);
 mod bootstrap;
+mod docker_context;
+mod docker_watch;
+mod engine_availability;
+
+const AVAILABILITY_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
 
 const RUNTIME_SELECTOR: &str = "if command -v ash-remote-server >/dev/null 2>&1; then runtime=ash-remote-server; elif [ -r \"$HOME/.local/share/ash/dev-container-runtime\" ]; then IFS= read -r runtime < \"$HOME/.local/share/ash/dev-container-runtime\"; else exit 127; fi; ";
 
@@ -32,6 +38,7 @@ const RUNTIME_SELECTOR: &str = "if command -v ash-remote-server >/dev/null 2>&1;
 #[derive(Default)]
 pub struct DevContainers {
     operations: std::sync::Arc<std::sync::Mutex<()>>,
+    engine: std::sync::Arc<engine_availability::EngineAvailability>,
 }
 impl Extension for DevContainers {
     fn id(&self) -> &str {
@@ -39,28 +46,43 @@ impl Extension for DevContainers {
     }
     fn activate(&mut self, context: &mut ExtensionContext) -> Result<(), ExtensionError> {
         let operations = self.operations.clone();
+        let engine = self.engine.clone();
         context
             .data_channels
             .register("sessionRuntime.v1", move |request, token| {
-                let _operation = loop {
-                    token.check_cancelled()?;
-                    match operations.try_lock() {
-                        Ok(operation) => break operation,
-                        Err(std::sync::TryLockError::WouldBlock) => {
-                            thread::sleep(Duration::from_millis(25))
+                let _operation = if matches!(
+                    request,
+                    SessionRuntimeRequest::WaitForAvailability { .. }
+                        | SessionRuntimeRequest::ObserveEngineAvailability { .. }
+                        | SessionRuntimeRequest::CheckWorkspaceConfiguration { .. }
+                ) {
+                    None
+                } else {
+                    Some(loop {
+                        token.check_cancelled()?;
+                        match operations.try_lock() {
+                            Ok(operation) => break operation,
+                            Err(std::sync::TryLockError::WouldBlock) => {
+                                thread::sleep(Duration::from_millis(25))
+                            }
+                            Err(std::sync::TryLockError::Poisoned(_)) => {
+                                return Err(ExtensionError::new(
+                                    HostErrorCode::Internal,
+                                    "runtime operation lock failed",
+                                ));
+                            }
                         }
-                        Err(std::sync::TryLockError::Poisoned(_)) => {
-                            return Err(ExtensionError::new(
-                                HostErrorCode::Internal,
-                                "runtime operation lock failed",
-                            ));
-                        }
-                    }
+                    })
                 };
-                invoke(request, &token).map_err(|error| {
+                invoke(request, &token, &engine).map_err(|error| {
                     ExtensionError::new(HostErrorCode::Internal, error.to_string())
                 })
             })
+    }
+
+    fn deactivate(&mut self) -> Result<(), ExtensionError> {
+        self.engine.stop();
+        Ok(())
     }
 }
 
@@ -100,7 +122,101 @@ fn output_with_archive(
     token: &CancellationToken,
     archive: Option<std::fs::File>,
 ) -> io::Result<Vec<u8>> {
-    token.check_cancelled().map_err(io::Error::other)?;
+    run_tool(
+        command,
+        &|| token.is_cancellation_requested(),
+        archive,
+        ToolPurpose::Operation,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum ToolPurpose {
+    Operation,
+    Availability,
+}
+
+fn tool_available(command: &mut Command, cancelled: &dyn Fn() -> bool) -> bool {
+    run_tool(command, cancelled, None, ToolPurpose::Availability).is_ok()
+}
+
+fn engine_available(cancelled: &dyn Fn() -> bool) -> bool {
+    tool_available(
+        Command::new(executable("ASH_DOCKER_PATH", "docker")).args([
+            "info",
+            "--format",
+            "{{.ServerVersion}}",
+        ]),
+        cancelled,
+    ) && tool_available(
+        Command::new(executable("ASH_DEVCONTAINER_CLI", "devcontainer")).arg("--version"),
+        cancelled,
+    )
+}
+
+fn workspace_available(path: &Path, token: &CancellationToken) -> bool {
+    workspace(path).is_ok() && engine_available(&|| token.is_cancellation_requested())
+}
+
+fn wait_for_availability(
+    path: &Path,
+    available: bool,
+    token: &CancellationToken,
+) -> io::Result<bool> {
+    let cancelled = || token.is_cancellation_requested();
+    if workspace(path).is_ok() {
+        let mut files = docker_context::ContextFiles::new();
+        let context = docker_context::DockerContext::resolve(&cancelled);
+        files.track(context.as_ref());
+        let probe =
+            |cancelled: &dyn Fn() -> bool| workspace(path).is_ok() && engine_available(cancelled);
+        return match engine_availability::wait_for_refresh(
+            context.as_ref(),
+            &files,
+            available,
+            &cancelled,
+            probe,
+        )? {
+            engine_availability::Refresh::ContextChanged => Ok(probe(&cancelled)),
+            engine_availability::Refresh::Idle => Ok(available),
+            engine_availability::Refresh::Availability(observed) => Ok(observed),
+        };
+    } else if available {
+        return Ok(false);
+    }
+
+    wait_for_fallback(&cancelled, || workspace_available(path, token))
+}
+
+fn wait_for_fallback(cancelled: &dyn Fn() -> bool, probe: impl Fn() -> bool) -> io::Result<bool> {
+    let deadline = Instant::now() + AVAILABILITY_FALLBACK_INTERVAL;
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        check_cancelled(cancelled)?;
+        thread::sleep(remaining.min(Duration::from_millis(200)));
+    }
+    let available = probe();
+    check_cancelled(cancelled)?;
+    Ok(available)
+}
+
+fn check_cancelled(cancelled: &dyn Fn() -> bool) -> io::Result<()> {
+    if cancelled() {
+        Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "container operation cancelled",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn run_tool(
+    command: &mut Command,
+    cancelled: &dyn Fn() -> bool,
+    archive: Option<std::fs::File>,
+    purpose: ToolPurpose,
+) -> io::Result<Vec<u8>> {
+    check_cancelled(cancelled)?;
     let launch = ash_sandboxing::SandboxCommand::new(
         command.get_program(),
         command.get_args(),
@@ -120,7 +236,12 @@ fn output_with_archive(
             }
         });
         scope.spawn(move || {
-            let _ = io::copy(&mut std::io::BufReader::new(stderr), &mut io::stderr());
+            let mut stderr = io::BufReader::new(stderr);
+            let _ = match purpose {
+                ToolPurpose::Operation => io::copy(&mut stderr, &mut io::stderr()),
+                // An unreachable daemon is an expected outcome of a background check.
+                ToolPurpose::Availability => io::copy(&mut stderr, &mut io::sink()),
+            };
         });
         let reader = scope.spawn(move || {
             let mut bytes = Vec::new();
@@ -143,9 +264,13 @@ fn output_with_archive(
             }
             Ok(bytes)
         });
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now()
+            + match purpose {
+                ToolPurpose::Operation => DEADLINE,
+                ToolPurpose::Availability => AVAILABILITY_DEADLINE,
+            };
         loop {
-            if token.is_cancellation_requested() || Instant::now() >= deadline {
+            if cancelled() || Instant::now() >= deadline {
                 let _ = child.close();
                 return Err(io::Error::new(
                     io::ErrorKind::Interrupted,
@@ -239,6 +364,7 @@ fn containers(path: &Path, token: &CancellationToken) -> io::Result<Vec<String>>
 fn invoke(
     request: SessionRuntimeRequest,
     token: &CancellationToken,
+    engine: &engine_availability::EngineAvailability,
 ) -> io::Result<SessionRuntimeResult> {
     match request {
         SessionRuntimeRequest::List => Err(io::Error::new(
@@ -246,24 +372,25 @@ fn invoke(
             "runtime target inventory belongs to the product host",
         )),
         SessionRuntimeRequest::Probe { workspace: path } => {
-            let available = workspace(&path).is_ok()
-                && output(
-                    Command::new(executable("ASH_DOCKER_PATH", "docker")).args([
-                        "info",
-                        "--format",
-                        "{{.ServerVersion}}",
-                    ]),
-                    token,
-                )
-                .is_ok()
-                && output(
-                    Command::new(executable("ASH_DEVCONTAINER_CLI", "devcontainer"))
-                        .arg("--version"),
-                    token,
-                )
-                .is_ok();
+            let available = workspace_available(&path, token);
             token.check_cancelled().map_err(io::Error::other)?;
             Ok(SessionRuntimeResult::Availability { available })
+        }
+        SessionRuntimeRequest::WaitForAvailability {
+            workspace,
+            available,
+        } => Ok(SessionRuntimeResult::Availability {
+            available: wait_for_availability(&workspace, available, token)?,
+        }),
+        SessionRuntimeRequest::ObserveEngineAvailability { available } => {
+            Ok(SessionRuntimeResult::Availability {
+                available: engine.observe(available, &|| token.is_cancellation_requested())?,
+            })
+        }
+        SessionRuntimeRequest::CheckWorkspaceConfiguration { workspace: path } => {
+            Ok(SessionRuntimeResult::Availability {
+                available: workspace(&path).is_ok(),
+            })
         }
         SessionRuntimeRequest::Prepare { workspace } => Ok(SessionRuntimeResult::Target {
             target: prepare(&workspace, token)?,
@@ -274,6 +401,9 @@ fn invoke(
                 SessionRuntimeRequest::Remove { workspace } => (workspace, true),
                 SessionRuntimeRequest::List
                 | SessionRuntimeRequest::Probe { .. }
+                | SessionRuntimeRequest::WaitForAvailability { .. }
+                | SessionRuntimeRequest::ObserveEngineAvailability { .. }
+                | SessionRuntimeRequest::CheckWorkspaceConfiguration { .. }
                 | SessionRuntimeRequest::Prepare { .. } => {
                     unreachable!()
                 }

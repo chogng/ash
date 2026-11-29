@@ -5976,6 +5976,16 @@ client_methods! {
         response: GitWorktreeListResult,
         serialization: RepositoryExclusive,
     },
+    GitWorktreeWatch => "git/worktree/watch" {
+        params: crate::protocol::git::GitWorktreeWatchParams,
+        response: (),
+        serialization: ConnectionExclusive("gitWorktreeWatch"),
+    },
+    GitWorktreeUnwatch => "git/worktree/unwatch" {
+        params: crate::protocol::git::GitWorktreeUnwatchParams,
+        response: (),
+        serialization: ConnectionExclusive("gitWorktreeWatch"),
+    },
     GitWorktreeResolve => "git/worktree/resolve" {
         params: GitWorktreeResolveParams,
         response: GitWorktreeResolveResult,
@@ -6641,6 +6651,9 @@ server_notifications! {
     },
     GitRepositoriesChanged => "git/repositoriesChanged" {
         params: EmptyParams,
+    },
+    GitWorktreeChanged => "git/worktree/changed" {
+        params: crate::protocol::git::GitWorktreeChanged,
     },
     TurnChangesChanged => "turnChanges/changed" {
         params: TurnChangesChanged,
@@ -8348,6 +8361,9 @@ typescript_bindings! {
     GitWorktreeStateDto,
     GitWorktreeListParams,
     GitWorktreeListResult,
+    crate::protocol::git::GitWorktreeWatchParams,
+    crate::protocol::git::GitWorktreeUnwatchParams,
+    crate::protocol::git::GitWorktreeChanged,
     GitWorktreeResolveParams,
     GitWorktreeResolveResult,
     GitBranchListResult,

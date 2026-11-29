@@ -23,6 +23,15 @@ serde.workspace = true
 serde_json.workspace = true
 dunce.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kqueue.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 ash-external-ext.workspace = true

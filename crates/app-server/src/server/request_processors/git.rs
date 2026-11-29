@@ -7,6 +7,7 @@ use super::directory_grants_protocol::validate_path;
 use super::environment_runtime::session_directory_from_workspace_id;
 use super::git_runtime::GitDiscoveryOptions;
 use super::git_runtime::GitRuntime;
+use super::git_runtime::GitWatcher;
 use super::git_runtime::SessionGitScope;
 use super::result;
 use super::update_broker::UpdateBroker;
@@ -73,6 +74,7 @@ use ash_app_server_protocol::protocol::git::GitStashDto;
 use ash_app_server_protocol::protocol::git::GitStashModeDto;
 use ash_app_server_protocol::protocol::git::GitTextDiffParams;
 use ash_app_server_protocol::protocol::git::GitTextDiffProjectionDto;
+use ash_app_server_protocol::protocol::git::GitWorktreeChanged;
 use ash_app_server_protocol::protocol::git::GitWorktreeCreateParams;
 use ash_app_server_protocol::protocol::git::GitWorktreeCreateResult;
 use ash_app_server_protocol::protocol::git::GitWorktreeDeleteMode;
@@ -83,6 +85,8 @@ use ash_app_server_protocol::protocol::git::GitWorktreeListResult;
 use ash_app_server_protocol::protocol::git::GitWorktreeResolveParams;
 use ash_app_server_protocol::protocol::git::GitWorktreeResolveResult;
 use ash_app_server_protocol::protocol::git::GitWorktreeStateDto;
+use ash_app_server_protocol::protocol::git::GitWorktreeUnwatchParams;
+use ash_app_server_protocol::protocol::git::GitWorktreeWatchParams;
 use ash_async_utils::CancellationToken;
 use ash_async_utils::FutureCancellationExt;
 use ash_git::GitError;
@@ -1422,6 +1426,89 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             return result(&listed);
         }
         result(&self.git_worktree_list_result(params.repository_id.as_deref())?)
+    }
+
+    pub(super) fn git_worktree_watch(&self, value: &Value) -> Result<Value, RpcError> {
+        let params: GitWorktreeWatchParams = decode(value)?;
+        self.connection.require_directory_grants_host()?;
+        if params.source_path.len() > 32_768 || params.source_path.contains('\0') {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let source = PathBuf::from(params.source_path);
+        validate_path(&source, DirectoryPathRequirement::Absolute)?;
+        {
+            let state = super::connection_state(self.connection);
+            if state.closed
+                || state.git_worktree_watches.len() >= 32
+                || state.git_worktree_watches.contains_key(&params.watch_id)
+            {
+                return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+            }
+        }
+        self.context.authorize_worktree_source(
+            source.clone(),
+            ash_file_access::Permission::InspectRepository,
+        )?;
+        let authorization = self
+            .context
+            .authorize_worktree_source(source, ash_file_access::Permission::WatchFiles)?;
+        let failed = || RpcError::new(-32061, AppServerErrorName::GitOperationFailed);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| failed())?;
+        let repository = authorization
+            .execute(
+                authorization.subject(),
+                authorization.dir(),
+                ash_file_access::Permission::WatchFiles,
+                || {
+                    runtime.block_on(
+                        ash_git::GitClient::system()
+                            .open_repository(authorization.dir().canonical_path()),
+                    )
+                },
+            )
+            .map_err(|_| RpcError::new(-32073, AppServerErrorName::PermissionRequired))?
+            .map_err(|error| match error {
+                GitError::NotAWorkingTree { .. } => {
+                    RpcError::new(-32061, AppServerErrorName::GitRepositoryNotFound)
+                }
+                _ => failed(),
+            })?;
+        let updates = self.updates.clone();
+        let connection_id = self.connection.connection_id;
+        let watch_id = params.watch_id.clone();
+        let watcher = GitWatcher::start_worktree_watch(
+            repository,
+            authorization,
+            self.config.clone(),
+            move |watching| {
+                updates.publish_git_worktree_changed(
+                    connection_id,
+                    &GitWorktreeChanged {
+                        watch_id: watch_id.clone(),
+                        watching,
+                    },
+                );
+            },
+        )
+        .ok_or_else(failed)?;
+        let mut state = super::connection_state(self.connection);
+        if state.closed {
+            return result(&());
+        }
+        state.git_worktree_watches.insert(params.watch_id, watcher);
+        result(&())
+    }
+
+    pub(super) fn git_worktree_unwatch(&self, value: &Value) -> Result<Value, RpcError> {
+        let params: GitWorktreeUnwatchParams = decode(value)?;
+        let watcher = super::connection_state(self.connection)
+            .git_worktree_watches
+            .remove(&params.watch_id);
+        drop(watcher);
+        result(&())
     }
 
     pub(super) fn git_worktree_delete(&self, value: &Value) -> Result<Value, RpcError> {
