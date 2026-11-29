@@ -1,7 +1,7 @@
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test as browserTest } from '@playwright/test';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -9,6 +9,8 @@ import { Menus } from '../../../automation/menus.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
 import { readUserSettings } from '../../../automation/settings.js';
 import type { IBrowserViewInfo } from '../../../../src/ash/platform/browserView/common/browserView.js';
+import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../src/ash/sessions/common/sessionCommands.js';
+import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../src/ash/workbench/contrib/files/browser/fileConstants.js';
 
 // Native application menus follow OS focus on macOS.
 const focusTest = test.extend({ electronWindowMode: process.platform === 'darwin' ? 'active' : undefined });
@@ -297,7 +299,7 @@ focusTest('Code connects tool commands to the shared editor groups', async ({ ap
 	const commands = new QuickAccess(page);
 	await page.getByRole('button', { name: 'Toggle Side Panel', exact: true, pressed: false }).click();
 	await expect(editor).toBeVisible();
-	await editor.getByRole('button', { name: 'Open Files', exact: true }).click();
+	await editor.getByRole('button', { name: 'Show Files', exact: true }).click();
 	await expect(files).toBeVisible();
 	await commands.runCommand('workbench.action.files.newUntitledFile');
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();
@@ -590,7 +592,7 @@ test('Dragging onto Add Tab moves an editor to the end of the Code tab strip', {
 	expect(marker).toBe('""');
 	await expect(addTabToolbar).not.toHaveClass(/ash-dnd-drop-before/u);
 	await addTab.click();
-	await expect(page.getByRole('menuitem', { name: 'Open Files', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Show Files', exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await addTab.drop({ files: { name: 'dropped.txt', mimeType: 'text/plain', buffer: Buffer.from('Dropped editor contents') } });
 	await expect(tabs).toHaveText(['Untitled-2', 'Untitled-1', 'dropped.txt']);
@@ -608,28 +610,90 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	await expect(editorTabs).toHaveCount(0);
 	const header = page.locator('[data-part="editor"] [data-editor-tool="files"] .ash-editor-group:visible .ash-editor-group-header');
 	await expect(header).toBeHidden();
-	await expect(empty.getByRole('button', { name: 'New File', exact: true })).toHaveCount(0);
+	await expect(empty.getByRole('button', { name: 'New File', exact: true })).toBeEnabled();
 	await expect(empty.getByRole('button', { name: 'Open Changes', exact: true })).toBeVisible();
 	await expect(empty.getByRole('button', { name: 'Browser', exact: true })).toHaveText('Browser');
+	const terminalIcon = '[data-ash-icon-id="terminal-session"]';
+	await expect(empty.getByRole('button', { name: 'New Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('empty-editor-area.png') });
 
-	await empty.getByRole('button', { name: 'Open Files', exact: true }).click();
+	const picker = new QuickAccess(page);
+	await empty.getByRole('button', { name: 'Search Session Files', exact: true }).click();
+	await expect(picker.input).toBeFocused();
+	await picker.input.press('Escape');
+	await expect(editorTabs).toHaveCount(0);
+	await expect(header).toBeHidden();
+	await empty.getByRole('button', { name: 'Show Files', exact: true }).click();
 	await expect(files).toHaveAttribute('aria-selected', 'true');
 	await expect(header.getByRole('button', { name: 'Details Position', exact: true })).toBeVisible();
 	await expect(empty).toHaveCount(0);
-	const search = page.getByRole('textbox', { name: 'Search files', exact: true });
-	await search.fill(testWorkspace.file);
-	const picker = new QuickAccess(page);
+	const fileActions = page.locator('.ash-empty-file-editor-actions:visible');
+	const openFile = fileActions.getByRole('button', { name: 'Search Session Files', exact: true });
+	await openFile.click();
+	await expect(picker.input).toBeFocused();
+	await picker.input.press('Escape');
+	await expect(openFile).toBeFocused();
+
+	const addTab = page.locator('.ash-editor-tab-strip:visible').getByRole('button', { name: 'Add Tab', exact: true });
+	await addTab.click();
+	await page.getByRole('menuitem', { name: 'Search Session Files', exact: true }).click();
+	await expect(picker.input).toBeFocused();
+	await picker.input.fill(basename(testWorkspace.file));
 	const file = picker.element.locator('.ash-quick-pick-row-label', { hasText: /^main\.ts$/u });
 	await expect(file).toBeVisible();
 	await picker.input.press('Enter');
 	await expect(page.getByRole('tab', { name: 'main.ts', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-	await page.locator('.ash-editor-tab-strip:visible').getByRole('button', { name: 'Add Tab', exact: true }).click();
+	await addTab.click();
+	await page.getByRole('menuitem', { name: 'Search Session Files', exact: true }).click();
+	await expect(picker.input).toBeFocused();
+	await picker.input.press('Escape');
+	await expect(page.getByRole('tab', { name: 'main.ts', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await files.click();
+	await fileActions.getByRole('button', { name: 'New File', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await addTab.click();
+	await page.getByRole('menuitem', { name: 'New File', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Untitled-2', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+	const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
+	await picker.open('>Search Session Files');
+	await picker.select('Search Session Files');
+	await expect(picker.input).toBeFocused();
+	await expect(picker.input).toHaveAccessibleName('Search files');
+	await picker.input.press('Escape');
+	await expect(page.getByRole('tab', { name: 'Untitled-2', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await files.click();
+	await page.getByRole('textbox', { name: 'Search files', exact: true }).press(`${primary}+p`);
+	await expect(picker.input).toHaveAccessibleName('Search files');
+	await picker.input.press('Escape');
+	await page.keyboard.press(`${primary}+n`);
+	await expect(page.getByRole('tab', { name: 'Untitled-3', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await picker.open('>New File');
+	await picker.select('New File');
+	await expect(page.getByRole('tab', { name: 'Untitled-4', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await page.keyboard.press(`${primary}+o`);
+	await expect(picker.input).toBeFocused();
+	await expect(picker.input).toHaveAccessibleName('Select a folder to start a new session in');
+	await picker.input.press('Escape');
+	await expect(page.getByRole('tab', { name: 'Untitled-4', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+	await addTab.click();
+	await expect(page.getByRole('menuitem', { name: 'New Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'iOS Simulator', exact: true })).toBeDisabled();
 	await page.getByRole('menuitem', { name: 'Browser: New Tab', exact: true }).click();
 	await expect(page.locator('[data-editor-tool="browser"] .ash-browser-welcome')).toBeVisible();
 	await expect(files).toBeVisible();
 	await expect(empty).toHaveCount(0);
+
+	await picker.runCommand('workbench.action.openKeyboardShortcuts');
+	const shortcutEditor = page.locator('.ash-keybindings-editor:visible');
+	const shortcutSearch = shortcutEditor.getByRole('searchbox');
+	const commandLabels = shortcutEditor.locator('.ash-keybindings-command-label');
+	await shortcutSearch.fill(`@command:${OPEN_SESSION_FILE_COMMAND_ID}`);
+	await expect(commandLabels).toHaveText(['Search Session Files']);
+	await shortcutSearch.fill(`@command:${NEW_UNTITLED_FILE_COMMAND_ID}`);
+	await expect(commandLabels).toHaveText(['New File']);
 });
 
 test('Files, Changes and a document share one editor group', async ({ target, workbench }, testInfo) => {

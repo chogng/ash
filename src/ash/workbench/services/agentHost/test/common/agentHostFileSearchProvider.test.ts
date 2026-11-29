@@ -85,6 +85,27 @@ test('Agent Host filename search rejects unavailable dependencies and unauthoriz
 	await assert.rejects(provider.fileSearch(new QueryBuilder().file([folder.uri, URI.parse('ash-remote://other/workspace')])));
 });
 
+test('Agent Host filename search keeps an explicit Session directory across window workspace changes', async () => {
+	using services = new InstantiationService();
+	using workspace = new TestWorkspaceService({ id: 'remote', folders: [folder] });
+	services.registerInstance(IWorkspaceContextService, workspace);
+	const root = URI.file('/session');
+	const target = { type: 'session', sessionId: 'session', path: '/session' } as const;
+	const resource = URI.joinPath(root, 'fixture.ts');
+	services.registerInstance(IFileSearchService, {
+		async fuzzy(directory, _query, signal) {
+			assert.deepEqual(directory, { resource: root, target });
+			workspace.updateWorkspace({ id: 'new', folders: [] });
+			assert.equal(signal?.aborted, false);
+			return { matches: [{ resource, path: 'fixture.ts' }], totalMatches: 1 };
+		},
+		async glob() { assert.fail('fuzzy query'); },
+	});
+	using provider = services.createInstance(AgentHostFileSearchProvider);
+	const result = await provider.fileSearch(new QueryBuilder().file([{ folder: root, sessionDirectory: target }]));
+	assert.deepEqual(result.results, [{ resource }]);
+});
+
 
 for (const kind of ['fuzzy', 'glob'] as const) {
 	for (const late of ['success', 'error'] as const) {

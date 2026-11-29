@@ -2,6 +2,7 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../bas
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
+import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -9,6 +10,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
@@ -56,6 +58,10 @@ export class NewSessionFolderQuickPickAction extends Action2 {
 			title: localize2('sessions.newSession.pickFolderQuickPick.label', 'New Session in Folder…'),
 			f1: true,
 			precondition: canStartSession,
+			keybinding: {
+				primary: Keybinding.single(logicalKey('o', { primaryKey: true })),
+				weight: KeybindingWeight.SessionsContrib,
+			},
 		});
 	}
 

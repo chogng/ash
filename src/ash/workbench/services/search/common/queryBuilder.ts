@@ -1,4 +1,5 @@
-import type { URI } from '../../../../base/common/uri.js';
+import { URI } from '../../../../base/common/uri.js';
+import type { FileSearchFolder } from '../../../../platform/search/common/fileSearch.js';
 import { QueryType, type IFileQuery, type IPatternInfo, type ITextQuery } from './search.js';
 
 export interface ITextQueryBuilderOptions {
@@ -19,10 +20,10 @@ export interface IFileQueryBuilderOptions {
 
 /** Freezes UI query inputs before workspace execution starts. */
 export class QueryBuilder {
-	public file(folderResources: URI[], options: IFileQueryBuilderOptions = {}): IFileQuery {
+	public file(folders: readonly (URI | FileSearchFolder)[], options: IFileQueryBuilderOptions = {}): IFileQuery {
 		return {
 			type: QueryType.File,
-			folderQueries: folderResources.map(folder => ({ folder })),
+			folderQueries: folders.map(folder => URI.isUri(folder) ? { folder } : folder),
 			filePattern: options.filePattern?.trim(),
 			shouldGlobMatchFilePattern: options.shouldGlobMatchFilePattern,
 			sortByScore: options.sortByScore,

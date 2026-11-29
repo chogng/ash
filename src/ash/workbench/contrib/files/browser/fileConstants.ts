@@ -1,4 +1,7 @@
+import { localize2 } from '../../../../nls.js';
+
 export const NEW_UNTITLED_FILE_COMMAND_ID = 'workbench.action.files.newUntitledFile';
+export const newUntitledFileTitle = () => localize2('files.newUntitledShortTitle', 'New File');
 export const OPEN_FILE_COMMAND_ID = 'workbench.action.files.openFile';
 export const SAVE_FILE_COMMAND_ID = 'workbench.action.files.save';
 export const SAVE_FILE_AS_COMMAND_ID = 'workbench.action.files.saveAs';

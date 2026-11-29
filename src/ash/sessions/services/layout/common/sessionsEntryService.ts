@@ -55,7 +55,8 @@ export interface ISessionsEntryService extends IDisposable {
 	isConversationEditor(resource: URI, activeOnly?: boolean): boolean;
 	/** Keeps browser creation and editor opening inside the active Chat composition transaction. */
 	openConversationBrowser(open: (target: EditorOpenTarget) => Promise<void>): Promise<void>;
-	/** Opens a picked file in the current workspace and replaces its launcher tab. */
+	/** Opens a search result in the invoking Files group or the current conversation's Files group. */
+	openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void>;
 	/** Opens a project document beside Chat and returns focus to its sidebar row on close. */
 	openConversationFile(input: IResourceEditorInput, restoreFocus: () => void, signal: AbortSignal): Promise<void>;
 	/** Closes one tab in the current conversation through its owning editor group. */

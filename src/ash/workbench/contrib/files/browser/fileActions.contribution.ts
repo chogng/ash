@@ -27,7 +27,7 @@ import { FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCod
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
-import { COPY_PATH_COMMAND_ID, COPY_RELATIVE_PATH_COMMAND_ID, NEW_UNTITLED_FILE_COMMAND_ID, OPEN_FILE_COMMAND_ID, REVEAL_IN_EXPLORER_COMMAND_ID, SAVE_FILE_COMMAND_ID, SAVE_FILE_AS_COMMAND_ID } from './fileConstants.js';
+import { COPY_PATH_COMMAND_ID, COPY_RELATIVE_PATH_COMMAND_ID, NEW_UNTITLED_FILE_COMMAND_ID, newUntitledFileTitle, OPEN_FILE_COMMAND_ID, REVEAL_IN_EXPLORER_COMMAND_ID, SAVE_FILE_COMMAND_ID, SAVE_FILE_AS_COMMAND_ID } from './fileConstants.js';
 import { copyFilePath, copyRelativeFilePath, resolveFileResource, revealInExplorer } from './fileCommands.js';
 import { cancelExplorerCut, CANCEL_CUT_COMMAND_ID, copyExplorerItems, COPY_FILE_COMMAND_ID, createNewFile, createNewFolder, CUT_FILE_COMMAND_ID, deleteExplorerItem, DELETE_FILE_COMMAND_ID, DOWNLOAD_COMMAND_ID, NEW_FILE_COMMAND_ID, NEW_FOLDER_COMMAND_ID, openExplorerItemToSide, OPEN_TO_SIDE_COMMAND_ID, pasteExplorerItems, PASTE_FILE_COMMAND_ID, renameExplorerItem, RENAME_FILE_COMMAND_ID } from './fileActions.js';
 import { FileDownload } from './fileImportExport.js';
@@ -89,14 +89,19 @@ function isFileInput(input: IResourceEditorInput): boolean {
 	return input.resource.scheme === Schemas.file || isRemoteResource(input.resource);
 }
 
+const agentWindow = IsSessionsWindowContext.isEqualTo(true);
+const ideWindow = ContextKeyExpr.not(IsSessionsWindowContext.key);
+
 registerAction2(class OpenFileAction extends Action2 {
 	constructor() {
 		super({
 			id: OPEN_FILE_COMMAND_ID,
 			title: localize2({ bundle: 'ash', key: 'workbench.openFile' }, 'Open File...'),
-			f1: true,
-			menu: { id: MenuId.MenubarFileMenu, group: '1_file', order: 0 },
-			keybinding: { primary: Keybinding.single(logicalKey('o', { primaryKey: true })) },
+			menu: [
+				{ id: MenuId.CommandPalette, when: ideWindow },
+				{ id: MenuId.MenubarFileMenu, group: '1_file', order: 0 },
+			],
+			keybinding: { primary: Keybinding.single(logicalKey('o', { primaryKey: true })), when: ideWindow },
 		});
 	}
 
@@ -131,15 +136,24 @@ registerAction2(class OpenFileAction extends Action2 {
 	}
 });
 
+MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+	command: { id: OPEN_FILE_COMMAND_ID, title: localize2('files.browseForFile', 'Browse for File...') },
+	when: agentWindow,
+});
+
 registerEditorToolAction(class NewUntitledTextEditorAction extends Action2 {
 	constructor() {
+		const title = localize2({ bundle: 'ash', key: 'workbench.newUntitledFile' }, 'New Untitled Text Editor');
 		super({
 			id: NEW_UNTITLED_FILE_COMMAND_ID,
-			title: localize2({ bundle: 'ash', key: 'workbench.newUntitledFile' }, 'New Untitled Text Editor'),
-			tooltip: localize2({ bundle: 'ash', key: 'workbench.newUntitledFile' }, 'New Untitled Text Editor'),
+			title,
+			tooltip: title,
+			metadata: { description: title, title: newUntitledFileTitle() },
 			icon: Lxicon.add,
-			f1: true,
-			menu: { id: MenuId.MenubarFileMenu, group: '1_file', order: -1 },
+			menu: [
+				{ id: MenuId.CommandPalette, when: ideWindow },
+				{ id: MenuId.MenubarFileMenu, group: '1_file', order: -1 },
+			],
 			keybinding: {
 				primary: Keybinding.single(logicalKey('n', { primaryKey: true })),
 			},
@@ -320,7 +334,23 @@ MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	group: '2_workspace', order: 30,
 });
 
-MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: NEW_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.newFile' }, 'New File...') }, when: ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0) });
+const workspaceAvailable = ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0);
+MenusRegistry.appendMenuItems([
+	{
+		id: MenuId.CommandPalette,
+		item: {
+			command: { id: NEW_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.newFile' }, 'New File...') },
+			when: ContextKeyExpr.and(ideWindow, workspaceAvailable),
+		},
+	},
+	{
+		id: MenuId.CommandPalette,
+		item: {
+			command: { id: NEW_FILE_COMMAND_ID, title: localize2('files.createWorkspaceFile', 'Create File in Workspace...') },
+			when: ContextKeyExpr.and(agentWindow, workspaceAvailable),
+		},
+	},
+]);
 MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: NEW_FOLDER_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.newFolder' }, 'New Folder...') }, when: ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0) });
 MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: COPY_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyPath' }, 'Copy Path') }, when: fileResourceWhen });
 MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: COPY_RELATIVE_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyRelativePath' }, 'Copy Relative Path') }, when: fileResourceWhen });

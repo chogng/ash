@@ -44,20 +44,7 @@ registerAction2(class OpenSearchEditorAction extends Action2 {
 			title: localize2('sessions.search.title', 'Search'),
 			icon: Lxicon.search,
 			precondition: canSearchFiles,
-			menu: [
-				{
-					id: Menus.SessionsEditorTabsBarAddTab,
-					when: canSearchFiles,
-					group: 'navigation',
-					order: 3,
-				},
-				{
-					id: Menus.SessionsEmptyEditorGroupAddTab,
-					when: canSearchFiles,
-					group: 'navigation',
-					order: 2.5,
-				},
-			],
+			menu: { id: Menus.EditorAddTab, when: canSearchFiles, group: 'navigation', order: 2.5 },
 		});
 	}
 

@@ -144,6 +144,17 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		return this.openConversationEditor('browser', open);
 	}
 
+	public openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void> {
+		const open = (target?: EditorOpenTarget) => this.editors.openEditor({ resource }, { pinned: true }, target);
+		if (this.chatConversation.get()) return this.openConversationEditor('files', open, undefined, isCurrent);
+		return this.runOperation(async () => {
+			if (!this.isDocumentContent || !isCurrent()) return;
+			const group = groupId === undefined ? undefined : this.editor.groups.find(group => group.id === groupId);
+			if (groupId !== undefined && (!group || !this.editor.isGroupVisible(group.id))) return;
+			await open(group && { groupId: group.id });
+		});
+	}
+
 	public async openConversationFile(input: IResourceEditorInput, restoreFocus: () => void, signal: AbortSignal): Promise<void> {
 		const entry = this.activeEntry.get();
 		if (signal.aborted || !entry || entry.workspaceMode === 'code') return;
@@ -161,11 +172,11 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		}, signal);
 	}
 
-	private openConversationEditor(tool: 'browser' | 'files', open: (target: EditorOpenTarget) => Promise<void>, signal?: AbortSignal): Promise<void> {
+	private openConversationEditor(tool: 'browser' | 'files', open: (target: EditorOpenTarget) => Promise<void>, signal?: AbortSignal, isCurrent?: () => boolean): Promise<void> {
 		const source = this.activeEntry.get();
 		return this.runOperation(async () => {
 			const key = this.conversationGroupKey(tool);
-			if (!key || signal?.aborted || this.activeEntry.get() !== source || this.customViews.activeCustomView.get()) return;
+			if (!key || signal?.aborted || this.activeEntry.get() !== source || this.customViews.activeCustomView.get() || isCurrent?.() === false) return;
 			this.isChangingContent = true;
 			try {
 				const group = this.getOrCreateConversationGroup(tool, key);

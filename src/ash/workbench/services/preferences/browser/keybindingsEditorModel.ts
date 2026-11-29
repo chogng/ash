@@ -41,6 +41,8 @@ export class KeybindingsEditorModel extends EditorModel {
 	) {
 		super();
 		this.refresh();
+		this._register(this.commandRegistry.onDidChangeCommands(() => this.refresh()));
+		this._register(MenusRegistry.onDidChangeMenu(event => { if (event.has(MenuId.CommandPalette)) this.refresh(); }));
 		this._register(this.keybindingRegistry.onDidChangeKeybindings(() => this.refresh()));
 		this._register(this.keybindings.onDidUpdateKeybindings(() => this.refresh()));
 	}
@@ -86,6 +88,16 @@ export class KeybindingsEditorModel extends EditorModel {
 	private refresh(): void {
 		const items: RankedShortcut[] = [];
 		const assignedCommands = new Set<CommandId>();
+		const commands = this.commandRegistry.getCommands();
+		const labels = new Map<CommandId, string>();
+		for (const [id, command] of commands) {
+			if (command.metadata?.title) labels.set(id, commandActionLabel(command.metadata.title));
+		}
+		// Commands registered before display titles were supported can still contribute a menu label.
+		for (const item of MenusRegistry.getMenuItems(MenuId.CommandPalette)) {
+			if (isMenuItem(item) && !labels.has(item.command.id)) labels.set(item.command.id, commandActionLabel(item.command.title));
+		}
+		const commandLabel = (command: CommandId) => labels.get(command) ?? fallbackCommandLabel(command);
 		for (const rule of this.keybindingRegistry.getKeybindings()) {
 			if (rule.source === KeybindingSource.User) continue;
 			const command = rule.kind === KeybindingRuleKind.Command ? rule.command : null;
@@ -150,7 +162,7 @@ export class KeybindingsEditorModel extends EditorModel {
 			});
 		}
 
-		for (const command of this.commandRegistry.getCommandIds()) {
+		for (const command of commands.keys()) {
 			if (assignedCommands.has(command)) continue;
 			items.push({
 				precedence: [-1, 0, 0],
@@ -171,11 +183,7 @@ export class KeybindingsEditorModel extends EditorModel {
 	}
 }
 
-function commandLabel(command: CommandId): string {
-	for (const item of MenusRegistry.getMenuItems(MenuId.CommandPalette)) {
-		if (!isMenuItem(item) || item.command.id !== command) continue;
-		return commandActionLabel(item.command.title);
-	}
+function fallbackCommandLabel(command: CommandId): string {
 	const segment = command.split('.').at(-1) ?? command;
 	const words = segment.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').trim();
 	return words ? words[0].toLocaleUpperCase() + words.slice(1) : command;

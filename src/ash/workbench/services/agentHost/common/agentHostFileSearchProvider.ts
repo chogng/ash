@@ -4,7 +4,7 @@ import { CancellationError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
-import { IFileSearchService } from '../../../../platform/search/common/fileSearch.js';
+import { IFileSearchService, type FileSearchDirectory } from '../../../../platform/search/common/fileSearch.js';
 import { getWorkspaceFolderSessionDirectory, IWorkspaceContextService, type IWorkspace } from '../../../../platform/workspace/common/workspace.js';
 import { localize } from '../../../../nls.js';
 import type { IFileQuery, ISearchComplete, ISearchResultProvider } from '../../search/common/search.js';
@@ -13,7 +13,7 @@ const DEFAULT_MAX_RESULTS = 2_000;
 
 /** Executes Workbench filename queries against the host's authorized directory search. */
 export class AgentHostFileSearchProvider extends Disposable implements ISearchResultProvider {
-	private readonly active = new Map<AbortController, IWorkspace>();
+	private readonly active = new Map<AbortController, IWorkspace | undefined>();
 
 	constructor(
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
@@ -24,7 +24,7 @@ export class AgentHostFileSearchProvider extends Disposable implements ISearchRe
 			// Earlier listeners can replace the workspace again before this queued event is delivered.
 			const current = workspace.getWorkspace();
 			for (const [controller, snapshot] of this.active) {
-				if (snapshot !== current) { controller.abort(); }
+				if (snapshot && snapshot !== current) { controller.abort(); }
 			}
 		}));
 	}
@@ -34,24 +34,27 @@ export class AgentHostFileSearchProvider extends Disposable implements ISearchRe
 		const snapshot = this.workspace.getWorkspace();
 		const controller = new AbortController();
 		using cancellation = token.onCancellationRequested(() => controller.abort());
-		this.active.set(controller, snapshot);
+		this.active.set(controller, query.folderQueries.some(folder => !folder.sessionDirectory) ? snapshot : undefined);
 		try {
 			const limit = query.maxResults ?? DEFAULT_MAX_RESULTS;
 			if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5_000) { throw new RangeError(localize('search.invalidResultLimit', 'Search result limit must be between 1 and 5000.')); }
 			const workspaceFolders = snapshot.folders;
-			const folders = query.folderQueries.map(folderQuery => {
-				const folder = workspaceFolders.find(folder => extUri.isEqual(folder.uri, folderQuery.folder));
+			const folders = query.folderQueries.map(({ folder: resource, sessionDirectory }, index): { directory: FileSearchDirectory; index: number; } => {
+				if (sessionDirectory) return { directory: { resource, target: sessionDirectory }, index };
+				const folder = workspaceFolders.find(folder => extUri.isEqual(folder.uri, resource));
 				if (!folder) { throw new RangeError(localize('search.folderOutsideWorkspace', 'Search folder is outside the current workspace.')); }
-				return folder;
+				const session = getWorkspaceFolderSessionDirectory(folder);
+				return {
+					directory: { resource: folder.uri, target: session ? { type: 'session', ...session } : { type: 'workspace', dirId: folder.id } },
+					index: folder.index,
+				};
 			});
 			const candidates = new Map<string, { resource: URI; score: number; folderIndex: number; path: string; }>();
 			const includePatterns = Object.keys(query.includePattern ?? {}).filter(pattern => query.includePattern![pattern] === true);
 			const excludePatterns = Object.keys(query.excludePattern ?? {}).filter(pattern => query.excludePattern![pattern] === true);
 			let limitHit = false;
-			for (const folder of folders) {
+			for (const { directory, index } of folders) {
 				if (controller.signal.aborted) { throw new CancellationError(); }
-				const session = getWorkspaceFolderSessionDirectory(folder);
-				const directory = { resource: folder.uri, target: session ? { type: 'session' as const, ...session } : { type: 'workspace' as const, dirId: folder.id } };
 				// Each root supplies its best candidates before applying the global result budget.
 				const maxResults = Math.min(5_000, limit + 1);
 				const pending = query.shouldGlobMatchFilePattern
@@ -65,7 +68,7 @@ export class AgentHostFileSearchProvider extends Disposable implements ISearchRe
 					const retained = candidates.get(key);
 					const score = candidate.score ?? 0;
 					if (!retained || score > retained.score) {
-						candidates.set(key, { resource: candidate.resource, score, folderIndex: folder.index, path: candidate.path });
+						candidates.set(key, { resource: candidate.resource, score, folderIndex: index, path: candidate.path });
 					}
 				}
 			}

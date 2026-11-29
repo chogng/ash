@@ -2,7 +2,9 @@ import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { EmptyFileEditor, EmptyFileEditorFocusedContext } from './emptyFileEditor.js';
+import { EmptyFileEditorFocusedContext } from '../../../common/contextkeys.js';
+import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { EmptyFileEditor } from './emptyFileEditor.js';
 
 AccessibleViewRegistry.register({
 	type: AccessibleViewType.Help,
@@ -15,7 +17,7 @@ AccessibleViewRegistry.register({
 		return new AccessibleContentProvider(
 			AccessibleViewProviderId.EmptyFileEditor,
 			{ type: AccessibleViewType.Help },
-			() => localize('sessions.emptyFileEditor.help', 'Type part of a file name to search the workspace. Use the arrow keys to choose a result, Enter to open it, or Escape to return to the search field. Use Tab to reach Open file and New file.'),
+			() => localize('sessions.emptyFileEditor.help', 'Type part of a file name to search the current session workspace. Use the arrow keys to choose a result, Enter to open it, or Escape to return to the search field. Use Tab to reach the file actions. Use the {0} shortcut in the Files editor to search. Search Session Files is also available in Add Tab and the Command Palette.', `<keybinding:${OPEN_SESSION_FILE_COMMAND_ID}>`),
 			() => editor.focus(),
 			AccessibilityVerbositySettingId.Explorer,
 		);

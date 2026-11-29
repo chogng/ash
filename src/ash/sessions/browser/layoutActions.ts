@@ -195,8 +195,7 @@ export function registerLayoutActions(
 				title: localize2({ bundle: 'ash', key: 'sessions.layout.sideChat' }, 'Side Chat'),
 				icon: Lxicon.chat,
 				precondition: codeTools,
-				menu: [Menus.SessionsEmptyEditorGroupAddTab, Menus.SessionsEditorTabsBarAddTab].map(id =>
-					({ id, when: codeTools, group: 'navigation', order: 3 })),
+				menu: { id: Menus.EditorAddTab, when: codeTools, group: 'navigation', order: 3 },
 			});
 		}
 
@@ -211,7 +210,7 @@ export function registerLayoutActions(
 			await editor.openEditor(input, { pinned: true });
 		}
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEmptyEditorGroupAddTab, {
+	disposables.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
 		// Keep this entry disabled until a simulator host can open and own its view.
 		command: {
 			id: 'ash.sessions.openIOSSimulator',
@@ -348,9 +347,20 @@ export function registerDesktopEditorLayoutActions(
 	}
 	disposables.add(
 		registerAddTabActions(
-			() => context.isDocumentContent
-				? run(() => controller.openFiles())
-				: contextKeys.contextMatchesRules(chatTools) && context.runOperation(openChatFiles),
+			async () => {
+				const code = context.isDocumentContent;
+				const mode = code ? codeWhen : chatTools;
+				if (!contextKeys.contextMatchesRules(mode)) return;
+				await context.runOperation(async () => {
+					if (!contextKeys.contextMatchesRules(mode)) return;
+					if (code) {
+						await controller.openFiles();
+						updateContext();
+					} else {
+						await openChatFiles();
+					}
+				});
+			},
 			() => run(() => controller.openChanges()),
 			ContextKeyExpr.or(codeWhen, chatTools)!,
 			codeWhen,

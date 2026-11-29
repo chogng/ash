@@ -9,13 +9,12 @@ import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
 import { Menus } from '../../../browser/menus.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../../changes/common/changes.js';
 
 export const NEW_BROWSER_TAB_COMMAND_ID = 'ash.sessions.newBrowserTab';
 
 export function registerAddTabActions(
-	openFiles: () => Promise<void> | false,
+	openFiles: () => Promise<void>,
 	openChanges: () => Promise<void> | false,
 	filesWhen: ContextKeyExpression,
 	codeWhen: ContextKeyExpression,
@@ -31,20 +30,19 @@ export function registerAddTabActions(
 	const actions = [
 		{
 			id: NEW_FILE_TAB_COMMAND_ID,
-			title: localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Open Files'),
-			icon: EmptyFileEditorInput.ICON,
+			title: localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Show Files'),
+			icon: Lxicon.folder,
 			run: openFiles,
 			when: filesWhen,
 		},
 		changes,
 	];
 	for (const [order, action] of actions.entries()) {
-		registrations.add(CommandsRegistry.register(action.id, () => action.run()));
-		for (const id of [Menus.SessionsEditorTabsBarAddTab, Menus.SessionsEmptyEditorGroupAddTab]) {
-			registrations.add(MenusRegistry.appendMenuItem(id, {
-				command: { id: action.id, title: action.title, icon: action.icon }, when: action.when, group: 'navigation', order,
-			}));
-		}
+		const command = { id: action.id, title: action.title, icon: action.icon };
+		registrations.add(CommandsRegistry.registerMany([{ id: action.id, handler: () => action.run(), metadata: { description: action.title, title: action.title } }]));
+		registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+			command, when: action.when, group: 'navigation', order,
+		}));
 		registrations.add(MenusRegistry.appendMenuItems(
 			[MenuId.CommandPalette, MenuId.MenubarViewMenu].map(id => ({
 				id,
@@ -57,18 +55,15 @@ export function registerAddTabActions(
 			})),
 		));
 	}
-	const terminal = {
+	registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
 		command: {
 			id: TerminalCommandId.CreateTerminalEditor,
 			title: localize2({ bundle: 'ash', key: 'terminal.title.new' }, 'New Terminal'),
+			icon: Lxicon.terminalSession,
 		},
 		when: ContextKeyExpr.and(codeWhen, AppServerAvailableContext.isEqualTo(true)),
 		group: 'navigation',
 		order: actions.length,
-	};
-	registrations.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTab, terminal));
-	registrations.add(MenusRegistry.appendMenuItem(Menus.SessionsEmptyEditorGroupAddTab, {
-		...terminal, command: { ...terminal.command, icon: Lxicon.terminalSession },
 	}));
 	return registrations;
 }

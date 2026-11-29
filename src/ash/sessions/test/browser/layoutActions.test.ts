@@ -111,8 +111,8 @@ test('Sessions layout commands update menu state from their owners and release w
 	using terminal = registerSessionsTerminalContribution(layout, contextKeys, hosts.editor);
 	using menu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarLeftLayout);
 	using layoutMenu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarRightLayout);
-	using emptyFileMenu = new MenuService(commands, contextKeys).createMenu(Menus.SessionsEmptyEditorGroupAddTab);
-	const fileTools = () => emptyFileMenu.getActions().flatMap(([, actions]) => actions)
+	using addTabMenu = new MenuService(commands, contextKeys).createMenu(Menus.EditorAddTab);
+	const fileTools = () => addTabMenu.getActions().flatMap(([, actions]) => actions)
 		.filter(action => action.id === 'ash.sessions.openSideChat' || action.id === 'ash.sessions.openIOSSimulator');
 	const state = (): unknown => menu.getActions().flatMap(([, actions]) => actions).map(action => [action.label, action.tooltip, action.enabled, action.checked]);
 	using palette = new MenuService(commands, contextKeys).createMenu(MenuId.CommandPalette);

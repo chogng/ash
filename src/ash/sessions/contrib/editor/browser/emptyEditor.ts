@@ -5,7 +5,9 @@ import { ActionRunner } from '../../../../base/common/actions.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
+import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { IEditorGroupEmptyState, IEditorGroupEmptyStateContext } from '../../../../workbench/browser/parts/editor/editor.js';
@@ -29,17 +31,18 @@ export class EmptyEditor extends Disposable implements IEditorGroupEmptyState {
 		this._register(runner.onDidRun(({ error }) => {
 			if (error && !isCancellationError(error)) notifications.error(error instanceof Error ? error : String(error));
 		}));
-		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.element, Menus.SessionsEmptyEditorGroupAddTab, {
+		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.element, Menus.EditorAddTab, {
 			ariaLabel: localize({ bundle: 'ash.regions', key: 'addEditorTab' }, 'Add Tab'),
 			contextKeyService,
 			contextMenuProvider,
-			menuOptions: { arg: { groupId } },
+			menuOptions: { arg: { groupId }, renderShortTitle: true },
 			actionRunner: runner,
-			actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, {
-				...options,
-				iconOnly: false,
-				buttonPresentation: 'secondary',
-			}),
+			actionViewItemProvider: (action, options) => {
+				const card = { ...options, iconOnly: false, buttonPresentation: 'secondary' } as const;
+				return action instanceof SubmenuItemAction
+					? new SubmenuEntryActionViewItem(action, contextMenuProvider, card)
+					: new ButtonActionViewItem(action, card);
+			},
 		} satisfies IMenuWorkbenchToolBarOptions));
 		this._register(addDisposableListener(this.toolbar.element, 'keydown', event => this.navigateRows(event)));
 	}

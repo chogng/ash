@@ -12,6 +12,7 @@ import { ISearchService } from '../../../services/search/common/search.js';
 import { QueryBuilder } from '../../../services/search/common/queryBuilder.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import type { AnythingQuickAccessProviderRunOptions } from '../../../../platform/quickinput/common/quickAccess.js';
 import type { IQuickPickItem, IQuickPickSeparator } from '../../../../platform/quickinput/common/quickInput.js';
 import { filterQuickPickItems } from '../../../../platform/quickinput/browser/quickInputList.js';
@@ -38,6 +39,7 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IPick
 		@ISearchService private readonly search: ISearchService,
 		@IFileService private readonly files: IFileService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
 		@IEditorService private readonly editors: IEditorService,
 		@IEditorGroupsService private readonly groups: IEditorGroupsService,
 		@IHistoryService private readonly history: IHistoryService,
@@ -57,11 +59,16 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IPick
 			kind,
 			accept: () => { void this.editors.openEditor({ resource }, { pinned: true }).catch(error => this.notifications.error(String(error))); },
 		});
-		const folders = this.workspace.getWorkspace().folders;
+		const scopedFolders = options.fileSearchFolders;
+		const scopedRoots = scopedFolders?.map(folder => folder.folder);
+		const roots = scopedRoots ?? this.workspace.getWorkspace().folders.map(folder => folder.uri);
+		if (scopedRoots?.length === 0) return [];
+		const inScope = (resource: URI) => !scopedRoots || scopedRoots.some(root => this.uriIdentity.extUri.isEqualOrParent(resource, root));
 		const seen = new Set<string>();
 		const eligible = (item: IAnythingQuickPickItem): boolean => {
 			const key = extUri.getComparisonKey(item.resource);
 			if (seen.has(key) || !this.files.hasProvider(item.resource) || options.filter?.(item) === false) return false;
+			if (!inScope(item.resource)) return false;
 			seen.add(key);
 			return true;
 		};
@@ -70,7 +77,8 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IPick
 			...this.groups.groups.flatMap(group => group.inputs).map(input => itemFor(input.resource)),
 		], query).filter(eligible);
 		const picks: (IQuickPickItem | IQuickPickSeparator)[] = [
-			...filterQuickPickItems((options.additionPicks ?? []).filter((item): item is IQuickPickItem => !('type' in item)), query),
+			...filterQuickPickItems((options.additionPicks ?? []).filter((item): item is IQuickPickItem =>
+				!('type' in item) && (!scopedRoots || ('resource' in item && URI.isUri(item.resource) && inScope(item.resource)))), query),
 			...(recent.length ? [{ type: 'separator' as const, label: localize('quickAccess.recentlyOpened', 'Recently opened') }, ...recent] : []),
 		];
 		if (!query && !options.includeFolders) return picks;
@@ -78,7 +86,7 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IPick
 			try {
 				const isGlob = /[*?{[]/.test(query);
 				const candidates: IAnythingQuickPickItem[] = [];
-				const folder = folders[0]?.uri;
+				const folder = roots[0];
 				const target = query.startsWith('/@browser/') ? URI.from({ scheme: Schemas.file, path: query }) : folder ?? URI.from({ scheme: Schemas.file, path: '/' });
 				const resolvedHome = this.paths.resolvedUserHome;
 				// An SSH or browser workspace must not expand ~ against the App Server's OS home.
@@ -93,6 +101,7 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IPick
 					const resource = target?.scheme === Schemas.ashRemote || normalized.startsWith('/@browser/')
 						? (target ?? URI.from({ scheme: Schemas.file, path: '/' })).with({ path: normalized })
 						: await this.paths.fileURI(normalized);
+					if (!inScope(resource)) return [];
 					try {
 						const stat = await this.files.stat(resource);
 						if (stat.kind === FileKind.File || options.includeFolders && stat.kind === FileKind.Directory) candidates.push(itemFor(resource, stat.kind));
@@ -101,26 +110,26 @@ export class AnythingQuickAccessProvider extends PickerQuickAccessProvider<IPick
 					}
 				}
 				if (options.includeFolders && !absolute) {
-					for (const folder of folders) {
-						candidates.push(itemFor(folder.uri, FileKind.Directory));
-						for (const entry of await this.files.readDirectory(folder.uri)) {
+					for (const root of roots) {
+						candidates.push(itemFor(root, FileKind.Directory));
+						for (const entry of await this.files.readDirectory(root)) {
 							if (entry.kind === FileKind.Directory) candidates.push(itemFor(entry.resource, FileKind.Directory));
 						}
 					}
 				}
 				if (query && !absolute) {
-					const found = await this.search.fileSearch(new QueryBuilder().file(folders.map(folder => folder.uri), {
+					const found = await this.search.fileSearch(new QueryBuilder().file(scopedFolders ?? roots, {
 						filePattern: query, shouldGlobMatchFilePattern: isGlob, sortByScore: !isGlob, maxResults: 100,
 						includePattern: this.configuration.getValue<string>(ContentSearchConfiguration.includePatterns),
 						excludePattern: this.configuration.getValue<string>(ContentSearchConfiguration.excludePatterns),
 					}), token);
 					for (const file of found.results) {
 						if (options.includeFolders) {
-							const folder = [...folders].sort((a, b) => b.uri.path.length - a.uri.path.length).find(folder => extUri.isEqualOrParent(file.resource, folder.uri));
+							const folder = [...roots].sort((a, b) => b.path.length - a.path.length).find(root => extUri.isEqualOrParent(file.resource, root));
 							let parent = dirname(file.resource);
-							while (folder && extUri.isEqualOrParent(parent, folder.uri)) {
+							while (folder && extUri.isEqualOrParent(parent, folder)) {
 								candidates.push(itemFor(parent, FileKind.Directory));
-								if (extUri.isEqual(parent, folder.uri)) break;
+								if (extUri.isEqual(parent, folder)) break;
 								parent = dirname(parent);
 							}
 						}

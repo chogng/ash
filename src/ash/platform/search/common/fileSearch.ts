@@ -6,6 +6,12 @@ export interface FileSearchDirectory {
 	readonly target: { readonly type: 'workspace'; readonly dirId: string; } | { readonly type: 'session'; readonly sessionId: string; readonly path: string; };
 }
 
+export interface FileSearchFolder {
+	readonly folder: URI;
+	/** The owning Session can supply a directory outside the current Workbench workspace. */
+	readonly sessionDirectory?: Extract<FileSearchDirectory['target'], { type: 'session'; }>;
+}
+
 export interface FileSearchQuery {
 	readonly includePatterns: readonly string[];
 	readonly excludePatterns: readonly string[];

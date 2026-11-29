@@ -2,6 +2,7 @@ import { toDisposable, type IDisposable } from '../../../base/common/lifecycle.j
 import type { Event } from '../../../base/common/event.js';
 import type { Constructor, SyncDescriptor } from '../../instantiation/common/descriptors.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
+import type { FileSearchFolder } from '../../search/common/fileSearch.js';
 import type { IQuickPick, IQuickPickItem, IQuickPickOptions, IQuickPickSeparator } from './quickInput.js';
 
 export interface IQuickAccessProviderRunOptions {
@@ -9,6 +10,8 @@ export interface IQuickAccessProviderRunOptions {
 }
 
 export interface AnythingQuickAccessProviderRunOptions extends IQuickAccessProviderRunOptions {
+	/** Restricts both search queries and returned resources to these folders. */
+	readonly fileSearchFolders?: readonly FileSearchFolder[];
 	readonly includeFolders?: boolean;
 	readonly additionPicks?: readonly (IQuickPickItem | IQuickPickSeparator)[];
 	readonly filter?: (item: IQuickPickItem) => boolean;

@@ -390,7 +390,7 @@ export function registerAction2(
 		registrations.add(CommandsRegistry.registerMany([{
 			id: action.desc.id,
 			handler: (accessor, ...args) => action.run(accessor, ...args),
-			metadata: action.desc.metadata ?? { description: action.desc.title },
+			metadata: { description: action.desc.title, ...action.desc.metadata, title: action.desc.metadata?.title ?? action.desc.title },
 		}]));
 
 		for (const contribution of toArray(action.desc.keybinding)) {

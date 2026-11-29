@@ -1589,23 +1589,16 @@ export abstract class Workbench extends Disposable {
 		const newBrowser = {
 			id: NEW_BROWSER_TAB_COMMAND_ID,
 			title: localize2({ bundle: 'ash.workbench', key: 'browser.newTabCommand' }, 'Browser: New Tab'),
+			shortTitle: localize2({ bundle: 'ash.workbench', key: 'browser.title' }, 'Browser'),
 			icon: Lxicon.browserExplore,
 		};
 		this._register(MenusRegistry.appendMenuItems([
 			{ id: MenuId.CommandPalette, item: browserTool },
 			{
-				id: Menus.SessionsEditorTabsBarAddTab,
+				id: Menus.EditorAddTab,
 				item: {
 					...browserTool,
 					command: newBrowser,
-					when: ContextKeyExpr.or(browserTool.when, ContextKeyExpr.and(ChatConversationPageContext.isEqualTo(true), SessionBrowserTabsAvailableContext.isEqualTo(true))),
-				},
-			},
-			{
-				id: Menus.SessionsEmptyEditorGroupAddTab,
-				item: {
-					...browserTool,
-					command: { ...newBrowser, title: localize2({ bundle: 'ash.workbench', key: 'browser.title' }, 'Browser') },
 					when: ContextKeyExpr.or(browserTool.when, ContextKeyExpr.and(ChatConversationPageContext.isEqualTo(true), SessionBrowserTabsAvailableContext.isEqualTo(true))),
 				},
 			},

@@ -20,6 +20,8 @@ export interface CommandDefinition {
 
 export interface ICommandMetadata {
 	readonly description: ILocalizedString | string;
+	/** Display title for command inventories such as Keyboard Shortcuts. */
+	readonly title?: ILocalizedString | string;
 	readonly args?: ReadonlyArray<{
 		readonly name: string;
 		readonly isOptional?: boolean;

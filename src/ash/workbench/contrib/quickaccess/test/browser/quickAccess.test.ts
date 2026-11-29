@@ -1207,6 +1207,27 @@ suite('quickAccess browser component', () => {
 		await expect(page.locator('output')).toHaveText('file:///workspace/src/long_needle.ts');
 	});
 
+	test('Quick Open with explicit roots excludes other workspaces from file search and history', async function () {
+		const { page } = browserTests;
+
+		await page.goto('/quickAccess.html?fileSearch&scopedFiles');
+		await expect(page.getByRole('button', { name: 'Open files' })).toBeEnabled();
+		await page.evaluate(() => window.ashQuickAccessIntegration.showSessionFiles('/session'));
+		const picker = page.getByRole('dialog');
+		const options = picker.getByRole('option');
+		await expect(options).toHaveText([/recent_match\.ts/u]);
+		const input = picker.getByRole('combobox');
+		await input.fill('/workspace/workspace_match.ts');
+		await expect(picker).toHaveAttribute('aria-busy', 'false');
+		await expect(options).toHaveCount(0);
+		await input.fill('match');
+		await expect(options).toHaveText([/recent_match\.ts/u, /session_match\.ts/u]);
+		await options.filter({ hasText: 'session_match.ts' }).click();
+		await expect(page.locator('output')).toHaveText('file:///session/session_match.ts');
+		await page.evaluate(() => window.ashQuickAccessIntegration.show('match'));
+		await expect(options.getByText('workspace_match.ts')).toBeVisible();
+	});
+
 	test('Quick Access scrolls its results within the list', async function () {
 		const { page } = browserTests;
 

@@ -1,14 +1,16 @@
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import '../../../../../workbench/contrib/terminal/common/terminalConfiguration.js';
+import '../../browser/emptyFileEditor.contribution.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { MenuId, MenuItemAction, MenusRegistry, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import { isMenuItem, MenuId, MenuItemAction, MenusRegistry, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -20,6 +22,7 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import { CODE_EDITOR_ID } from '../../../../../workbench/browser/parts/editor/textResourceEditor.js';
 import { ActiveEditorContext, AppServerAvailableContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
+import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput } from '../../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { ITerminalEditorService } from '../../../../../workbench/contrib/terminal/browser/terminal.js';
 import { TerminalCommandId } from '../../../../../workbench/contrib/terminal/common/terminal.js';
@@ -34,6 +37,7 @@ import { resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { registerDesktopEditorLayoutActions } from '../../../../browser/layoutActions.js';
 import { Menus, SessionsFlatLayoutContext } from '../../../../browser/menus.js';
 import { SessionsEditorToolContext } from '../../../../common/contextkeys.js';
+import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import type { SessionsPart } from '../../../../browser/parts/sessionsPart.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
@@ -173,10 +177,11 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		get fileEditorsVisible() { return true; },
 	} as unknown as EditorParts;
 	const menus = new MenuService(commands, contextKeys);
-	using addTab = menus.createMenu(Menus.SessionsEditorTabsBarAddTab);
+	using addTab = menus.createMenu(Menus.EditorAddTab);
 	const addTabLabels = () => addTab.getActions().flatMap(([, actions]) => actions.map(action => action.label));
 	using palette = menus.createMenu(MenuId.CommandPalette);
-	const paletteIds = () => palette.getActions().flatMap(([, actions]) => actions).map(action => action.id).sort();
+	const paletteIds = () => palette.getActions().flatMap(([, actions]) => actions.map(action => action.id))
+		.filter(id => id !== OPEN_SESSION_FILE_COMMAND_ID && id !== NEW_UNTITLED_FILE_COMMAND_ID).sort();
 	// Shared editor imports may already contribute commands to the same registry.
 	const existingPaletteIds = paletteIds();
 	const registerEntryActions = () => {
@@ -255,11 +260,13 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const layoutTitleActions = () => desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1] ?? [];
 	const titleState = () => layoutTitleActions().map(action => [action.label, action.enabled, action.checked]);
 	assert.deepEqual(titleState(), [['Toggle details', true, false], ['Show editor', true, undefined]]);
-	assert.deepEqual(addTabLabels(), ['Open Files', 'Open Changes']);
+	assert.deepEqual(addTabLabels(), ['Show Files', 'Search Session Files', 'New File', 'Open Changes']);
 	const appServerAvailable = AppServerAvailableContext.bindTo(contextKeys);
 	appServerAvailable.set(true);
-	assert.deepEqual(addTabLabels(), ['Open Files', 'Open Changes', 'New Terminal']);
-	assert.equal(addTab.getActions().flatMap(([, actions]) => actions).at(-1)?.id, TerminalCommandId.CreateTerminalEditor);
+	assert.deepEqual(addTabLabels(), ['Show Files', 'Search Session Files', 'New File', 'Open Changes', 'New Terminal']);
+	const terminal = addTab.getActions().flatMap(([, actions]) => actions).at(-1);
+	assert.equal(terminal?.id, TerminalCommandId.CreateTerminalEditor);
+	assert.equal(terminal?.icon, Lxicon.terminalSession);
 	appServerAvailable.reset();
 	assert.deepEqual(paletteIds(), [
 		...existingPaletteIds,
@@ -355,7 +362,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
 	contextKeys.setContext('sessions.editorHasMultipleTools', false);
 	assert.deepEqual(headerActions(), []);
-	assert.deepEqual(addTabLabels(), ['Open Files']);
+	assert.deepEqual(addTabLabels(), ['Show Files', 'Search Session Files']);
 	await commands.executeCommand(NEW_FILE_TAB_COMMAND_ID);
 	assert.equal(effects.pop(), 'chat files');
 	contextKeys.setContext('sessions.chatConversationPage', false);
@@ -393,9 +400,9 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
 		assert.deepEqual(detailsActions().map(action => action.label), ['切换详情', '编辑器上方', '编辑器下方', '左侧', '右侧', '浮动']);
 		appServerAvailable.set(true);
-		assert.deepEqual(addTabLabels(), ['打开文件', '打开更改', '新建终端']);
+		assert.deepEqual(addTabLabels().slice(3), ['打开更改', '新建终端']);
 		appServerAvailable.reset();
-		assert.equal(palette.getActions().flatMap(([, actions]) => actions).find(action => action.id === NEW_FILE_TAB_COMMAND_ID)?.label, '打开文件');
+		assert.equal(palette.getActions().flatMap(([, actions]) => actions).find(action => action.id === NEW_FILE_TAB_COMMAND_ID)?.label, '显示文件');
 		contextKeys.setContext('sessions.sessionActivityBarVisible', true);
 		assert.equal(changesAction().label, '更改');
 		editorTool.set('terminal');
@@ -500,4 +507,24 @@ test('Word Wrap in Files updates the Agents Window preference and reflects the e
 	ActiveEditorContext.bindTo(contextKeys).set('ash.sessions.changesEditor');
 	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
 	assert.equal(wordWrap(), undefined);
+});
+
+test('Files, Add Tab and the Command Palette share the registered file action definitions', () => {
+	using contextKeys = new ContextKeyService();
+	IsSessionsWindowContext.bindTo(contextKeys).set(true);
+	SessionsCodeEditorContext.bindTo(contextKeys).set(true);
+	const files = MenusRegistry.getMenuItems(Menus.EmptyFileEditorActions).filter(isMenuItem);
+	assert.deepEqual(files.map(item => item.command.id), [OPEN_SESSION_FILE_COMMAND_ID, NEW_UNTITLED_FILE_COMMAND_ID]);
+	for (const menu of [Menus.EditorAddTab, MenuId.CommandPalette]) {
+		const commands = MenusRegistry.getMenuItems(menu).filter(isMenuItem);
+		for (const item of files) {
+			const matches = commands.filter(entry => entry.command.id === item.command.id && contextKeys.contextMatchesRules(entry.when));
+			assert.equal(matches.length, 1);
+			assert.equal(matches[0]?.command, item.command);
+		}
+	}
+	SessionsCodeEditorContext.bindTo(contextKeys).set(false);
+	const newFile = files.find(item => item.command.id === NEW_UNTITLED_FILE_COMMAND_ID);
+	assert.ok(newFile?.command.precondition);
+	assert.equal(contextKeys.contextMatchesRules(newFile.command.precondition), false);
 });

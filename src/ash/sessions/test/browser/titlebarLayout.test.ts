@@ -88,7 +88,7 @@ suite('Sessions native titlebar layout', () => {
 		const emptyActions = editor.locator('.ash-empty-editor-group-add-tab:visible');
 		const addTab = page.locator('.ash-editor-tab-strip:visible').getByRole('button', { name: '添加标签页', exact: true });
 		const expectEmptyGroup = async (): Promise<void> => {
-			await expect(emptyActions.getByRole('button', { name: '打开文件', exact: true })).toBeVisible();
+			await expect(emptyActions.getByRole('button', { name: '显示文件', exact: true })).toBeVisible();
 			await expect(page.locator('.ash-editor-tab-strip:visible').getByRole('tab')).toHaveCount(0);
 			await expect(addTab).toBeVisible();
 		};
@@ -104,6 +104,13 @@ suite('Sessions native titlebar layout', () => {
 		await expectEmptyGroup();
 		await expect(editor.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
 		await expect(editor.getByRole('button', { name: '打开更改', exact: true })).toHaveCount(0);
+		await expect(emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true })).toHaveCount(0);
+		await addTab.press('Enter');
+		await expect(page.getByRole('menuitem', { name: '显示文件', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '新建文件', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'iOS 模拟器', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(addTab).toBeFocused();
 		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 		await page.mouse.move(16, 180);
 		await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -144,13 +151,19 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor).toBeVisible();
 		await expect(titlebar.locator('.ash-editor-group-header')).toHaveCount(0);
 		await expectEmptyGroup();
-		await expect(emptyActions.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
+		await expect(emptyActions.getByRole('button', { name: '新建文件', exact: true })).toBeEnabled();
+		const simulatorCard = emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true });
+		await expect(simulatorCard).toBeVisible();
+		await expect(simulatorCard).toBeDisabled();
 		await expect(editor.getByRole('button', { name: '打开更改', exact: true })).toBeVisible();
 		await expect(editor.locator('[data-action-id="ash.sessions.maximizeTool"]')).toHaveCount(0);
 		await addTab.press('Enter');
-		await expect(page.getByRole('menuitem', { name: '打开文件', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '显示文件', exact: true })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: '新建文件', exact: true })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: '打开更改', exact: true })).toBeVisible();
+		const simulatorMenuItem = page.getByRole('menuitem', { name: 'iOS 模拟器', exact: true });
+		await expect(simulatorMenuItem).toBeVisible();
+		await expect(simulatorMenuItem).toBeDisabled();
 		await page.keyboard.press('Escape');
 		await expect(addTab).toBeFocused();
 		await expect(editor.locator('[data-action-id="ash.sessions.hideTool"]')).toHaveCount(0);
@@ -224,12 +237,12 @@ suite('Sessions native titlebar layout', () => {
 		const group = editor.locator('.ash-editor-group').filter({ has: page.locator('.ash-empty-editor-group-add-tab:visible') });
 		await expect(titlebar.getByRole('button', { name: '添加标签页', exact: true })).toBeVisible();
 		await expect(group.locator('.ash-editor-group-header')).toBeHidden();
-		const files = open.getByRole('button', { name: '打开文件', exact: true });
-		const changes = open.getByRole('button', { name: '打开更改', exact: true });
+		const files = open.getByRole('button', { name: '显示文件', exact: true });
+		const searchFiles = open.getByRole('button', { name: '搜索会话文件', exact: true });
 		await expect(files.and(page.locator(':focus-visible'))).toBeFocused();
 		await expect(group).toHaveCSS('outline-style', 'none');
 		await files.press('ArrowRight');
-		await expect(changes).toBeFocused();
+		await expect(searchFiles).toBeFocused();
 		const searchButton = open.getByRole('button', { name: '搜索', exact: true });
 		await expect(open.getByRole('button', { name: '侧边聊天', exact: true })).toBeEnabled();
 		await expect(open.getByRole('button', { name: 'iOS 模拟器', exact: true })).toBeDisabled();
@@ -240,7 +253,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(searchButton).toBeVisible();
 		const nextRowStart = open.getByRole('button').nth(3);
 		const firstCard = (await files.boundingBox())!;
-		const nextCard = (await changes.boundingBox())!;
+		const nextCard = (await searchFiles.boundingBox())!;
 		const lowerCard = (await nextRowStart.boundingBox())!;
 		expect(nextCard.y).toBe(firstCard.y);
 		expect(nextCard.x).toBeGreaterThan(firstCard.x + firstCard.width);
@@ -273,7 +286,7 @@ suite('Sessions native titlebar layout', () => {
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const editor = page.locator('[data-part="editor"]');
 		await titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true }).click();
-		await editor.locator('.ash-empty-editor-group-add-tab').getByRole('button', { name: 'Open Files', exact: true }).click();
+		await editor.locator('.ash-empty-editor-group-add-tab').getByRole('button', { name: 'Show Files', exact: true }).click();
 		const filesTab = { name: 'Files', exact: true };
 		const hostedTab = titlebar.getByRole('tab', filesTab);
 		await expect(hostedTab).toBeVisible();
@@ -303,8 +316,7 @@ suite('Sessions native titlebar layout', () => {
 		await titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true }).click();
 		const addTab = titlebar.getByRole('button', { name: 'Add Tab', exact: true });
 		const newFile = page.getByRole('menuitem', { name: 'New File', exact: true });
-		await addTab.click();
-		await newFile.click();
+		await editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'New File', exact: true }).press('Enter');
 		await addTab.click();
 		await newFile.click();
 		const file = { name: 'Untitled-1', exact: true };

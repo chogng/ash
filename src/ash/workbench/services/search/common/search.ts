@@ -3,6 +3,7 @@ import type { IExpression } from '../../../../base/common/glob.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+import type { FileSearchFolder } from '../../../../platform/search/common/fileSearch.js';
 
 export const ISearchService = createDecorator<ISearchService>('searchService');
 
@@ -26,7 +27,7 @@ export const enum QueryType {
 
 export interface IFileQuery {
 	type: QueryType.File;
-	folderQueries: IFolderQuery[];
+	folderQueries: (IFolderQuery & FileSearchFolder)[];
 	filePattern?: string;
 	shouldGlobMatchFilePattern?: boolean;
 	sortByScore?: boolean;

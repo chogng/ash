@@ -73,6 +73,7 @@ test('registerAction2 connects command execution and menu placement', async () =
 	}
 
 	registrations.add(registerAction2(RegisteredAction));
+	assert.equal(CommandsRegistry.getCommands().get('test.actions.registered')?.metadata?.title, 'Registered action');
 	const services = new InstantiationService();
 	services.registerInstance(serviceId, 'service');
 	const commands = new CommandService(services);
@@ -560,7 +561,7 @@ test('action registration retains parameter schemas and constraints for command 
 		constructor() {
 			super({
 				id: 'test.actions.metadata', title: 'Validated action',
-				metadata: { description: 'A number', args: [{ name: 'count', constraint: 'number', schema: { type: 'number' } }] },
+				metadata: { title: 'Count', description: 'A number', args: [{ name: 'count', constraint: 'number', schema: { type: 'number' } }] },
 			});
 		}
 		public override run(_accessor: ServicesAccessor, ...args: readonly unknown[]): unknown { return args[0]; }

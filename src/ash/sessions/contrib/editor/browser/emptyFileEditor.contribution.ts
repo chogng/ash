@@ -1,19 +1,22 @@
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../workbench/contrib/files/browser/fileConstants.js';
+import { IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { NEW_UNTITLED_FILE_COMMAND_ID, newUntitledFileTitle } from '../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput, EmptyFileEditorSerializer } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { Menus } from '../../../browser/menus.js';
-import { EmptyFileEditor, EmptyFileEditorFocusedContext } from './emptyFileEditor.js';
+import { EmptyFileEditorFocusedContext } from '../../../common/contextkeys.js';
+import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { EmptyFileEditor } from './emptyFileEditor.js';
+import { ISessionFileSearchService, SessionFileSearchService, sessionFileSearchWhen } from './emptyFileEditorSearch.js';
 import './emptyFileEditorAccessibility.js';
 
 registerEditorPane({
@@ -25,14 +28,20 @@ registerEditorPane({
 
 const serializer = new EmptyFileEditorSerializer();
 EditorInputSerializers.registerStatic(serializer);
+registerSingleton(ISessionFileSearchService, SessionFileSearchService, InstantiationType.Delayed);
 
-registerAction2(class OpenFileInEmptyEditorAction extends Action2 {
+const code = SessionsCodeEditorContext.isEqualTo(true);
+const fileActionMenus = [Menus.EmptyFileEditorActions, Menus.EditorAddTab];
+
+registerAction2(class SearchSessionFilesAction extends Action2 {
 	constructor() {
 		super({
-			id: 'workbench.action.agentSessions.openFileInEmptyEditor',
-			title: localize2('sessions.emptyFileEditor.openFile', 'Open file'),
-			icon: Lxicon.folder,
-			menu: { id: Menus.EmptyFileEditorActions, group: 'navigation', order: 0 },
+			id: OPEN_SESSION_FILE_COMMAND_ID,
+			title: localize2('sessions.emptyFileEditor.openFile', 'Search Session Files'),
+			icon: Lxicon.search,
+			f1: true,
+			precondition: sessionFileSearchWhen,
+			menu: fileActionMenus.map(id => ({ id, when: sessionFileSearchWhen, group: 'navigation', order: 0.25 })),
 			keybinding: {
 				weight: KeybindingWeight.SessionsContrib,
 				primary: Keybinding.single(logicalKey('p', { primaryKey: true })),
@@ -42,28 +51,23 @@ registerAction2(class OpenFileInEmptyEditorAction extends Action2 {
 	}
 
 	override run(accessor: ServicesAccessor, target?: unknown): void {
-		const editor = target instanceof EmptyFileEditor ? target : accessor.get(IEditorService).activeEditorPane;
-		if (editor instanceof EmptyFileEditor && editor.isVisible()) editor.openFile();
+		const groupId = isRecord(target) && typeof target.groupId === 'number' ? target.groupId : undefined;
+		accessor.get(ISessionFileSearchService).show({ groupId });
 	}
 });
 
-const code = SessionsCodeEditorContext.isEqualTo(true);
-for (const menu of [Menus.EmptyFileEditorActions, Menus.SessionsEditorTabsBarAddTab]) {
-	MenusRegistry.appendMenuItem(menu, {
-		command: {
-			id: NEW_UNTITLED_FILE_COMMAND_ID,
-			title: localize2('sessions.emptyFileEditor.newFile', 'New File'),
-			icon: Lxicon.add,
-		},
-		when: code,
-		group: 'navigation',
-		order: 0.5,
-	});
-}
-
-KeybindingsRegistry.registerKeybindingRule({
-	command: NEW_UNTITLED_FILE_COMMAND_ID,
-	keybinding: Keybinding.single(logicalKey('n', { primaryKey: true })),
-	when: ContextKeyExpr.and(code, EmptyFileEditorFocusedContext.isEqualTo(true)),
-	priority: KeybindingWeight.SessionsContrib,
-});
+const newFile = {
+	command: {
+		id: NEW_UNTITLED_FILE_COMMAND_ID,
+		title: newUntitledFileTitle(),
+		icon: Lxicon.add,
+		precondition: code,
+	},
+	when: code,
+	group: 'navigation',
+	order: 0.5,
+};
+MenusRegistry.appendMenuItems([
+	...fileActionMenus.map(id => ({ id, item: newFile })),
+	{ id: MenuId.CommandPalette, item: { ...newFile, when: IsSessionsWindowContext.isEqualTo(true) } },
+]);

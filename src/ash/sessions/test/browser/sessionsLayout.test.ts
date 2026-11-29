@@ -583,6 +583,11 @@ suite('sessions browser component', () => {
 		await expect(generalList).toHaveCount(1);
 		await expect(generalList.getByRole('listitem').filter({ hasText: chinese ? '切换终端' : 'Toggle terminal' })).toBeVisible();
 		await expect(generalList.getByRole('listitem').filter({ hasText: chinese ? '移动焦点所在的 Code 工具窗格' : 'Move a focused Code tool pane' })).toBeVisible();
+		for (const [title, key] of [[chinese ? '搜索会话文件' : 'Search Session Files', 'P'], [chinese ? '新建文件' : 'New File', 'N']] as const) {
+			const fileShortcut = generalList.getByRole('listitem').filter({ hasText: title });
+			await expect(fileShortcut).toHaveCount(1);
+			await expect(fileShortcut.getByRole('img', { name: new RegExp(String.raw`\b${key}\b`, 'i') })).toHaveCount(1);
+		}
 		await general.press('ArrowDown');
 		await expect(search).toBeFocused();
 		await search.fill(chinese ? '切换终端' : 'toggle terminal');
@@ -1533,7 +1538,7 @@ suite('sessions browser component', () => {
 			return { height: separator.height, top: separator.top, left: separator.left, right: separator.right };
 		})).toEqual({ height: '1px', top: '0px', left: '0px', right: '0px' });
 		const emptyFileEditor = editor.locator('.ash-empty-file-editor');
-		await expect(emptyFileEditor.getByRole('button', { name: 'Open file', exact: true })).toBeVisible();
+		await expect(emptyFileEditor.getByRole('button', { name: 'Search Session Files', exact: true })).toBeVisible();
 		await expect(emptyFileEditor.getByRole('button', { name: 'New File', exact: true })).toBeVisible();
 		const search = emptyFileEditor.getByRole('textbox', { name: 'Search files', exact: true });
 		const searchField = emptyFileEditor.locator('.ash-empty-file-editor-search > .ash-input-box');
@@ -1578,6 +1583,14 @@ suite('sessions browser component', () => {
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeHidden();
 		await expect(changes).toBeVisible();
 		expect(await group.evaluate((node, previous) => node === previous, owner)).toBe(true);
+
+		await emptyFileEditor.getByRole('button', { name: 'Search Session Files', exact: true }).click();
+		const sessionSearch = page.getByRole('dialog').getByRole('combobox', { name: 'Search files', exact: true });
+		await expect(sessionSearch).toBeFocused();
+		const otherSession = page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host B', exact: true });
+		await otherSession.evaluate(button => (button as HTMLButtonElement).click());
+		await expect(sessionSearch).toBeHidden();
+		await expect(otherSession).toHaveAttribute('aria-current', 'page');
 	});
 
 	test('Code window actions stay beside the conversation when the editor area is empty', async function () {

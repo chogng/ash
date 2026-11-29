@@ -1,42 +1,161 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Event } from '../../../../base/common/event.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import type { AnythingQuickAccessProviderRunOptions } from '../../../../platform/quickinput/common/quickAccess.js';
 import { IQuickInputService, QuickInputHideReason, QuickInputType, type IQuickPick, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
+import type { FileSearchFolder } from '../../../../platform/search/common/fileSearch.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
+import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { chatExecutionWorkspace, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
+import { ChatConversationPageContext } from '../../../common/contextkeys.js';
+import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
+import { referenceForSelection, referenceKey } from '../../../services/sessions/browser/visibleSessions.js';
 
-interface FilePickerOptions {
-	readonly isVisible: () => boolean;
-	readonly openFile: (resource: URI) => Promise<void>;
+const codeFiles = SessionsCodeEditorContext.isEqualTo(true);
+export const sessionFileSearchWhen = ContextKeyExpr.or(codeFiles, ChatConversationPageContext.isEqualTo(true));
+const searchLabel = () => localize('sessions.emptyFileEditor.searchFiles', 'Search files');
+
+interface SearchOptions {
+	readonly groupId?: number;
+	readonly anchor?: HTMLElement;
+	readonly value?: string;
 }
 
-/** Runs file Quick Access inline while typing or as a standalone picker. */
+export interface ISessionFileSearchService {
+	show(options: SearchOptions): IQuickPick<IQuickPickItem> | undefined;
+}
+
+export const ISessionFileSearchService = createServiceIdentifier<ISessionFileSearchService>('sessionFileSearchService');
+
+/** Captures the current session directory for the entire Quick Access request. */
+export class SessionFileSearchService extends Disposable implements ISessionFileSearchService {
+	private readonly active = this._register(new MutableDisposable<DisposableStore>());
+
+	constructor(
+		@ISessionsService private readonly sessions: ISessionsService,
+		@ISessionsEntryService private readonly entries: ISessionsEntryService,
+		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
+		@INotificationService private readonly notifications: INotificationService,
+	) { super(); }
+
+	show({ groupId, anchor, value = '' }: SearchOptions): IQuickPick<IQuickPickItem> | undefined {
+		if (!this.contextKeys.contextMatchesRules(sessionFileSearchWhen)) return undefined;
+		const code = this.contextKeys.contextMatchesRules(codeFiles);
+		const selection = () => code ? this.sessions.activeSelection : this.sessions.getChatSelection();
+		const selectionKey = (current: SessionsViewSelection | undefined) => current && referenceKey(referenceForSelection(current));
+		const initial = selection();
+		const key = selectionKey(initial);
+		const folders = this.searchFolders(initial, code);
+		const projectedWorkspace = code && initial?.kind !== 'session' ? this.workspace.getWorkspace() : undefined;
+		const revision = this.sessions.navigationRevision;
+		const { extUri } = this.uriIdentity;
+		const isCurrent = (): boolean => {
+			if (this.isDisposed || this.sessions.navigationRevision !== revision || this.contextKeys.contextMatchesRules(codeFiles) !== code
+				|| !this.contextKeys.contextMatchesRules(sessionFileSearchWhen)
+				|| (projectedWorkspace && projectedWorkspace !== this.workspace.getWorkspace())) return false;
+			const current = selection();
+			const next = this.searchFolders(current, code);
+			return selectionKey(current) === key && next.length === folders.length && folders.every(({ folder }, index) => extUri.isEqual(folder, next[index].folder));
+		};
+		this.active.clear();
+		let picker: IQuickPick<IQuickPickItem> | undefined;
+		const providerOptions: AnythingQuickAccessProviderRunOptions = {
+			fileSearchFolders: folders,
+			handleAccept: item => {
+				if (!isCurrent() || !('resource' in item) || !URI.isUri(item.resource)) return;
+				const resource = item.resource;
+				if (!folders.some(({ folder }) => extUri.isEqualOrParent(resource, folder))) return;
+				picker?.hide();
+				void this.entries.openSessionWorkspaceFile(resource, groupId, isCurrent).catch(error => this.notifications.error(error));
+			},
+		};
+		this.quickInput.quickAccess.show(value, {
+			anchor,
+			anchorPosition: anchor ? 'overlay' : undefined,
+			pickerOptions: anchor ? { presentation: 'attached', inputIcon: Lxicon.search } : undefined,
+			placeholder: searchLabel(),
+			enabledProviderPrefixes: [''],
+			providerOptions,
+		});
+		const input = this.quickInput.currentQuickInput;
+		if (input?.type !== QuickInputType.QuickPick) return undefined;
+		const openedPicker = input as IQuickPick<IQuickPickItem>;
+		picker = openedPicker;
+		const lifetime = new DisposableStore();
+		this.active.value = lifetime;
+		const closeWhenStale = () => { if (!isCurrent()) openedPicker.hide(); };
+		lifetime.add(Event.once(openedPicker.onDidHide)(() => this.active.clear()));
+		lifetime.add(this.sessions.onDidChange(closeWhenStale));
+		lifetime.add(this.workspace.onDidChangeWorkspace(closeWhenStale));
+		lifetime.add(this.workspace.onDidChangeWorkspaceFolders(closeWhenStale));
+		const modeContextKeys = sessionFileSearchWhen?.keys();
+		lifetime.add(this.contextKeys.onDidChangeContext(event => { if (modeContextKeys && event.affectsSome(modeContextKeys)) closeWhenStale(); }));
+		if (!code) lifetime.add(autorun(reader => { this.sessions.getChatSelection(reader); closeWhenStale(); }));
+		lifetime.add(toDisposable(() => openedPicker.hide()));
+		return openedPicker;
+	}
+
+	private searchFolders(selection: SessionsViewSelection | undefined, code: boolean): readonly FileSearchFolder[] {
+		if (selection?.kind === 'session') {
+			const { session, threadId } = selection.active;
+			const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+			return workspace ? [{
+				folder: sessionWorkspaceUri(workspace),
+				sessionDirectory: { type: 'session', sessionId: session.sessionId, path: workspace.root },
+			}] : [];
+		}
+		if (!code) return [];
+		const folders = this.workspace.getWorkspace().folders.map(folder => ({ folder: folder.uri }));
+		const workspace = selection?.session.workspace;
+		if (!workspace || workspace.type === 'current') return folders;
+		const targets = workspace.type === 'multiple' ? workspace.folders.map(folder => folder.target) : [workspace];
+		const selectedFolders = targets.map(target => buildAgentHostSessionWorkspace(target)).flatMap(directory => directory ? [sessionWorkspaceUri(directory)] : []);
+		return folders.filter(({ folder }) => selectedFolders.some(selected => this.uriIdentity.extUri.isEqual(selected, folder)));
+	}
+}
+
+/** Mounts the inline search field and aligns its active picker. */
 export class EmptyFileEditorSearch extends Disposable {
 	private readonly input: InputBox;
 	private picker: IQuickPick<IQuickPickItem> | undefined;
 
 	constructor(
 		container: HTMLElement,
-		private readonly options: FilePickerOptions,
-		@IQuickInputService private readonly quickInput: IQuickInputService,
-		@INotificationService private readonly notifications: INotificationService,
+		groupId: () => number | undefined,
+		@ISessionFileSearchService search: ISessionFileSearchService,
 	) {
 		super();
-		const searchLabel = localize('sessions.emptyFileEditor.searchFiles', 'Search files');
+		const label = searchLabel();
 		const input = this.input = this._register(new InputBox(container, {
 			inputBoxStyles: defaultInputBoxStyles,
 			presentation: 'search',
 			leadingIcon: Lxicon.search,
-			ariaLabel: searchLabel,
-			placeholder: searchLabel,
+			ariaLabel: label,
+			placeholder: label,
 		}));
 		const field = input.inputElement;
 		const showInline = () => {
-			if (!this.picker && input.hasFocus() && input.value.trim()) this.showPicker(field);
+			if (this.isDisposed || this.picker || !input.hasFocus() || !input.value.trim()) return;
+			const value = field.value;
+			const selection = { start: field.selectionStart ?? value.length, end: field.selectionEnd ?? value.length };
+			const picker = search.show({ groupId: groupId(), anchor: input.element, value });
+			if (picker) this.attachPicker(picker, selection);
 		};
 		this._register(addDisposableListener(field, 'focus', showInline));
 		this._register(addDisposableListener(field, 'input', event => {
@@ -46,42 +165,18 @@ export class EmptyFileEditorSearch extends Disposable {
 		this._register(addDisposableListener(field, 'compositionend', () => queueMicrotask(showInline)));
 	}
 
-	show(): void { this.showPicker(); }
-
-	private showPicker(anchor?: HTMLInputElement): void {
-		if (this.isDisposed || !this.options.isVisible()) return;
-		const value = anchor?.value ?? '';
-		const selection = anchor && { start: anchor.selectionStart ?? value.length, end: anchor.selectionEnd ?? value.length };
-		this.quickInput.quickAccess.show(value, {
-			anchor: anchor ? this.input.element : undefined,
-			anchorPosition: anchor ? 'overlay' : undefined,
-			pickerOptions: anchor ? { presentation: 'attached', inputIcon: Lxicon.search } : undefined,
-			placeholder: this.input.placeholder,
-			enabledProviderPrefixes: [''],
-			providerOptions: {
-				handleAccept: item => {
-					if (this.isDisposed || !this.options.isVisible() || !('resource' in item) || !URI.isUri(item.resource)) return;
-					this.picker?.hide();
-					void this.options.openFile(item.resource).catch(error => this.notifications.error(error));
-				},
-			},
-		});
-		const picker = this.quickInput.currentQuickInput;
-		if (picker?.type !== QuickInputType.QuickPick) return;
-		this.picker = picker as IQuickPick<IQuickPickItem>;
+	private attachPicker(picker: IQuickPick<IQuickPickItem>, selection: { start: number; end: number; }): void {
+		this.picker = picker;
 		Event.once(picker.onDidHide)(() => { this.picker = undefined; });
-		if (!selection) return;
-
-		const inlinePicker = this.picker;
-		inlinePicker.valueSelection = selection;
+		picker.valueSelection = selection;
 		this.input.element.classList.add('has-inline-results');
-		inlinePicker.onDidChangeValue(query => {
-			if (!query.trim()) inlinePicker.hide();
+		picker.onDidChangeValue(query => {
+			if (!query.trim()) picker.hide();
 		});
-		Event.once(inlinePicker.onWillHide)(({ reason }) => {
+		Event.once(picker.onWillHide)(({ reason }) => {
 			// Reveal the anchor before Quick Input restores focus to it.
 			this.input.element.classList.remove('has-inline-results');
-			this.input.value = reason === QuickInputHideReason.Blur ? inlinePicker.value : '';
+			this.input.value = reason === QuickInputHideReason.Blur ? picker.value : '';
 		});
 	}
 

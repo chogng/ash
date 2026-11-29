@@ -2,16 +2,19 @@ import { getKeybindingLabel, getKeybindingLabelParts, KeybindingLabelStyle } fro
 import { Keybinding, logicalKey, physicalKey, type KeybindingChord, type KeybindingModifiers, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
 import { localize } from '../../../../nls.js';
+import { commandActionLabel } from '../../../../platform/action/common/action.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, type Context, type ContextKeyValue } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { GOTO_NEXT_CHANGE, GOTO_PREVIOUS_CHANGE } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { ActiveEditorContext, IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { EmptyFileEditorFocusedContext, SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { DIFF_EDITOR_ID } from '../../../../workbench/common/editor/diffEditorInput.js';
 import { BrowserViewEditorId } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { CONTEXT_DEBUG_STATE } from '../../../../workbench/contrib/debug/common/debug.js';
+import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../workbench/contrib/files/browser/fileConstants.js';
 import { NewSessionPickersAvailableContext } from '../../chat/browser/newChatPickerKeybinding.js';
 import { artifactCanvasShortcutKeys, artifactCanvasVectorShortcutKeys } from '../../artifact/browser/artifactCanvasShortcutKeys.js';
 
@@ -74,6 +77,7 @@ const groupAreas = {
 	conversations: 'agent',
 	newCode: 'agent',
 	navigation: 'general',
+	files: 'general',
 	terminal: 'general',
 	browser: 'browser',
 	debug: 'debug',
@@ -110,6 +114,11 @@ const scopes: readonly Scope[] = [
 // registered a binding that resolves in a representative tool context.
 const toolScopes = [
 	{
+		group: 'files',
+		matches: (command: string) => command === OPEN_SESSION_FILE_COMMAND_ID || command === NEW_UNTITLED_FILE_COMMAND_ID,
+		values: { [SessionsCodeEditorContext.key]: true, [EmptyFileEditorFocusedContext.key]: true },
+	},
+	{
 		group: 'browser',
 		matches: (command: string) => command.startsWith('workbench.action.browser.'),
 		values: { [ActiveEditorContext.key]: BrowserViewEditorId, browserCanGoBack: true, browserCanGoForward: true, browserHasUrl: true, browserHasError: false },
@@ -134,6 +143,7 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 		conversations: localize('sessions.shortcuts.conversations', 'Conversations'),
 		newCode: localize('sessions.shortcuts.newCodeConversation', 'New Code Conversation'),
 		navigation: localize('sessions.shortcuts.navigation', 'Navigation and Layout'),
+		files: localize('sessions.files.title', 'Files'),
 		terminal: localize('sessions.shortcuts.terminal', 'Terminal in Code'),
 		browser: localize('sessions.shortcuts.browser', 'Browser'),
 		debug: localize('sessions.shortcuts.debug', 'Debug'),
@@ -158,7 +168,8 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 	const tools = toolScopes.map(scope => ({ ...scope, inside: overlay(context, { ...inactive, ...scope.values, [windowKey]: true }) }));
 	const registered = new Map<string, { command: string; title: string; group: ShortcutGroupId; inside: Context; outside?: Context; keys: Set<string>; }>();
 	for (const { command, when, resolvedKeybinding } of keybindings.getKeybindings()) {
-		const name = command && commands.get(command)?.metadata?.description;
+		const metadata = command && commands.get(command)?.metadata;
+		const name = metadata && (metadata.title ?? metadata.description);
 		if (!command || !name || !resolvedKeybinding) continue;
 		const tool = tools.find(tool => tool.matches(command));
 		let group: ShortcutGroupId;
@@ -177,7 +188,7 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 		const id = group + '/' + command;
 		let row = registered.get(id);
 		if (!row) {
-			row = { command, title: typeof name === 'string' ? name : name.value, group, inside, outside, keys: new Set() };
+			row = { command, title: commandActionLabel(name), group, inside, outside, keys: new Set() };
 			registered.set(id, row);
 		}
 		row.keys.add(bindingId(resolvedKeybinding));

@@ -38,6 +38,8 @@ import { AgentHostFileSearchProvider } from '../../../../../services/agentHost/c
 import { TestWorkspaceService } from '../../../../../services/configuration/test/common/testServices.js';
 import { FileService } from '../../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../../platform/files/common/inMemoryFilesystemProvider.js';
+import { IUriIdentityService } from '../../../../../../platform/uriIdentity/common/uriIdentity.js';
+import { UriIdentityService } from '../../../../../../platform/uriIdentity/common/uriIdentityService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -47,6 +49,7 @@ import { IKeybindingService } from '../../../../../../platform/keybinding/common
 import type { IUserFriendlyKeybinding } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
+import type { AnythingQuickAccessProviderRunOptions } from '../../../../../../platform/quickinput/common/quickAccess.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
@@ -92,6 +95,7 @@ declare global {
 			setIconTheme(id: string | null): Promise<void>;
 			writeShortcutBindings(bindings: readonly IUserFriendlyKeybinding[]): Promise<void>;
 			show(value: string, scoped?: boolean): void;
+			showSessionFiles(root: string): void;
 			setSignedIn(value: boolean): void;
 			holdNextRequest(): void;
 			releaseRequest(): void;
@@ -161,22 +165,30 @@ if (!parameters.has('shortcuts')) {
 		openEditor: async input => { document.querySelector('output')!.textContent = input.resource.toString(); },
 	} as IEditorService);
 }
-services.registerInstance(IPathService, { getPath: async () => posix } as unknown as IPathService);
+services.registerInstance(IPathService, { getPath: async () => posix, fileURI: async (path: string) => URI.file(path) } as unknown as IPathService);
 services.registerInstance(IHistoryService, {
-	getHistory: () => (parameters.has('fileIcons') ? ['TODO.md', 'notes.md'] : ['Fix.ts']).map(name => ({ resource: URI.file(`/workspace/${name}`) })),
+	getHistory: () => (parameters.has('scopedFiles')
+		? ['/workspace/workspace_match.ts', '/session/recent_match.ts']
+		: (parameters.has('fileIcons') ? ['TODO.md', 'notes.md'] : ['Fix.ts']).map(name => `/workspace/${name}`)
+	).map(path => ({ resource: URI.file(path) })),
 } as unknown as IHistoryService);
 services.registerInstance(IEditorGroupsService, { groups: [] } as unknown as IEditorGroupsService);
+const files = resources.add(new FileService());
+const storage = resources.add(new InMemoryFileSystemProvider());
+resources.add(files.registerProvider('file', storage));
+services.registerInstance(IFileService, files);
+services.registerSingleton(IUriIdentityService, () => services.createInstance(UriIdentityService));
 if (parameters.has('fileSearch')) {
-	const files = resources.add(new FileService());
-	const storage = resources.add(new InMemoryFileSystemProvider());
-	resources.add(files.registerProvider('file', storage));
 	await files.createDirectory(URI.file('/workspace/src'));
-	const paths = ['needle.ts', 'src/needle_skip.ts', 'src/long_needle.ts', 'src/long_needle.md'];
-	if (parameters.has('fileIcons')) paths.push('TODO.md', 'notes.md', 'main.ts');
-	for (const path of paths) {
-		await files.writeFile({ resource: URI.file(`/workspace/${path}`), content: 'fixture' }, { create: true, overwrite: false });
+	const paths = ['needle.ts', 'src/needle_skip.ts', 'src/long_needle.ts', 'src/long_needle.md'].map(name => `/workspace/${name}`);
+	if (parameters.has('fileIcons')) paths.push('/workspace/TODO.md', '/workspace/notes.md', '/workspace/main.ts');
+	if (parameters.has('scopedFiles')) {
+		await files.createDirectory(URI.file('/session'));
+		paths.push('/workspace/workspace_match.ts', '/session/recent_match.ts', '/session/session_match.ts');
 	}
-	services.registerInstance(IFileService, files);
+	for (const path of paths) {
+		await files.writeFile({ resource: URI.file(path), content: 'fixture' }, { create: true, overwrite: false });
+	}
 	services.registerInstance(IWorkspaceContextService, resources.add(new TestWorkspaceService({ id: 'quick-access', folders: [{ id: 'folder', uri: URI.file('/workspace'), name: 'repo', index: 0 }] })));
 	services.registerInstance(IFileSearchService, services.createInstance(BrowserFileSearchService));
 	const provider = resources.add(services.createInstance(AgentHostFileSearchProvider));
@@ -186,7 +198,6 @@ if (parameters.has('fileSearch')) {
 		textSearch: async () => { throw new Error('Filename fixture must not search contents'); },
 	});
 } else {
-	services.registerInstance(IFileService, { hasProvider: () => true } as unknown as IFileService);
 	services.registerInstance(IWorkspaceContextService, {
 		getWorkspace: () => ({ id: 'quick-access', folders: [{ uri: URI.file('/workspace'), name: 'repo', index: 0 }] }),
 	} as unknown as IWorkspaceContextService);
@@ -341,8 +352,6 @@ if (parameters.has('shortcuts')) {
 	const { BrowserTextModelService } = await import('../../../../../services/textmodelResolver/browser/browserTextModelService.js');
 	const { IFileTextModelService } = await import('../../../../../services/textmodelResolver/common/textModelResourceService.js');
 	const { getBrowserTextResourceStore } = await import('../../../../codeEditor/browser/browserTextResourceStore.js');
-	const { IUriIdentityService } = await import('../../../../../../platform/uriIdentity/common/uriIdentity.js');
-	const { UriIdentityService } = await import('../../../../../../platform/uriIdentity/common/uriIdentityService.js');
 	const { IKeybindingEditingService, KeybindingsEditingService } = await import('../../../../../services/keybinding/common/keybindingEditing.js');
 	const { IUserDataProfileService } = await import('../../../../../services/userDataProfile/common/userDataProfile.js');
 	const { UserDataProfileService } = await import('../../../../../services/userDataProfile/browser/userDataProfileService.js');
@@ -492,6 +501,12 @@ window.ashQuickAccessIntegration = {
 		await configuration.updateValue('search.excludePatterns', exclude);
 	},
 	show: (value, scoped) => quickAccess.show(value, scoped ? { enabledProviderPrefixes: ['>'] } : undefined),
+	showSessionFiles: root => {
+		const providerOptions: AnythingQuickAccessProviderRunOptions = {
+			fileSearchFolders: [{ folder: URI.file(root), sessionDirectory: { type: 'session', sessionId: 'session', path: root } }],
+		};
+		quickAccess.show('', { enabledProviderPrefixes: [''], providerOptions });
+	},
 	setSignedIn: value => { signedIn = value; },
 	holdNextRequest: () => { holdNext = true; },
 	releaseRequest: () => { releaseHeld?.(); releaseHeld = undefined; },
