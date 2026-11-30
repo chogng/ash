@@ -232,6 +232,43 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		await fixture.service.openEntry(documentEntry);
 	});
 
+	test('a product sidebar keeps its navigation while switching between a conversation and an editor', async () => {
+		using fixture = new EntryFixture();
+		const chat = { ...chatEntry, chatSource: 'desktop-chat' };
+		await fixture.service.openEntry(chat);
+		await fixture.service.openEntry(projectsEntry);
+		const signal = new AbortController().signal;
+		assert.equal(await fixture.service.openSidebarConversation(chat, projectsEntry.sidebarContainerId, signal), true);
+		assert.equal(fixture.contextKeys.getValue(projectsEntry.activityContext), true);
+		assert.equal(fixture.visible.get('editor'), false);
+		assert.equal(fixture.visible.get('sessions'), true);
+		assert.equal(fixture.opened.at(-1)?.id, projectsEntry.sidebarContainerId);
+		assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), projectsEntry.restoreCommand);
+		const pdf = { resource: URI.file('/report.pdf') };
+		await fixture.service.openEditorPageFile(pdf, projectsEntry.sidebarContainerId, signal);
+		assert.equal(fixture.activeInput, pdf);
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.visible.get('sessions'), false);
+		assert.equal(await fixture.service.openSidebarConversation(chat, projectsEntry.sidebarContainerId, signal), true);
+		await fixture.service.openEntry({ ...projectsEntry, id: 'other', sidebarContainerId: undefined });
+		assert.equal(fixture.opened.at(-1)?.id, chat.sidebarContainerId);
+	});
+
+	test('queued sidebar opens cannot navigate after leaving their product page', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry(projectsEntry);
+		const switching = fixture.service.openEntry(documentEntry);
+		const signal = new AbortController().signal;
+		const file = fixture.service.openEditorPageFile({ resource: URI.file('/report.pdf') }, projectsEntry.sidebarContainerId, signal);
+		const conversation = fixture.service.openSidebarConversation(chatEntry, projectsEntry.sidebarContainerId, signal);
+		await switching;
+		await file;
+		assert.equal(await conversation, false);
+		assert.equal(fixture.contextKeys.getValue(projectsEntry.activityContext), false);
+		assert.equal(fixture.activeInput, projectsEntry.editorInput);
+		assert.equal(fixture.visible.get('editor'), false);
+	});
+
 	test('closing the last Chat browser tab preserves the open project PDF', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat' });
@@ -859,6 +896,11 @@ suite('SessionsEntryService lifecycle and focus', () => {
 });
 
 const chatEntry: ISessionsEntry = { id: 'chat', content: 'conversation', activityContext: 'sessions.activity.chatSelected', sidebarContainerId: 'navigation', restoreCommand: 'sessions.open.chat', focus: 'conversation' };
+const projectsEntry = {
+	id: 'projects', workspaceMode: 'chat', content: 'editor', sidebarContainerId: 'projects-sidebar',
+	activityContext: 'sessions.activity.projectsSelected', restoreCommand: 'sessions.show.projects', focus: 'editor',
+	showEditorTabs: false, editorInput: { resource: URI.parse('ash-projects:/page') },
+} satisfies ISessionsEntry;
 class TestLifecycle extends AbstractLifecycleService { }
 class TestCustomView extends AbstractCustomView {
 	readonly title = constObservable('Automations');

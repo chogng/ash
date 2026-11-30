@@ -59,7 +59,7 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
-import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectFile, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
+import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogOpenOptions, SessionsCatalogProject, SessionsCatalogProjectFile, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
 import { cancelOnDispose, CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -125,7 +125,12 @@ export type SessionsListPresentation = 'chat' | 'code'
 		readonly createProjectForConversation?: (creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void;
 		readonly editProject?: (read: (signal: AbortSignal) => Promise<ChatProjectEdit>, restoreFocus: () => void) => Promise<void>;
 	} & ({ readonly accessibility: SessionsCatalogAccessibility; readonly projectsOnly?: never; }
-		| { readonly projectsOnly: true; readonly accessibility?: never; });
+		| {
+			readonly projectsOnly: true;
+			readonly containerId: string;
+			readonly revealProjectPage: () => Promise<unknown>;
+			readonly accessibility?: never;
+		});
 
 interface SessionsListDragOptions {
 	organization(element: HTMLElement): SessionListOrganization | undefined;
@@ -233,7 +238,8 @@ export class SessionsList extends DomWidget {
 	private readonly editCatalogProject: Extract<SessionsListPresentation, { catalog: SessionsCatalogListInput; }>['editProject'];
 	private readonly editCodeProject: Extract<SessionsListPresentation, { createProject: unknown; }>['editProject'] | undefined;
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
-	private readonly projectsOnly: boolean;
+	private readonly projectsView: Extract<SessionsListPresentation, { projectsOnly: true; }> | undefined;
+	private get projectsOnly(): boolean { return this.projectsView !== undefined; }
 	private readonly search: SessionsListSearch | undefined;
 	private readonly tree: SessionsListTree;
 	private readonly feedback = this._register(new SessionActionFeedback());
@@ -271,7 +277,7 @@ export class SessionsList extends DomWidget {
 	private readonly catalogFileLoads = this._register(new DisposableMap<string, IDisposable & {
 		readonly source: string; pending: boolean; failed: boolean;
 	}>());
-	private readonly openingCatalogFile = this._register(new MutableDisposable());
+	private readonly openingCatalogItem = this._register(new MutableDisposable());
 	private readonly catalogPaging = this._register(new RunOnceScheduler(() => {
 		if (!this.domNode.isConnected || !this.domNode.clientHeight) return;
 		const viewport = this.catalogViewport;
@@ -324,7 +330,7 @@ export class SessionsList extends DomWidget {
 		assertDefined(instantiation, 'Sessions list instantiation service');
 		this.instantiation = instantiation;
 		const contributed = typeof presentation !== 'string' && 'catalog' in presentation ? presentation : undefined;
-		this.projectsOnly = contributed?.projectsOnly === true;
+		this.projectsView = contributed?.projectsOnly === true ? contributed : undefined;
 		this.catalog = contributed?.catalog;
 		this.createProjectForConversation = contributed?.createProjectForConversation;
 		this.editCatalogProject = contributed?.editProject;
@@ -586,20 +592,30 @@ export class SessionsList extends DomWidget {
 		}
 	}
 
-	private openProjectFile(key: string, open: (signal: AbortSignal, restoreFocus: () => void) => Promise<void>): void {
+	private openCatalogItem(open: (signal: AbortSignal) => void | Promise<void>): void {
 		const controller = new AbortController();
-		const operation = this.openingCatalogFile.value = toDisposable(() => controller.abort());
-		void open(controller.signal, () => {
+		const operation = this.openingCatalogItem.value = toDisposable(() => controller.abort());
+		void Promise.resolve().then(() => open(controller.signal)).catch(error => {
+			if (!controller.signal.aborted && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		}).finally(() => {
+			if (this.openingCatalogItem.value === operation) this.openingCatalogItem.clear();
+		});
+	}
+
+	private openProjectFile(key: string, open: SessionsCatalogProjectFile['open']): void {
+		this.openCatalogItem(signal => open(signal, () => {
 			const row = this.items.get(key)?.domNode;
 			if (row && this.domNode.getClientRects().length) {
 				this.tree.reveal(key);
 				this.tree.focusRow(row, true);
 			}
-		}).catch(error => {
-			if (!controller.signal.aborted && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
-		}).finally(() => {
-			if (this.openingCatalogFile.value === operation) this.openingCatalogFile.clear();
-		});
+		}, this.projectsView?.containerId));
+	}
+
+	private openCatalogConversation(open: (options?: SessionsCatalogOpenOptions) => void | Promise<void>): void {
+		const sidebarContainerId = this.projectsView?.containerId;
+		if (sidebarContainerId === undefined) { void open(); }
+		else { this.openCatalogItem(signal => open({ sidebarContainerId, signal })); }
 	}
 
 	focus(): void {
@@ -619,6 +635,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	public closePopups(): void {
+		if (this.projectsView) this.openingCatalogItem.clear();
 		if (this.listToolbar?.element.classList.contains('ash-toolbar-menu-visible')) this.contextMenus.hideContextMenu();
 		this.catalogMenu.clear();
 		this.rowMenu.clear();
@@ -767,7 +784,7 @@ export class SessionsList extends DomWidget {
 				() => {
 					const project = row.organization()?.project;
 					return project ? this.projectActions(item, project) : [];
-				});
+				}, this.projectsView?.containerId);
 			if (controller.signal.aborted || !item.domNode.isConnected) return;
 			this.showConversationMenu(item, anchor, actions, row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id }, row.pinned);
 		} catch (error) {
@@ -1421,7 +1438,10 @@ export class SessionsList extends DomWidget {
 			const path = [...ancestors, row.id];
 			const children = forkChildren.get(row.id)?.filter(child => !path.includes(child.id));
 			const hasForks = !!children?.length;
-			item.updateCatalogRow(row, threadId, hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference);
+			const openForkSource = row.forkSource?.open;
+			item.updateCatalogRow(row, () => this.openCatalogConversation(options => row.open(threadId, options)),
+				openForkSource && (() => this.openCatalogConversation(openForkSource)),
+				hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference);
 			item.preview.update(this.hoverService, {
 				kind: 'chatConversation', title: row.title, projectName, timestamp: row.updatedAt ?? row.createdAt,
 			});
@@ -1521,14 +1541,17 @@ export class SessionsList extends DomWidget {
 					});
 					children.push(item.domNode);
 				}
+				const projectsView = this.projectsView;
 				const node = sectionFor(key, project.title, children, 'project', {
-					select: this.projectsOnly ? () => {
+					select: projectsView ? () => {
+						this.openingCatalogItem.clear();
 						const { selectedId, conversationProjectId, message } = this.projectPreferences.state.get();
 						if (project.localProject) {
 							if (selectedId !== project.key || message) void this.projectPreferences.openProject(project.key);
 						} else if (conversationProjectId !== project.key) {
 							this.projectPreferences.openConversationProject(project.key);
 						}
+						void projectsView.revealProjectPage().catch(error => this.notifications.error(toErrorMessage(error)));
 					} : undefined,
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
 					preview: { kind: 'project', title: project.title, details: project.preview },
@@ -1993,17 +2016,17 @@ class SessionListItem extends AbstractDisposable {
 		}
 	}
 
-	updateCatalogRow(entry: SessionsCatalogRow, threadId?: string, toggleForks?: () => void, reference = false): void {
+	updateCatalogRow(entry: SessionsCatalogRow, open: () => void, openForkSource: (() => void) | undefined, toggleForks?: () => void, reference = false): void {
 		const previous = this.catalogRow;
 		const hadForks = !!this.toggleForks;
 		this.catalogRow = entry;
 		this.toggleForks = toggleForks;
-		this.update(entry.title, entry.selected, () => entry.open(threadId));
+		this.update(entry.title, entry.selected, open);
 		this.domNode.classList.add('ash-chat-navigation-row');
 		this.button.classList.add('ash-chat-navigation-item');
 		const icon = entry.iconId && getRegisteredIcon(entry.iconId, this.domNode.ownerDocument);
 		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon || entry.defaultIcon);
-		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), entry.forkSource?.open);
+		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
 		this.leadingIcon?.setStatus(entry.status);
 		if (entry.status) {
 			this.managementDescription = entry.status.label;

@@ -1,10 +1,12 @@
 import { getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { autorun, derived, observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
@@ -16,7 +18,7 @@ import type { ChatProjectEdit } from '../projectDialogService.js';
 import { ProjectsActions } from '../projectsActions.js';
 import { ProjectsEditorPane } from '../projectsEditor.js';
 import { ProjectsList } from '../projectsList.js';
-import { IProjectsService } from '../projectsService.js';
+import { IProjectsService, projectsViewContainerId } from '../projectsService.js';
 import { ProjectsToolbar } from '../projectsToolbar.js';
 import '../media/projectsView.css';
 
@@ -40,6 +42,7 @@ export class ProjectsView extends ViewPane {
 		@IChatWorkspaceListModel chatList: IChatWorkspaceListModel,
 		@IAccessibleViewService accessible: IAccessibleViewService,
 		@IEditorPart editors: IEditorPart,
+		@ICommandService commands: ICommandService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super(parent, options);
@@ -58,12 +61,18 @@ export class ProjectsView extends ViewPane {
 		root.append(this.archivedHeading, this.body);
 		this.contentElement.append(root);
 
-		const showDialog = (edit?: ChatProjectEdit, creator?: CatalogProjectCreator): void => {
+		const revealProjectPage = async (): Promise<ProjectsEditorPane | undefined> => {
+			if (!this.isBodyVisible()) return;
+			if (!(editors.activePane instanceof ProjectsEditorPane) || !editors.activePane.isVisible()) {
+				await commands.executeCommand('sessions.show.projects');
+			}
 			const pane = editors.activePane;
-			if (!(pane instanceof ProjectsEditorPane) || !pane.isVisible()) return;
+			if (this.isBodyVisible() && pane instanceof ProjectsEditorPane && pane.isVisible()) return pane;
+		};
+		const showDialog = (edit?: ChatProjectEdit, creator?: CatalogProjectCreator): void => {
 			const focused = getActiveElement(document);
 			const row = this.focusedRow();
-			pane.showProjectDialog(edit, () => {
+			void revealProjectPage().then(pane => pane?.showProjectDialog(edit, () => {
 				if (!this.isBodyVisible() || !this.element.getClientRects().length) return false;
 				if (isHTMLElement(focused) && focused.isConnected && !focused.matches(':disabled')) {
 					focused.focus();
@@ -73,7 +82,7 @@ export class ProjectsView extends ViewPane {
 					this.focus();
 				}
 				return true;
-			}, creator);
+			}, creator)).catch(onUnexpectedError);
 		};
 		const actions = this.actions = this._register(instantiation.createInstance(ProjectsActions, {
 			showDialog,
@@ -101,6 +110,8 @@ export class ProjectsView extends ViewPane {
 		this.tree = this._register(instantiation.createInstance(SessionsList, this.treeHost, title, {
 			catalog: { snapshot },
 			projectsOnly: true,
+			containerId: projectsViewContainerId,
+			revealProjectPage,
 			createProjectForConversation: (creator, restoreFocus) => {
 				restoreFocus();
 				showDialog(undefined, creator);
@@ -170,7 +181,7 @@ export class ProjectsView extends ViewPane {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion, or on a conversation or file to open it. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a file or conversation to open it beside the project tree. Select a project to return to its details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
 						() => {
 							const searchField = focused.closest<HTMLElement>('.ash-toolbar-search-field');
 							if (searchField?.inert) searchField.parentElement?.querySelector<HTMLButtonElement>(':scope > button')?.focus();

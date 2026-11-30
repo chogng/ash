@@ -16,10 +16,11 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
+import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
 import type { ISessionStatusIcon } from '../../../browser/sessionStatusIcon.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_LAST_BACKEND_KEY } from '../../../common/chatWorkspace.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import type { CatalogProjectDetails, ChatListEntry, ChatListForkReference, ChatListProject, ChatListSnapshot, ChatListSource } from '../../chat/browser/chatListModel.js';
+import { showChatListConversation, type CatalogProjectDetails, type ChatListEntry, type ChatListForkReference, type ChatListProject, type ChatListSnapshot, type ChatListSource } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { toPortableMarkdown } from '../../../../workbench/contrib/chat/browser/widget/chatClipboard.js';
 import { expandChatRichContentForCopy } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
@@ -66,6 +67,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 	constructor(
 		@IChatGPTService private readonly chat: IChatGPTService,
 		@ICommandService private readonly commands: ICommandService,
+		@ISessionsEntryService private readonly layout: ISessionsEntryService,
 		@ISessionsConversationService private readonly conversation: ISessionsConversationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IClipboardService private readonly clipboard: IClipboardService,
@@ -177,11 +179,11 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 							if (!currentAccount()) throw new CancellationError();
 							return { ...evidence, source: evidence.source && this.forkReference(evidence.source.id, state, evidence.source.title) };
 						} : undefined,
-					openForkSource: accountPrefix && state.connected && state.networkAvailable ? async (source, signal) => {
+					openForkSource: accountPrefix && state.connected && state.networkAvailable ? async (source, signal, sidebarContainerId) => {
 						const parent = source.preferenceKey?.startsWith(accountPrefix) ? source.preferenceKey.slice(accountPrefix.length) : undefined;
-						if (parent && /^[A-Za-z0-9_-]{1,240}$/u.test(parent) && currentAccount()) await this.open(parent, signal);
+						if (parent && /^[A-Za-z0-9_-]{1,240}$/u.test(parent) && currentAccount()) await this.open(parent, signal, sidebarContainerId);
 					} : undefined,
-					open: signal => this.open(id, signal),
+					open: (signal, _threadId, sidebarContainerId) => this.open(id, signal, sidebarContainerId),
 					rename, copy,
 					validateRename: name => name.length >= 1 && name.length <= 256
 						? undefined
@@ -376,9 +378,9 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		}
 	}
 
-	private async open(id: string, signal: AbortSignal): Promise<void> {
-		const opened = await this.commands.executeCommand(this.chat.native ? SHOW_EXPERIMENTAL_CHATGPT : 'sessions.show.chatgpt');
-		if (opened === false || signal.aborted) return;
+	private async open(id: string, signal: AbortSignal, sidebarContainerId?: string): Promise<void> {
+		const command = this.chat.native ? SHOW_EXPERIMENTAL_CHATGPT : 'sessions.show.chatgpt';
+		if (!await showChatListConversation(this.commands, this.layout, command, signal, sidebarContainerId)) return;
 		await this.chat.select(id);
 		if (!signal.aborted) this.conversation.focus();
 	}

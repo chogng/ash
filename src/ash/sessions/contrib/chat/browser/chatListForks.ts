@@ -77,7 +77,8 @@ export class ChatListForks extends Disposable {
 				forkSource: {
 					id: parent?.id ?? source.id,
 					title: parent?.title || source.title || localize('sessions.list.forkSourceUnavailable', 'Source conversation unavailable'),
-					open: parent?.open ?? (open && (signal => open(source, signal))),
+					open: parent ? (signal, sidebarContainerId) => parent.open(signal, undefined, sidebarContainerId)
+						: open && ((signal, sidebarContainerId) => open(source, signal, sidebarContainerId)),
 				},
 			};
 		});

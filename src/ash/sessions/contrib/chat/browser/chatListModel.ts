@@ -7,13 +7,13 @@ import { ISessionGroupsService, type SessionGroup } from '../../../services/sess
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { canOpenThreadInCode, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { extname } from '../../../../base/common/path.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -76,19 +76,27 @@ export interface ChatListEntry extends SessionListOrganization {
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
 	readonly defaultIcon: Icon;
-	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (signal: AbortSignal) => Promise<void>; };
+	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (signal: AbortSignal, sidebarContainerId?: string) => Promise<void>; };
 	readonly loadForkEvidence?: (signal: AbortSignal) => Promise<ChatListForkEvidence>;
-	readonly openForkSource?: (source: ChatListForkReference, signal: AbortSignal) => Promise<void>;
+	readonly openForkSource?: (source: ChatListForkReference, signal: AbortSignal, sidebarContainerId?: string) => Promise<void>;
 	/** Opaque profile identity for catalog conversation preferences. */
 	readonly preferenceKey?: string;
-	readonly open: (signal: AbortSignal, threadId?: string) => Promise<void>;
+	readonly open: (signal: AbortSignal, threadId?: string, sidebarContainerId?: string) => Promise<void>;
 	readonly rename?: (title: string) => Promise<void>;
 	readonly validateRename?: (title: string) => string | undefined;
 	readonly copy?: ConversationCopyOperations;
 	readonly archive?: () => Promise<boolean>;
 	/** Deletes this conversation after the host confirms the action. */
 	readonly remove?: () => Promise<void>;
-	readonly getActions?: (signal: AbortSignal) => readonly IAction[] | Promise<readonly IAction[]>;
+	readonly getActions?: (signal: AbortSignal, sidebarContainerId?: string) => readonly IAction[] | Promise<readonly IAction[]>;
+}
+
+export async function showChatListConversation(commands: ICommandService, layout: ISessionsEntryService, command: string,
+	signal: AbortSignal, sidebarContainerId?: string): Promise<boolean> {
+	if (signal.aborted) return false;
+	if (sidebarContainerId === undefined) return await commands.executeCommand(command) !== false && !signal.aborted;
+	const entry = await commands.executeCommand<ISessionsEntry>(command, CHAT_WORKSPACE_ENTRY_REQUEST);
+	return layout.openSidebarConversation(entry, sidebarContainerId, signal);
 }
 
 export function getChatListEntryProject(
@@ -118,9 +126,9 @@ export function getChatListEntryProject(
 }
 
 export async function getChatListEntryActions(
-	entry: ChatListEntry, signal: AbortSignal, commands: ICommandService, configuration: IConfigurationService,
+	entry: ChatListEntry, signal: AbortSignal, commands: ICommandService, configuration: IConfigurationService, sidebarContainerId?: string,
 ): Promise<IAction[]> {
-	const contributed = await entry.getActions?.(signal);
+	const contributed = await entry.getActions?.(signal, sidebarContainerId);
 	const copy = createConversationCopyMenu(entry.copy);
 	const actions = Separator.join([...contributed ?? []], copy ? [copy] : []);
 	if (signal.aborted || !(entry.archive || entry.remove)) return actions;
@@ -311,6 +319,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		@ISessionsListModelService list: ISessionsListModelService,
 		@ISessionGroupsService groups: ISessionGroupsService,
 		@ICommandService commands: ICommandService,
+		@ISessionsEntryService layout: ISessionsEntryService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@ISessionsSearchService search: ISessionsSearchService,
 		@ISessionsManagementService management: ISessionsManagementService,
@@ -347,9 +356,10 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					threads.set(thread.threadId, { session, thread, id });
 				}
 			}
-			const openThread = async (signal: AbortSignal, sessionId: string, threadId: string) => {
-				await commands.executeCommand(SHOW_ASH_CHAT_COMMAND);
-				if (!signal.aborted) view.selectChatThread(sessionId, threadId);
+			const openThread = async (signal: AbortSignal, sessionId: string, threadId: string, sidebarContainerId?: string) => {
+				if (await showChatListConversation(commands, layout, SHOW_ASH_CHAT_COMMAND, signal, sidebarContainerId)) {
+					view.selectChatThread(sessionId, threadId);
+				}
 			};
 			const forkSource = (thread: IChat): ChatListEntry['forkSource'] => {
 				if (thread.origin.type !== 'fork') return undefined;
@@ -360,7 +370,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				};
 				return {
 					id: parent.id, title: parent.thread.title || parent.session.title,
-					open: signal => openThread(signal, parent.session.sessionId, parent.thread.threadId),
+					open: (signal, sidebarContainerId) => openThread(signal, parent.session.sessionId, parent.thread.threadId, sidebarContainerId),
 				};
 			};
 			const rows: ChatListEntry[] = [];
@@ -374,7 +384,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				const title = session.title || localize('sessions.list.untitled', 'Untitled Session');
 				const selectedThreadId = selectedId === id ? selectedThread : undefined;
 				const isPinned = list.isSessionPinned(session);
-				const open = (signal: AbortSignal, threadId = thread.threadId) => openThread(signal, id, threadId);
+				const open: ChatListEntry['open'] = (signal, threadId = thread.threadId, sidebarContainerId) => openThread(signal, id, threadId, sidebarContainerId);
 				for (const child of session.chats) {
 					if (child === thread || child.status !== 'active' || child.origin.type !== 'fork') continue;
 					forkEntries.push({
@@ -385,7 +395,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						selected: selectedThreadId === child.threadId,
 						defaultIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
-						open: signal => openThread(signal, id, child.threadId),
+						open: (signal, _threadId, sidebarContainerId) => openThread(signal, id, child.threadId, sidebarContainerId),
 					});
 				}
 				rows.push({
@@ -406,7 +416,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					open,
 					rename: title => management.renameSession(id, title),
 					copy: sessionCopyOperations({ session, threadId: selectedThreadId ?? thread.threadId }, commands),
-					getActions: signal => {
+					getActions: (signal, sidebarContainerId) => {
 						const saved = management.sessions.find(session => session.sessionId === id);
 						const codeThreadId = selectedThreadId ?? thread.threadId;
 						const codeThread = saved?.chats.find(chat => chat.threadId === codeThreadId);
@@ -419,7 +429,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 									id: `sessions.chat.version.${version.threadId}`,
 									label: index ? localize('sessions.chat.versionNumber', 'Version {0}', index) : localize('sessions.chat.originalVersion', 'Original conversation'),
 									tooltip: '', enabled: true, checked: version.threadId === selectedThreadId,
-									run: () => open(signal, version.threadId),
+									run: () => open(signal, version.threadId, sidebarContainerId),
 								}))));
 						}
 						if (saved?.status === 'active' && codeThread && canOpenThreadInCode(saved, codeThread)) {
@@ -751,11 +761,11 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		};
 		return {
 			id, name: material.name,
-			open: async (signal, restoreFocus) => {
+			open: async (signal, restoreFocus, editorPageContainerId) => {
 				using copies = this.projectMaterialFiles.copies(key);
 				const resource = await resolveProjectFileReference(this.files, copies, material, () => !signal.aborted);
 				signal.throwIfAborted();
-				await this.openSidebarFile(resource, resource.scheme === projectMaterialFilesScheme, signal, restoreFocus);
+				await this.openSidebarFile(resource, resource.scheme === projectMaterialFilesScheme, signal, restoreFocus, editorPageContainerId);
 			},
 			rename: async name => {
 				const { project, file } = await read();
@@ -840,7 +850,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		};
 		return {
 			id: file.id, name: file.name, remove,
-			open: file.open ?? ((signal, restoreFocus) => this.openCatalogFile(details.key, file, signal, restoreFocus)),
+			open: file.open ?? ((signal, restoreFocus, editorPageContainerId) => this.openCatalogFile(details.key, file, signal, restoreFocus, editorPageContainerId)),
 			rename: remove && details.upload ? name => transfer(details, name) : undefined,
 			reveal: !isWeb && (file.read || this.files.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))) ? async () => {
 				using copies = this.projectMaterialFiles.copies(details.key);
@@ -858,18 +868,22 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		return new Blob([new Uint8Array(bytes).buffer], { type: getMediaOrTextMime(name) });
 	}
 
-	private async openCatalogFile(key: string, file: ProjectMaterialRow, signal: AbortSignal, restoreFocus: () => void): Promise<void> {
+	private async openCatalogFile(key: string, file: ProjectMaterialRow, signal: AbortSignal, restoreFocus: () => void, editorPageContainerId?: string): Promise<void> {
 		using copies = this.projectMaterialFiles.copies(key);
 		if (!copies) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
 		const download = file.read;
 		const resource = await copies.ensure(file, download && (request => download(AbortSignal.any([signal, request]))));
 		signal.throwIfAborted();
 		if (!this.catalog.sources.some(source => source.snapshot.get().projects?.some(project => project.details?.key === key))) throw new CancellationError();
-		await this.openSidebarFile(resource, true, signal, restoreFocus);
+		await this.openSidebarFile(resource, true, signal, restoreFocus, editorPageContainerId);
 	}
 
-	private openSidebarFile(resource: URI, readOnly: boolean, signal: AbortSignal, restoreFocus: () => void): Promise<void> {
-		if (extname(resource.path).toLowerCase() === '.pdf') {
+	private openSidebarFile(resource: URI, readOnly: boolean, signal: AbortSignal, restoreFocus: () => void, editorPageContainerId?: string): Promise<void> {
+		const pdf = extname(resource.path).toLowerCase() === '.pdf';
+		if (editorPageContainerId !== undefined) {
+			return this.entries.openEditorPageFile({ resource, showBreadcrumbs: false, readOnly: readOnly && !pdf }, editorPageContainerId, signal);
+		}
+		if (pdf) {
 			return this.entries.openConversationFile({ resource, showBreadcrumbs: false }, restoreFocus, signal);
 		}
 		return openProjectFile(this.editors, resource, readOnly);
@@ -915,7 +929,8 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			forkSource: forkSource && {
 				id: forkSource.id,
 				title: forkSource.title,
-				open: openSource && (() => this.openConversation(openSource)),
+				open: openSource && (options => options
+					? openSource(options.signal, options.sidebarContainerId) : this.openConversation(openSource)),
 			},
 			iconId: iconKey ? this.list.getRowIcon(iconKey, iconScope) : undefined,
 			setIcon: iconKey ? icon => this.list.setRowIcon(iconKey, icon?.id, iconScope) : undefined,
@@ -926,8 +941,9 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			organization: () => entry.disabled || entry.actionsDisabled ? undefined : {
 				pinned: entry.pinned, setPinned: entry.setPinned, moveToGroup: entry.moveToGroup, project: project(),
 			},
-			open: threadId => this.openConversation(signal => entry.open(signal, threadId)),
-			getActions: signal => getChatListEntryActions(entry, signal, this.commands, this.configuration),
+			open: (threadId, options) => options ? entry.open(options.signal, threadId, options.sidebarContainerId)
+				: this.openConversation(signal => entry.open(signal, threadId)),
+			getActions: (signal, sidebarContainerId) => getChatListEntryActions(entry, signal, this.commands, this.configuration, sidebarContainerId),
 		};
 	}
 }

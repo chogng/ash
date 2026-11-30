@@ -59,6 +59,10 @@ export interface ISessionsEntryService extends IDisposable {
 	openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void>;
 	/** Opens a project document beside Chat and returns focus to its sidebar row on close. */
 	openConversationFile(input: IResourceEditorInput, restoreFocus: () => void, signal: AbortSignal): Promise<void>;
+	/** Opens a file in the retained editor group of the entry that owns the invoking sidebar. */
+	openEditorPageFile(input: IResourceEditorInput, sidebarContainerId: string, signal: AbortSignal): Promise<void>;
+	/** Reveals the conversation source in the invoking product entry. Returns false when that entry has been left. */
+	openSidebarConversation(entry: ISessionsEntry, sidebarContainerId: string, signal: AbortSignal): Promise<boolean>;
 	/** Closes one tab in the current conversation through its owning editor group. */
 	closeConversationEditor(input: IResourceEditorInput): Promise<void>;
 	/** Saves the restored editor layout after startup attaches retained tool editors. */

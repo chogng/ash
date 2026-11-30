@@ -22,7 +22,7 @@ import { getChatListEntryActions, getChatListEntryProject, type ChatListEntry, t
 import { SessionActionFeedback } from '../../sessions/browser/sessionActionFeedback.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { catalogConversationActions, conversationMenuActions, sessionListProjectActions, startConversationRename } from '../../sessions/browser/views/sessionsListActions.js';
-import { IProjectsService } from './projectsService.js';
+import { IProjectsService, projectsViewContainerId } from './projectsService.js';
 import { ProjectListTimes } from './projectListTimes.js';
 
 interface ProjectConversationsOptions {
@@ -205,7 +205,7 @@ export class ProjectConversations extends Disposable {
 		try {
 			const actions = await catalogConversationActions({
 				...entry,
-				getActions: signal => getChatListEntryActions(entry, signal, this.commands, this.configuration),
+				getActions: signal => getChatListEntryActions(entry, signal, this.commands, this.configuration, projectsViewContainerId),
 			}, controller.signal, rename, () => {
 				const destinations = this.projects.state.get().projects.filter(project => !project.archived);
 				const project = getChatListEntryProject(entry, destinations, this.projectService, localProjectId);
@@ -257,7 +257,7 @@ export class ProjectConversations extends Disposable {
 	private openProjectConversation(entry: ChatListEntry): void {
 		const controller = new AbortController();
 		this.openConversationRequest.value = toDisposable(() => controller.abort());
-		void entry.open(controller.signal).catch(error => {
+		void entry.open(controller.signal, undefined, projectsViewContainerId).catch(error => {
 			if (!controller.signal.aborted) this.notifications.error(toErrorMessage(error));
 		});
 	}

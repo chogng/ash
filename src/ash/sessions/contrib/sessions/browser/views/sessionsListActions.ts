@@ -38,8 +38,9 @@ export function conversationMenuActions(
 export async function catalogConversationActions(
 	row: Pick<SessionsCatalogRow, 'sessionId' | 'rename' | 'getActions'>, signal: AbortSignal,
 	rename: (run: NonNullable<SessionsCatalogRow['rename']>) => void, projectActions: () => readonly IAction[],
+	sidebarContainerId?: string,
 ): Promise<IAction[]> {
-	let actions = [...await row.getActions(signal)];
+	let actions = [...await row.getActions(signal, sidebarContainerId)];
 	if (signal.aborted) return [];
 	const renameConversation = row.rename;
 	if (!row.sessionId && renameConversation) {

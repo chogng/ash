@@ -18,6 +18,11 @@ export interface SessionsCatalogAccessibility {
 	hint(): string;
 }
 
+export interface SessionsCatalogOpenOptions {
+	readonly sidebarContainerId: string;
+	readonly signal: AbortSignal;
+}
+
 export interface SessionsCatalogRow {
 	readonly id: string;
 	/** Canonical Session identity for rows backed by the Sessions catalog. */
@@ -31,7 +36,7 @@ export interface SessionsCatalogRow {
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
 	readonly defaultIcon: Icon;
-	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: () => void; };
+	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (options?: SessionsCatalogOpenOptions) => void | Promise<void>; };
 	readonly iconId?: string;
 	readonly setIcon?: (icon: Icon | undefined) => void;
 	readonly pinned?: boolean;
@@ -39,8 +44,8 @@ export interface SessionsCatalogRow {
 	readonly rename?: (title: string) => Promise<void>;
 	readonly validateRename?: (title: string) => string | undefined;
 	organization(): SessionListOrganization | undefined;
-	open(threadId?: string): void;
-	getActions(signal: AbortSignal): readonly IAction[] | Promise<readonly IAction[]>;
+	open(threadId?: string, options?: SessionsCatalogOpenOptions): void | Promise<void>;
+	getActions(signal: AbortSignal, sidebarContainerId?: string): readonly IAction[] | Promise<readonly IAction[]>;
 }
 
 export interface SessionsCatalogProject {
@@ -72,7 +77,7 @@ export interface SessionsCatalogProject {
 export interface SessionsCatalogProjectFile {
 	readonly id: string;
 	readonly name: string;
-	open(signal: AbortSignal, restoreFocus: () => void): Promise<void>;
+	open(signal: AbortSignal, restoreFocus: () => void, editorPageContainerId?: string): Promise<void>;
 	/** Resolves the available operations when a cached row is first used. */
 	readonly resolveActions?: (signal: AbortSignal) => Promise<SessionsCatalogProjectFile | undefined>;
 	readonly rename?: (name: string) => Promise<void>;

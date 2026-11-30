@@ -50,7 +50,10 @@ interface EntryVisibility {
 	readonly documents: boolean;
 }
 
-type ActiveEntry = ISessionsEntry & { readonly chatActivityContext?: string; };
+type ActiveEntry = ISessionsEntry & {
+	readonly chatActivityContext?: string;
+	readonly sidebarOwner?: ISessionsEntry;
+};
 
 const visibilityKey = 'sessions.layout.entryVisibility';
 const activeEntryKey = 'sessions.layout.activeEntry';
@@ -170,6 +173,32 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			const opened = this.getConversationGroup('files')?.inputs.find(candidate => extUri.isEqual(candidate.resource, input.resource));
 			if (opened) this.fileReturnFocus.set(opened, restoreFocus);
 		}, signal);
+	}
+
+	public openEditorPageFile(input: IResourceEditorInput, sidebarContainerId: string, signal: AbortSignal): Promise<void> {
+		const owner = this.getSidebarOwner(sidebarContainerId);
+		if (!owner) return Promise.resolve();
+		return this.applyEntry({ ...owner, sidebarOwner: owner, editorInput: input, showEditorTabs: true }, undefined, undefined,
+			() => !signal.aborted && this.getSidebarOwner(sidebarContainerId) === owner);
+	}
+
+	public async openSidebarConversation(entry: ISessionsEntry, sidebarContainerId: string, signal: AbortSignal): Promise<boolean> {
+		const owner = this.getSidebarOwner(sidebarContainerId);
+		if (entry.content !== 'conversation' || !owner) return false;
+		const id = JSON.stringify([owner.id, entry.id]);
+		await this.applyEntry({
+			...entry, id, sidebarOwner: owner, sidebarContainerId, activityContext: owner.activityContext,
+			chatActivityContext: entry.activityContext, restoreCommand: owner.restoreCommand,
+			newDraft: owner.newDraft, newSessionCommand: owner.newSessionCommand,
+		}, undefined, undefined, () => !signal.aborted && this.getSidebarOwner(sidebarContainerId) === owner);
+		return !this.isDisposed && !signal.aborted && !this.customViews.activeCustomView.get() && this.activeEntry.get()?.id === id;
+	}
+
+	private getSidebarOwner(sidebarContainerId: string): ISessionsEntry | undefined {
+		if (this.customViews.activeCustomView.get()) return undefined;
+		const entry = this.activeEntry.get();
+		const owner = entry?.sidebarOwner ?? entry;
+		return owner?.content === 'editor' && owner.sidebarContainerId === sidebarContainerId ? owner : undefined;
 	}
 
 	private openConversationEditor(tool: 'browser' | 'files', open: (target: EditorOpenTarget) => Promise<void>, signal?: AbortSignal, isCurrent?: () => boolean): Promise<void> {
@@ -292,14 +321,18 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 				if (explicit && this.isActiveConversationEditorGroup(editor.activeGroup.id)) this.layout.showPart('editor');
 				return;
 			}
-			if (editor.activeGroup.id === this.pageGroupId && !editor.isGroupVisible(this.pageGroupId)) { return; }
-			const entry = this.editorEntries.get(extUri.getComparisonKey(editors.activeEditor.resource)) ?? documentEntry;
+			const inPageGroup = editor.activeGroup.id === this.pageGroupId;
+			if (inPageGroup && !editor.isGroupVisible(this.pageGroupId)) { return; }
+			const pageEntry = inPageGroup ? this.editorEntries.get(extUri.getComparisonKey(editors.activeEditor.resource)) : undefined;
+			const entry = pageEntry ?? documentEntry;
 			if (entry.id !== this.activeEntry.get()?.id) {
 				void this.openEntry(entry).then(() => {
 					if (explicit && !this.isDisposed && this.isDocumentContent) return this.runOperation(() => this.controller.showEditor());
 				}).catch(error => { if (!this.isDisposed) { notifications.error(String(error)); } });
 			} else if (entry.content === 'documents' && explicit) {
 				void this.runOperation(() => this.controller.showEditor()).catch(error => { if (!this.isDisposed) { notifications.error(String(error)); } });
+			} else if (inPageGroup && entry.content === 'editor') {
+				editor.activeGroup.setTitleVisible(entry.showEditorTabs !== false);
 			}
 		};
 		this._register((editor as EditorParts).onDidRevealActiveEditor(() => revealActiveEditor(true)));
@@ -314,6 +347,10 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			}
 			if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
 				const { input, isActive } = event.event.editor;
+				if (event.groupId === this.pageGroupId && event.event.reason === 'close'
+					&& !editor.groups.find(group => group.id === this.pageGroupId)?.inputs.some(candidate => extUri.isEqual(candidate.resource, input.resource))) {
+					this.editorEntries.delete(extUri.getComparisonKey(input.resource));
+				}
 				const restore = this.fileReturnFocus.get(input);
 				this.fileReturnFocus.delete(input);
 				if (this.isActiveConversationEditorGroup(event.groupId)) {
@@ -369,7 +406,8 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			const follow = followBrowser.read(reader);
 			const key = entry && follow && context ? JSON.stringify([entry.id, context]) : entry?.id;
 			if (entry?.chatSource && key !== this.activeBrowserKey.get()) {
-				void this.applyEntry(entry, undefined, { source: 'restore' }, true).catch(error => { if (!this.isDisposed) this.notifications.error(String(error)); });
+				void this.applyEntry(entry, undefined, { source: 'restore' }, () => this.activeEntry.get() === entry)
+					.catch(error => { if (!this.isDisposed) this.notifications.error(String(error)); });
 			}
 		}));
 		let activeActivities = new Set<string>();
@@ -411,17 +449,17 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		return this.applyEntry(entry, initialize, options);
 	}
 
-	private applyEntry(entry: ISessionsEntry, initialize?: () => ISessionsEntry, options?: ISessionsEntryOpenOptions, refreshBrowser = false): Promise<void> {
-		if (options?.source !== 'restore' && this.customViews.activeCustomView.get()) this.customViews.hideCustomView();
+	private applyEntry(entry: ActiveEntry, initialize?: () => ISessionsEntry, options?: ISessionsEntryOpenOptions, isCurrent?: () => boolean): Promise<void> {
+		if (!isCurrent && options?.source !== 'restore' && this.customViews.activeCustomView.get()) this.customViews.hideCustomView();
 		return this.runOperation(async () => {
-			if (refreshBrowser && this.activeEntry.get() !== entry) return;
+			if (isCurrent?.() === false) return;
 			// A conversation open can reuse the active entry without reapplying its document layout.
 			if (options?.focus === 'conversation' && !initialize && this.activeEntry.get() === entry) {
 				if (!this.customViews.activeCustomView.get()) { this.layout.focus(); }
 				return;
 			}
 			await this.controller.prepareContentChange();
-			if (this.isDisposed) { return; }
+			if (this.isDisposed || isCurrent?.() === false) { return; }
 			const previousEntry = this.activeEntry.get();
 			const sharedWorkspace = entry.workspaceMode === 'current';
 			const retainedMode = previousEntry
@@ -441,7 +479,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 				entry = initialize ? initialize() : entry;
 				// Keep the editor's entry independent of the Chat source selected when it was opened.
 				const editorEntry = entry;
-				let chatActivityContext: string | undefined;
+				let chatActivityContext = entry.chatActivityContext;
 				if (entry.content === 'editor' && entry.conversation) {
 					const command = CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND) ? SHOW_CHAT_WORKSPACE_COMMAND : 'sessions.open.chat';
 					const chat = previousEntry?.chatSource ? previousEntry
@@ -458,8 +496,9 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 				}
 				this.conversation.setChatSource(entry.chatSource);
 				const visibleSidebar = this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id;
-				// A product page can borrow the sidebar without becoming the workspace's default navigation.
-				if (previousEntry && visibleSidebar && (previousEntry.content !== 'editor' || previousEntry.sidebarContainerId !== visibleSidebar)) {
+				// The product's own sidebar must stay scoped to its editor and conversation content.
+				if (previousEntry && visibleSidebar
+					&& (previousEntry.sidebarContainerId !== visibleSidebar || previousEntry.content !== 'editor' && !previousEntry.sidebarOwner)) {
 					this.workspaceSidebars.set(previousEntry.workspaceMode === 'code' ? 'code' : 'chat', visibleSidebar);
 				}
 				const mode = entry.workspaceMode === 'code' ? 'code' : 'chat';
