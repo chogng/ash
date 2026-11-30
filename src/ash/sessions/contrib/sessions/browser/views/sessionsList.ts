@@ -614,7 +614,10 @@ export class SessionsList extends DomWidget {
 
 	private openCatalogConversation(open: (options?: SessionsCatalogOpenOptions) => void | Promise<void>): void {
 		const sidebarContainerId = this.projectsView?.containerId;
-		if (sidebarContainerId === undefined) { void open(); }
+		if (sidebarContainerId === undefined) {
+			this.openingCatalogItem.clear();
+			void open();
+		}
 		else { this.openCatalogItem(signal => open({ sidebarContainerId, signal })); }
 	}
 

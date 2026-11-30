@@ -104,6 +104,24 @@
 	display: none;
 }
 
+.ash-sessions-pdf-reading-area .ash-sessions-pdf-page:focus-visible {
+	outline: none;
+}
+
+.ash-sessions-pdf-reading-area:not([data-pointer-input] *):has(
+		.ash-sessions-pdf-page:focus-visible
+	)::after {
+	content: "";
+	position: absolute;
+	z-index: 1;
+	inset-block-start: var(--ash-spacing-size40);
+	inset-inline-start: var(--ash-spacing-size120);
+	inline-size: var(--ash-spacing-size320);
+	border-block-start: calc(2 * var(--ash-strokeThickness)) solid
+		var(--ash-focusBorder);
+	pointer-events: none;
+}
+
 .ash-sessions-pdf-selection-toolbar {
 	--ash-toolbar-actionSize: 28px;
 	position: absolute;
@@ -151,7 +169,6 @@
 	padding: var(--ash-spacing-size120);
 }
 
-.ash-sessions-pdf-page:focus-visible,
 .ash-sessions-pdf-page-number:focus-visible,
 .ash-sessions-pdf-text-editor textarea:focus-visible,
 .ash-sessions-pdf-erase-target:focus-visible {

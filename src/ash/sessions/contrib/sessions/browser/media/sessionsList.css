@@ -328,7 +328,6 @@
 				)
 		)
 	);
-	padding-inline-end: var(--sessions-row-action-inset);
 }
 
 .ash-sessions-list-project-row > .ash-sessions-list-section-heading {
@@ -528,7 +527,8 @@
 		.ash-sessions-list-section-static,
 		.ash-sessions-list-section-heading > .ash-sessions-list-section-toggle
 	) {
-	padding-inline-end: 0;
+	/* Inset the content while the focus outline spans the tree row. */
+	padding-inline-end: var(--sessions-row-action-inset);
 }
 
 .ash-sessions-list-project-row.ash-sessions-list-subgroup {

@@ -2053,7 +2053,7 @@ suite('sessions browser component', () => {
 		} finally { await ide.close(); }
 	});
 
-	test('A sidebar project PDF opens for annotation beside Chat and returns focus to its file on close', async function () {
+	test('A sidebar project PDF opens alone for annotation and returns focus to its file on close', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog&projectCreation&projectPdfPreview&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -2068,10 +2068,20 @@ suite('sessions browser component', () => {
 		const togglePanel = sidePanel.getByRole('button', { name: 'Toggle Side Panel', exact: true });
 		const tab = titlebar.getByRole('tab', { name: 'report.pdf', exact: true });
 		const tabFrame = tab.locator('..');
+		const readingArea = editor.locator('.ash-sessions-pdf-reading-area');
+		const reader = readingArea.locator('.ash-sessions-pdf-page:visible');
+		const readingFocusMark = () => readingArea.evaluate(element => getComputedStyle(element, '::after').borderBlockStartWidth);
 		await project.press('ArrowRight');
 		await expect(file).toBeVisible();
 		await file.press('Enter');
 		await expect(controls).toBeVisible();
+		await expect(reader).toBeFocused();
+		await expect(reader).toHaveCSS('outline-style', 'none');
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expect.poll(readingFocusMark).toBe('2px');
+		}
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		await expect(togglePanel.locator('[data-ash-icon-id="layout-sidebar-right"]')).toBeVisible();
 		await expect(togglePanel).toHaveCSS('border-radius', '8px');
 		await expect(titlebar.locator('[data-action-id="sessions.closeEditorPart"], [data-action-id="ash.sessions.hideTool"]')).toHaveCount(0);
@@ -2091,10 +2101,25 @@ suite('sessions browser component', () => {
 		}).toEqual({ topOffset: 0, heightDifference: 0 });
 		await expect(editor.getByText('Page 1 of 1', { exact: true })).toBeVisible();
 		await expect(controls.getByRole('button', { name: 'Add note', exact: true })).toBeEnabled();
-		await expect(conversation).toBeVisible();
-		const chatBounds = (await conversation.boundingBox())!;
+		await expect(conversation).toBeHidden();
+		const sidebarBounds = (await page.locator('[data-part="sidebar"]').boundingBox())!;
 		const editorBounds = (await editor.boundingBox())!;
-		expect(chatBounds.x + chatBounds.width).toBeLessThanOrEqual(editorBounds.x + 1);
+		expect(editorBounds.x - sidebarBounds.x - sidebarBounds.width).toBeLessThanOrEqual(1);
+		await sidePanel.getByRole('button', { name: 'Restore Side Panel Size', exact: true }).press('Enter');
+		await expect(conversation).toBeVisible();
+		await expect(controls).toBeVisible();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).press('Enter');
+		await expect(conversation).toBeVisible();
+		await expect(editor).toBeHidden();
+		await file.click();
+		await expect(controls).toBeVisible();
+		await expect(conversation).toBeHidden();
+		await expect(reader).toBeFocused();
+		await expect(reader).toHaveCSS('outline-style', 'none');
+		await expect.poll(readingFocusMark).toBe('0px');
+		await page.keyboard.press('Home');
+		await expect(reader).toBeFocused();
+		await expect.poll(readingFocusMark).toBe('2px');
 		await togglePanel.press('Enter');
 		await expect(editor).toBeHidden();
 		await expect(tab).toBeHidden();

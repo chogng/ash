@@ -258,6 +258,9 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 	public get mainWindowGroups(): readonly IEditorGroupView[] { return [...this.hosts.values()].flatMap(part => part.groups); }
 	public get titlebarTabsGroup(): IEditorGroupView | undefined {
+		if (this.area.hasProductPage) {
+			return this.filesPart.groups.find(group => group.id === this.pageGroupId);
+		}
 		const tool = this.area.titlebarTool;
 		const part = tool && this.hosts.get(tool);
 		const groups = part && part.groups.filter(group => group.id !== this.pageGroupId && part.isGroupVisible(group.id));

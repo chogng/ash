@@ -1102,6 +1102,14 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	await first.focus();
 	await first.press('ArrowDown');
 	await expect(second).toBeFocused();
+	await second.hover();
+	const hoveredRow = second.locator('xpath=ancestor::*[@role="treeitem"][1]');
+	await expect(hoveredRow).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await expect(second).toHaveCSS('outline-style', 'solid');
+	await expect(second).toHaveCSS('outline-offset', '-1px');
+	await expect(second).toHaveCSS('border-radius', await hoveredRow.evaluate(row => getComputedStyle(row).borderRadius));
+	expect(await second.boundingBox()).toEqual(await hoveredRow.boundingBox());
+	await page.screenshot({ path: testInfo.outputPath('project-row-focus.png') });
 	await second.press('Enter');
 	await expect(second).toHaveAttribute('aria-current', 'true');
 	await expect(second).toBeFocused();

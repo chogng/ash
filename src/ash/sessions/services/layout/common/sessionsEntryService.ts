@@ -19,7 +19,7 @@ export interface ISessionsEntry {
 	readonly chatSource?: string;
 	/** Stable, source-owned conversation identity for the optional browser working set. */
 	readonly browserContext?: IObservable<string>;
-	/** Selects this document's own conversation or a separate empty draft before revealing its editor. */
+	/** Selects the document's conversation or a separate draft when the user reveals Chat beside it. */
 	readonly openDocumentConversation?: (resource: URI, signal: AbortSignal) => Promise<void>;
 	/** Places the ordinary Chat view beside this editor and sets its initial visibility. */
 	readonly conversation?: 'visible' | 'optional';
@@ -57,7 +57,7 @@ export interface ISessionsEntryService extends IDisposable {
 	openConversationBrowser(open: (target: EditorOpenTarget) => Promise<void>): Promise<void>;
 	/** Opens a search result in the invoking Files group or the current conversation's Files group. */
 	openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void>;
-	/** Opens a project document beside Chat and returns focus to its sidebar row on close. */
+	/** Opens a project document in EditorPart and returns focus to its sidebar row on close. */
 	openConversationFile(input: IResourceEditorInput, restoreFocus: () => void, signal: AbortSignal): Promise<void>;
 	/** Opens a file in the retained editor group of the entry that owns the invoking sidebar. */
 	openEditorPageFile(input: IResourceEditorInput, sidebarContainerId: string, signal: AbortSignal): Promise<void>;

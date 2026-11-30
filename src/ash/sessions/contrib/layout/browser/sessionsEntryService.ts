@@ -133,6 +133,10 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 	private get hasConversationEditors(): boolean {
 		return this.conversationEditors.length > 0 || !!this.getConversationGroup('files')?.inputs.length;
 	}
+	private get activeSidebarFile(): IResourceEditorInput | undefined {
+		const input = this.editors.activeEditor;
+		return input && this.fileReturnFocus.has(input) && this.getConversationGroup('files')?.id === this.editor.activeGroup.id ? input : undefined;
+	}
 	public get conversationEditors(): readonly IResourceEditorInput[] { return this.getConversationGroup('browser')?.inputs ?? []; }
 	public isConversationEditorGroup(id: number): boolean { return [...this.conversationGroups.values()].includes(id); }
 	public isActiveConversationEditorGroup(id: number): boolean {
@@ -149,7 +153,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 
 	public openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void> {
 		const open = (target?: EditorOpenTarget) => this.editors.openEditor({ resource }, { pinned: true }, target);
-		if (this.chatConversation.get()) return this.openConversationEditor('files', open, undefined, isCurrent);
+		if (this.chatConversation.get()) return this.openConversationEditor('files', open, { isCurrent });
 		return this.runOperation(async () => {
 			if (!this.isDocumentContent || !isCurrent()) return;
 			const group = groupId === undefined ? undefined : this.editor.groups.find(group => group.id === groupId);
@@ -166,13 +170,11 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			await this.commands.executeCommand(command);
 		}
 		signal.throwIfAborted();
-		await this.activeEntry.get()?.openDocumentConversation?.(input.resource, signal);
-		signal.throwIfAborted();
 		await this.openConversationEditor('files', async target => {
 			await this.editors.openEditor(input, { pinned: true }, target);
 			const opened = this.getConversationGroup('files')?.inputs.find(candidate => extUri.isEqual(candidate.resource, input.resource));
 			if (opened) this.fileReturnFocus.set(opened, restoreFocus);
-		}, signal);
+		}, { signal, fileOnly: true });
 	}
 
 	public openEditorPageFile(input: IResourceEditorInput, sidebarContainerId: string, signal: AbortSignal): Promise<void> {
@@ -201,7 +203,11 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		return owner?.content === 'editor' && owner.sidebarContainerId === sidebarContainerId ? owner : undefined;
 	}
 
-	private openConversationEditor(tool: 'browser' | 'files', open: (target: EditorOpenTarget) => Promise<void>, signal?: AbortSignal, isCurrent?: () => boolean): Promise<void> {
+	private openConversationEditor(
+		tool: 'browser' | 'files',
+		open: (target: EditorOpenTarget) => Promise<void>,
+		{ signal, isCurrent, fileOnly }: { signal?: AbortSignal; isCurrent?: () => boolean; fileOnly?: boolean; } = {},
+	): Promise<void> {
 		const source = this.activeEntry.get();
 		return this.runOperation(async () => {
 			const key = this.conversationGroupKey(tool);
@@ -210,9 +216,11 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			try {
 				const group = this.getOrCreateConversationGroup(tool, key);
 				await open({ groupId: group.id });
-				if (!this.isDisposed && (tool === 'browser' || group.inputs.length)) {
-					if (tool === 'files') this.layout.setPartAvailable('sessions', true);
-					this.layout.showPart('editor');
+				if (!this.isDisposed && !signal?.aborted && (tool === 'browser' || group.inputs.length)) {
+					this.layout.updateParts(() => {
+						this.layout.showPart('editor');
+						if (tool === 'files') this.layout.setPartAvailable('sessions', !fileOnly);
+					});
 					this.editors.focusActiveEditor();
 				}
 			} finally { this.isChangingContent = false; }
@@ -357,6 +365,9 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 					if (editor.isGroupVisible(event.groupId) && !editor.groups.find(group => group.id === event.groupId)?.inputs.length) {
 						editor.setGroupVisible(event.groupId, false);
 					}
+					if (restore && !this.getConversationGroup('files')?.inputs.length) {
+						this.layout.setPartAvailable('sessions', true);
+					}
 					if (!this.hasConversationEditors) {
 						this.layout.setPartAvailable('sessions', true);
 						this.layout.hidePart('editor');
@@ -453,9 +464,17 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		if (!isCurrent && options?.source !== 'restore' && this.customViews.activeCustomView.get()) this.customViews.hideCustomView();
 		return this.runOperation(async () => {
 			if (isCurrent?.() === false) return;
+			const sidebarFile = this.activeSidebarFile !== undefined;
+			const leavingSidebarFile = sidebarFile && options?.source !== 'restore';
+			// A background browser-context restore must preserve the foreground file's composition.
+			const keepingSidebarFile = sidebarFile && options?.source === 'restore'
+				&& entry.id === this.activeEntry.get()?.id && this.layout.isPartRequested('editor');
 			// A conversation open can reuse the active entry without reapplying its document layout.
 			if (options?.focus === 'conversation' && !initialize && this.activeEntry.get() === entry) {
-				if (!this.customViews.activeCustomView.get()) { this.layout.focus(); }
+				if (!this.customViews.activeCustomView.get()) {
+					if (leavingSidebarFile) this.layout.hidePart('editor');
+					this.layout.focus();
+				}
 				return;
 			}
 			await this.controller.prepareContentChange();
@@ -540,6 +559,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 					documents: documents ? this.controller.hasDocumentEditors : this.hasConversationEditors,
 				};
 				const detailsContainerId = !documents && state.details ? entry.detailsContainerId : undefined;
+				const showSidePane = keepingSidebarFile || (state.documents && !(chatConversation && leavingSidebarFile));
 				this.layout.updateParts(() => {
 					this.controller.setDocumentGroupsVisible(documents);
 					for (const groupId of this.conversationGroups.values()) {
@@ -554,11 +574,11 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 					}
 					// Hide an outgoing conversation before separating editor details so transient minimum widths cannot shrink navigation.
 					if (!productEditor) { this.layout.setPrimaryPart('sessions'); }
-					this.layout.setPartAvailable('sessions', !productEditor || entry.conversation === 'visible');
+					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.conversation === 'visible');
 					this.layout.setAuxiliaryBarDocked(productEditor && entry.detailsContainerId !== undefined);
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
-					this.setVisible('editor', productEditor || (state.documents && (documents || chatConversation || this.hasConversationEditors)));
-					if (state.documents && (documents || chatConversation) && !(this.editor as EditorParts).area.hasContent) {
+					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
+					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).area.hasContent) {
 						this.showEmptyEditorGroup();
 					}
 					// A saved visibility flag can outlive the view that once occupied the side bar.
@@ -598,7 +618,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 					if (destination.content !== 'editor' && !destination.chatSource && selection) this.sessions.activateSelection(selection);
 					await this.openEntry(destination, initialize, destination.content === 'documents' ? { focus: 'conversation' } : undefined);
 				}, entry.content !== 'editor');
-				if (this.customViews.activeCustomView.get()) { return; }
+				if (keepingSidebarFile || this.customViews.activeCustomView.get()) { return; }
 				if ((options?.focus ?? entry.focus) === 'conversation') { this.layout.focus(); }
 				else if (entry.focus === 'editor') { documents ? this.controller.focus() : this.editors.focusActiveEditor(); }
 				else if (!sidebarVisible) { this.layout.focus(); }
@@ -650,6 +670,14 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			if (!entry?.conversation && !this.isDocumentContent && !this.chatConversation.get() && !this.hasConversationEditors) {
 				throw new Error('The active entry does not support a conversation beside its editor.');
 			}
+			const file = visible && !this.layout.isPartAvailable('sessions') ? this.activeSidebarFile : undefined;
+			if (file && entry?.openDocumentConversation) {
+				const controller = new AbortController();
+				using cancel = this._register(toDisposable(() => controller.abort()));
+				try { await entry.openDocumentConversation(file.resource, controller.signal); }
+				finally { this._store.delete(cancel); }
+				if (this.isDisposed || this.customViews.activeCustomView.get() || this.activeSidebarFile !== file) return;
+			}
 			this.layout.updateParts(() => this.layout.setPartAvailable('sessions', visible));
 			if (options?.preserveFocus) return;
 			if (visible) { this.layout.focus(); }
@@ -668,7 +696,9 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		const files = this.isDocumentContent ? (this.editor as EditorParts) : undefined;
 		const chatConversation = this.chatConversation.get();
 		const key = chatConversation ? this.activeBrowserKey.get() ?? entry.id : entry.id;
-		const documents = (this.isDocumentContent || chatConversation || this.hasConversationEditors) && this.layout.isPartRequested('editor');
+		// A file opened on its own does not become the conversation's side panel on return.
+		const documents = (this.isDocumentContent || chatConversation || this.hasConversationEditors) && this.layout.isPartRequested('editor')
+			&& (!this.activeSidebarFile || this.layout.isPartAvailable('sessions'));
 		if (key !== entry.id && !documents && !this.hasConversationEditors) this.visibility.delete(key);
 		else this.visibility.set(key, {
 			// File navigation belongs to the retained editor group, independently of properties.

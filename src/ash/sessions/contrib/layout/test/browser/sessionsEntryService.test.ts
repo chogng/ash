@@ -284,6 +284,46 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		assert.equal(fixture.visible.get('editor'), true);
 	});
 
+	test('a sidebar file opens alone and restores its conversation only when Chat is shown beside it', async () => {
+		using fixture = new EntryFixture();
+		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, true);
+		const browserContext = observableValue('browser context', 'first');
+		const openedDocuments: URI[] = [];
+		const entry = {
+			...chatEntry, chatSource: 'desktop-chat', browserContext,
+			openDocumentConversation: async (resource: URI) => {
+				openedDocuments.push(resource);
+				browserContext.set('first', undefined);
+			},
+		};
+		await fixture.service.openEntry(entry);
+		const pdf = { resource: URI.file('/report.pdf') };
+		const signal = new AbortController().signal;
+		await fixture.service.openConversationFile(pdf, () => { }, signal);
+		assert.equal(fixture.visible.get('sessions'), false);
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.focused, 'editor');
+		assert.deepEqual(openedDocuments, []);
+
+		browserContext.set('second', undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.visible.get('sessions'), false);
+		assert.equal(fixture.visible.get('editor'), true);
+
+		await fixture.service.setConversationVisible(true, { preserveFocus: true });
+		await fixture.service.runOperation(async () => { });
+		assert.deepEqual(openedDocuments, [pdf.resource]);
+		assert.equal(fixture.visible.get('sessions'), true);
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.focused, 'editor');
+
+		await fixture.service.openEntry(entry);
+		assert.equal(fixture.visible.get('sessions'), true);
+		assert.equal(fixture.visible.get('editor'), false);
+		assert.equal(fixture.focused, 'conversation');
+		assert.equal(fixture.service.isConversationEditor(pdf.resource, true), true);
+	});
+
 	test('Closing a project file restores sidebar focus while Chat browser tabs stay open', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat' });
@@ -1095,6 +1135,7 @@ class EntryFixture extends Disposable {
 				return visible;
 			},
 			isPartRequested: (id: string) => this.visible.get(id) ?? false,
+			isPartAvailable: (id: string) => this.visible.get(id) ?? false,
 			showPart: (id: string) => { this.visible.set(id, true); this.partChanges.push('show:' + id); },
 			hidePart: (id: string) => { this.visible.set(id, false); this.partChanges.push('hide:' + id); },
 			setPrimaryPart: (id: string) => this.partChanges.push('primary:' + id),

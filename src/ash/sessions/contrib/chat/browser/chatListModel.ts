@@ -39,10 +39,9 @@ import { sessionProjectOrganization, type SessionListOrganization, type SessionL
 import { ChatListForks } from './chatListForks.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { URI } from '../../../../base/common/uri.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { isWeb } from '../../../../base/common/platform.js';
-import { openProjectFile, projectMaterialFile, projectMaterialId, resolveProjectFileReference } from '../../projects/browser/projectMaterialFiles.js';
+import { projectMaterialFile, projectMaterialId, resolveProjectFileReference } from '../../projects/browser/projectMaterialFiles.js';
 import { IProjectMaterialFileService } from '../../projects/browser/projectMaterialFileService.js';
 
 export interface ChatListForkReference {
@@ -567,7 +566,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsListModelService private readonly list: ISessionsListModelService,
 		@IFileService private readonly files: IFileService,
-		@IEditorService private readonly editors: IEditorService,
 		@IProjectMaterialFileService private readonly projectMaterialFiles: IProjectMaterialFileService,
 		@ISessionsEntryService private readonly entries: ISessionsEntryService,
 	) {
@@ -883,10 +881,10 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		if (editorPageContainerId !== undefined) {
 			return this.entries.openEditorPageFile({ resource, showBreadcrumbs: false, readOnly: readOnly && !pdf }, editorPageContainerId, signal);
 		}
-		if (pdf) {
-			return this.entries.openConversationFile({ resource, showBreadcrumbs: false }, restoreFocus, signal);
-		}
-		return openProjectFile(this.editors, resource, readOnly);
+		const image = getMediaOrTextMime(resource.path)?.startsWith('image/');
+		return this.entries.openConversationFile({
+			resource, showBreadcrumbs: pdf || readOnly || image ? false : undefined, readOnly: !pdf && (readOnly || image === true),
+		}, restoreFocus, signal);
 	}
 
 	private openConversation(open: (signal: AbortSignal) => Promise<void>): void {

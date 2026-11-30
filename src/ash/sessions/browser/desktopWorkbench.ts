@@ -589,14 +589,15 @@ export class DesktopWorkbenchLayout
 			const conversationVisible = this.isPartVisible('sessions');
 			const pageHeader = editorVisible && editor.hasProductPage ? editorParts?.filesPart.pageTitlebarContent : undefined;
 			const toolsVisible = editorVisible && !editor.hasProductPage;
-			const group = toolsVisible ? editorParts?.titlebarTabsGroup : undefined;
+			const group = editorVisible && !pageHeader ? editorParts?.titlebarTabsGroup : undefined;
 			if (group !== candidate) {
 				candidate = group;
 				candidateLayout.value = group?.onDidChange(() => update.schedule());
 			}
-			const left = pageHeader || group || (toolsVisible && conversationVisible)
+			const tabs = group?.singleRowTabStripSize;
+			const left = pageHeader || tabs || (toolsVisible && (group || conversationVisible))
 				? editor.domNode.getBoundingClientRect().left : undefined;
-			titlebar.layoutEditorRegion(left, pageHeader, conversationVisible, group?.singleRowTabStripSize,
+			titlebar.layoutEditorRegion(left, pageHeader, conversationVisible, tabs,
 				host => setTabsHost(host ? group : undefined, host));
 		}));
 		this._register(this.onDidLayoutMainContainer(() => update.schedule()));
