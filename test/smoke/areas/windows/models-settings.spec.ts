@@ -10,6 +10,7 @@ import { expect, test } from '../../../automation/test.js';
 
 const representativeModelNames = ['Sol 6.1', 'Sonnet 5.5', 'Gemini 3.8 Flash', 'Grok 4.7', 'Kimi K3', 'DeepSeek V4.1 Flash', 'GLM-5.3', 'Muse Spark 1.3'];
 const defaultEnabledModelNames = ['Sol 6.1', 'Luna 6', 'Astra 6', 'Sonnet 5.5', 'Opus 5.5', 'Grok 4.7'];
+const credentialStorageControl = /凭据存储|系统钥匙串|加密存储|文件存储|credential storage|system keyring|encrypted storage|file storage/;
 
 for (const locale of ['en', 'zh-CN']) {
 	test(`Development credentials persist across Desktop restarts and provider deletion removes their files (${locale})`, { tag: ['@electron-app-server'] }, async () => {
@@ -20,6 +21,12 @@ for (const locale of ['en', 'zh-CN']) {
 		const chinese = locale === 'zh-CN';
 		const credential = 'synthetic-development-key';
 		const options = { appServerMode: 'required' as const, userDataDirectory: directory, useInMemorySecretStorage: false, environment: { ...process.env, ASH_DEV_APP_SERVER_RELOAD: '1' } };
+		const expectCompactFields = async (card: Locator): Promise<void> => {
+			const fields = card.locator('.ash-chat-models-control > .ash-input-box-field, .ash-chat-models-control .ash-select-box-button');
+			await expect(fields).toHaveCount(4);
+			const heights = await fields.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
+			expect(heights).toEqual([28, 28, 28, 28]);
+		};
 		let desktop: Awaited<ReturnType<typeof launchElectron>> | undefined;
 		try {
 			const openModels = async (): Promise<Locator> => {
@@ -28,14 +35,22 @@ for (const locale of ['en', 'zh-CN']) {
 				await workbench.settingsEditor.selectGroup('agents');
 				await workbench.settingsEditor.selectCategory('models');
 				const settings = workbench.settingsEditor.element;
-				await expect(settings.getByRole('status').filter({ hasText: chinese ? '凭据以未加密形式保存在私有文件中' : 'Credentials are stored without encryption in private files' })).toBeVisible();
-				await expect(settings.getByRole('button', { name: chinese ? '授权系统钥匙串' : 'Authorize system keyring', exact: true })).toBeHidden();
+				await expect(settings.locator('.ash-models-settings-api-row input[type="password"]').first()).toBeEnabled();
+				await expect(settings.getByRole('status').filter({ hasText: /凭据以未加密形式|Credentials are stored without encryption/ })).toHaveCount(0);
+				await expect(settings.getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
 				return settings;
 			};
 			desktop = await launchElectron(options);
 			const settings = await openModels();
 			await settings.getByRole('button', { name: chinese ? '新增供应商' : 'New provider', exact: true }).click();
 			const card = settings.locator('.ash-chat-models-widget').first();
+			await expectCompactFields(card);
+			const apiFormatName = chinese ? 'API 格式' : 'API format';
+			const format = card.getByRole('combobox', { name: apiFormatName, exact: true });
+			await expect(format).toHaveText('responses');
+			await format.click();
+			await desktop.driver.workbench.page.getByRole('option', { name: 'chat completion', exact: true }).click();
+			await expect(format).toHaveText('chat completion');
 			await card.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true }).fill('Development fixture');
 			const url = card.getByRole('textbox', { name: 'Base URL', exact: true });
 			await url.fill('https://example.invalid/v1');
@@ -65,7 +80,21 @@ for (const locale of ['en', 'zh-CN']) {
 			await new QuickAccess(peer).runCommand('workbench.action.chat.manage');
 			const peerCard = peer.locator('.ash-chat-models-widget');
 			await expect(peerCard.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true })).toHaveValue('Development fixture');
+			await expect(peer.getByRole('dialog').getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
+			await expectCompactFields(peerCard);
+			const peerFormat = peerCard.getByRole('combobox', { name: apiFormatName, exact: true });
+			await expect(peerFormat).toHaveText('chat completion');
+			await peerFormat.click();
+			await expect(peer.getByRole('listbox').getByRole('option')).toHaveText(['responses', 'chat completion', 'messages']);
+			await peer.keyboard.press('Escape');
+			await peerCard.locator('details > summary').click();
+			await expect(peerCard.getByText(/列表为空时|Test models fetches the endpoint list/)).toHaveCount(0);
+			await expect(peerCard.getByRole('button', { name: chinese ? '测试模型' : 'Test models', exact: true })).toBeVisible();
+			const screenshot = test.info().outputPath('custom-provider-fields.png');
+			await peerCard.screenshot({ path: screenshot });
+			await test.info().attach('Custom provider fields', { path: screenshot, contentType: 'image/png' });
 			await desktop.driver.workbench.quickaccess.runCommand('workbench.action.chat.manage');
+			await restored.locator('details > summary').click();
 			const remove = restored.getByRole('button', { name: chinese ? '删除供应商' : 'Delete provider', exact: true });
 			const dialogs = desktop.driver.workbench.dialogs;
 			const cancelled = await dialogs.confirm(desktop.application, chinese ? '确认' : 'Confirm', chinese ? '取消' : 'Cancel', () => remove.click());
@@ -390,7 +419,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await key.press('Tab');
 		await expect(key).toHaveValue('••••••••');
 		await card.getByRole('combobox', { name: 'API format' }).click();
-		await page.getByRole('option', { name: 'OpenAI Chat Completions', exact: true }).click();
+		await page.getByRole('option', { name: 'chat completion', exact: true }).click();
 		const testModels = card.getByRole('button', { name: 'Test models', exact: true });
 		await testModels.click();
 		const table = card.getByRole('table', { name: 'Provider models' });

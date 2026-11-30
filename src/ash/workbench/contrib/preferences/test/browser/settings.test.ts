@@ -2674,7 +2674,6 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	services.registerInstance(ISecretStorageStatusService, {
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
-		setStorageMode: async mode => ({ status: 'available', mode }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
 		onDidChange: Event.None,
@@ -2806,7 +2805,6 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	services.registerInstance(ISecretStorageStatusService, {
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
-		setStorageMode: async mode => ({ status: 'available', mode }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
 		onDidChange: Event.None,
@@ -3229,7 +3227,6 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	services.registerInstance(ISecretStorageStatusService, {
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
-		setStorageMode: async mode => ({ status: 'available', mode }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
 		onDidChange: Event.None,
@@ -4624,7 +4621,6 @@ test('Models Settings separates its model, subscription and API cards and saves 
 	services.registerInstance(ISecretStorageStatusService, {
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
-		setStorageMode: async mode => ({ status: 'available', mode }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
 		onDidChange: Event.None,
@@ -4897,7 +4893,7 @@ test('Settings widgets require their scoped clipboard registration and clean up 
 	assert.equal(root.querySelector('.ash-configuration-setting'), null);
 });
 
-test('Models Settings keeps checks silent and requires explicit authorization and confirmed file migration', async () => {
+test('Models Settings keeps checks silent and removes the recovery row after explicit authorization', async () => {
 	using resources = new DisposableStore();
 	const root = h(browserEnvironment.window.document, 'div');
 	browserEnvironment.window.document.body.append(root);
@@ -4931,20 +4927,7 @@ test('Models Settings keeps checks silent and requires explicit authorization an
 			state = { status: 'available', mode: 'encrypted' };
 			return state;
 		},
-		setStorageMode: async mode => {
-			mutations.push(mode);
-			state = { status: 'available', mode };
-			return state;
-		},
 	});
-	let confirmed = false;
-	let confirmations = 0;
-	services.registerInstance(IDialogService, {
-		confirm: async () => {
-			confirmations++;
-			return { confirmed };
-		},
-	} as unknown as IDialogService);
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
@@ -4961,23 +4944,8 @@ test('Models Settings keeps checks silent and requires explicit authorization an
 	root.append(content.renderItem(node.element.value));
 	const button = (label: string): HTMLButtonElement => [...root.querySelectorAll('button')].find(button => button.textContent === label)!;
 	assert.deepEqual(mutations, []);
-	button('Retry credential storage').click();
-	await nextTurn();
-	assert.deepEqual(mutations, []);
 	button('Authorize system keyring').click();
 	await nextTurn();
 	assert.deepEqual(mutations, ['authorize']);
-	button('Use file storage').click();
-	await nextTurn();
-	assert.equal(confirmations, 1);
-	assert.deepEqual(mutations, ['authorize']);
-	confirmed = true;
-	button('Use file storage').click();
-	await nextTurn();
-	assert.deepEqual(mutations, ['authorize', 'file']);
-	assert.match(root.textContent!, /without encryption/);
-	button('Use encrypted storage').click();
-	await nextTurn();
-	assert.deepEqual(mutations, ['authorize', 'file', 'encrypted']);
-	assert.equal(confirmations, 2);
+	assert.ok(!content.getNodes().flatMap(group => group.children ?? []).some(node => node.element.id === 'models.credentials.storage'));
 });

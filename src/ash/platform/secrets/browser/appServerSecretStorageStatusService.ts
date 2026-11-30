@@ -9,7 +9,6 @@ export function createAppServerSecretStorageStatusService(connection: AppServerP
 	return {
 		readState: () => storageState(appServerRequest(connection, 'secrets/status', {})),
 		authorizeAccess: () => storageState(appServerRequest(connection, 'secrets/authorize', {})),
-		setStorageMode: mode => storageState(appServerRequest(connection, 'secrets/storageMode/set', { mode })),
 	};
 }
 
@@ -22,7 +21,6 @@ export function createDisconnectedSecretStorageStatusService(unavailable: Unavai
 	return {
 		readState: () => unavailable('secrets.status'),
 		authorizeAccess: () => unavailable('secrets.authorize'),
-		setStorageMode: () => unavailable('secrets.storageMode'),
 	};
 }
 

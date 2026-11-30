@@ -105,7 +105,6 @@ export class ModelProviderSettingsRenderer extends Disposable {
 	private readonly format: SelectBox;
 	private readonly modelBody: HTMLElement;
 	private readonly feedback: HTMLElement;
-	private readonly empty: HTMLElement;
 	private readonly test: Button;
 	private readonly refresh: Button;
 	private readonly add: Button;
@@ -143,9 +142,9 @@ export class ModelProviderSettingsRenderer extends Disposable {
 			presentation: 'field', selectedValue: provider.apiFormat, contextViewProvider: contextView,
 			ariaLabel: localize('models.provider.apiFormat', 'API format'),
 			options: [
-				{ value: 'responses', label: 'OpenAI Responses' },
-				{ value: 'chatCompletions', label: 'OpenAI Chat Completions' },
-				{ value: 'anthropicMessages', label: 'Anthropic Messages' },
+				{ value: 'responses', label: localize('models.provider.apiFormat.responses', 'responses') },
+				{ value: 'chatCompletions', label: localize('models.provider.apiFormat.chatCompletions', 'chat completion') },
+				{ value: 'anthropicMessages', label: localize('models.provider.apiFormat.messages', 'messages') },
 			],
 		}, defaultSelectBoxStyles));
 		this._register(this.format.onDidSelect(() => this.saveInBackground()));
@@ -213,9 +212,6 @@ export class ModelProviderSettingsRenderer extends Disposable {
 		head.append(headings);
 		this.modelBody = h(document, 'tbody');
 		table.append(head, this.modelBody);
-		this.empty = h(document, 'p');
-		this.empty.className = 'ash-chat-models-note';
-		this.empty.textContent = localize('models.provider.notLoaded', 'Test models fetches the endpoint list when this table is empty.');
 		this.editor = h(document, 'div');
 		this.editor.className = 'ash-chat-models-editor';
 		this.editor.hidden = true;
@@ -265,7 +261,7 @@ export class ModelProviderSettingsRenderer extends Disposable {
 		this.modelConfiguration.open = this.isNew;
 		const declarations = h(document, 'summary');
 		declarations.textContent = localize('models.provider.declarations', 'Custom model declarations');
-		this.modelConfiguration.append(declarations, toolbar, table, this.empty, this.editor);
+		this.modelConfiguration.append(declarations, toolbar, table, this.editor);
 		this.domNode.append(this.modelConfiguration, this.feedback);
 		this._register(this.add.onDidClick(() => this.openEditor()));
 		this._register(this.cancel.onDidClick(() => this.closeEditor()));
@@ -391,7 +387,6 @@ export class ModelProviderSettingsRenderer extends Disposable {
 		this.feedback.hidden = !this.viewModel.message;
 		this.feedback.textContent = this.viewModel.message;
 		this.feedback.classList.toggle('is-error', this.viewModel.isError);
-		this.empty.hidden = !!this.viewModel.rows.length;
 		const structure = JSON.stringify(this.viewModel.rows.map(row => [row.id, row.name, row.contextWindow, row.manual, row.upstreamModel]));
 		if (structure !== this.structure) {
 			this.structure = structure;

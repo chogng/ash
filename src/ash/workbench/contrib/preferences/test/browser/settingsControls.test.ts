@@ -116,32 +116,38 @@ suite('table browser component', () => {
 	}
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`credential storage failure preserves saved-key state and keyboard retry recovers (${locale})`, async function () {
+		test(`credential storage failure preserves saved-key state and rechecks on window focus (${locale})`, async function () {
 			const { page } = browserTests;
 
 			await page.goto(`/table.html?locale=${locale}`);
-			await page.evaluate(() => window.ashTableIntegration.showCredentialSettings());
+			await page.evaluate(() => {
+				window.ashTableIntegration.setCredentialStorageMode('file');
+				window.ashTableIntegration.showCredentialSettings();
+			});
 			const root = page.locator('#credential-settings');
 			const key = root.locator('input[type="password"]');
 			await expect(key).toHaveValue('••••••••');
+			const warning = root.getByRole('status').filter({ hasText: locale === 'zh-CN' ? '访问被拒绝' : 'access was denied' });
+			const storageControls = root.getByRole('button', { name: /凭据存储|系统钥匙串|加密存储|文件存储|credential storage|system keyring|encrypted storage|file storage/ });
 			for (const theme of ['light', 'hcDark', 'hcLight']) {
 				await page.evaluate(name => window.ashTableIntegration.theme(name), theme);
 				await page.evaluate(() => window.ashTableIntegration.setCredentialStorage('accessDenied'));
-				const retry = root.getByRole('button', { name: locale === 'zh-CN' ? '重试凭据存储' : 'Retry credential storage' });
-				await expect(retry).toBeVisible();
-				await expect(root.getByRole('status').filter({ hasText: locale === 'zh-CN' ? '访问被拒绝' : 'access was denied' })).toBeVisible();
+				await expect(warning).toBeVisible();
+				await expect(storageControls).toHaveCount(0);
 				await expect(key).toBeDisabled();
 				await expect(key).toHaveValue('••••••••');
-				await retry.focus();
-				await page.keyboard.press('Enter');
-				await expect(retry).toBeEnabled();
-				await expect(retry).toBeFocused();
-				await page.evaluate(() => window.ashTableIntegration.setCredentialStorage('available'));
-				await expect(retry).toHaveCount(0);
+				const addProvider = root.getByRole('button', { name: locale === 'zh-CN' ? '新增供应商' : 'New provider' });
+				await addProvider.focus();
+				await page.evaluate(() => {
+					window.ashTableIntegration.setCredentialStorage('available', false);
+					window.dispatchEvent(new Event('focus'));
+				});
+				await expect(warning).toHaveCount(0);
 				await expect(key).toBeEnabled();
 				await expect(key).toHaveValue('••••••••');
-				await expect(key).toBeFocused();
+				await expect(addProvider).toBeFocused();
 			}
+			expect(await page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual([]);
 		});
 	}
 
@@ -156,15 +162,17 @@ suite('table browser component', () => {
 				window.ashTableIntegration.showCredentialSettings();
 			});
 			const root = page.locator('#credential-settings');
-			await expect(root.getByRole('status').filter({ hasText: locale === 'zh-CN' ? '退出 Ash' : 'lost when Ash exits' })).toBeVisible();
-			await expect(root.locator('input[type="password"]')).toBeEnabled();
+			const warning = root.getByRole('status').filter({ hasText: locale === 'zh-CN' ? '退出 Ash' : 'lost when Ash exits' });
+			const key = root.locator('input[type="password"]');
+			await expect(warning).toBeVisible();
+			await expect(key).toBeEnabled();
 			expect(await page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual([]);
 			const authorize = root.getByRole('button', { name: locale === 'zh-CN' ? '授权系统钥匙串' : 'Authorize system keyring' });
 			await authorize.focus();
 			await page.keyboard.press('Enter');
-			await expect(root.getByRole('status').filter({ hasText: locale === 'zh-CN' ? '系统钥匙串中的密钥加密' : 'encrypted using a key' })).toBeVisible();
+			await expect(warning).toHaveCount(0);
 			await expect(authorize).toHaveCount(0);
-			await expect(root.getByRole('button', { name: locale === 'zh-CN' ? '使用文件存储' : 'Use file storage' })).toBeFocused();
+			await expect(key).toBeFocused();
 			expect(await page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual(['authorize']);
 		});
 	}
@@ -313,41 +321,23 @@ suite('table browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`credential storage authorizes only on request and confirms file migration (${locale})`, async function () {
+		test(`healthy credential storage stays out of API access (${locale})`, async function () {
 			const { page } = browserTests;
 
 			await page.goto(`/table.html?locale=${locale}`);
-			await page.evaluate(() => {
-				window.ashTableIntegration.setCredentialStorageMode('encrypted');
-				window.ashTableIntegration.setCredentialStorage('accessDenied');
-				window.ashTableIntegration.showCredentialSettings();
-			});
+			await page.evaluate(() => window.ashTableIntegration.showCredentialSettings());
 			const root = page.locator('#credential-settings');
-			const authorize = root.getByRole('button', { name: locale === 'zh-CN' ? '授权系统钥匙串' : 'Authorize system keyring' });
-			const file = root.getByRole('button', { name: locale === 'zh-CN' ? '使用文件存储' : 'Use file storage' });
-			const encrypted = root.getByRole('button', { name: locale === 'zh-CN' ? '使用加密存储' : 'Use encrypted storage' });
-			await expect(authorize).toBeVisible();
-			await expect.poll(() => page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual([]);
-			await authorize.focus();
-			await page.keyboard.press('Enter');
-			await expect(root.locator('input[type="password"]')).toBeEnabled();
-			await expect(file).toBeFocused();
-			await expect.poll(() => page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual(['authorize']);
-			await page.keyboard.press('Enter');
-			const confirmation = page.getByRole('dialog');
-			await expect(confirmation).toContainText(locale === 'zh-CN' ? '不加密保存凭据' : 'Store credentials without encryption');
-			await confirmation.getByRole('button', { name: locale === 'zh-CN' ? '取消' : 'Cancel', exact: true }).click();
-			await expect(file).toBeFocused();
-			await expect.poll(() => page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual(['authorize']);
-			await file.click();
-			await confirmation.getByRole('button', { name: locale === 'zh-CN' ? '使用文件存储' : 'Use file storage', exact: true }).click();
-			await expect(encrypted).toBeVisible();
-			await expect(encrypted).toBeFocused();
-			await expect(root.getByRole('status').filter({ hasText: locale === 'zh-CN' ? '未加密形式' : 'without encryption' })).toBeVisible();
-			await expect(root.locator('input[type="password"]')).toHaveValue('••••••••');
-			await page.keyboard.press('Enter');
-			await expect(file).toBeVisible();
-			await expect.poll(() => page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual(['authorize', 'file', 'encrypted']);
+			const apiAccess = root.locator('[data-settings-tree-group-id="models.providers"]');
+			await expect(apiAccess.getByRole('heading', { level: 4 })).toContainText(locale === 'zh-CN' ? 'API 接入' : 'API access');
+			const key = apiAccess.locator('input[type="password"]');
+			for (const mode of ['file', 'encrypted'] as const) {
+				await page.evaluate(mode => window.ashTableIntegration.setCredentialStorageMode(mode), mode);
+				await expect(key).toHaveValue('••••••••');
+				await expect(key).toBeEnabled();
+				await expect(apiAccess.getByRole('status')).toHaveCount(0);
+				await expect(apiAccess.getByRole('button')).toHaveCount(1);
+			}
+			expect(await page.evaluate(() => [...window.ashTableIntegration.credentialOperations])).toEqual([]);
 		});
 	}
 

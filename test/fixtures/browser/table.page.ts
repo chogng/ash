@@ -9,6 +9,8 @@ import { createDisconnectedAgentHostInputCompletionService } from '../../../src/
 import { BrowserImageEditorService } from '../../../src/ash/workbench/services/imageEditor/browser/browserImageEditorService.js';
 import { IImageEditorService } from '../../../src/ash/workbench/services/imageEditor/common/imageEditorService.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
+import { ImageResizeService } from '../../../src/ash/platform/imageResize/browser/imageResizeService.js';
+import { IImageResizeService } from '../../../src/ash/platform/imageResize/common/imageResizeService.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { FileService } from '../../../src/ash/platform/files/common/fileService.js';
 import { TestHostService } from '../../../src/ash/workbench/services/host/test/browser/testHostService.js';
@@ -104,7 +106,7 @@ declare global {
 			showCredentialSettings(): void;
 			showCodebaseSettings(): void;
 			readonly searchSaved: readonly string[];
-			setCredentialStorage(status: SecretStorageStatus): void;
+			setCredentialStorage(status: SecretStorageStatus, notify?: boolean): void;
 			setCredentialStorageMode(mode: SecretStorageMode): void;
 			setCredentialStorageType(type: SecretStorageState['storageType']): void;
 			readonly credentialOperations: readonly string[];
@@ -177,6 +179,7 @@ services.registerInstance(IEditorService, { onDidVisibleEditorsChange: Event.Non
 const notifications = resources.add(new TestNotificationService());
 services.registerInstance(INotificationService, notifications);
 services.registerInstance(IHostService, new TestHostService());
+services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 services.registerSingleton(IImageEditorService, () => services.createInstance(BrowserImageEditorService));
 const modelChanges = resources.add(new Emitter<void>());
 let credentialStorage: SecretStorageStatus = 'available';
@@ -190,7 +193,6 @@ services.registerInstance(IConfigurationService, configuration);
 services.registerInstance(ISecretStorageStatusService, {
 	readState: async () => ({ status: credentialStorage, mode: credentialStorageMode, storageType: credentialStorageType }),
 	authorizeAccess: async () => { credentialOperations.push('authorize'); credentialStorage = 'available'; credentialStorageType = undefined; return { status: credentialStorage, mode: credentialStorageMode }; },
-	setStorageMode: async mode => { credentialOperations.push(mode); credentialStorageMode = mode; credentialStorage = 'available'; return { status: credentialStorage, mode }; },
 });
 const dialogs = resources.add(new DialogService());
 resources.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(document.body)));
@@ -472,7 +474,10 @@ window.ashTableIntegration = {
 		resources.add(content.onDidChange(() => model.setChildren(content.getNodes())));
 		content.setVisible(true);
 	},
-	setCredentialStorage: status => { credentialStorage = status; modelChanges.fire(); },
+	setCredentialStorage: (status, notify = true) => {
+		credentialStorage = status;
+		if (notify) { modelChanges.fire(); }
+	},
 	setCredentialStorageMode: mode => { credentialStorageMode = mode; modelChanges.fire(); },
 	setCredentialStorageType: type => { credentialStorageType = type; modelChanges.fire(); },
 	credentialOperations,

@@ -24,6 +24,18 @@
 	width: 100%;
 }
 
+.ash-chat-models-control > .ash-input-box-field,
+.ash-chat-models-control > .ash-select-box-field > .ash-select-box-button {
+	min-block-size: var(--ash-spacing-size280);
+}
+
+.ash-chat-models-control > .ash-input-box-field > input {
+	min-block-size: calc(
+		var(--ash-spacing-size280) - 2 * var(--ash-strokeThickness)
+	);
+	padding-block: 0;
+}
+
 .ash-chat-models-toolbar,
 .ash-chat-models-actions {
 	display: flex;

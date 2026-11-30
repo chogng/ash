@@ -114,7 +114,6 @@ test('Activity Bar global actions open account and management menus', async () =
 	services.registerInstance(SecretStorageStatusServiceId, {
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => { throw new Error('Unexpected authorization'); },
-		setStorageMode: async () => { throw new Error('Unexpected storage migration'); },
 	});
 	const githubActions: string[] = [];
 	const githubConnection = {
@@ -242,7 +241,7 @@ function accountReadServices(disposables: InstanceType<typeof DisposableStore>, 
 	services.registerInstance(ILifecycleService, lifecycle);
 	const notifications = disposables.add(new NotificationService(storage));
 	services.registerInstance(INotificationService, notifications);
-	if (readState) services.registerInstance(SecretStorageStatusServiceId, { readState, authorizeAccess: unexpected, setStorageMode: unexpected });
+	if (readState) services.registerInstance(SecretStorageStatusServiceId, { readState, authorizeAccess: unexpected });
 	return {
 		services, failure, accounts, changes, lifecycle, notifications, idle, reads: () => reads,
 		async restore() { lifecycle.phase = LifecyclePhase.Restored; await Promise.resolve(); idle.run(); }

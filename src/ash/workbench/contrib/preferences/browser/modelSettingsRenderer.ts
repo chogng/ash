@@ -4,7 +4,7 @@ import {
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ILanguageModelsService } from '../../chat/common/languageModels.js';
 import './media/modelSettingsRenderer.css';
-import { h, isHTMLElement } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { ModelProviderSettingsRenderer, ProviderApiKeyInput } from './modelProviderSettingsRenderer.js';
@@ -14,7 +14,6 @@ import { DisposableStore, DisposableMap, toDisposable, type IDisposable } from '
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -36,12 +35,9 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 	private readonly providersStatus: HTMLElement;
 	private readonly storageStatus: HTMLElement;
 	private readonly storageMessage: HTMLElement;
-	private readonly storageRetry: Button;
 	private readonly storageAuthorize: Button;
-	private readonly storageModeButton: Button;
 	private storageMode: SecretStorageMode | undefined;
 	private storageAvailable = false;
-	private storageBusy = false;
 	private readonly apiRows = this._register(new DisposableMap<string, DisposableStore>());
 	private apiElements: readonly { readonly provider: ModelProviderCredentialStatus; readonly row: HTMLElement; readonly key: ProviderApiKeyInput; }[] = [];
 	private readonly providerTitle: HTMLElement;
@@ -64,7 +60,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		focus: (): void => this.modelsWidget.focusSearch(),
 	};
 
-	constructor(host: HTMLElement | { readonly container: HTMLElement; readonly showSubscriptions: boolean; }, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @ISecretStorageStatusService private readonly secretStorage: ISecretStorageStatusService, @IAccessibleViewService accessibleView: IAccessibleViewService, @IConfigurationService configuration: IConfigurationService, @IInstantiationService private readonly instantiation: IInstantiationService, @INotificationService private readonly notifications: INotificationService, @IDialogService private readonly dialogs: IDialogService, @ICommandService private readonly commands: ICommandService) {
+	constructor(host: HTMLElement | { readonly container: HTMLElement; readonly showSubscriptions: boolean; }, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @ISecretStorageStatusService private readonly secretStorage: ISecretStorageStatusService, @IAccessibleViewService accessibleView: IAccessibleViewService, @IConfigurationService configuration: IConfigurationService, @IInstantiationService private readonly instantiation: IInstantiationService, @INotificationService private readonly notifications: INotificationService, @ICommandService private readonly commands: ICommandService) {
 		super();
 		const { container, showSubscriptions = true } = isHTMLElement(host) ? { container: host } : host;
 		this.showSubscriptions = showSubscriptions;
@@ -74,7 +70,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 			isSearching: () => !this.catalogQuery.isEmpty,
 			onStorageError: (error: SecretStorageError) => {
 				this.connectionState = undefined;
-				this.updateStorageStatus({ status: error.status });
+				this.updateStorageStatus({ status: error.status, mode: this.storageMode });
 			},
 			onConfigure: (connection: string, model?: string) => this.configure(connection, model),
 		}));
@@ -91,34 +87,12 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		const storageActions = h(this.document, 'div');
 		storageActions.className = 'ash-settings-section-actions';
 		this.storageStatus.append(this.storageMessage, storageActions);
-		this.storageRetry = this._register(new Button(storageActions, {
-			...defaultButtonStyles,
-			label: localize('credentials.storage.retry', 'Retry credential storage'),
-			presentation: 'secondary',
-		}));
-		this._register(this.storageRetry.onDidClick(() => {
-			const restoreFocus = this.storageRetry.hasFocus();
-			const pending = this.loadApiConnections(++this.apiLoadVersion);
-			this.storageRetry.enabled = false;
-			void pending.finally(() => {
-				if (this.isDisposed) { return; }
-				this.storageRetry.enabled = true;
-				if (restoreFocus && !this.storageRetry.domNode.hidden && this.document.activeElement === this.document.body) { this.storageRetry.focus(); }
-			});
-			this.modelsWidget.render();
-		}));
 		this.storageAuthorize = this._register(new Button(storageActions, {
 			...defaultButtonStyles,
 			label: localize('credentials.storage.authorize', 'Authorize system keyring'),
 			presentation: 'secondary',
 		}));
-		this._register(this.storageAuthorize.onDidClick(() => void this.changeStorage('authorize')));
-		this.storageModeButton = this._register(new Button(storageActions, {
-			...defaultButtonStyles,
-			label: localize('credentials.storage.useFile', 'Use file storage'),
-			presentation: 'secondary',
-		}));
-		this._register(this.storageModeButton.onDidClick(() => void this.changeStorage('mode')));
+		this._register(this.storageAuthorize.onDidClick(() => void this.authorizeStorage()));
 		this.providerTitle = h(this.document, 'span');
 		this.providerTitle.className = 'ash-models-settings-provider-title';
 		const title = h(this.document, 'span');
@@ -157,6 +131,11 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 			if (!this.visible) { return; }
 			void this.loadApiConnections(++this.apiLoadVersion);
 		}));
+		this._register(addDisposableListener(getWindow(container), 'focus', () => {
+			if (!this.visible || this.storageStatus.hidden || !this.storageAuthorize.enabled) { return; }
+			void this.loadApiConnections(++this.apiLoadVersion);
+			this.modelsWidget.render();
+		}));
 		const hint = (): void => {
 			const message = accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.ChatModelConfiguration);
 			for (const node of [this.providerTitle, this.subscriptionTitle]) {
@@ -177,7 +156,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 					const nodes = [this.providerTitle, this.subscriptionTitle, ...this.subscriptionElements, this.subscriptionStatus, this.storageStatus, ...this.apiElements.map(provider => provider.row), ...[...this.customProviders].map(([, card]) => card.domNode)];
 					if (!nodes.some(node => node.contains(focused))) return undefined;
 					return new AccessibleContentProvider(AccessibleViewProviderId.ChatModelConfiguration, { type },
-						() => type === AccessibleViewType.View ? [this.storageMessage.textContent, [...this.customProviders].map(([, card]) => card.getAccessibleContent()).join('\n\n')].filter(Boolean).join('\n\n') : localize('models.settings.help', 'The Model list card contains all models and their supported settings. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Use account management for subscription sign-in and sign-out. The API access card manages keys and custom endpoints. Search models filters the full list by model name or ID. Clear the search to restore the list. API keys save when the field loses focus; clear the field to remove a key. Credential storage checks and retries are silent. If the system keyring is unavailable, credentials are stored only in memory until Ash exits. Authorizing the keyring saves the credentials entered during this run and restores persistent storage. Use Authorize system keyring to explicitly request system access. Use file storage migrates credentials to unencrypted private files after confirmation. Use encrypted storage migrates them back and may request system authorization. Missing original encryption keys block migration and preserve existing credentials. New provider adds a card with provider name, Base URL, API key and API format. Delete provider removes its configuration and saved API key after confirmation. Test models tests the current table, fetching the endpoint list first when empty. Refresh models fetches the list again. Use Add model for a missing ID or to declare its context window. Edit context and delete manual declarations from the row actions. Each Enabled switch controls picker availability independently of test results. Test status: orange means it has not passed and green means it passed. Use Tab and Shift+Tab to move between fields and buttons.'),
+						() => type === AccessibleViewType.View ? [this.storageMessage.textContent, [...this.customProviders].map(([, card]) => card.getAccessibleContent()).join('\n\n')].filter(Boolean).join('\n\n') : localize('models.settings.help', 'The Model list card contains all models and their supported settings. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Use account management for subscription sign-in and sign-out. The API access card manages keys and custom endpoints. Search models filters the full list by model name or ID. Clear the search to restore the list. API keys save when the field loses focus; clear the field to remove a key. Ash checks credential storage in the background. If credentials are stored in memory, they are lost when Ash exits. When available, use Authorize system keyring to restore persistent storage. New provider adds a card with provider name, Base URL, API key and API format. Delete provider removes its configuration and saved API key after confirmation. Test models tests the current table, fetching the endpoint list first when empty. Refresh models fetches the list again. Use Add model for a missing ID or to declare its context window. Edit context and delete manual declarations from the row actions. Each Enabled switch controls picker availability independently of test results. Test status: orange means it has not passed and green means it passed. Use Tab and Shift+Tab to move between fields and buttons.'),
 						() => focused.focus(), AccessibilityVerbositySettingId.ChatModelConfiguration);
 				},
 			}));
@@ -294,14 +273,13 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		if (focused && this.visible) { this.addProvider.focus(); }
 	}
 
-	private async loadApiConnections(version: number): Promise<void> {
-		const storageFocused = this.document.activeElement;
-		const restoreStorageFocus = this.storageStatus.contains(storageFocused);
+	private async loadApiConnections(version: number, authorizedState?: SecretStorageState): Promise<void> {
+		const restoreStorageFocus = this.storageAuthorize.hasFocus();
 		let changed = false;
 		try {
 			const catalog = await this.languageModels.listModelProviders();
 			if (version !== this.apiLoadVersion || this.isDisposed) { return; }
-			const storage = await this.secretStorage.readState();
+			const storage = authorizedState ?? await this.secretStorage.readState();
 			if (version !== this.apiLoadVersion || this.isDisposed) return;
 			const available = storage.status === 'available' || storage.storageType === 'in-memory';
 			const custom = available ? await this.languageModels.listCustomModelProviders() : [];
@@ -316,7 +294,6 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 			if (state === this.connectionState) { return; }
 			changed = true;
 			if (this.showSubscriptions) this.updateSubscriptions(catalog);
-			this.storageMode = storage.mode;
 			this.updateStorageStatus(storage);
 			if (!this.storageAvailable) {
 				this.providersStatus.textContent = '';
@@ -363,7 +340,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 			changed = true;
 			this.connectionState = undefined;
 			if (error instanceof SecretStorageError) {
-				this.updateStorageStatus({ status: error.status });
+				this.updateStorageStatus({ status: error.status, mode: this.storageMode });
 				this.providersStatus.textContent = '';
 				return;
 			}
@@ -375,81 +352,51 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		} finally {
 			if (changed && version === this.apiLoadVersion && !this.isDisposed) {
 				this.changed.fire();
-				if (restoreStorageFocus && !this.storageStatus.hidden) {
-					if (isHTMLElement(storageFocused) && !storageFocused.hidden) storageFocused.focus();
-					else if (!this.storageModeButton.domNode.hidden) this.storageModeButton.focus();
-					else this.storageRetry.focus();
+				if (restoreStorageFocus && this.storageAuthorize.domNode.hidden) {
+					this.restoreStorageFocus();
 				}
 			}
-		}
-		if (restoreStorageFocus && this.storageStatus.hidden) {
-			if (this.apiElements.length) this.apiElements[0].key.input.focus();
-			else if (this.customProviders.size) [...this.customProviders][0][1].focus();
-			else this.modelsWidget.focusSearch();
 		}
 	}
 
 	private updateStorageStatus(state: SecretStorageState): void {
 		const available = state.status === 'available' || state.storageType === 'in-memory';
-		const persisted = state.status === 'available' && state.storageType !== 'in-memory';
+		this.storageMode = state.mode;
 		this.storageAvailable = available;
-		this.storageMessage.textContent = persisted ? this.storageMode === 'file'
-			? localize('credentials.storage.file', 'Credentials are stored without encryption in private files protected by your account permissions.')
-			: this.storageMode === 'encrypted' ? localize('credentials.storage.encrypted', 'Credentials are encrypted using a key in your system keyring.') : ''
-			: secretStorageStateMessage(state);
-		this.storageStatus.hidden = persisted && !this.storageMode;
-		this.storageRetry.domNode.hidden = persisted;
-		this.storageAuthorize.domNode.hidden = this.storageMode !== 'encrypted' || persisted;
-		this.storageModeButton.domNode.hidden = !this.storageMode;
-		this.storageModeButton.label = this.storageMode === 'file' ? localize('credentials.storage.useEncrypted', 'Use encrypted storage') : localize('credentials.storage.useFile', 'Use file storage');
-		this.storageAuthorize.enabled = !this.storageBusy;
-		this.storageModeButton.enabled = !this.storageBusy;
+		const message = secretStorageStateMessage(state);
+		this.storageMessage.textContent = message;
+		this.storageStatus.hidden = !message;
+		this.storageAuthorize.domNode.hidden = state.mode !== 'encrypted' || (state.status !== 'accessDenied' && state.status !== 'unavailable');
 		for (const { key } of this.apiElements) key.setEnabled(available);
 		for (const [, card] of this.customProviders) card.setCredentialStorageAvailable(available);
 	}
 
-	private async changeStorage(action: 'authorize' | 'mode'): Promise<void> {
-		if (this.storageBusy || !this.storageMode) return;
-		const focused = this.document.activeElement;
-		const restoreFocus = this.storageStatus.contains(focused);
-		this.storageBusy = true;
-		this.storageAuthorize.enabled = this.storageModeButton.enabled = this.storageRetry.enabled = false;
+	private async authorizeStorage(): Promise<void> {
+		const restoreFocus = this.storageAuthorize.hasFocus();
+		this.storageAuthorize.enabled = false;
 		try {
-			const mode = this.storageMode === 'file' ? 'encrypted' : 'file';
-			if (action === 'mode' && mode === 'file') {
-				const confirmation = await this.dialogs.confirm({
-					message: localize('credentials.storage.fileConfirm', 'Store credentials without encryption?'),
-					detail: localize('credentials.storage.fileDetail', 'Existing credentials will be migrated to private files. File permissions protect them from other accounts, but applications running as your account can read them. Encrypted credentials require their original key before they can be migrated.'),
-					primaryButton: localize('credentials.storage.useFile', 'Use file storage'),
-				});
-				if (!confirmation.confirmed || this.isDisposed || !this.visible) return;
-			}
-			// Invalidate background observations before the explicit request. Only these actions
-			// may request OS authorization; refreshes and ordinary credential operations stay silent.
+			// Only this action can request OS authorization. Discard checks started before it.
 			this.apiLoadVersion++;
-			const state = action === 'authorize' ? await this.secretStorage.authorizeAccess() : await this.secretStorage.setStorageMode(mode);
-			if (this.isDisposed) return;
-			this.storageMode = state.mode;
-			this.updateStorageStatus(state);
+			const state = await this.secretStorage.authorizeAccess();
+			if (!this.visible || this.isDisposed) { return; }
+			await this.loadApiConnections(++this.apiLoadVersion, state);
+			if (this.visible && !this.isDisposed) { this.modelsWidget.render(); }
 		} catch (error) {
 			if (!this.isDisposed) this.notifications.error(error instanceof Error ? error.message : String(error));
 		} finally {
-			this.storageBusy = false;
 			if (!this.isDisposed) {
-				this.storageAuthorize.enabled = this.storageModeButton.enabled = this.storageRetry.enabled = true;
-				this.changed.fire();
-				if (this.visible) {
-					// Disabling the focused button or hiding it after authorization moves focus to
-					// the document. Restore a surviving control before the background refresh.
-					if (restoreFocus && (this.document.activeElement === this.document.body || this.storageStatus.contains(this.document.activeElement))) {
-						if (isHTMLElement(focused) && !focused.hidden) focused.focus();
-						else this.storageModeButton.focus();
-					}
-					void this.loadApiConnections(++this.apiLoadVersion);
-					this.modelsWidget.render();
-				}
+				this.storageAuthorize.enabled = true;
+				if (restoreFocus && this.visible) { this.restoreStorageFocus(); }
 			}
 		}
+	}
+
+	private restoreStorageFocus(): void {
+		// Never move focus away from another control the user reached during the check.
+		if (this.document.activeElement !== this.document.body && !this.storageAuthorize.hasFocus()) { return; }
+		if (!this.storageAuthorize.domNode.hidden) { this.storageAuthorize.focus(); }
+		else if (this.storageAvailable && this.apiElements.length) { this.apiElements[0].key.input.focus(); }
+		else { this.addProvider.focus(); }
 	}
 
 	private apiConnectionRow(provider: ModelProviderCredentialStatus, resources: DisposableStore): { readonly row: HTMLElement; readonly key: ProviderApiKeyInput; } {
