@@ -153,9 +153,14 @@ suite('ChatGPT shared service', () => {
 			const updatedAt = new Date(200_000);
 			let pinned = true;
 			let ids = ['one', 'two'];
+			const verifyingProjects = new DeferredPromise<void>();
+			const releaseProjects = new DeferredPromise<void>();
 			const respond = async (path: string) => {
 				if (path.includes('/gizmos/snorlax/sidebar?')) {
-					reads.projects++;
+					if (++reads.projects === 2) {
+						void verifyingProjects.complete();
+						await releaseProjects.p;
+					}
 					return Response.json({
 						items: [{ gizmo: { id: 'g-p-project', display: { name: projectTitle }, created_at: createdAt.toISOString(), updated_at: updatedAt.toISOString() } }],
 						cursor: null,
@@ -188,20 +193,27 @@ suite('ChatGPT shared service', () => {
 				if (reopened.state.read(reader).connected) void connected.complete();
 			});
 			reopened.initialize();
+			await verifyingProjects.p;
+			const cachedProjects = reopened.state.get().projects;
+			try {
+				assert.deepEqual(cachedProjects, [{ id: 'g-p-project', title: 'Project', createdAt: createdAt.getTime(), updatedAt: updatedAt.getTime() }]);
+				reopened.initialize();
+				await reopened.refresh();
+			} finally {
+				await releaseProjects.complete();
+			}
 			await connected.p;
-			assert.deepEqual(reopened.state.get().projects, [{
-				id: 'g-p-project', title: 'Project', createdAt: createdAt.getTime(), updatedAt: updatedAt.getTime(),
-			}]);
+			assert.strictEqual(reopened.state.get().projects, cachedProjects);
 			assert.equal(reopened.state.get().conversations.find(item => item.id === 'pin')?.pinned, true);
-			assert.deepEqual(reads, { recent: 1, projects: 1, pins: 1, history: 0 });
+			assert.deepEqual(reads, { recent: 1, projects: 2, pins: 1, history: 0 });
 			ids = ['new', ...ids];
 			mock.timers.tick(5 * 60_000 - 1);
 			await reopened.refresh();
 			assert.equal(reopened.state.get().conversations.some(item => item.id === 'new'), false);
-			assert.deepEqual(reads, { recent: 1, projects: 1, pins: 1, history: 0 });
+			assert.deepEqual(reads, { recent: 1, projects: 2, pins: 1, history: 0 });
 			mock.timers.tick(1);
 			await reopened.refresh();
-			assert.deepEqual(reads, { recent: 2, projects: 1, pins: 1, history: 0 });
+			assert.deepEqual(reads, { recent: 2, projects: 2, pins: 1, history: 0 });
 			assert.equal(reopened.state.get().conversations[0]?.id, 'new');
 			assert.equal(reopened.state.get().conversations.find(item => item.id === 'pin')?.pinned, true);
 
@@ -209,20 +221,20 @@ suite('ChatGPT shared service', () => {
 			pinned = false;
 			mock.timers.tick(10 * 60_000 - 1);
 			await reopened.refresh();
-			assert.deepEqual(reads, { recent: 3, projects: 1, pins: 1, history: 0 });
+			assert.deepEqual(reads, { recent: 3, projects: 2, pins: 1, history: 0 });
 			mock.timers.tick(1);
 			await reopened.refresh();
-			assert.deepEqual(reads, { recent: 3, projects: 2, pins: 2, history: 0 });
+			assert.deepEqual(reads, { recent: 3, projects: 3, pins: 2, history: 0 });
 			assert.equal(reopened.state.get().projects[0]?.title, 'Renamed project');
 			assert.equal(reopened.state.get().conversations.some(item => item.pinned), false);
 
 			await reopened.reload();
-			assert.deepEqual(reads, { recent: 4, projects: 3, pins: 3, history: 0 }, 'Manual reload can refresh fresh lists');
+			assert.deepEqual(reads, { recent: 4, projects: 4, pins: 3, history: 0 }, 'Manual reload can refresh fresh lists');
 			await reopened.select('one');
 			assert.equal(reopened.state.get().conversationId, 'one');
 			const historyReads = reads.history;
 			await reopened.refresh();
-			assert.deepEqual(reads, { recent: 4, projects: 3, pins: 3, history: historyReads + Number(!!native) });
+			assert.deepEqual(reads, { recent: 4, projects: 4, pins: 3, history: historyReads + Number(!!native) });
 		});
 	}
 
@@ -260,10 +272,13 @@ suite('ChatGPT shared service', () => {
 		assert.equal(values.get(oldValidationKey), oldValues.get(oldValidationKey));
 	});
 
-	test('restores confirmed project instructions offline within their account scope', async () => {
+	test('restores confirmed project instructions and files offline within their account scope', async () => {
 		const values = new Map<string, string>();
 		const id = 'g-p-project';
 		const scope = 'a'.repeat(64);
+		const fileKey = `sessions.chatgpt.projectFiles.v1:${scope}:${id}`;
+		const file = { id: 'file-example', name: 'example.txt' };
+		let files = [file];
 		let instructions = 'Written in ChatGPT';
 		let saveAllowed = false;
 		const respond = async (path: string, _signal: AbortSignal, request: ChatGPTRequest) => {
@@ -273,7 +288,7 @@ suite('ChatGPT shared service', () => {
 			if (path.split('?')[0].endsWith(`/gizmos/${id}`)) {
 				return Response.json({
 					gizmo: { id, instructions, display: { name: 'Project' } },
-					files: [{ file_id: 'file-example', name: 'example.txt' }],
+					files: files.map(({ id, name }) => ({ file_id: id, name })),
 				});
 			}
 			if (path.endsWith(`/projects/${id}`) && request.method === 'PATCH') {
@@ -288,29 +303,79 @@ suite('ChatGPT shared service', () => {
 		using otherWindow = fixture(respond, { values });
 		await chat.reload();
 		await otherWindow.reload();
-		await chat.loadProjectDetails(id, scope, new AbortController().signal);
-		await otherWindow.reload();
-		const assertRestored = async (description: string) => {
+		const assertRestored = async (description: string, files: readonly typeof file[]) => {
 			using offline = fixture(async () => assert.fail('Offline restoration should not make requests'), { values });
 			offline.setNetworkAvailable(false);
 			await offline.reload();
 			assert.equal(offline.state.get().projects[0]?.id, id);
-			assert.deepEqual(offline.projectDetails.get().get(id), { description });
+			assert.deepEqual(offline.projectDetails.get().get(id), { description, files });
 		};
-		await assertRestored(instructions);
+		// Older versions saved file names from the Projects editor under this same key.
+		values.set(fileKey, JSON.stringify([file]));
+		await assertRestored('', [file]);
+		await chat.loadProjectDetails(id, scope, new AbortController().signal);
+		await otherWindow.reload();
+		await assertRestored(instructions, [file]);
 		const edit = await chat.editProjectDetails(id, new AbortController().signal);
 		await assert.rejects(edit.save({ ...edit.details, description: 'Rejected edit' }));
-		await assertRestored('Written in ChatGPT');
+		await assertRestored('Written in ChatGPT', [file]);
 		saveAllowed = true;
 		await edit.save({ ...edit.details, description: '' });
 		assert.equal(instructions, '');
-		await assertRestored('');
+		await assertRestored('', [file]);
+
+		const previous = chat.projectDetails.get();
+		const unchanged = await chat.editProjectDetails(id, new AbortController().signal);
+		assert.equal(chat.projectDetails.get(), previous);
+		await unchanged.save(unchanged.details);
+		assert.equal(chat.projectDetails.get(), previous);
+		files = [];
+		await chat.editProjectDetails(id, new AbortController().signal);
+		await assertRestored('', []);
 
 		using otherAccount = fixture(respond, { values, cacheScope: () => 'b'.repeat(64) });
 		await otherAccount.reload();
 		assert.equal(otherAccount.state.get().projects[0]?.id, id);
 		assert.equal(otherAccount.projectDetails.get().get(id), undefined);
 	});
+
+	for (const updatedAt of [undefined, new Date(200_000).toISOString()]) {
+		test(`reuses older sidebar file caches with ${updatedAt ? 'an unchanged' : 'no'} project timestamp`, async () => {
+			mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+			using clock = toDisposable(() => mock.timers.reset());
+			const id = 'g-p-project';
+			const scope = 'a'.repeat(64);
+			const values = new Map<string, string>();
+			const display = { name: 'Project' };
+			const signal = new AbortController().signal;
+			let reads = 0;
+			const respond = async (path: string) => {
+				if (path.includes('/gizmos/snorlax/sidebar?')) {
+					return Response.json({ items: [{ gizmo: { id, display, updated_at: updatedAt } }], cursor: null });
+				}
+				if (path.includes(`/gizmos/${id}?`)) {
+					reads++;
+					return Response.json({ gizmo: { id, display }, files: [] });
+				}
+				return response(path);
+			};
+			using original = fixture(respond, { values });
+			await original.reload();
+			await original.loadProjectDetails(id, scope, signal, 'sidebar');
+			assert.equal(reads, 1);
+
+			mock.timers.tick(2 * 24 * 60 * 60_000);
+			using restored = fixture(respond, { values });
+			await restored.reload();
+			await restored.loadProjectDetails(id, scope, signal, 'sidebar');
+			assert.equal(reads, 1);
+			assert.deepEqual(restored.projectDetails.get().get(id), { description: '', files: [] });
+
+			await restored.loadProjectDetails(id, scope, signal);
+			assert.equal(reads, 2);
+			assert.equal(restored.projectDetails.get().get(id)?.canWrite, true);
+		});
+	}
 
 	test('serializes first project memory saves across windows and returns saved versions for recovery', async () => {
 		const id = 'g-p-project';
@@ -536,8 +601,9 @@ suite('ChatGPT shared service', () => {
 			});
 			fresh.newChat({ clearDraft: true });
 			await loaded.p;
-			assert.equal(paths.length, 1);
-			assert.ok(paths[0]?.includes('/models?'));
+			assert.deepEqual(paths.map(path => new URL(path, 'https://fixture.invalid').pathname.split('/backend-api/')[1]).sort(), [
+				'gizmos/snorlax/sidebar', 'models',
+			]);
 			assert.deepEqual(fresh.state.get().conversations.map(item => item.id), ['one', 'two']);
 			assert.equal(fresh.state.get().draft, '');
 			assert.equal(selectedChatConversationId(fresh.state.get()), undefined);
@@ -1556,7 +1622,6 @@ suite('ChatGPT shared service', () => {
 		assert.deepEqual(JSON.parse(values.get(catalogKey)!), {
 			...cached,
 			recent: { ...cached.recent, fetchedAt: Date.now() },
-			projectsFetchedAt: Date.now(),
 			pinsFetchedAt: Date.now(),
 		});
 

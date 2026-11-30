@@ -117,7 +117,7 @@ export class ProjectMaterials extends Disposable {
 	}
 
 	renderCatalog(target: HTMLElement, key: string,
-		model: Omit<ProjectMaterialsContent, 'pickFiles' | 'pickFolders' | 'dropFiles' | 'addText' | 'removeFiles'> & { readonly upload?: CatalogMaterialUpload; readonly preferenceKey?: string; },
+		model: Omit<ProjectMaterialsContent, 'pickFiles' | 'pickFolders' | 'dropFiles' | 'addText' | 'removeFiles'> & { readonly upload?: CatalogMaterialUpload; },
 		content: DisposableStore): HTMLElement {
 		const localFiles = this.localFiles.value;
 		const isCurrent = () => !this.isDisposed && this.localFiles.value === localFiles && model.isCurrent();
@@ -125,7 +125,6 @@ export class ProjectMaterials extends Disposable {
 			if (file.kind !== 'file') return file;
 			const remove = file.remove && (async () => {
 				await file.remove!();
-				this.projects.forgetCatalogMaterialName(model.preferenceKey ?? key, file.id);
 				if (localFiles) await this.projectFiles.removeCopy(localFiles, file);
 			});
 			if (file.open) return { ...file, remove };

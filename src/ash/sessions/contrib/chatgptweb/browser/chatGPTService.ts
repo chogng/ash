@@ -30,7 +30,7 @@ import { IProjectService } from '../../../../platform/projects/common/projectSer
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { CatalogProjectMemoryEditor } from '../../chat/browser/chatListModel.js';
 import { ChatGPTAuthenticationError, IChatGPTNativeTransport, IChatGPTTransport } from '../common/chatGPTTransport.js';
-import { ChatGPTClient, ChatGPTRequestError, chatGPTRequestText, hasChatGPTAsyncImages, isChatGPTRateLimit, type ChatGPTBranchSource, type ChatGPTConversation, type ChatGPTMessage, type ChatGPTMessageVersion, type ChatGPTModel, type ChatGPTProject, type ChatGPTProjectCursor, type ChatGPTProjectDetails, type ChatGPTHistory } from './chatGPTClient.js';
+import { ChatGPTClient, ChatGPTRequestError, chatGPTRequestText, hasChatGPTAsyncImages, isChatGPTRateLimit, isChatGPTProjectFileId, type ChatGPTBranchSource, type ChatGPTConversation, type ChatGPTMessage, type ChatGPTMessageVersion, type ChatGPTModel, type ChatGPTProject, type ChatGPTProjectCursor, type ChatGPTProjectDetails, type ChatGPTHistory } from './chatGPTClient.js';
 import { ChatGPTDraftAttachmentStorage, type ChatGPTAttachment } from './chatGPTDraftAttachmentStorage.js';
 import { createChatGPTFetch } from './chatGPTFetch.js';
 import { chatGPTWritingSource, decodeChatGPTReply } from './chatGPTRichContent.js';
@@ -49,6 +49,38 @@ type ProjectMemorySource = NonNullable<ChatGPTProjectDetails['files']>[number] &
 
 function projectInstructionsKey(scope: string, id: string): string {
 	return `sessions.chatgpt.projectInstructions.v1:${scope}:${id}`;
+}
+
+function projectFilesKey(scope: string, id: string): string {
+	return `sessions.chatgpt.projectFiles.v1:${scope}:${id}`;
+}
+
+interface CachedProjectFiles {
+	readonly files: NonNullable<ChatGPTProjectDetails['files']>;
+	readonly updatedAt?: number;
+	readonly title?: string;
+}
+
+function restoreProjectFiles(raw: string | undefined): CachedProjectFiles | undefined {
+	if (raw === undefined) return undefined;
+	let value: unknown;
+	try { value = JSON.parse(raw); }
+	catch { return undefined; }
+	const cache = isRecord(value) ? value : undefined;
+	const files = cache ? cache.files : value;
+	if (!Array.isArray(files)) return undefined;
+	const byId = new Map<string, NonNullable<ChatGPTProjectDetails['files']>[number]>();
+	for (const file of files) {
+		if (!isRecord(file) || !isChatGPTProjectFileId(file.id) || typeof file.name !== 'string'
+			|| !file.name.trim() || file.name.length > 1024) return undefined;
+		const { id, name, sizeBytes } = file;
+		byId.set(id, { id, name, ...(typeof sizeBytes === 'number' && Number.isSafeInteger(sizeBytes) && sizeBytes >= 0 && { sizeBytes }) });
+	}
+	return {
+		files: [...byId.values()],
+		updatedAt: isCachedTimestamp(cache?.updatedAt) ? cache.updatedAt : undefined,
+		title: typeof cache?.title === 'string' ? cache.title : undefined,
+	};
 }
 
 function isCachedTimestamp(value: unknown): value is number {
@@ -81,7 +113,6 @@ interface ProjectHistory {
 type ProjectDetailsSnapshot = Pick<ChatGPTProjectDetails, 'description' | 'files' | 'memoryMode'> & {
 	/** Only a live details read can establish write access. */
 	readonly canWrite?: boolean;
-	readonly checkedAt?: number;
 };
 
 type HistoryRead = 'catalog' | 'recentPage' | 'conversation' | `project:${string}`;
@@ -103,7 +134,7 @@ function isMissingConversation(error: unknown): boolean {
 	return error instanceof ChatGPTRequestError && (error.status === 404 || error.status === 410);
 }
 
-function isFreshProjectSnapshot(checkedAt: number | undefined): boolean {
+export function isFreshProjectSnapshot(checkedAt: number | undefined): boolean {
 	const now = Date.now();
 	return checkedAt !== undefined && now >= checkedAt && now - checkedAt < projectFreshnessMs;
 }
@@ -289,7 +320,7 @@ export interface IChatGPTService {
 	fork(id: string, messageId: string): Promise<void>;
 	readResponseAudio(id: string, messageId: string, signal: AbortSignal): Promise<Blob>;
 	editProjectDetails(id: string, signal: AbortSignal): Promise<ChatGPTProjectEdit>;
-	loadProjectDetails(id: string, scope: string, signal: AbortSignal): Promise<void>;
+	loadProjectDetails(id: string, scope: string, signal: AbortSignal, reason?: 'sidebar'): Promise<void>;
 	addProjectFiles(id: string, scope: string, files: readonly File[], onFileAdded: (file: { readonly id: string; readonly name: string; }) => void | Promise<void>): Promise<void>;
 	editProjectMemory(id: string, scope: string, signal: AbortSignal): Promise<CatalogProjectMemoryEditor>;
 	removeProjectFile(id: string, scope: string, fileId: string): Promise<void>;
@@ -376,12 +407,15 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 	// Auxiliary pin results do not advance the recent-history pagination offset.
 	private recentOffset = 0;
 	private recentFetchedAt: number | undefined;
+	// Cached summaries are shown immediately. Their first online read is scoped to this renderer.
 	private projectsFetchedAt: number | undefined;
 	private pinsFetchedAt: number | undefined;
 	private readonly recentIds = new Set<string>();
 
 	public readonly state: IObservable<ChatGPTState> = this.model;
 	public readonly projectDetails = observableValue<ReadonlyMap<string, ProjectDetailsSnapshot>>(this, new Map());
+	// A fresh renderer restores the file list and confirms permissions on its first live read.
+	private readonly projectDetailsCheckedAt = new Map<string, number>();
 	private readonly projectRequests = this._register(new ResourceQueue());
 	private readonly retiredConversationIdentity = this._register(new Emitter<{ readonly id: string; readonly replacementId?: string; }>());
 	public readonly onDidRetireConversationIdentity = this.retiredConversationIdentity.event;
@@ -479,6 +513,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		this.recentIds.clear(); this.recentOffset = 0; this.recentFetchedAt = undefined;
 		this.projectsFetchedAt = this.pinsFetchedAt = undefined;
 		this.cacheScope = undefined;
+		this.projectDetailsCheckedAt.clear();
 		this.projectDetails.set(new Map());
 		this.remoteTimeline = undefined;
 		this.outbox = undefined;
@@ -603,30 +638,47 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		const { projects } = this.model.get();
 		const project = projects.find(project => project.id === id);
 		if (scope !== this.cacheScope || !project) return;
-		const values = new Map(this.projectDetails.get());
+		const values = this.projectDetails.get();
 		const previous = values.get(id);
-		values.set(id, {
-			description: details.description, canWrite: details.canWrite, files: details.files ?? previous?.files,
-			memoryMode: details.memoryMode,
-			checkedAt: details.files ? Date.now() : previous?.checkedAt,
-		});
+		const files = details.files && !equals(details.files, previous?.files) ? details.files : previous?.files;
+		const next: ProjectDetailsSnapshot = { description: details.description, canWrite: details.canWrite, files, memoryMode: details.memoryMode };
+		if (details.files) this.projectDetailsCheckedAt.set(id, Date.now());
 		if (scope) {
-			this.storage.store(projectInstructionsKey(scope, id), details.description, StorageScope.PROFILE, StorageTarget.MACHINE);
+			const instructionsKey = projectInstructionsKey(scope, id);
+			if (this.storage.get(instructionsKey, StorageScope.PROFILE) !== details.description) {
+				this.storage.store(instructionsKey, details.description, StorageScope.PROFILE, StorageTarget.MACHINE);
+			}
+			if (details.files) {
+				const key = projectFilesKey(scope, id);
+				const cache: CachedProjectFiles = { files: details.files, updatedAt: project.updatedAt, title: details.name };
+				const serialized = JSON.stringify(cache);
+				if (this.storage.get(key, StorageScope.PROFILE) !== serialized) {
+					this.storage.store(key, serialized, StorageScope.PROFILE, StorageTarget.MACHINE);
+				}
+			}
 		}
-		this.projectDetails.set(values);
+		if (!equals(previous, next)) this.projectDetails.set(new Map(values).set(id, next));
 		if (project.title !== details.name) {
 			this.refreshOperation?.abort();
 			this.updateCatalog({ projects: projects.map(project => project.id === id ? { ...project, title: details.name } : project) });
 		}
 	}
 
-	public loadProjectDetails(id: string, scope: string, signal: AbortSignal): Promise<void> {
+	public loadProjectDetails(id: string, scope: string, signal: AbortSignal, reason?: 'sidebar'): Promise<void> {
 		return this.queueProjectRequest(id, async () => {
 			const request = AbortSignal.any([signal, this.projectRequest(id, scope, 30_000)]);
 			request.throwIfAborted();
-			if (isFreshProjectSnapshot(this.projectDetails.get().get(id)?.checkedAt)) return;
+			if (isFreshProjectSnapshot(this.projectDetailsCheckedAt.get(id))) return;
+			const project = this.model.get().projects.find(project => project.id === id)!;
+			const files = this.projectDetails.get().get(id)?.files;
+			if (reason === 'sidebar' && files) {
+				const cached = restoreProjectFiles(this.storage.get(projectFilesKey(scope, id), StorageScope.PROFILE));
+				if (cached && cached.updatedAt === project.updatedAt && cached.title === project.title && equals(cached.files, files)) return;
+			}
 			const details = await this.client.projectDetails(id, request, true);
 			request.throwIfAborted();
+			const current = this.model.get().projects.find(project => project.id === id);
+			if (!current || current.updatedAt !== project.updatedAt || current.title !== project.title) throw canceled();
 			this.publishProjectDetails(id, scope, details);
 			if (!details.files) throw new Error('Project details response omitted the file list');
 		});
@@ -1840,6 +1892,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		this.recentIds.clear();
 		this.remoteTimeline = new ChatTimelineStorage(this.storage, `chatgpt-web:${scope}`);
 		this.outbox = new ChatGPTOutbox(this.storage, scope);
+		this.projectDetailsCheckedAt.clear();
 		this.projectDetails.set(new Map());
 		this.update({
 			conversations: this.withLocalConversations([]), projects: [], projectHistory: new Map(), historyListFailed: false,
@@ -1864,7 +1917,8 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		const projects = Array.isArray(value.projects) ? value.projects.flatMap(item => {
 			if (!isRecord(item) || typeof item.id !== 'string' || typeof item.title !== 'string') { return []; }
 			const description = this.storage.get(projectInstructionsKey(scope, item.id), StorageScope.PROFILE);
-			if (description !== undefined) details.set(item.id, { description });
+			const files = restoreProjectFiles(this.storage.get(projectFilesKey(scope, item.id), StorageScope.PROFILE))?.files;
+			if (description !== undefined || files !== undefined) details.set(item.id, { description: description ?? '', files });
 			return [{
 				id: item.id, title: item.title,
 				...(isCachedTimestamp(item.createdAt) ? { createdAt: item.createdAt } : {}),
@@ -1882,7 +1936,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				if (!isRecord(page)) continue;
 				const checkedAt = freshAt(page.checkedAt);
 				const cursor = restoreProjectCursor(page.cursor);
-				if (checkedAt === undefined || !isFreshProjectSnapshot(checkedAt) || (page.cursor !== undefined && cursor === undefined)) continue;
+				if (checkedAt === undefined || (page.cursor !== undefined && cursor === undefined)) continue;
 				projectHistory.set(id, { status: 'ready', checkedAt, cursor });
 			}
 		}
@@ -1903,7 +1957,6 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				}
 			}
 		}
-		this.projectsFetchedAt = freshAt(value.projectsFetchedAt);
 		this.pinsFetchedAt = freshAt(value.pinsFetchedAt);
 		this.projectDetails.set(details);
 		this.update({ conversations: this.withLocalConversations(conversations), projects, projectHistory, ...(restoredRecent ? { hasMore: restoredRecent.hasMore } : {}) });
@@ -1916,16 +1969,19 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		const projects = change.projects && !equals(state.projects, change.projects) ? change.projects : state.projects;
 		let projectHistory = change.projectHistory ?? state.projectHistory;
 		if (projects !== state.projects) {
-			const projectIds = new Set(projects.map(project => project.id));
-			if ([...projectHistory.keys()].some(id => !projectIds.has(id))) {
-				projectHistory = new Map([...projectHistory].filter(([id]) => projectIds.has(id)));
+			const projectById = new Map(projects.map(project => [project.id, project]));
+			if ([...projectHistory.keys()].some(id => !projectById.has(id))) {
+				projectHistory = new Map([...projectHistory].filter(([id]) => projectById.has(id)));
 			}
 			const details = this.projectDetails.get();
-			const retained = new Map([...details].filter(([id]) => projectIds.has(id)));
+			const retained = new Map([...details].filter(([id]) => projectById.has(id)));
 			if (retained.size !== details.size) this.projectDetails.set(retained);
-			if (this.cacheScope) {
-				for (const project of state.projects) {
-					if (!projectIds.has(project.id)) this.storage.remove(projectInstructionsKey(this.cacheScope, project.id), StorageScope.PROFILE);
+			for (const project of state.projects) {
+				const current = projectById.get(project.id);
+				if (!current || current.updatedAt !== project.updatedAt || current.title !== project.title) this.projectDetailsCheckedAt.delete(project.id);
+				if (!current && this.cacheScope) {
+					this.storage.remove(projectInstructionsKey(this.cacheScope, project.id), StorageScope.PROFILE);
+					this.storage.remove(projectFilesKey(this.cacheScope, project.id), StorageScope.PROFILE);
 				}
 			}
 		}
@@ -1941,7 +1997,6 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			conversations: snapshot.conversations.filter(item => !item.local),
 			projects: snapshot.projects,
 			recent: { fetchedAt: this.recentFetchedAt, offset: this.recentOffset, hasMore: snapshot.hasMore, ids: this.native ? undefined : [...this.recentIds] },
-			projectsFetchedAt: this.projectsFetchedAt,
 			pinsFetchedAt: this.pinsFetchedAt,
 			projectHistory: savedProjectHistory,
 		});

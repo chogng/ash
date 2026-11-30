@@ -160,7 +160,9 @@ export class SessionListSection extends Disposable {
 	}
 
 	setLoading(loading: boolean): void {
-		this.button.setAttribute('aria-busy', String(loading));
+		const busy = String(loading);
+		if (this.button.getAttribute('aria-busy') === busy) return;
+		this.button.setAttribute('aria-busy', busy);
 		this.icon.classList.toggle('loading', loading);
 		if (loading) {
 			this.spinner ??= createLoadingSpinner(this.button.ownerDocument);

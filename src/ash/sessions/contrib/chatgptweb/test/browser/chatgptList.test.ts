@@ -13,6 +13,115 @@ const rateLimitNotice = 'ChatGPT 暂时限制了历史请求，请稍后重试�
 suite('ChatGPT catalog in the Ash chat list', () => {
 	const browserTests = useBrowserTests();
 
+	test('Startup displays cached project rows while checking summaries and reads details for the changed project', async () => {
+		const { page } = browserTests;
+		const id = 'g-p-restart';
+		const name = 'Restart project';
+		const otherId = 'g-p-unchanged';
+		const otherName = 'Unchanged project';
+		const time = new Date('2026-11-08T12:00:00Z');
+		let updatedAt = time.toISOString();
+		let catalogReads = 0;
+		let heldSummary: Promise<void> | undefined;
+		await page.clock.install({ time });
+		await mockChatGPTRequests(page);
+		await page.route('**/service/backend-api/gizmos/snorlax/sidebar?*', async route => {
+			catalogReads++;
+			await heldSummary;
+			return route.fulfill({
+				json: {
+					items: [
+						{ gizmo: { id, display: { name }, updated_at: updatedAt } },
+						{ gizmo: { id: otherId, display: { name: otherName }, updated_at: time.toISOString() } },
+					], cursor: null
+				}
+			});
+		});
+		const initialFile = { file_id: 'file-review', name: 'Review.pdf' };
+		let files = [initialFile];
+		let held: Promise<void> | undefined;
+		let detailsReads = 0;
+		let otherDetailsReads = 0;
+		await page.route(`**/service/backend-api/gizmos/${id}?include_file_limits=true`, async route => {
+			detailsReads++;
+			await held;
+			await route.fulfill({ json: { gizmo: { id, display: { name } }, files } });
+		});
+		await page.route(`**/service/backend-api/gizmos/${otherId}?include_file_limits=true`, route => {
+			otherDetailsReads++;
+			return route.fulfill({ json: { gizmo: { id: otherId, display: { name: otherName } }, files: [{ file_id: 'file-unchanged', name: 'Unchanged.pdf' }] } });
+		});
+		await page.route(`**/service/backend-api/gizmos/${id}/conversations?*`, route => route.fulfill({
+			json: { items: [{ id: 'restart-chat', title: 'Project chat' }], cursor: null },
+		}));
+		await page.route(`**/service/backend-api/gizmos/${otherId}/conversations?*`, route => route.fulfill({ json: { items: [], cursor: null } }));
+		await page.goto('/chatgptNavigation.html?projectMaterials&locale=zh-CN');
+		const list = page.locator('.ash-chat-navigation-list');
+		const project = list.getByRole('button', { name, exact: true });
+		const file = list.getByRole('button', { name: initialFile.name, exact: true });
+		const chat = list.getByRole('button', { name: 'Project chat', exact: true });
+		const otherFile = list.getByRole('button', { name: 'Unchanged.pdf', exact: true });
+		await project.click();
+		await expect(file).toBeVisible();
+		await expect(chat).toBeVisible();
+		await expect(project).toHaveAttribute('aria-busy', 'false');
+		await list.getByRole('button', { name: otherName, exact: true }).click();
+		await expect(otherFile).toBeVisible();
+
+		const next = new Date(time.getTime() + 10_000);
+		await page.clock.setFixedTime(next);
+		let releaseSummary!: () => void;
+		heldSummary = new Promise(resolve => { releaseSummary = resolve; });
+		let cachedRow;
+		try {
+			await page.reload();
+			await expect.poll(() => catalogReads).toBe(2);
+			await expect(project).toHaveAttribute('aria-expanded', 'true');
+			await expect(project).toHaveAttribute('aria-busy', 'false');
+			await expect(chat).toBeVisible();
+			await expect(file).toBeVisible();
+			await expect(otherFile).toBeVisible();
+			cachedRow = (await file.elementHandle())!;
+			await file.focus();
+		} finally {
+			releaseSummary();
+		}
+		await expect(list).toHaveAttribute('aria-busy', 'false');
+		await expect(file).toBeFocused();
+		expect(await file.evaluate((element, original) => element === original, cachedRow)).toBe(true);
+		await cachedRow.dispose();
+		expect([catalogReads, detailsReads, otherDetailsReads]).toEqual([2, 1, 1]);
+		await file.press('Shift+F10');
+		await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toBeVisible();
+		expect(detailsReads).toBe(2);
+		await page.keyboard.press('Escape');
+
+		updatedAt = next.toISOString();
+		await page.clock.setFixedTime(new Date(next.getTime() + 10_000));
+		let release!: () => void;
+		held = new Promise(resolve => { release = resolve; });
+		let originalRow;
+		try {
+			await page.reload();
+			await expect.poll(() => [catalogReads, detailsReads]).toEqual([3, 3]);
+			await expect(project).toHaveAttribute('aria-expanded', 'true');
+			await expect(project).toHaveAttribute('aria-busy', 'false');
+			await expect(chat).toBeVisible();
+			await expect(file).toBeVisible();
+			originalRow = (await file.elementHandle())!;
+			await file.focus();
+			files = [...files, { file_id: 'file-new', name: 'New.pdf' }];
+		} finally {
+			release();
+		}
+		await expect(list.getByRole('button', { name: 'New.pdf', exact: true })).toBeVisible();
+		await expect(otherFile).toBeVisible();
+		expect(otherDetailsReads).toBe(1);
+		await expect(file).toBeFocused();
+		expect(await file.evaluate((element, original) => element === original, originalRow)).toBe(true);
+		await originalRow.dispose();
+	});
+
 	test('A collapsed ChatGPT project preview reads its description without loading conversation pages', async () => {
 		const { page } = browserTests;
 		const updatedAt = '2026-11-05T12:00:00Z';

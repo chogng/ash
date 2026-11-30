@@ -56,7 +56,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private readonly catalogDetailsRequest = this._register(new MutableDisposable());
 	private readonly catalogDetailsLoad = observableValue<{ readonly key: string; readonly phase: 'loading' | 'loaded' | 'error'; } | undefined>(this, undefined);
 	private catalogHistoryKey: string | undefined;
-	private catalogMaterialSnapshotKey: string | undefined;
 	private catalogMaterialSyncKey: string | undefined;
 	private activeProjectInput: ProjectChatInput | undefined;
 	private readonly conversationProjects = derived(reader =>
@@ -192,13 +191,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			this.projectMaterials.setProject(shown ? materialsKey : undefined, root);
 			const loadedMaterials = shown && load?.key === details?.key && load?.phase === 'loaded'
 				? data?.materials?.filter(file => file.kind === 'file') : undefined;
-			// Chat state can reproject unchanged rows after another window has saved a newer list.
-			const snapshotKey = details && loadedMaterials
-				? JSON.stringify([details.key, loadedMaterials.map(file => [file.id, file.name])]) : undefined;
-			if (snapshotKey !== this.catalogMaterialSnapshotKey) {
-				this.catalogMaterialSnapshotKey = snapshotKey;
-				if (details && loadedMaterials) this.projects.rememberCatalogMaterialNames(selected?.project?.preferenceKey ?? details.key, loadedMaterials);
-			}
 			const projectChats = state.selected
 				? getProjectSessionRows(snapshots.flatMap(snapshot => snapshot.entries), state.selected.sessionIds, state.selected.externalConversationIds) : [];
 			this.render(state, groups, selected, projectChats, data, load?.key === details?.key ? load?.phase : undefined);
@@ -435,20 +427,16 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			files.append(this.projectMaterials.renderLocal(files, localProject, this.projects.state.get().busy, isCurrent, this.content));
 		} else if (details) {
 			const failed = detailsPhase === 'error' || detailsPhase === 'loaded' && !data?.materials;
-			const cachedNames = data?.materials === undefined
-				? this.projects.readCatalogMaterialNames(conversationProject.preferenceKey ?? details.key) : undefined;
-			const materialsSnapshot = data?.materials ?? cachedNames?.map(file => ({ ...file, kind: 'file' as const }));
 			const editDetails = conversationProject?.editDetails;
 			instructions.replaceChildren(this.renderProjectInstructions(data?.description,
 				data?.canEdit && editDetails ? () => { void this.projectActions.editConversationProject(editDetails, true); } : undefined));
 			files.append(this.projectMaterials.renderCatalog(files, details.key, {
-				rows: materialsSnapshot,
-				preferenceKey: conversationProject.preferenceKey,
+				rows: data?.materials,
 				upload: data?.canEdit && data.materials ? details.upload : undefined,
 				isCurrent,
 				status: !details.load ? undefined : failed ? {
 					text: localize('projects.detailsLoadFailed', 'Could not load all project details.'), retry: () => this.loadCatalogDetails(details),
-				} : materialsSnapshot ? undefined : { text: localize('projects.loadingDetails', 'Loading project details…') },
+				} : data?.materials ? undefined : { text: localize('projects.loadingDetails', 'Loading project details…') },
 			}, this.content));
 		} else {
 			instructions.replaceChildren();

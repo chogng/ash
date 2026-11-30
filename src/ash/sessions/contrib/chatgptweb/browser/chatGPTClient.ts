@@ -47,6 +47,10 @@ function readChatGPTCreation(text: string): { text: string; kind: ChatCreationKi
 }
 
 const projectFileId = /^file[-_][A-Za-z0-9_-]{1,240}$/u;
+
+export function isChatGPTProjectFileId(value: unknown): value is string {
+	return typeof value === 'string' && projectFileId.test(value);
+}
 const uploadRetryDelays = [500, 1_500] as const;
 const retryableUploadStatuses = new Set([408, 429, 500, 502, 503, 504]);
 const retryableUploadNetworkError = /^net::ERR_(?:CONNECTION_(?:CLOSED|RESET|REFUSED|ABORTED|FAILED|TIMED_OUT)|NETWORK_CHANGED|INTERNET_DISCONNECTED|TIMED_OUT)$/u;
@@ -427,7 +431,7 @@ export class ChatGPTClient {
 		const files = new Map<string, NonNullable<ChatGPTProjectDetails['files']>[number]>();
 		if (isRecord(value) && Array.isArray(value.files)) {
 			for (const file of value.files) {
-				if (isRecord(file) && typeof file.file_id === 'string' && projectFileId.test(file.file_id)
+				if (isRecord(file) && isChatGPTProjectFileId(file.file_id)
 					&& typeof file.name === 'string' && file.name.trim() && file.name.length <= 1024) {
 					const sizeBytes = typeof file.size === 'number' && Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : undefined;
 					files.set(file.file_id, { id: file.file_id, name: file.name, ...(sizeBytes !== undefined && { sizeBytes }) });
@@ -805,7 +809,7 @@ export class ChatGPTClient {
 	private async uploadBytes(file: File, metadata: object, headers: Record<string, string>, signal: AbortSignal): Promise<string> {
 		const body = JSON.stringify(metadata);
 		const value: unknown = await retryChatGPTUploadRequest(signal, async () => (await this.request('/files', signal, { method: 'POST', headers, body })).json());
-		if (!isRecord(value) || typeof value.file_id !== 'string' || !projectFileId.test(value.file_id)
+		if (!isRecord(value) || !isChatGPTProjectFileId(value.file_id)
 			|| typeof value.upload_url !== 'string' || value.upload_url.length > 8192) throw this.invalidResponse();
 		const path = '/service/.upload?' + new URLSearchParams({ url: value.upload_url });
 		// Reuse the reserved ID and signed URL when a byte transfer fails.

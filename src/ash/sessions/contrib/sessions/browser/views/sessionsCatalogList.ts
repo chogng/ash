@@ -73,6 +73,8 @@ export interface SessionsCatalogProjectFile {
 	readonly id: string;
 	readonly name: string;
 	open(signal: AbortSignal, restoreFocus: () => void): Promise<void>;
+	/** Resolves the available operations when a cached row is first used. */
+	readonly resolveActions?: (signal: AbortSignal) => Promise<SessionsCatalogProjectFile | undefined>;
 	readonly rename?: (name: string) => Promise<void>;
 	readonly remove?: () => Promise<void>;
 	readonly reveal?: () => Promise<URI>;

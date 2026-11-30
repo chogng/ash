@@ -20,6 +20,9 @@ declare global {
 	var ashNativeFixture: {
 		advance(): void; readonly sends: number; readonly cancelledEntityDetails: number; readonly pendingInitializations: number; readonly cancelledInitializations: number; releaseInitialization(): void; setOffline(value: boolean): void; setRecentHistoryRateLimited(value: boolean): void; setClockOffset(milliseconds: number): void; readonly recentHistoryRequests: number; holdUploads(value: boolean): void; readonly heldUploads: number; readonly uploadedFiles: Record<string, string>;
 		seedProjectMemory(versions: readonly string[]): void;
+		holdProjectDetails(value: boolean): void;
+		readonly projectSummaryReads: number;
+		readonly projectDetailsReads: number;
 		releaseNextUpload(): void;
 		readonly projectMemoryBodies: readonly string[];
 		readonly workbookRequests: number;
@@ -62,6 +65,9 @@ async function installService(application: ElectronApplication, holdInitializati
 		const conversationPreparations: { messages: unknown[]; }[] = [];
 		let uploadsHeld = false;
 		let heldUploads = 0;
+		let projectSummaryReads = 0;
+		let projectDetailsReads = 0;
+		let projectDetailsGate: { readonly promise: Promise<void>; readonly resolve: () => void; } | undefined;
 		const now = Date.now;
 		const uploadedFiles: Record<string, string> = {};
 		const projectMemory = new Map<string, { file_id: string; name: string; body: string; }>();
@@ -101,6 +107,15 @@ async function installService(application: ElectronApplication, holdInitializati
 			},
 			releaseNextUpload() { pendingUploads.values().next().value?.(); },
 			get heldUploads() { return heldUploads; },
+			holdProjectDetails(value) {
+				if (value) projectDetailsGate ??= Promise.withResolvers<void>();
+				else {
+					projectDetailsGate?.resolve();
+					projectDetailsGate = undefined;
+				}
+			},
+			get projectSummaryReads() { return projectSummaryReads; },
+			get projectDetailsReads() { return projectDetailsReads; },
 			get uploadedFiles() { return uploadedFiles; },
 			seedProjectMemory(versions) {
 				for (const [index, body] of versions.entries()) {
@@ -314,9 +329,12 @@ async function installService(application: ElectronApplication, holdInitializati
 				}
 				if (url.pathname.endsWith('/pins')) { return Response.json([{ item: { id: 'history-pin', title: 'Pinned native history' } }]); }
 				if (url.pathname.endsWith('/gizmos/snorlax/sidebar')) {
+					projectSummaryReads++;
 					return Response.json({ items: projectFiles ? [{ gizmo: { id: 'g-p-files-fixture', display: { name: 'File project fixture' } } }] : [], cursor: null });
 				}
 				if (projectFiles && url.pathname === '/backend-api/gizmos/g-p-files-fixture') {
+					projectDetailsReads++;
+					await projectDetailsGate?.promise;
 					return Response.json({
 						gizmo: { id: 'g-p-files-fixture', display: { name: 'File project fixture' } },
 						files: [{ file_id: 'file-fixture-notes', name: projectFile?.name ?? 'project-fixture.txt' }, { file_id: 'file-fixture-other', name: 'other-fixture.txt' },
@@ -2254,6 +2272,41 @@ test.describe('Unified Chat sidebar', () => {
 
 test.describe('Ash project file copies', () => {
 	test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'zh-CN', 'sessions.chatgpt.defaultBackend': 'chatgptweb' } });
+
+	test('checks ChatGPT project summaries once after restart and skips unchanged details', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, reloadWorkbench }, testInfo) => {
+		const filename = 'project-fixture.pdf';
+		const remoteFile = { name: filename, body: '%PDF-1.4' };
+		const sidebar = (page: Page) => page.locator('.ash-chat-navigation');
+		const project = (page: Page) => sidebar(page).getByRole('button', { name: 'File project fixture', exact: true });
+		const file = (page: Page) => sidebar(page).getByRole('button', { name: filename, exact: true });
+		await installService(browser as ElectronApplication, false, '', false, true, false, remoteFile);
+		const original = await workbench.openAgentsWindow('electron');
+		await project(original).press('ArrowRight');
+		await expect(file(original)).toBeVisible();
+		await expect(project(original)).toHaveAttribute('aria-busy', 'false');
+
+		const restarted = await reloadWorkbench('quit');
+		const application = restarted.application as ElectronApplication;
+		await installService(application, false, '', false, true, false, remoteFile);
+		await application.evaluate(() => ashNativeFixture.holdProjectDetails(true));
+		const detailReads = () => application.evaluate(() => ashNativeFixture.projectDetailsReads);
+		const page = await restarted.workbench.openAgentsWindow('electron');
+		try {
+			await expect(project(page)).toHaveAttribute('aria-expanded', 'true');
+			await expect(project(page)).toHaveAttribute('aria-busy', 'false');
+			await expect(file(page)).toBeVisible();
+			await expect.poll(() => application.evaluate(() => ashNativeFixture.projectSummaryReads)).toBe(1);
+			await expect(sidebar(page).getByRole('tree')).toHaveAttribute('aria-busy', 'false');
+			await testInfo.attach('project-restored-from-cache', { body: await sidebar(page).screenshot(), contentType: 'image/png' });
+			expect(await detailReads()).toBe(0);
+			await file(page).press('Shift+F10');
+			await expect.poll(detailReads).toBe(1);
+		} finally {
+			await application.evaluate(() => ashNativeFixture.holdProjectDetails(false));
+		}
+		await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toBeVisible();
+		expect(await application.evaluate(() => ashNativeFixture.projectSummaryReads)).toBe(1);
+	});
 
 	test('shows project material skeletons and an in-place Add spinner until each file is confirmed', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench }, testInfo) => {
 		const application = browser as ElectronApplication;

@@ -1,6 +1,5 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { isRecord } from '../../../../base/common/types.js';
 import { localize } from '../../../../nls.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -14,14 +13,7 @@ export type ProjectSortOrder = 'updated' | 'created' | 'name';
 type ProjectOrderEntry = Pick<ProjectSummary, 'id' | 'name' | 'updatedAtMs' | 'createdAtMs'>;
 
 const sortOrderStorageKey = 'sessions.projects.sortOrder';
-// Keep the existing profile keys so upgrades retain catalog preferences and offline material names.
 const catalogAppearancePrefix = 'sessions.chatgpt.projectAppearance:';
-const catalogMaterialsPrefix = 'sessions.chatgpt.projectFiles.v1:';
-
-interface CatalogMaterialName {
-	readonly id: string;
-	readonly name: string;
-}
 
 export interface CatalogProjectAppearance extends ProjectAppearance {
 	save(draft: ProjectAppearance): void;
@@ -55,9 +47,6 @@ export interface IProjectsService {
 	restore(project: ProjectSummary): Promise<boolean>;
 	remove(project: ProjectSummary): Promise<boolean>;
 	getCatalogProjectAppearance(key: string): CatalogProjectAppearance;
-	readCatalogMaterialNames(key: string): readonly CatalogMaterialName[] | undefined;
-	rememberCatalogMaterialNames(key: string, materials: readonly CatalogMaterialName[]): void;
-	forgetCatalogMaterialName(key: string, id: string): void;
 	isPinned(id: string): boolean;
 	togglePinned(id: string): void;
 	getProjects(): readonly ProjectSummary[];
@@ -111,38 +100,6 @@ export class ProjectsService extends Disposable implements IProjectsService {
 				}
 			},
 		};
-	}
-
-	public readCatalogMaterialNames(key: string): readonly CatalogMaterialName[] | undefined {
-		const raw = this.storage.get(catalogMaterialsPrefix + key, StorageScope.PROFILE);
-		if (raw === undefined) return undefined;
-		try {
-			const value: unknown = JSON.parse(raw);
-			if (!Array.isArray(value)) return undefined;
-			const names = new Map<string, CatalogMaterialName>();
-			for (const item of value) {
-				if (isRecord(item) && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 1024
-					&& typeof item.name === 'string' && item.name.trim() && item.name.length <= 1024) {
-					names.set(item.id, { id: item.id, name: item.name });
-				}
-			}
-			return [...names.values()];
-		} catch {
-			return undefined;
-		}
-	}
-
-	public rememberCatalogMaterialNames(key: string, materials: readonly CatalogMaterialName[]): void {
-		const storageKey = catalogMaterialsPrefix + key;
-		const value = JSON.stringify(materials.map(({ id, name }) => ({ id, name })));
-		if (value !== this.storage.get(storageKey, StorageScope.PROFILE)) {
-			this.storage.store(storageKey, value, StorageScope.PROFILE, StorageTarget.MACHINE);
-		}
-	}
-
-	public forgetCatalogMaterialName(key: string, id: string): void {
-		const names = this.readCatalogMaterialNames(key);
-		if (names?.some(file => file.id === id)) this.rememberCatalogMaterialNames(key, names.filter(file => file.id !== id));
 	}
 
 	public isPinned(id: string): boolean { return this.storage.getBoolean(`sessions.projects.pinned.${id}`, StorageScope.PROFILE, false); }

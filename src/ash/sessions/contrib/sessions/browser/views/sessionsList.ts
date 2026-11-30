@@ -569,7 +569,10 @@ export class SessionsList extends DomWidget {
 		if (this.search?.hasQuery) return;
 		for (const [key, source] of this.catalogFileSources) {
 			const id = `section:${key}`;
-			if (!source.load || this.catalogFileLoads.has(key) || this.tree.isCollapsed(id) !== false || this.tree.getRelativeTop(id) === null) continue;
+			const node = this.tree.model.getNode(id);
+			if (!source.load || this.catalogFileLoads.has(key) || !node || node.collapsed || this.tree.getRelativeTop(id) === null) continue;
+			// A known-empty project has no twistie, but can have a saved expanded state.
+			if (!node.collapsible && this.storage.getBoolean(this.collapseKey(key), StorageScope.PROFILE, true)) continue;
 			const controller = new AbortController();
 			const request = Object.assign(toDisposable(() => controller.abort()), { source: source.key, pending: true, failed: false });
 			this.catalogFileLoads.set(key, request);
@@ -577,7 +580,7 @@ export class SessionsList extends DomWidget {
 				if (controller.signal.aborted) return;
 				request.pending = false;
 				request.failed = failed;
-				this.render();
+				if (failed || this.catalogFileSources.get(key)?.rows === undefined) this.render();
 			};
 			void source.load(controller.signal).then(() => finish(false), () => finish(true));
 		}
@@ -789,8 +792,21 @@ export class SessionsList extends DomWidget {
 		}, creator && createProject ? () => createProject(creator, restoreFocus) : undefined);
 	}
 
-	private showProjectFileMenu(file: SessionsCatalogProjectFile, item: SessionListItem, anchor: ContextMenuAnchor): void {
+	private async showProjectFileMenu(file: SessionsCatalogProjectFile, item: SessionListItem, anchor: ContextMenuAnchor): Promise<void> {
 		if (this.mode !== 'chat') return;
+		this.catalogMenu.clear();
+		if (file.resolveActions) {
+			const controller = new AbortController();
+			this.catalogMenu.value = toDisposable(() => controller.abort());
+			try {
+				const resolved = await file.resolveActions(controller.signal);
+				if (controller.signal.aborted || !item.domNode.isConnected || !resolved) return;
+				file = resolved;
+			} catch (error) {
+				if (controller.signal.aborted || !item.domNode.isConnected || isCancellationError(error)) return;
+				this.notifications.error(toErrorMessage(error));
+			}
+		}
 		const menu = this.rowMenu.value = new DisposableStore();
 		const context = this.contextKeys && menu.add(this.contextKeys.createScoped(item.domNode));
 		const isCurrent = () => !this.isDisposed && this.mode === 'chat' && item.domNode.isConnected;
@@ -1477,8 +1493,8 @@ export class SessionsList extends DomWidget {
 					const fileKey = JSON.stringify(['file', project.key, file.id]);
 					const item = itemFor(fileKey, 'file', getBuiltinFileIcon(file.name));
 					item.update(file.name, false, () => this.openProjectFile(fileKey, file.open));
-					item.setContextMenu(this.mode === 'chat' && (file.rename || file.remove || file.reveal || file.destinations?.length)
-						? anchor => this.showProjectFileMenu(file, item, anchor) : undefined);
+					item.setContextMenu(this.mode === 'chat' && (file.resolveActions || file.rename || file.remove || file.reveal || file.destinations?.length)
+						? anchor => void this.showProjectFileMenu(file, item, anchor) : undefined);
 					children.push(item.domNode);
 				}
 				if (!children.length && this.search?.matches(project.title) === false) continue;

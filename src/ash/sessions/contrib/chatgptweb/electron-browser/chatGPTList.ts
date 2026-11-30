@@ -26,7 +26,7 @@ import { expandChatRichContentForCopy } from '../../../../workbench/contrib/chat
 import { decodeChatGPTReply } from '../browser/chatGPTRichContent.js';
 import { copyChatGPTConversationLink } from './chatGPTShare.js';
 import { ChatGPTProjectDraftModel } from './chatGPTProjectDraftModel.js';
-import { chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectConversationId, chatGPTProjectPreferenceKey, IChatGPTNativeService, IChatGPTService, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
+import { chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectConversationId, chatGPTProjectPreferenceKey, IChatGPTNativeService, IChatGPTService, isFreshProjectSnapshot, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
 
 const projectArchivePrefix = 'sessions.chatgpt.projectArchived:';
 
@@ -275,11 +275,12 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		return {
 			key: JSON.stringify([this.chat.native === true, scope, id]),
 			load: online ? signal => this.chat.loadProjectDetails(id, scope, signal) : undefined,
+			loadSidebarFiles: online ? signal => this.chat.loadProjectDetails(id, scope, signal, 'sidebar') : undefined,
 			editMemory: signal => this.chat.editProjectMemory(id, scope, signal),
 			data: this.chat.projectDetails.map(values => {
 				const details = values.get(id);
 				if (!details) return undefined;
-				const canEdit = online && details.canWrite === true;
+				const canEdit = online ? details.canWrite : false;
 				return {
 					description: details.description,
 					canEdit,
@@ -301,9 +302,12 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 
 	private projectHistory(projectId: string, state: ChatGPTState): ChatListProject['history'] {
 		const page = state.projectHistory.get(projectId);
+		const online = state.connected && state.networkAvailable;
+		if (online && (!page || page.status === 'ready' && !isFreshProjectSnapshot(page.checkedAt))) {
+			return { state: 'idle', load: () => this.chat.loadProjectConversations(projectId) };
+		}
 		if (page && !page.cursor && (page.status === 'ready' || page.checkedAt !== undefined)) return { state: 'complete' };
-		if (!state.connected || !state.networkAvailable) return { state: 'unavailable' };
-		if (!page) return { state: 'idle', load: () => this.chat.loadProjectConversations(projectId) };
+		if (!online || !page) return { state: 'unavailable' };
 		if (page.status === 'loading') return { state: page.refreshing ? 'refreshing' : 'loading' };
 		if (page.status === 'error') return { state: 'error' };
 		return { state: 'more', manual: page.cursor?.kind === 'recent', load: () => this.chat.loadProjectConversations(projectId, 'next') };

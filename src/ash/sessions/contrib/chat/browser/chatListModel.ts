@@ -171,10 +171,12 @@ export interface CatalogProjectDetails {
 	readonly data: IObservable<{
 		readonly description: string;
 		readonly materials: readonly ProjectMaterialRow[] | undefined;
-		readonly canEdit: boolean;
+		/** Undefined until the provider confirms access. */
+		readonly canEdit?: boolean;
 		readonly memoryMode?: CatalogProjectMemoryMode;
 	} | undefined>;
 	readonly load?: (signal: AbortSignal) => Promise<void>;
+	readonly loadSidebarFiles?: (signal: AbortSignal) => Promise<void>;
 	readonly editMemory?: (signal: AbortSignal) => Promise<CatalogProjectMemoryEditor>;
 	readonly upload?: {
 		readonly limits: { readonly count: number; readonly fileBytes: number; readonly totalBytes: number; };
@@ -721,10 +723,20 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		if (!catalog || !details) return undefined;
 		const source = this.catalog.sources.find(source => source.snapshot.read(reader).projects?.some(project => project.details?.key === details.key));
 		const targets = source?.snapshot.read(reader).projects?.filter(project => !project.archived && project.details?.key !== details.key && project.details?.upload && project.details.data.read(reader)?.canEdit !== false) ?? [];
+		const data = details.data.read(reader);
+		const loadActions = data?.canEdit === undefined ? details.load : undefined;
 		return {
-			key: details.key,
-			rows: details.data.read(reader)?.materials?.filter(material => material.kind === 'file').map(material => this.catalogProjectFile(catalog, details, material, targets)),
-			load: details.load,
+			key: JSON.stringify([details.key, catalog.title, catalog.updatedAt]),
+			rows: data?.materials?.filter(material => material.kind === 'file').map(material => ({
+				...this.catalogProjectFile(details, material, targets),
+				resolveActions: loadActions ? async signal => {
+					await loadActions(signal);
+					signal.throwIfAborted();
+					const current = details.data.get()?.materials?.find(file => file.id === material.id && file.kind === 'file');
+					return current && this.catalogProjectFile(details, current, targets);
+				} : undefined,
+			})),
+			load: details.loadSidebarFiles ?? details.load,
 		};
 	}
 
@@ -795,10 +807,9 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		};
 	}
 
-	private catalogProjectFile(catalog: ChatListProject, details: CatalogProjectDetails, file: ProjectMaterialRow, targets: readonly ChatListProject[]): SessionsCatalogProjectFile {
+	private catalogProjectFile(details: CatalogProjectDetails, file: ProjectMaterialRow, targets: readonly ChatListProject[]): SessionsCatalogProjectFile {
 		const remove = file.remove && (async (replacement?: URI) => {
 			await file.remove!();
-			this.projects.forgetCatalogMaterialName(catalog.preferenceKey ?? details.key, file.id);
 			using copies = this.projectMaterialFiles.copies(details.key);
 			if (copies) await this.projectMaterialFiles.removeCopy(copies, file, replacement);
 		});
