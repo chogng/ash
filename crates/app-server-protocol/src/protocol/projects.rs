@@ -115,6 +115,16 @@ pub struct ProjectSummaryDto {
     pub root_count: u64,
     #[ts(type = "number")]
     pub session_count: u64,
+    /// Membership and folder references needed to render the project catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub session_ids: Option<Vec<SessionId>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub external_conversation_ids: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub folder_paths: Option<Vec<PathUri>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_team_id: Option<ash_protocol::TeamId>,

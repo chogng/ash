@@ -228,8 +228,7 @@ export class SessionWorkspacePicker extends Disposable {
 		return Promise.all(summaries.map(async summary => {
 			const previous = cached.get(summary.id);
 			if (previous?.revision === summary.revision) { return previous; }
-			if (summary.archived) { return { id: summary.id, revision: summary.revision, name: summary.name, folders: undefined }; }
-			const project = await this.projects.read(summary.id, 'code');
+			const project = summary.archived || summary.folders ? summary : await this.projects.read(summary.id, 'code');
 			return {
 				id: project.id, revision: project.revision, name: project.name, folders: project.archived ? undefined : projectFolders(project),
 			};

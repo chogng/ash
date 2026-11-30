@@ -207,16 +207,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 
-	public whenDirectoriesReady(signal?: AbortSignal): Promise<void> {
+	public whenDirectoriesReady(signal?: AbortSignal, sessionIds?: readonly SessionId[]): Promise<void> {
 		if (this.isDisposed || signal?.aborted) { return Promise.reject(canceled()); }
 		const ready = (async () => {
 			await this.initialize();
-			if (this.isDisposed) { throw canceled(); }
+			if (this.isDisposed || signal?.aborted) { throw canceled(); }
 			if (this._state === 'error') { throw new Error(this._error); }
 			const generation = this.catalogGeneration;
-			// File restoration can refer to another known Session. Hydrate canonical
-			// snapshots rather than inferring a directory from the requested URI.
-			await Promise.all(this._sessions.filter(session => session.status === 'active').map(session => this.hydrateSession(session.sessionId)));
+			const requested = sessionIds ? new Set(sessionIds) : undefined;
+			await Promise.all(this._sessions.filter(session => session.status === 'active' && (!requested || requested.has(session.sessionId)))
+				.map(session => this.hydrateSession(session.sessionId)));
 			if (this.isDisposed || generation !== this.catalogGeneration) { throw canceled(); }
 		})();
 		return signal ? raceCancellationError(ready, signal) : ready;

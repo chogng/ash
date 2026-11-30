@@ -28,8 +28,8 @@ export interface ISessionsManagementService {
 	refresh(): Promise<void>;
 	/** Reads the current provider record without changing the catalog or foreground selection. */
 	readCatalog(sessionId: SessionId): Promise<ISession | undefined>;
-	/** Hydrates current catalog directories without changing foreground selection. */
-	whenDirectoriesReady(signal?: AbortSignal): Promise<void>;
+	/** Hydrates the requested catalog directories, or all if omitted, without navigating. */
+	whenDirectoriesReady(signal?: AbortSignal, sessionIds?: readonly SessionId[]): Promise<void>;
 	listAgents(): Promise<readonly ChatAgent[]>;
 	listProjectBots?(target: { readonly projectId?: string; readonly sessionId?: string; }): Promise<readonly ProjectBot[]>;
 	forkProjectBot?(source: IActiveSessionThread, bot: ProjectBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }>;

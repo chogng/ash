@@ -26,6 +26,8 @@ export class AppServerProjectService implements IProjectService {
 				id: project.projectId, revision: project.revision, name: project.name, archived: project.status === 'archived', sessionCount: project.sessionCount,
 				createdAtMs: project.createdAtMs, updatedAtMs: project.updatedAtMs,
 				icon: project.icon, color: project.color,
+				sessionIds: project.sessionIds, externalConversationIds: project.externalConversationIds,
+				folders: project.folderPaths?.map(path => URI.parse(path)),
 				defaultTeamId: project.defaultTeamId,
 			}));
 		} catch (error) { throw projectError(error); }

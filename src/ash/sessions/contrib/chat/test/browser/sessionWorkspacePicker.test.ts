@@ -264,13 +264,14 @@ test('Choose project authorizes its folder and binds only the current Code draft
 test('Code project choices are available on open and refresh while the menu is visible', async () => {
 	const project: Project = {
 		id: 'saved', name: 'Saved Project', description: '', archived: false, revision: 1, sessionIds: [], sessionCount: 0,
+		folders: [URI.file('/saved-project')],
 		materials: [{ kind: 'folder', name: 'source', resource: URI.file('/saved-project') }],
 	};
 	using f = fixture(undefined, [], [], undefined, undefined, undefined, undefined, undefined, project);
-	f.projects.push({ ...project, id: 'unchanged', name: 'Unchanged Project', materials: [] });
+	f.projects.push({ ...project, id: 'unchanged', name: 'Unchanged Project', folders: undefined, materials: [] });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(f.projectListRequests, 1);
-	assert.deepEqual(f.projectDetailReads, ['saved', 'unchanged']);
+	assert.deepEqual(f.projectDetailReads, ['unchanged']);
 	for (let open = 0; open < 2; open++) {
 		f.button.click();
 		assert.equal(f.button.getAttribute('aria-expanded'), 'true');
@@ -291,7 +292,7 @@ test('Code project choices are available on open and refresh while the menu is v
 	assert.equal(f.labels[0], 'Renamed Project');
 	assert.ok(f.labels.includes('Unchanged Project'));
 	assert.equal(f.projectListRequests, 2);
-	assert.deepEqual(f.projectDetailReads, ['saved', 'unchanged', 'saved']);
+	assert.deepEqual(f.projectDetailReads, ['unchanged']);
 	assert.equal(f.button.getAttribute('aria-expanded'), 'true');
 });
 

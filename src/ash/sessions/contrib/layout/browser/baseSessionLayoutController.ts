@@ -1,6 +1,6 @@
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
+import { extUri, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -24,6 +24,7 @@ import { Menus } from '../../../browser/menus.js';
 import { ChatConversationPageContext } from '../../../common/contextkeys.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/browser/editors/fileEditorInput.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
@@ -33,6 +34,7 @@ import { ISessionsManagementService } from '../../../services/sessions/common/se
 import { ISessionEditorWorkingSetService } from '../common/sessionEditorWorkingSet.js';
 
 const layoutStateKey = 'sessions.singlePane.layoutState';
+const resourceEditorInputType = 'workbench.editorInput.resource';
 
 /** Editor working sets follow the selected session, independently of window geometry. */
 export abstract class BaseLayoutController extends Disposable {
@@ -229,15 +231,29 @@ export abstract class BaseLayoutController extends Disposable {
 					return;
 				}
 				if (selection.kind === 'session') {
-					await this.management.whenDirectoriesReady(signal);
+					const saved = key === this.editorSession || !key ? undefined : this.workingSets.get(key);
+					const folders = this.workspace.getWorkspace().folders;
+					const needsOtherDirectories = saved?.groups.some(group => group.editors.some(({ input }) => {
+						// Extensible inputs can restore more than one resource. Keep all directory
+						// routes available unless the saved input is a known workspace file.
+						if (input.typeId !== FILE_EDITOR_INPUT_ID && input.typeId !== resourceEditorInputType) return true;
+						if (!isRecord(input.value) || typeof input.value.resource !== 'string') return true;
+						try {
+							const resource = URI.parse(input.value.resource).with({ query: null, fragment: null });
+							return !folders.some(folder => extUri.isEqualOrParent(resource, folder.uri));
+						} catch {
+							return true;
+						}
+					}));
+					await this.management.whenDirectoriesReady(signal, needsOtherDirectories ? undefined : [selection.active.session.sessionId]);
 					if (this.isDisposed || revision !== this.revision) { return; }
 					const latest = this.sessions.getSelection().activeSelection;
 					if (latest?.kind !== 'session' || latest.active.session.sessionId !== selection.active.session.sessionId || latest.active.threadId !== selection.active.threadId) { throw canceled(); }
 					const directory = latest.active.session.chats.find(chat => chat.threadId === latest.active.threadId)?.workspace;
-					const folders = this.workspace.getWorkspace().folders;
 					if (directory === undefined) { throw canceled(); }
 					const uri = directory ? sessionWorkspaceUri(directory) : undefined;
-					if (uri ? folders.length !== 1 || !extUriBiasedIgnorePathCase.isEqual(folders[0]!.uri, uri) : folders.length !== 0) { throw canceled(); }
+					const currentFolders = this.workspace.getWorkspace().folders;
+					if (uri ? currentFolders.length !== 1 || !extUriBiasedIgnorePathCase.isEqual(currentFolders[0]!.uri, uri) : currentFolders.length !== 0) { throw canceled(); }
 				} else if (draftRoot && key && this.editorSession !== key && this.workingSets.has(key)) {
 					const target = URI.file(draftRoot);
 					if (!workspaceFolders.get().some(folder => extUriBiasedIgnorePathCase.isEqual(folder.uri, target))) {
@@ -416,7 +432,7 @@ function removeLegacyPageEditors(workingSet: EditorWorkingSet): EditorWorkingSet
 		groups: workingSet.groups.map(group => {
 			const active = group.editors[group.activeEditorIndex];
 			const editors = group.editors.filter(editor => {
-				if (editor.input.typeId !== 'workbench.editorInput.resource') { return true; }
+				if (editor.input.typeId !== resourceEditorInputType) { return true; }
 				const value = editor.input.value;
 				if (!isRecord(value) || typeof value.resource !== 'string') { return true; }
 				const scheme = URI.parse(value.resource).scheme;

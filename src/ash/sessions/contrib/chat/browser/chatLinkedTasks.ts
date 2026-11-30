@@ -12,7 +12,7 @@ export class ChatLinkedTasks {
 	) { }
 
 	async resolve(sessionId: string, threadId: string, signal: AbortSignal): Promise<IActiveSessionThread> {
-		await this.sessions.whenDirectoriesReady(signal);
+		await this.sessions.whenDirectoriesReady(signal, [sessionId]);
 		const session = this.sessions.sessions.find(candidate => candidate.sessionId === sessionId);
 		if (!session?.chats.some(thread => thread.threadId === threadId)) {
 			throw new Error(localize('sessions.chat.linkedTaskUnavailable', 'This task could not be opened.'));

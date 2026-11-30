@@ -74,6 +74,21 @@ fn material_path(path: &Path) -> PathUri {
 }
 
 pub(super) fn summary(project: &Project) -> ProjectSummaryDto {
+    let folder_paths = project
+        .roots
+        .values()
+        .map(|root| root.path.as_path())
+        .chain(
+            project
+                .materials
+                .iter()
+                .filter_map(|material| match material {
+                    ProjectMaterial::Folder { path, .. } => Some(path.as_path()),
+                    _ => None,
+                }),
+        )
+        .map(material_path)
+        .collect();
     ProjectSummaryDto {
         project_id: project.project_id.clone(),
         revision: project.revision,
@@ -85,6 +100,10 @@ pub(super) fn summary(project: &Project) -> ProjectSummaryDto {
         color: project.color.clone(),
         root_count: project.roots.len() as u64,
         session_count: (project.session_ids.len() + project.external_conversation_ids.len()) as u64,
+        session_ids: Some(project.session_ids.iter().cloned().collect()),
+        external_conversation_ids: (!project.external_conversation_ids.is_empty())
+            .then(|| project.external_conversation_ids.iter().cloned().collect()),
+        folder_paths: Some(folder_paths),
         default_team_id: project.default_team_id.clone(),
     }
 }

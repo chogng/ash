@@ -22,6 +22,10 @@ export interface ProjectSummary extends ProjectAppearance {
 	readonly name: string;
 	readonly archived: boolean;
 	readonly sessionCount: number;
+	/** Catalog membership, including an empty list when the backend supplies it. */
+	readonly sessionIds?: readonly string[];
+	readonly externalConversationIds?: readonly string[];
+	readonly folders?: readonly URI[];
 	readonly defaultTeamId?: string;
 }
 
@@ -30,7 +34,6 @@ export interface Project extends ProjectSummary {
 	readonly roots?: readonly URI[];
 	readonly materials: readonly ProjectMaterial[];
 	readonly sessionIds: readonly string[];
-	readonly externalConversationIds?: readonly string[];
 }
 
 export type ProjectScope = 'chat' | 'code';

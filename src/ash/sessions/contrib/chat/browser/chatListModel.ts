@@ -578,9 +578,9 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			const entries = snapshots.flatMap(snapshot => snapshot.entries);
 			const projectEntryIds = new Set<string>();
 			for (const project of projects) {
-				const saved = project.sessionCount ? this.readProject(project).project : undefined;
+				const membership = project.sessionIds ? project : project.sessionCount ? this.readProject(project).project : undefined;
 				const existing = projectGroups.get(project.id);
-				const rows = getProjectSessionRows(entries, saved?.sessionIds ?? [], saved?.externalConversationIds);
+				const rows = getProjectSessionRows(entries, membership?.sessionIds ?? [], membership?.externalConversationIds);
 				for (const row of rows) projectEntryIds.add(row.id);
 				projectGroups.set(project.id, { key: project.id, title: project.name, rows: [...rows, ...(existing?.rows ?? [])], project: existing?.project });
 			}
@@ -675,8 +675,9 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			async () => (await this.readProject(localProject).read).description,
 			current?.revision === localProject.revision && !current.failed ? current.project?.description : undefined,
 		) : getCatalogProjectPreview(project, reader);
-		const loading = history?.state === 'loading' || (!!localProject?.sessionCount && current !== undefined && current.failed === undefined);
-		const retry = localProject?.sessionCount && current?.failed ? () => {
+		const needsMembership = !!localProject?.sessionCount && localProject.sessionIds === undefined;
+		const loading = history?.state === 'loading' || (needsMembership && current !== undefined && current.failed === undefined);
+		const retry = needsMembership && current?.failed ? () => {
 			this.membership.delete(project.key);
 			this.membershipVersion.set(this.membershipVersion.get() + 1);
 		} : undefined;
@@ -878,11 +879,11 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		const iconKey = sessionId ? `session:${sessionId}` : entry.preferenceKey;
 		const iconScope = sessionId ? undefined : 'catalog';
 		const project = () => {
-			const memberships = destinations.filter(({ id, sessionCount }) => {
-				if (!sessionCount) return false;
-				const project = this.membership.get(id)?.project;
-				return sessionId ? project?.sessionIds.includes(sessionId)
-					: entry.externalConversationId && project?.externalConversationIds?.includes(entry.externalConversationId);
+			const memberships = destinations.filter(project => {
+				if (!project.sessionCount) return false;
+				const membership = project.sessionIds ? project : this.membership.get(project.id)?.project;
+				return sessionId ? membership?.sessionIds?.includes(sessionId)
+					: entry.externalConversationId && membership?.externalConversationIds?.includes(entry.externalConversationId);
 			});
 			const current = (sessionId ? parentProject : memberships.find(item => item.id === parentProject)?.id)
 				?? (memberships.length === 1 && (!parentProject || parentProject !== entry.projectId) ? memberships[0]!.id : undefined);

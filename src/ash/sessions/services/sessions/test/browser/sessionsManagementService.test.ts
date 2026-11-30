@@ -1885,6 +1885,18 @@ test('directory readiness waits for authoritative snapshots without navigating a
 	assert.notEqual(management.sessions[0]!.chats[0]!.workspace, undefined);
 });
 
+test('directory readiness subscribes only to requested sessions when scoped', async () => {
+	const fake = sessionHost([session('first', 'first-thread'), session('second', 'second-thread'), session('third', 'third-thread')]);
+	using provider = createProvider(fake);
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	await management.whenDirectoriesReady(undefined, ['second']);
+	assert.equal(management.active?.threadId, 'first-thread');
+	assert.equal(fake.subscribeCount, 2);
+	assert.notEqual(management.sessions[1]!.chats[0]!.workspace, undefined);
+	assert.equal(management.sessions[2]!.agentTree, undefined);
+});
+
 test('directory readiness fails on subscription errors and rejects after disposal', async () => {
 	const fake = sessionHost([session('first', 'first-thread')]);
 	fake.host.session.subscribe = async () => { throw new Error('directory detail unavailable'); };

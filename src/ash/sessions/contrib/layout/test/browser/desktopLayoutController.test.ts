@@ -181,6 +181,29 @@ suite('DesktopLayoutController', () => {
 		assert.equal(fixture.editor.current, 'empty');
 	});
 
+	for (const { label, file, requested } of [
+		{ label: 'no files', file: undefined, requested: ['a'] },
+		{ label: 'workspace files', file: 'workspace/a/local.ts', requested: ['a'] },
+		{ label: 'files outside the workspace', file: 'workspace/b/other.ts', requested: undefined },
+	]) {
+		test(`restoring a working set with ${label} prepares the required directories`, async () => {
+			const saved = workingSet('saved', file);
+			using fixture = new LayoutFixture([{ sessionResource: 'session:a', editorWorkingSet: saved }]);
+			fixture.followWorkspace = false;
+			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? {
+				...session, chats: session.chats.map(chat => ({ ...chat, workspace: { authorityId: 'local', root: '/workspace/a' } })),
+			} : session);
+			await fixture.sessions.initialize();
+			fixture.sessions.openSession('a', 'a-thread');
+			fixture.workspace.updateWorkspace({ id: 'a', folders: [{ id: 'workspace-a', index: 0, name: 'a', uri: URI.file('/workspace/a') }] });
+			fixture.lifecycle.phase = LifecyclePhase.Restored;
+			fixture.controller.start();
+			await fixture.controller.whenSettled();
+			assert.deepEqual(fixture.catalog.directoryRequests, [requested]);
+			assert.deepEqual(fixture.editor.applied, [saved]);
+		});
+	}
+
 	test('switching selection cancels the old directory wait before restoring the latest session', async () => {
 		using fixture = await createFixture();
 		const directory = new DeferredPromise<void>();
@@ -477,12 +500,15 @@ class TestCatalog extends Disposable {
 	public readonly state = 'ready';
 	public readonly error = undefined;
 	public directoryReady: Promise<void> | undefined;
-	public async whenDirectoriesReady(signal?: AbortSignal): Promise<void> {
+	public readonly directoryRequests: (readonly string[] | undefined)[] = [];
+	public async whenDirectoriesReady(signal?: AbortSignal, sessionIds?: readonly string[]): Promise<void> {
+		this.directoryRequests.push(sessionIds);
 		if (this.directoryReady) { await (signal ? raceCancellationError(this.directoryReady, signal) : this.directoryReady); }
-		if (this.sessions.some(session => session.chats.some(chat => chat.workspace === undefined))) {
-			this.sessions = this.sessions.map(session => ({ ...session, chats: session.chats.map(chat => ({ ...chat, workspace: chat.workspace ?? null })) }));
-			this.changed.fire();
-		}
+		const previous = this.sessions;
+		this.sessions = this.sessions.map(session => (!sessionIds || sessionIds.includes(session.sessionId)) && session.chats.some(chat => chat.workspace === undefined)
+			? { ...session, chats: session.chats.map(chat => ({ ...chat, workspace: chat.workspace ?? null })) }
+			: session);
+		if (this.sessions.some((session, index) => session !== previous[index])) this.changed.fire();
 	}
 	public async initialize(): Promise<void> { }
 	public selectThread(sessionId: string, threadId: string): void {

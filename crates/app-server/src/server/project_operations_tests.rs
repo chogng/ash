@@ -250,6 +250,18 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
         changed["params"]["project"]["roots"][0]["path"],
         root_uri.to_string()
     );
+    let listed = call(
+        &fixture.server,
+        &mut host,
+        8,
+        "project/list",
+        serde_json::json!({}),
+    );
+    let summary = &listed["result"]["projects"][0];
+    assert_eq!(summary["folderPaths"], serde_json::json!([root_uri]));
+    assert_eq!(summary["sessionIds"], serde_json::json!([]));
+    assert!(summary.get("description").is_none());
+    assert!(summary.get("materials").is_none());
 
     fixture
         .server
@@ -261,7 +273,7 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
     let read = call(
         &fixture.server,
         &mut host,
-        8,
+        9,
         "project/read",
         serde_json::json!({"projectId": "project-rpc"}),
     );

@@ -452,6 +452,41 @@ suite('ChatGPT shared service', () => {
 		assert.equal(chat.state.get().conversations.filter(row => row.id === 'still-here').length, 1);
 	});
 
+	test('reopens a recently loaded project without replaying its pages', async () => {
+		const values = new Map<string, string>();
+		const id = 'g-p-project';
+		const cursors: (string | null)[] = [];
+		const respond = async (path: string) => {
+			if (path.includes('/gizmos/snorlax/sidebar?')) {
+				return Response.json({ items: [{ gizmo: { id, display: { name: 'Project' } } }] });
+			}
+			if (path.includes(`/gizmos/${id}/conversations`)) {
+				const cursor = new URL(path, 'https://fixture.invalid').searchParams.get('cursor');
+				cursors.push(cursor);
+				return Response.json({ items: [{ id: cursor ?? 'head', title: cursor ?? 'Head' }], cursor: cursor === null ? 'second' : cursor === 'second' ? 'third' : null });
+			}
+			return response(path);
+		};
+		{
+			using chat = fixture(respond, { values });
+			await chat.reload();
+			await chat.loadProjectConversations(id);
+			await chat.loadProjectConversations(id, 'next');
+		}
+		using reopened = fixture(respond, { values });
+		const connected = new DeferredPromise<void>();
+		using ready = autorun(reader => {
+			if (reopened.state.read(reader).connected) void connected.complete();
+		});
+		reopened.initialize();
+		await connected.p;
+		await reopened.loadProjectConversations(id);
+		assert.deepEqual(cursors, [null, 'second']);
+		assert.deepEqual(reopened.state.get().conversations.filter(row => row.projectId === id).map(row => row.id), ['head', 'second']);
+		await reopened.loadProjectConversations(id, 'next');
+		assert.deepEqual(cursors, [null, 'second', 'third']);
+	});
+
 	test('document drafts retain their own text without reusing the ordinary New draft', async () => {
 		const values = new Map<string, string>();
 		using chat = fixture(async path => response(path), { values });
@@ -1553,6 +1588,44 @@ suite('ChatGPT shared service', () => {
 		assert.deepEqual(offsets, [0, 2, 0, 2, 0, 2, 0, 2, 4]);
 		assert.deepEqual(chat.state.get().conversations.map(item => item.id), [...ids, 'pin']);
 		assert.equal(chat.state.get().hasMore, false);
+	});
+
+	test('startup refreshes the recent head without replaying older pages or fetching their transcripts', async () => {
+		mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+		using clock = toDisposable(() => mock.timers.reset());
+		const values = new Map<string, string>();
+		const offsets: number[] = [];
+		const transcripts: string[] = [];
+		const ids = ['one', 'two', 'three', 'four', 'five'];
+		const respond = async (path: string) => {
+			if (path.includes('/conversations?')) {
+				const offset = Number(new URL(path, 'https://fixture.invalid').searchParams.get('offset'));
+				offsets.push(offset);
+				return Response.json({ items: ids.slice(offset, offset + 2).map(id => ({ id, title: id })), total: ids.length });
+			}
+			if (path.includes('/conversation/')) transcripts.push(path);
+			return response(path);
+		};
+		{
+			using chat = fixture(respond, { values });
+			await chat.reload();
+			await chat.loadMore();
+		}
+		ids.unshift('new');
+		mock.timers.tick(5 * 60_000);
+		using reopened = fixture(respond, { values });
+		const connected = new DeferredPromise<void>();
+		using ready = autorun(reader => {
+			if (reopened.state.read(reader).connected) void connected.complete();
+		});
+		reopened.initialize();
+		await connected.p;
+		assert.deepEqual(offsets, [0, 2, 0]);
+		assert.deepEqual(transcripts, []);
+		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ids.slice(0, 5));
+		await reopened.loadMore();
+		assert.deepEqual(offsets, [0, 2, 0, 2]);
+		assert.deepEqual(reopened.state.get().conversations.map(item => item.id), ids.slice(0, 5));
 	});
 
 	test('a remote snapshot in flight cannot undo an acknowledged local delete', async () => {

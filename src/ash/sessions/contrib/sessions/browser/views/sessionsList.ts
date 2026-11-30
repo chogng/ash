@@ -44,7 +44,7 @@ import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
-import { IProjectService, type Project, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import { IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -245,7 +245,7 @@ export class SessionsList extends DomWidget {
 	private readonly listToolbar: MenuWorkbenchToolBar | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
-	private projects: readonly Project[] = [];
+	private projects: readonly (ProjectSummary & { readonly sessionIds: readonly string[]; readonly description?: string; })[] = [];
 	private readonly repositoryGroups = new Map<string, SessionBucket | undefined>();
 	private readonly repositoryLookup = new MutableDisposable<CancellationTokenSource>();
 	private projectLoad = 0;
@@ -641,14 +641,12 @@ export class SessionsList extends DomWidget {
 		this.projectsLoading = true;
 		this.render();
 		try {
-			let projects: readonly Project[];
-			if (migrate) {
-				await this.migrateCodeFolderProjects();
-				projects = await readCodeProjects(this.projectService);
-			} else {
-				const summaries = await this.projectService.list(this.mode);
-				projects = await Promise.all(summaries.filter(project => !project.archived).map(project => this.projectService.read(project.id, this.mode)));
-			}
+			if (migrate) await this.migrateCodeFolderProjects();
+			const summaries = await this.projectService.list(this.mode);
+			const projects = await Promise.all(summaries.filter(project => !project.archived).map(project => {
+				const { sessionIds, folders } = project;
+				return sessionIds && (this.mode !== 'code' || folders) ? { ...project, sessionIds } : this.projectService.read(project.id, this.mode);
+			}));
 			if (this.isDisposed || generation !== this.projectLoad) return;
 			this.projects = projects.filter(project => !project.archived);
 			this.projectsFailed = false;
@@ -1187,10 +1185,11 @@ export class SessionsList extends DomWidget {
 		const lookup = this.repositoryLookup.value = new CancellationTokenSource();
 		const token = lookup.token;
 		await Promise.resolve();
-		if (missing.some(needsDirectory)) {
+		const missingDirectories = missing.filter(needsDirectory).map(session => session.sessionId);
+		if (missingDirectories.length) {
 			// Catalog rows can arrive before their Thread directories. Use the hydrated
 			// checkout when it is available, even for rows supplied by a separate sidebar.
-			await raceCancellationError(this.sessionService.whenDirectoriesReady(), token).catch(() => undefined);
+			await raceCancellationError(this.sessionService.whenDirectoriesReady(undefined, missingDirectories), token).catch(() => undefined);
 			catalog = new Map(this.sessionService.sessions.map(session => [session.sessionId, session]));
 		}
 		for (const session of missing) {
@@ -1645,7 +1644,13 @@ export class SessionsList extends DomWidget {
 				item.updateProjectAppearance(project);
 				item.preview.update(this.hoverService, {
 					kind: 'project', title: project.name,
-					details: { description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs },
+					details: {
+						description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs,
+						descriptionSource: project.description === undefined ? {
+							key: JSON.stringify([project.id, project.revision]),
+							load: async token => (await raceCancellationError(this.projectService.read(project.id, 'chat'), token)).description,
+						} : undefined,
+					},
 				});
 				item.setContextMenu(anchor => this.showLocalProjectMenu(project.name, project, item, anchor));
 				destination.push(item.domNode);

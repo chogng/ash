@@ -250,6 +250,37 @@ test('Sidebar project load failures offer retry only in notifications', async ()
 	assert.ok(list.domNode.querySelector('[data-project-id="release"]'));
 });
 
+test('Code sidebar groups sessions from project summaries without reading project details', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'project-summary', flushInterval: 0 });
+	storage.store('sessions.code.folderProjectsMigrated', true, StorageScope.PROFILE, StorageTarget.MACHINE);
+	const session: ISession = {
+		sessionId: 'member', kind: 'code', title: 'Member', status: 'active', nextApprovalMode: 'manual',
+		chats: [{ threadId: 'root', status: 'active', origin: { type: 'root' } }],
+	};
+	const management = { pendingArchives: noPendingArchives, sessions: [session], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { onDidChange: Event.None, activeSelection: undefined } as unknown as ISessionsService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
+	const listScopes: (string | undefined)[] = [];
+	let detailReads = 0;
+	const projects = {
+		...emptyProjects,
+		list: async scope => {
+			listScopes.push(scope);
+			return [{ id: 'release', name: 'Release', revision: 1, archived: false, sessionCount: 1, sessionIds: ['member'], folders: [] }];
+		},
+		read: async () => { detailReads++; throw new Error('Unexpected project details request'); },
+	} satisfies IProjectService;
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, emptyGroups, storage, projects,
+		listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage),
+		new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(list.domNode.querySelector('[data-row-order-id="member"]')?.getAttribute('data-parent-project-id'), 'release');
+	assert.deepEqual(listScopes, ['code']);
+	assert.equal(detailReads, 0);
+});
+
 test('Needs Attention reuses title bar alerts in the single sidebar tree', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());

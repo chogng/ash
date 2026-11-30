@@ -17,7 +17,7 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import type { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
-import type { Project } from '../../../../platform/projects/common/projectService.js';
+import type { ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { Menus } from '../../../browser/menus.js';
 import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
 import { SessionListPreview } from './sessionHoverContent.js';
@@ -123,7 +123,7 @@ export class SessionListSection extends Disposable {
 		}));
 	}
 
-	updateCodeProjectPreview(hoverService: IHoverService | undefined, project: Project): void {
+	updateCodeProjectPreview(hoverService: IHoverService | undefined, project: ProjectSummary): void {
 		this.preview?.update(hoverService, {
 			kind: 'project',
 			title: project.name,
