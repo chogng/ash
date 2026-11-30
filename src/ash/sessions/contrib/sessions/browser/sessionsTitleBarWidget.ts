@@ -364,7 +364,6 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				? !!(entry && (entry.rename || entry.setPinned || entry.archive || entry.sessionId || entry.remove || entry.copy))
 				: !!selection && count === 0;
 			combinedMenu = !codeMode && hasActions;
-			element.classList.toggle('ash-sessions-titlebar-chat', useDesktopCatalog);
 			element.hidden = covered || (useDesktopCatalog && !entry)
 				|| (codeMode && selection?.kind === 'untitled' && count === 0);
 			menuButton.hidden = !codeMode || !hasActions;

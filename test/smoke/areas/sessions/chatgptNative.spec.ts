@@ -640,13 +640,13 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			const share = conversationActions.getByRole('button', { name: shareName, exact: true });
 			const toggle = sidePane.getByRole('button', { name: chinese ? '切换侧面板' : 'Toggle Side Panel', exact: true });
 			const editor = page.locator('[data-part="editor"]');
-			const expectShareAtDivider = async (): Promise<void> => {
+			const expectShareInsetFromDivider = async (): Promise<void> => {
 				await expect(share).toBeVisible();
 				await expect(sidePane.getByRole('button', { name: shareName, exact: true })).toHaveCount(0);
 				await expect.poll(async () => {
 					const shareBounds = (await share.boundingBox())!;
 					return (await editor.boundingBox())!.x - shareBounds.x - shareBounds.width;
-				}).toBeCloseTo(0, 0);
+				}).toBeCloseTo(8, 0);
 			};
 			await expect(share).toHaveCount(0);
 			await page.getByRole('button', { name: 'First native history', exact: true }).click();
@@ -678,16 +678,24 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await expect(editor).toBeHidden();
 			await toggle.press('Enter');
 			await expect(editor).toBeVisible();
-			await expectShareAtDivider();
+			await expectShareInsetFromDivider();
+			const split = (await editor.boundingBox())!;
+			const dividerY = split.y + split.height / 2;
+			await page.mouse.move(split.x, dividerY);
+			await page.mouse.down();
+			await page.mouse.move(split.x + 64, dividerY, { steps: 8 });
+			await page.mouse.up();
+			await expect.poll(async () => (await editor.boundingBox())!.x).toBeGreaterThan(split.x);
+			await expectShareInsetFromDivider();
 			await testInfo.attach(`chat-titlebar-split-${locale}`, { body: await titlebar.screenshot(), contentType: 'image/png' });
 			await toggle.press('Enter');
 			await expect(editor).toBeHidden();
-			await expect(share).toBeVisible();
+			await expect.poll(() => share.boundingBox()).toEqual(shareBounds);
 
 			await page.getByRole('link', { name: 'First browser tab', exact: true }).click();
 			const tab = page.getByRole('tab', { name: 'First browser tab', exact: true });
 			await expect(tab).toHaveAttribute('aria-selected', 'true');
-			await expectShareAtDivider();
+			await expectShareInsetFromDivider();
 			await toggle.press('Enter');
 			await expect(editor).toBeHidden();
 			await toggle.press('Enter');
@@ -699,7 +707,7 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await sidePane.getByRole('button', { name: chinese ? '最大化侧面板' : 'Maximize Side Panel', exact: true }).press('Enter');
 			await expect(share).toHaveCount(0);
 			await sidePane.getByRole('button', { name: chinese ? '还原侧面板大小' : 'Restore Side Panel Size', exact: true }).press('Enter');
-			await expectShareAtDivider();
+			await expectShareInsetFromDivider();
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 			await expect(share).toHaveCount(0);
 		});

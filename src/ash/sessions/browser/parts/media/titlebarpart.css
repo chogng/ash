@@ -133,7 +133,9 @@
 .ash-sessions-titlebar.has-editor-region
 	.ash-sessions-titlebar-session-content {
 	box-sizing: border-box;
-	min-width: var(--ash-spacing-size320);
+	/* Keep room for a title action and both insets beside the editor divider. */
+	min-width: var(--ash-spacing-size400);
+	padding-inline-end: var(--ash-spacing-size80);
 }
 
 .ash-sessions-titlebar-editor-page {

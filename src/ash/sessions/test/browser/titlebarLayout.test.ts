@@ -394,10 +394,19 @@ suite('Sessions native titlebar layout', () => {
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const conversation = page.locator('[data-part="sessions"]');
 		const editor = page.locator('[data-part="editor"]');
-		const info = titlebar.getByRole('toolbar', { name: 'Conversation actions', exact: true })
-			.getByRole('button', { name: 'Toggle session information', exact: true });
+		const actions = titlebar.getByRole('toolbar', { name: 'Conversation actions', exact: true });
+		const info = actions.getByRole('button', { name: 'Toggle session information', exact: true });
+		const share = actions.getByRole('button', { name: 'Share', exact: true });
+		const expectShareInsetFromDivider = async (): Promise<void> => {
+			await expect(share).toBeVisible();
+			await expect.poll(async () => {
+				const shareBounds = (await share.boundingBox())!;
+				return (await editor.boundingBox())!.x - shareBounds.x - shareBounds.width;
+			}).toBeCloseTo(8, 0);
+		};
 		await titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true }).press('Enter');
 		await expect(info).toBeVisible();
+		await expectShareInsetFromDivider();
 		await titlebar.getByRole('button', { name: 'Maximize Side Panel', exact: true }).press('Enter');
 		await expect(conversation).toBeHidden();
 		await expect(info).toHaveCount(0);
@@ -414,6 +423,7 @@ suite('Sessions native titlebar layout', () => {
 		await titlebar.getByRole('button', { name: 'Restore Side Panel Size', exact: true }).press('Enter');
 		await expect(conversation).toBeVisible();
 		await expect(sideChat).toBeVisible();
+		await expectShareInsetFromDivider();
 		const rightControls = titlebar.locator('.ash-sessions-titlebar-right');
 		await expect(rightControls.getByRole('button', { name: 'Toggle session information', exact: true })).toHaveCount(0);
 		await expectCenteredTitlebarIcon(info);

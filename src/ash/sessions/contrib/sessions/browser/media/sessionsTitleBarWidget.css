@@ -1,4 +1,5 @@
 .ash-sessions-titlebar-widget {
+	flex: 1;
 	min-width: 0;
 	max-width: 100%;
 }
@@ -11,10 +12,6 @@
 
 .ash-sessions-titlebar-title {
 	min-width: 0;
-}
-
-.ash-sessions-titlebar-widget.ash-sessions-titlebar-chat {
-	flex: 1;
 }
 
 .ash-sessions-titlebar-conversation-actions {
