@@ -16,6 +16,8 @@ export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>
 /** The Code conversation page is active. Other pages can share its workspace mode. */
 export const CodeConversationPageContext = new RawContextKey<boolean>('sessions.activity.codeSelected', false);
 export const ChatConversationPageContext = new RawContextKey<boolean>('sessions.chatConversationPage', false);
+/** The ordinary Chat page owns the Activity Bar selection for both saved conversations and drafts. */
+export const ChatNavigationSelectedContext = new RawContextKey<boolean>('sessions.activity.chatNavigationSelected', false);
 export const EmptyFileEditorFocusedContext = new RawContextKey<boolean>('emptyFileEditorFocused', false);
 export const SessionBrowserTabsAvailableContext = new RawContextKey<boolean>('sessions.browserTabsAvailable', false);
 

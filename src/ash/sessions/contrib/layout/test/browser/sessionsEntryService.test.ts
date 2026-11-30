@@ -236,10 +236,12 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		using fixture = new EntryFixture();
 		const chat = { ...chatEntry, chatSource: 'desktop-chat' };
 		await fixture.service.openEntry(chat);
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.chatNavigationSelected'), true);
 		await fixture.service.openEntry(projectsEntry);
 		const signal = new AbortController().signal;
 		assert.equal(await fixture.service.openSidebarConversation(chat, projectsEntry.sidebarContainerId, signal), true);
 		assert.equal(fixture.contextKeys.getValue(projectsEntry.activityContext), true);
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.chatNavigationSelected'), false);
 		assert.equal(fixture.visible.get('editor'), false);
 		assert.equal(fixture.visible.get('sessions'), true);
 		assert.equal(fixture.opened.at(-1)?.id, projectsEntry.sidebarContainerId);

@@ -112,7 +112,7 @@ test('Sessions common entry supplies the shared editor Worker service in each wi
 	assert.notEqual(secondWindow.get(IWebWorkerService), first);
 });
 
-test('Chat navigation includes Search and selects New Chat, Projects, Artifacts and Customize with retained focus', async () => {
+test('New Chat stays selected for saved conversations and drafts and yields to product pages', async () => {
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
 	const selectedActions: string[] = [];
@@ -159,8 +159,6 @@ test('Chat navigation includes Search and selects New Chat, Projects, Artifacts 
 		assert.ok(buttons[0]?.classList.contains('selected'));
 		const contextKeys = services.get(IContextKeyService);
 		contextKeys.setContext('sessions.activity.newSessionDraftVisible', false);
-		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
-		contextKeys.setContext('sessions.activity.newSessionDraftVisible', true);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
 		buttons[2]?.click();
 		assert.equal(buttons[2]?.getAttribute('aria-current'), 'page');
@@ -451,11 +449,13 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	contexts.setContext('sessions.activity.newSessionDraftVisible', true);
+	contexts.setContext('sessions.activity.chatNavigationSelected', true);
 	contexts.setContext('sessions.workspaceMode', 'chat');
 	const keys = new Map(['chat', 'collaboration', 'teams', 'projects', 'code', 'artifacts', 'symphony', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
 	const select = (id: string): void => contexts.bufferChangeEvents(() => {
 		contexts.setContext('sessions.workspaceMode', ['code', 'collaboration', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
 		contexts.setContext('sessions.activity.newSessionDraftVisible', id === 'chat' || id === 'code');
+		contexts.setContext('sessions.activity.chatNavigationSelected', id === 'chat');
 		for (const [candidate, key] of keys) { key.set(candidate === id); }
 	});
 	services.registerInstance(ISessionsEntryService, {

@@ -2093,9 +2093,9 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.bringToFront();
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const chat = navigation.getByRole('button', { name: /^New (Chat|Session)$/u });
+	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
 	const search = navigation.getByRole('button', { name: 'Search', exact: true });
-	const selectionToken = '--ash-sessions-sidebar-selection-background';
+	const selectionToken = '--ash-sessions-selectionBackground';
 	const hoverToken = '--ash-sessions-sidebar-hover-background';
 	const background = (token: string): Promise<string> => navigation.evaluate((element, token) => {
 		const probe = element.ownerDocument.createElement('span');

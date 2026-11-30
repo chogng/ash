@@ -3205,7 +3205,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			await expect(history.getByRole('button', { name: locale === 'en' ? 'New chat' : '新聊天', exact: true })).toHaveCount(0);
 			await history.getByRole('button', { name: 'First native history', exact: true }).click();
 			await expect(editor).toContainText('History one answer');
-			await expect(newChat).not.toHaveAttribute('aria-current', 'page');
+			await expect(newChat).toHaveAttribute('aria-current', 'page');
 			await composer.waitForEditorFocus(); await composer.waitForTypeInEditor('Draft in first history');
 			await history.getByRole('button', { name: 'Second native history', exact: true }).click();
 			await expect(editor).toContainText('History two answer');
@@ -3279,7 +3279,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			await expect(restored.locator('[data-action-id="sessions.open.chatgpt"]')).toHaveCount(0);
 			const restoredNewChat = restored.locator('[data-action-id="sessions.newSession"]').getByRole('button', { name: newLabel, exact: true });
 			await expect(restoredNewChat).toBeVisible();
-			await expect(restoredNewChat).not.toHaveAttribute('aria-current', 'page');
+			await expect(restoredNewChat).toHaveAttribute('aria-current', 'page');
 			for (const entry of pages) {
 				await restored.locator(`[data-action-id="${entry.action}"] .ash-sessions-activity-item`).click();
 				restored = await workbench.reopenAgentsWindow(application, restored);

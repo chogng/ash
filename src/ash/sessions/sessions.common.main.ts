@@ -126,7 +126,7 @@ import { ICommandService } from '../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
-import { NewSessionDraftVisibleContext, SessionsWorkspaceModeContext } from './common/contextkeys.js';
+import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, SessionsWorkspaceModeContext } from './common/contextkeys.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from './services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
 import { IWebWorkerService } from '../platform/webWorker/browser/webWorkerService.js';
@@ -136,12 +136,12 @@ import { WebWorkerService } from '../platform/webWorker/browser/webWorkerService
 registerSingleton(IWebWorkerService, WebWorkerService, InstantiationType.Delayed);
 registerSingleton(IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService, InstantiationType.Delayed);
 
-for (const [title, when] of [
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code')],
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), SessionsWorkspaceModeContext.isEqualTo('code')],
+for (const [title, when, toggled] of [
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code'), ChatNavigationSelectedContext.isEqualTo(true)],
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), SessionsWorkspaceModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled: NewSessionDraftVisibleContext.isEqualTo(true) },
+		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled },
 		group: 'navigation', order: 10, when,
 	});
 }

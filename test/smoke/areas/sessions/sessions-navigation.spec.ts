@@ -195,6 +195,7 @@ test('Sessions New opens ChatGPT in the retained Sessions Part', { tag: ['@elect
 	const page = await workbench.openAgentsWindow(target.kind);
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const chatgpt = navigation.getByRole('button', { name: 'New Chat', exact: true });
+	await expect(navigation.getByRole('button', { name: 'Chat', exact: true })).toHaveCount(0);
 	await expect(navigation.getByRole('button', { name: 'ChatGPT', exact: true })).toHaveCount(0);
 	await chatgpt.click();
 	const chat = page.locator('[data-part="sessions"] .ash-sessions-chat-grid .ash-sessions-chat-slot .ash-chatgpt-widget');
