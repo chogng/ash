@@ -255,6 +255,7 @@ fn append_created_thread(
             thread_id: thread_id.clone(),
             expected_sequence: 0,
             events: vec![StoredEvent {
+                encoding: Default::default(),
                 thread_created_kind_encoding: Default::default(),
                 time_context: None,
                 schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -365,6 +366,7 @@ fn append_recent_activity_with_padding(
                 .into_iter()
                 .enumerate()
                 .map(|(index, event)| StoredEvent {
+                    encoding: Default::default(),
                     thread_created_kind_encoding: Default::default(),
                     time_context: None,
                     schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -648,6 +650,7 @@ fn sqlite_thread_store_recovers_typed_events() {
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
     let thread_event = StoredEvent {
+        encoding: Default::default(),
         thread_created_kind_encoding: Default::default(),
         time_context: None,
         schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -834,6 +837,7 @@ fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
             thread_id: thread_id.clone(),
             expected_sequence: 1,
             events: vec![StoredEvent {
+                encoding: Default::default(),
                 thread_created_kind_encoding: Default::default(),
                 time_context: None,
                 schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -869,6 +873,7 @@ fn sqlite_session_list_tracks_thread_archive_in_the_event_transaction() {
             thread_id: thread_id.clone(),
             expected_sequence: 2,
             events: vec![StoredEvent {
+                encoding: Default::default(),
                 thread_created_kind_encoding: Default::default(),
                 time_context: None,
                 schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -1129,6 +1134,7 @@ fn assert_session_catalog_fact_updates(
                 thread_id: thread_id.clone(),
                 expected_sequence: sequence - 1,
                 events: vec![StoredEvent {
+                    encoding: Default::default(),
                     thread_created_kind_encoding: Default::default(),
                     time_context: None,
                     schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -1874,6 +1880,7 @@ fn sqlite_thread_catalog_rejects_index_metadata_mismatch() {
             thread_id: thread_id.clone(),
             expected_sequence: 0,
             events: vec![StoredEvent {
+                encoding: Default::default(),
                 thread_created_kind_encoding: Default::default(),
                 time_context: None,
                 schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -2003,6 +2010,7 @@ fn sqlite_thread_append_is_atomic_and_sequence_checked() {
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
     let event = StoredEvent {
+        encoding: Default::default(),
         thread_created_kind_encoding: Default::default(),
         time_context: None,
         schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,
@@ -2062,6 +2070,7 @@ fn sqlite_thread_recovery_rejects_metadata_mismatch_and_accepts_legacy_schema() 
     let session_id = SessionId::new("session_1").unwrap();
     let thread_id = ThreadId::new("thread_1").unwrap();
     let mut event = StoredEvent {
+        encoding: Default::default(),
         thread_created_kind_encoding: Default::default(),
         time_context: None,
         schema_version: CURRENT_STORED_EVENT_SCHEMA_VERSION,

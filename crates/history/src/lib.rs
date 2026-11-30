@@ -3,8 +3,11 @@
 //! This crate defines the data that survives process restarts. It deliberately owns no database,
 //! filesystem, pagination, append transaction, or reducer implementation.
 
+mod context_seed;
 mod prefix;
 mod record;
+mod retired_fields;
+pub use context_seed::context_seed_digest;
 pub use prefix::HistoryPrefix;
 
 /// Reachability roots for file snapshots embedded in immutable history records.
@@ -43,6 +46,7 @@ pub use record::CURRENT_STORED_EVENT_SCHEMA_VERSION;
 pub use record::EventId;
 pub use record::MINIMUM_SUPPORTED_EVENT_SCHEMA_VERSION;
 pub use record::StoredEvent;
+pub use record::StoredEventEncoding;
 pub use record::ThreadCommandReceipt;
 pub use record::ThreadCreatedKindEncoding;
 pub use record::Timestamp;
