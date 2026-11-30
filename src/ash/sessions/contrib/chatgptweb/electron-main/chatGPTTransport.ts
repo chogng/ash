@@ -16,7 +16,7 @@ const readPaths = new Set(['/backend-api/models', '/backend-api/conversations', 
 const createProjectPath = '/backend-api/projects';
 const forkPath = '/backend-api/conversation/new_branch';
 const conversationSendPaths = new Set(['/backend-api/f/conversation/prepare', '/backend-api/f/conversation', '/backend-api/f/conversation/resume']);
-const writePaths = new Set([...conversationSendPaths, '/backend-api/stop_conversation', '/backend-api/files', '/backend-api/share/v2/create', createProjectPath, forkPath, '/realtime/vp', chatGPTEntityDetailPath]);
+const writePaths = new Set([...conversationSendPaths, '/backend-api/stop_conversation', '/backend-api/files', createProjectPath, forkPath, '/realtime/vp', chatGPTEntityDetailPath]);
 const uploadedPath = (path: string): boolean => /^\/backend-api\/files\/[^/]+\/uploaded$/u.test(path);
 const nativeHistoryPath = (path: string): boolean => /^\/backend-api\/conversations\/[A-Za-z0-9_-]{1,240}(?:\/messages)?$/u.test(path);
 const conversationPath = (path: string): boolean => path !== forkPath && /^\/backend-api\/conversation\/[^/]+$/u.test(path);
@@ -420,7 +420,7 @@ function readRequest(value: unknown, native: boolean): ChatGPTRequest {
 		}
 		return value as unknown as ChatGPTRequest;
 	}
-	if (value.method === 'PATCH' || renamePath(url.pathname) || url.pathname === '/backend-api/share/v2/create' || url.pathname === forkPath) {
+	if (value.method === 'PATCH' || renamePath(url.pathname) || url.pathname === forkPath) {
 		let body: unknown;
 		try { body = typeof value.body === 'string' ? JSON.parse(value.body) : undefined; }
 		catch { throw new TypeError('Invalid ChatGPT conversation update'); }
@@ -431,9 +431,7 @@ function readRequest(value: unknown, native: boolean): ChatGPTRequest {
 				|| body.gizmo_id === null || (typeof body.gizmo_id === 'string' && /^g-p-[A-Za-z0-9_-]{1,240}$/u.test(body.gizmo_id)))
 			: renamePath(url.pathname)
 				? Object.keys(body).length === 1 && typeof body.title === 'string' && !!body.title.trim() && body.title.length <= 256
-				: url.pathname === forkPath
-					? value.method === 'POST' && Object.keys(body).length === 2 && validIdentifier(body.conversation_id) && validIdentifier(body.message_id)
-					: Object.keys(body).length === 3 && body.is_anonymous === true && validIdentifier(body.conversation_id) && validIdentifier(body.current_node_id);
+				: value.method === 'POST' && Object.keys(body).length === 2 && validIdentifier(body.conversation_id) && validIdentifier(body.message_id);
 		if (!valid) { throw new TypeError('Invalid ChatGPT conversation update'); }
 	}
 	return value as unknown as ChatGPTRequest;

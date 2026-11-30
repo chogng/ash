@@ -1,6 +1,6 @@
 import './media/sessionItemActions.css';
 import { type ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
-import { Separator, type IAction } from '../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../base/common/actions.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
@@ -12,6 +12,32 @@ import { Menus } from './menus.js';
 import { SessionsMenuActiveConversationContext, SessionsMenuConversationPinnedContext } from '../common/contextkeys.js';
 import { ContextKeyExpr } from '../../platform/contextkey/common/contextkey.js';
 import type { ProjectScope } from '../../platform/projects/common/projectService.js';
+import { chatExecutionWorkspace, type IActiveSessionThread } from '../../workbench/services/sessions/common/session.js';
+
+export interface ConversationCopyOperations {
+	readonly link?: () => Promise<void>;
+	readonly markdown?: () => Promise<void>;
+	readonly directory?: () => Promise<void>;
+}
+
+export function createConversationCopyMenu(copy: ConversationCopyOperations | undefined): SubmenuAction | undefined {
+	if (!copy) return undefined;
+	const actions: IAction[] = [];
+	if (copy.link) actions.push({ id: 'sessions.copyDeepLink', label: localize('sessions.copy.deepLink', 'Copy Deep Link'), icon: Lxicon.copy, enabled: true, tooltip: '', run: copy.link });
+	if (copy.markdown) actions.push({ id: 'sessions.copyAsMarkdown', label: localize('sessions.copy.markdown', 'Copy as Markdown'), icon: Lxicon.copy, enabled: true, tooltip: '', run: copy.markdown });
+	if (copy.directory) actions.push({ id: 'sessions.copyWorkingDirectory', label: localize('sessions.copy.directory', 'Copy Working Directory'), icon: Lxicon.copy, enabled: true, tooltip: '', run: copy.directory });
+	return actions.length ? new SubmenuAction('sessions.copyConversation', localize('sessions.copy.conversation', 'Copy'), actions, Lxicon.copy) : undefined;
+}
+
+export function sessionCopyOperations({ session, threadId }: IActiveSessionThread, commands: ICommandService) {
+	const target = { sessionId: session.sessionId, threadId };
+	const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+	return {
+		link: () => commands.executeCommand<void>('workbench.action.chat.copySessionLink', target),
+		markdown: () => commands.executeCommand<void>('workbench.action.chat.copyAll', target),
+		directory: workspace ? () => commands.executeCommand<void>('sessions.copyWorkingDirectory', target) : undefined,
+	};
+}
 
 const rename = () => ({ id: 'agentSession.rename', title: localize('sessions.list.rename', 'Rename'), icon: Lxicon.edit });
 const moveToGroup = () => ({ id: 'agentSession.moveToGroup', title: localize('sessions.list.moveToGroup', 'Move to group'), icon: Lxicon.folders });
@@ -78,6 +104,7 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 	});
 	const conversationAction = ({ id: commandId, title, icon }: ReturnType<typeof rename>, ...args: unknown[]): IAction => action(commandId, title, icon, ...args);
 	const { title: pinLabel, icon: pinIcon } = pinned ? unpin() : pin();
+	const copy = selection.kind === 'session' ? createConversationCopyMenu(sessionCopyOperations(selection.active, commands)) : undefined;
 	return [
 		{
 			...action('sessions.list.togglePin', pinLabel, pinIcon),
@@ -90,6 +117,7 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		new Separator(),
 		conversationAction(addToProject(), projectScope),
 		conversationAction(moveToGroup()),
+		...(copy ? [new Separator(), copy] : []),
 		...(openInNewWindow ? [new Separator(), {
 			...action('sessions.openInNewWindow', localize('sessions.list.openWindow', 'Open in new window'), Lxicon.linkExternal),
 			run: () => openInNewWindow().catch(error => notifications.error(String(error)))

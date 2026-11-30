@@ -12,13 +12,13 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { simpleChatGPTModelCatalog } from '../../../fixtures/chatGPTModels.js';
 import { chatGPTAuthDocument } from '../../../fixtures/chatGPTAuth.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
-import shareWorker from '../../../../services/chat-share/worker.js';
+import { parseOpenSessionLinkUri } from '../../../../src/ash/platform/agentHost/common/openSessionLink.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { connectProfile } from './sessionProfileFixture.js';
 
 declare global {
 	var ashNativeFixture: {
-		advance(): void; readonly sends: number; readonly cancelledEntityDetails: number; readonly pendingInitializations: number; readonly cancelledInitializations: number; releaseInitialization(): void; setOffline(value: boolean): void; setRecentHistoryRateLimited(value: boolean): void; setClockOffset(milliseconds: number): void; readonly recentHistoryRequests: number; holdUploads(value: boolean): void; readonly heldUploads: number; readonly uploadedFiles: Record<string, string>; readonly shareRequests: number; setShareUrl(value: string): void;
+		advance(): void; readonly sends: number; readonly cancelledEntityDetails: number; readonly pendingInitializations: number; readonly cancelledInitializations: number; releaseInitialization(): void; setOffline(value: boolean): void; setRecentHistoryRateLimited(value: boolean): void; setClockOffset(milliseconds: number): void; readonly recentHistoryRequests: number; holdUploads(value: boolean): void; readonly heldUploads: number; readonly uploadedFiles: Record<string, string>;
 		seedProjectMemory(versions: readonly string[]): void;
 		releaseNextUpload(): void;
 		readonly projectMemoryBodies: readonly string[];
@@ -55,13 +55,11 @@ async function installService(application: ElectronApplication, holdInitializati
 		let offline = false;
 		let recentHistoryRateLimited = false;
 		let recentHistoryRequests = 0;
-		let shareRequests = 0;
 		let workbookRequests = 0;
 		let verificationPreparations = 0;
 		let verificationFinalizations = 0;
 		const replyFrames: { send: number; at: number; text: string; }[] = [];
 		const conversationPreparations: { messages: unknown[]; }[] = [];
-		let shareUrl = 'https://chatgpt.com/share/fixture-live';
 		let uploadsHeld = false;
 		let heldUploads = 0;
 		const now = Date.now;
@@ -91,14 +89,12 @@ async function installService(application: ElectronApplication, holdInitializati
 			setRecentHistoryRateLimited(value) { recentHistoryRateLimited = value; },
 			setClockOffset(milliseconds) { Date.now = milliseconds === 0 ? now : () => now() + milliseconds; },
 			get recentHistoryRequests() { return recentHistoryRequests; },
-			get shareRequests() { return shareRequests; },
 			get workbookRequests() { return workbookRequests; },
 			get verificationPreparations() { return verificationPreparations; },
 			get verificationFinalizations() { return verificationFinalizations; },
 			get conversationPreparations() { return conversationPreparations.length; },
 			get preparedWithoutMessages() { return conversationPreparations.every(body => body.messages.length === 0); },
 			get replyFrames() { return replyFrames; },
-			setShareUrl(value) { shareUrl = value; },
 			holdUploads(value) {
 				uploadsHeld = value;
 				if (!value) for (const release of pendingUploads) release();
@@ -374,14 +370,6 @@ async function installService(application: ElectronApplication, holdInitializati
 				if (url.pathname.endsWith('/conversation/id/fixture-live') && init?.method === 'DELETE') {
 					return Response.json({ success: true });
 				}
-				if (url.pathname.endsWith('/share/v2/create') && init?.method === 'POST') {
-					shareRequests++;
-					const body = JSON.parse(String(init.body));
-					if (body.conversation_id !== 'fixture-live' || body.current_node_id !== head || body.is_anonymous !== true) {
-						return Response.json({ error: 'Wrong share target' }, { status: 400 });
-					}
-					return Response.json({ share_url: shareUrl });
-				}
 				if (url.pathname.endsWith('/conversation/new_branch') && init?.method === 'POST') {
 					const body = JSON.parse(String(init.body));
 					if (body.conversation_id !== 'fixture-live' || body.message_id !== 'reply-live-1') {
@@ -442,39 +430,6 @@ async function installService(application: ElectronApplication, holdInitializati
 }
 
 const ashFixtureModel = { provider: 'custom-chat-routing-fixture', model: 'ash-routing-fixture' };
-
-async function createConversationShareServer() {
-	const records = new Map<string, string>();
-	const environment = {
-		SHARES: {
-			async put(key: string, value: string) { records.set(key, value); },
-			async get(key: string) {
-				const value = records.get(key);
-				return value ? { uploaded: new Date(), json: async () => JSON.parse(value) } : null;
-			},
-		},
-		PUBLISH_LIMIT: { limit: async () => ({ success: true }) },
-	};
-	const server = createServer(async (request, response) => {
-		try {
-			const chunks: Buffer[] = [];
-			for await (const chunk of request) chunks.push(Buffer.from(chunk));
-			const result = await shareWorker.fetch(new Request(new URL(request.url!, origin), {
-				method: request.method,
-				headers: new Headers(request.headers as Record<string, string>),
-				body: request.method === 'POST' ? new Uint8Array(Buffer.concat(chunks)) : undefined,
-			}), environment);
-			response.writeHead(result.status, Object.fromEntries(result.headers)).end(Buffer.from(await result.arrayBuffer()));
-		} catch {
-			response.writeHead(500).end();
-		}
-	});
-	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-	const address = server.address();
-	if (!address || typeof address === 'string') throw new Error('Ash share fixture has no port');
-	const origin = `http://127.0.0.1:${address.port}`;
-	return { origin, records, [Symbol.asyncDispose]: () => server[Symbol.asyncDispose]() };
-}
 
 function createAshModelServer(ashRequests: string[], replySuffix = '', codeMatch?: { url: string; license: string; snippet: string; }, firstReply?: Promise<void>) {
 	return createServer(async (request, response) => {
@@ -654,168 +609,81 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Chat browser tab menu previews retained tabs and routes close, maximize and new tab (${locale})`, { tag: ['@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
-			await installService(application as ElectronApplication, false, '\n\n[First browser tab](https://example.com/browser-one)\n\n[Second browser tab](https://example.com/browser-two)');
+		test(`Chat keeps Share on the conversation side and opens browser tabs from the editor (${locale})`, { tag: ['@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
+			await installService(application as ElectronApplication, false, '\n\n[First browser tab](https://example.com/browser-one)');
 			const settings = await readUserSettings(workbench.page);
 			await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'workbench.locale': locale }), settings.revision);
 			const page = await workbench.openAgentsWindow(target.kind);
-			await page.getByRole('button', { name: 'First native history', exact: true }).click();
-			const browser = page.locator('.ash-sessions-titlebar-session-content [data-action-id="sessions.browser.showTabs"] button');
-			const popup = page.getByRole('menu', { name: locale === 'en' ? 'Browser tabs' : '浏览器标签页', exact: true });
+			const chinese = locale === 'zh-CN';
+			const titlebar = page.locator('[data-part="titlebar"]');
+			const conversationActions = titlebar.getByRole('toolbar', { name: chinese ? '对话操作' : 'Conversation actions', exact: true });
+			const sidePane = titlebar.getByRole('toolbar', { name: chinese ? '侧面板' : 'Side panel', exact: true });
+			const shareName = chinese ? '分享' : 'Share';
+			const share = conversationActions.getByRole('button', { name: shareName, exact: true });
+			const toggle = sidePane.getByRole('button', { name: chinese ? '切换侧面板' : 'Toggle Side Panel', exact: true });
 			const editor = page.locator('[data-part="editor"]');
-			const newTab = locale === 'en' ? 'New tab' : '新标签页';
-			const closeTab = locale === 'en' ? 'Close tab' : '关闭标签页';
-			const maximizeTab = locale === 'en' ? 'Maximize tab' : '最大化标签页';
-			await expect(browser).not.toHaveAttribute('aria-pressed', /.*/);
-			await browser.click();
-			await expect(popup.getByRole('menuitem')).toHaveCount(1);
-			await expect(popup.getByRole('menuitem', { name: newTab, exact: true })).toBeVisible();
-			await expect(popup).not.toHaveClass(/ash-menu-icons-trailing/);
-			await expect(popup.getByRole('textbox')).toHaveCount(0);
-			const geometry = await popup.evaluate(element => {
-				const menu = getComputedStyle(element);
-				const shell = getComputedStyle(element.closest('.ash-context-view-menu')!);
-				const item = getComputedStyle(element.querySelector('.ash-action-view-item > .ash-button')!);
-				return { padding: menu.padding, radius: shell.borderRadius, height: item.height, inset: item.paddingInlineStart, highlight: item.borderRadius };
-			});
-			expect(geometry).toEqual({ padding: '6px', radius: '16px', height: '28px', inset: '12px', highlight: '8px' });
-			await expect(editor).toBeHidden();
-			await page.keyboard.press('Escape');
-			await expect(browser).toBeFocused();
-			await browser.click();
-			await expect(popup).toBeVisible();
-			// A shared menu consumes the dismissal click on its background pointer shield.
-			const triggerBounds = (await browser.boundingBox())!;
-			await page.mouse.click(triggerBounds.x + triggerBounds.width / 2, triggerBounds.y + triggerBounds.height / 2);
-			await expect(popup).toBeHidden();
-			await expect(browser).toHaveAttribute('aria-expanded', 'false');
-			await page.getByRole('link', { name: 'First browser tab', exact: true }).click();
-			await page.getByRole('link', { name: 'Second browser tab', exact: true }).click();
-			await expect(browser).not.toHaveClass(/checked/);
-			await page.locator('[data-action-id="workbench.action.agentToggleSidePanel"] button').click();
-			await expect(browser).not.toHaveAttribute('aria-pressed', /.*/);
-			await browser.click();
-			const first = popup.locator(':scope > .ash-action-view-item:not(.ash-action-view-item-separator)').filter({ hasText: 'https://example.com/browser-one' });
-			const second = popup.locator(':scope > .ash-action-view-item:not(.ash-action-view-item-separator)').filter({ hasText: 'https://example.com/browser-two' });
-			await expect(first).toBeVisible();
-			await expect(second).toBeVisible();
-			await expect(editor).toBeHidden();
-			await expect(first.getByRole('menuitem')).not.toHaveAttribute('aria-checked', /.*/);
-			await expect(second.getByRole('menuitem')).not.toHaveAttribute('aria-checked', /.*/);
-			await expect(popup.getByRole('menuitemradio')).toHaveCount(0);
-			await page.keyboard.press('Home');
-			await page.keyboard.press('ArrowDown');
-			await expect(second.getByRole('menuitem')).toBeFocused();
-			await page.keyboard.press('ArrowUp');
-			await expect(first.getByRole('menuitem')).toBeFocused();
-			await page.keyboard.press('Tab');
-			await expect(first.getByRole('button', { name: closeTab, exact: true })).toBeFocused();
-			await page.keyboard.press('Tab');
-			await expect(first.getByRole('button', { name: maximizeTab, exact: true })).toBeFocused();
-			const favicon = first.locator('.ash-menu-leading-slot img');
-			await expect(favicon).toHaveAttribute('src', /^data:image\//);
-			await expect.poll(() => favicon.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-			await expect(favicon).toHaveCSS('width', '18px');
-			await expect(favicon).toHaveCSS('height', '18px');
-			await first.getByRole('menuitem').hover();
-			await expect(page.getByRole('tooltip').filter({ hasText: 'https://example.com/browser-one' }).last()).toBeVisible();
-			await popup.getByRole('menuitem', { name: newTab, exact: true }).hover();
-			await expect(first.locator('.ash-menu-row-actions')).toHaveCSS('opacity', '0');
-			await first.hover();
-			await expect(first.getByRole('button', { name: closeTab, exact: true })).toBeVisible();
-			await expect(first.getByRole('button', { name: maximizeTab, exact: true })).toBeVisible();
-			expect(await popup.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-			const menuBounds = (await popup.boundingBox())!;
-			const actionsBounds = (await first.locator('.ash-menu-row-actions').boundingBox())!;
-			expect(actionsBounds.x).toBeGreaterThan(menuBounds.x);
-			expect(actionsBounds.x + actionsBounds.width).toBeLessThan(menuBounds.x + menuBounds.width);
-			const rowActionsGeometry = await first.evaluate(element => {
-				const row = element.getBoundingClientRect();
-				const buttons = [...element.querySelectorAll<HTMLButtonElement>('.ash-menu-row-actions button')];
-				return buttons.map(button => {
-					const bounds = button.getBoundingClientRect();
-					return {
-						width: bounds.width, height: bounds.height, top: bounds.top - row.top, bottom: row.bottom - bounds.bottom,
-						right: row.right - bounds.right, radius: getComputedStyle(button).borderRadius,
-						icon: getComputedStyle(button.querySelector('.ash-icon')!).fontSize,
-					};
-				});
-			});
-			for (const geometry of rowActionsGeometry) {
-				expect(geometry).toMatchObject({ width: 24, height: 24, top: 2, bottom: 2, radius: '6px', icon: '18px' });
-			}
-			expect(rowActionsGeometry.at(-1)?.right).toBe(2);
-			await expect(first.locator('.ash-menu-row-actions')).toHaveCSS('opacity', '1');
-			await page.keyboard.press('ArrowRight');
-			await expect(page.getByRole('tooltip')).toHaveCount(0);
-			await testInfo.attach(`chat-browser-tab-menu-${locale}`, { body: await page.screenshot(), contentType: 'image/png' });
-			if (locale === 'en') {
-				for (const [label, id] of [['Ash Dark', 'ash-dark'], ['Ash High Contrast Dark', 'ash-high-contrast-dark'], ['Ash High Contrast Light', 'ash-high-contrast-light'], ['Ash Light', 'ash-light']] as const) {
-					await page.keyboard.press('Escape');
-					await workbench.quickaccess.runCommand('workbench.action.selectTheme');
-					await workbench.page.locator('.ash-quick-pick').getByRole('combobox').fill(label);
-					await workbench.quickaccess.select(label);
-					await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
-					await browser.click();
-					await first.hover();
-					await expect(first.locator('.ash-menu-row-actions')).toHaveCSS('opacity', '1');
-					await expect(popup).not.toHaveCSS('color', 'rgba(0, 0, 0, 0)');
-					expect(await popup.evaluate(element => getComputedStyle(element.closest('.ash-context-view-menu')!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-					await expect(first.locator('.ash-icon-label-description')).toHaveCSS('color', await first.getByRole('menuitem').evaluate(element => getComputedStyle(element).color));
-					await page.keyboard.press('ArrowRight');
-					await expect(page.getByRole('tooltip')).toHaveCount(0);
-					await testInfo.attach(`chat-browser-tab-menu-${id}`, { body: await page.screenshot(), contentType: 'image/png' });
-				}
-				await page.keyboard.press('Escape');
-				await page.setViewportSize({ width: 760, height: 600 });
-				await browser.click();
-				await first.hover();
-				expect(await popup.evaluate(element => {
-					const bounds = element.getBoundingClientRect();
-					return bounds.left >= 0 && bounds.right <= window.innerWidth && element.scrollWidth <= element.clientWidth;
-				})).toBe(true);
-				await testInfo.attach('chat-browser-tab-menu-narrow', { body: await page.screenshot(), contentType: 'image/png' });
-			}
-			const iconSource = (await favicon.getAttribute('src'))!;
-			await first.getByRole('menuitem').click();
-			await expect(editor).toBeVisible();
-			const horizontalTab = page.getByRole('tab', { name: 'First browser tab', exact: true });
-			await expect(horizontalTab).toHaveAttribute('aria-selected', 'true');
-			await expect(horizontalTab.locator('img')).toHaveAttribute('src', iconSource);
-			await page.locator('[data-action-id="workbench.action.agentToggleSidePanel"] button').click();
-			await browser.click();
-			await first.hover();
-			await first.getByRole('button', { name: closeTab, exact: true }).click();
-			await expect(first).toHaveCount(0);
-			await expect(second).toBeVisible();
-			await expect(editor).toBeHidden();
-			await second.hover();
-			await second.getByRole('button', { name: maximizeTab, exact: true }).focus();
+			const expectShareAtDivider = async (): Promise<void> => {
+				await expect(share).toBeVisible();
+				await expect(sidePane.getByRole('button', { name: shareName, exact: true })).toHaveCount(0);
+				await expect.poll(async () => {
+					const shareBounds = (await share.boundingBox())!;
+					return (await editor.boundingBox())!.x - shareBounds.x - shareBounds.width;
+				}).toBeCloseTo(0, 0);
+			};
+			await expect(share).toHaveCount(0);
+			await page.getByRole('button', { name: 'First native history', exact: true }).click();
+			await expect(share).toBeVisible();
+			await expect(titlebar.getByRole('button', { name: chinese ? '浏览器' : 'Browser', exact: true })).toHaveCount(0);
+			await expect(share).toHaveClass(/\bash-button-quiet\b/u);
+			await expect(share.locator('[data-ash-icon-id="share"]')).toBeVisible();
+			await expect(share.locator('.ash-button-label')).toBeHidden();
+			const shareBounds = (await share.boundingBox())!;
+			const toggleBounds = (await toggle.boundingBox())!;
+			expect(shareBounds).toMatchObject({ width: toggleBounds.width, height: toggleBounds.height });
+			expect(shareBounds.x + shareBounds.width).toBeLessThanOrEqual(toggleBounds.x);
+			expect(shareBounds.y + shareBounds.height / 2).toBeCloseTo(toggleBounds.y + toggleBounds.height / 2, 0);
+			await testInfo.attach(`chat-titlebar-actions-${locale}`, { body: await titlebar.screenshot(), contentType: 'image/png' });
+			await toggle.hover();
+			await expect(toggle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			const hoverBackground = await toggle.evaluate(button => getComputedStyle(button).backgroundColor);
+			await share.hover();
+			await expect(share).toHaveCSS('background-color', hoverBackground);
+			await expect(page.getByRole('tooltip')).toHaveText(shareName);
+			await share.press('Tab');
+			await expect(toggle).toBeFocused();
+			await toggle.press('Shift+Tab');
+			await expect(share).toBeFocused();
+			await expect(share).toHaveCSS('outline-style', 'solid');
 			await page.keyboard.press('Enter');
-			await expect(editor).toBeVisible();
-			await expect(page.locator('[data-part="sessions"]')).toBeHidden();
-			await page.locator('[data-action-id="sessions.toggleSessionPart"] button:visible').click();
-			await expect(browser).not.toHaveClass(/checked/);
-			await page.locator('[data-action-id="workbench.action.agentToggleSidePanel"] button').click();
-			await browser.click();
-			await popup.getByRole('menuitem', { name: newTab, exact: true }).click();
-			await expect(editor).toBeVisible();
-			await browser.click();
-			await expect(popup.locator(':scope > .ash-action-view-item:not(.ash-action-view-item-separator)').filter({ hasText: 'about:blank' })).toBeVisible();
-			for (const url of ['https://example.com/browser-two', 'about:blank']) {
-				const row = popup.locator(':scope > .ash-action-view-item:not(.ash-action-view-item-separator)').filter({ hasText: url });
-				await row.hover();
-				await row.getByRole('button', { name: closeTab, exact: true }).click();
-				await expect(row).toHaveCount(0);
-			}
-			await expect(popup.getByRole('menuitem')).toHaveCount(1);
-			await expect(popup.getByRole('menuitem', { name: newTab, exact: true })).toBeVisible();
+			await expect(share).toBeFocused();
+
 			await expect(editor).toBeHidden();
-			await page.keyboard.press('Escape');
-			await expect(browser).toBeFocused();
-			await expect(browser).not.toHaveAttribute('aria-pressed', /.*/);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: locale === 'en' ? 'Code' : '代码', exact: true }).click();
-			await expect(browser).toHaveCount(0);
+			await toggle.press('Enter');
+			await expect(editor).toBeVisible();
+			await expectShareAtDivider();
+			await testInfo.attach(`chat-titlebar-split-${locale}`, { body: await titlebar.screenshot(), contentType: 'image/png' });
+			await toggle.press('Enter');
+			await expect(editor).toBeHidden();
+			await expect(share).toBeVisible();
+
+			await page.getByRole('link', { name: 'First browser tab', exact: true }).click();
+			const tab = page.getByRole('tab', { name: 'First browser tab', exact: true });
+			await expect(tab).toHaveAttribute('aria-selected', 'true');
+			await expectShareAtDivider();
+			await toggle.press('Enter');
+			await expect(editor).toBeHidden();
+			await toggle.press('Enter');
+			await expect(tab).toHaveAttribute('aria-selected', 'true');
+			const add = page.getByRole('button', { name: chinese ? '添加标签页' : 'Add Tab', exact: true });
+			await add.press('Enter');
+			await page.getByRole('menuitem', { name: chinese ? '浏览器：新建标签页' : 'Browser: New Tab', exact: true }).press('Enter');
+			await expect(page.getByRole('tab', { name: chinese ? '浏览器' : 'Browser', exact: true })).toHaveAttribute('aria-selected', 'true');
+			await sidePane.getByRole('button', { name: chinese ? '最大化侧面板' : 'Maximize Side Panel', exact: true }).press('Enter');
+			await expect(share).toHaveCount(0);
+			await sidePane.getByRole('button', { name: chinese ? '还原侧面板大小' : 'Restore Side Panel Size', exact: true }).press('Enter');
+			await expectShareAtDivider();
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+			await expect(share).toHaveCount(0);
 		});
 	}
 
@@ -832,7 +700,7 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 		await savedChat.click();
 		await expect(native).toContainText('Experimental history answer');
 		const experimentalReplyActions = native.getByRole('toolbar', { name: '回复操作', exact: true }).first();
-		await expect(experimentalReplyActions.getByRole('button', { name: '分享 ChatGPT 回复', exact: true })).toBeVisible();
+		await expect(experimentalReplyActions.getByRole('button', { name: '复制对话链接', exact: true })).toBeVisible();
 		await expect(experimentalReplyActions.getByRole('button', { name: '更多操作', exact: true })).toHaveCount(0);
 		await expect(native.getByText('Experimental earlier question', { exact: true })).toHaveCount(0);
 		await native.locator('.ash-chat-history-pagination').getByRole('button').click();
@@ -1061,7 +929,7 @@ test.describe('Unified Chat sidebar', () => {
 		const chat = page.getByRole('region', { name: 'ChatGPT', exact: true });
 		const entity = chat.getByRole('link', { name: 'GPUI', exact: true });
 		const titlebar = page.locator('.ash-sessions-titlebar');
-		const share = titlebar.getByRole('button', { name: '分享', exact: true });
+		const share = titlebar.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
 		await expect(share).toBeVisible();
 		const fullTitlebar = (await titlebar.boundingBox())!;
 		await entity.press('Enter');
@@ -1076,7 +944,7 @@ test.describe('Unified Chat sidebar', () => {
 		await expect(auxiliaryTitle.locator('.ash-chat-entity-details-actions')).toHaveCSS('-webkit-app-region', 'no-drag');
 		const closeBounds = (await closeDetails.boundingBox())!;
 		expect(closeBounds.width).toBe(closeBounds.height);
-		const surface = await chat.evaluate(element => getComputedStyle(element.closest('.ash-desktop-editor-area')!).backgroundColor);
+		const surface = await page.locator('[data-part="sessions"]').evaluate(element => getComputedStyle(element).backgroundColor);
 		await expect(auxiliary.locator('.ash-sessions-auxiliarybar')).toHaveCSS('background-color', surface);
 		await expect(auxiliaryTitle).toHaveCSS('background-color', surface);
 		const splitTitlebar = (await titlebar.boundingBox())!;
@@ -1774,7 +1642,7 @@ test.describe('Unified Chat sidebar', () => {
 			const chat = page.locator('.ash-native-chat-widget .ash-chat');
 			await expect(chat).toHaveAttribute('data-thread-id', threadId);
 			const titlebar = page.locator('.ash-sessions-titlebar-widget');
-			const share = titlebar.getByRole('button', { name: '分享', exact: true });
+			const share = titlebar.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
 			const openInNewWindow = page.getByRole('menuitem', { name: '在新窗口中打开', exact: true });
 			const recap = page.getByRole('menuitem', { name: '显示对话回顾', exact: true });
 			await expect(share).toBeVisible();
@@ -1825,7 +1693,7 @@ test.describe('Unified Chat sidebar', () => {
 			const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			await expect(code).toHaveAttribute('data-session-id', sessionId);
 			await expect(code).toHaveAttribute('data-thread-id', threadId);
-			await expect(share).toHaveCount(0);
+			await expect(share).toBeVisible();
 			await expect(code).toContainText('Original Chat message');
 			await expect(code).toContainText('Answer from Ash');
 			await expect(code.locator('.ash-chat-file-buttons').getByRole('button', { name: 'Answer from Ash', exact: true })).toBeVisible();
@@ -1907,6 +1775,10 @@ test.describe('Unified Chat sidebar', () => {
 	test('opens and restores an existing native Ash conversation without sending a message', { tag: ['@electron-app-server'] }, async ({ application: browser, target, workbench, testWorkspace }) => {
 		const application = browser as ElectronApplication;
 		await installService(application);
+		await application.evaluate(({ clipboard }) => {
+			clipboard.writeText = async text => { Reflect.set(globalThis, 'ashCodeLinkClipboard', text); };
+		});
+		const copied = () => application.evaluate(() => Reflect.get(globalThis, 'ashCodeLinkClipboard') as string | undefined);
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 		try {
 			const { client } = connection;
@@ -1941,6 +1813,20 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(codeRow).toBeVisible();
 			await codeRow.press('Enter');
 			await expect(codeRow).toHaveAttribute('aria-current', 'page');
+			const share = page.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
+			await share.press('Enter');
+			await expect.poll(copied).toMatch(/^agent-host-session:/u);
+			const address = parseOpenSessionLinkUri(URI.parse((await copied())!));
+			expect(address).toMatchObject({ sessionId: code.sessionId, threadId: code.threads[0]!.threadId });
+			await codeRow.press('Shift+F10');
+			await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+			await page.getByRole('menuitem', { name: '复制工作目录', exact: true }).press('Enter');
+			const codeHistory = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: code.sessionId, threadId: code.threads[0]!.threadId });
+			await expect.poll(copied).toBe(codeHistory.directory!.root);
+			await codeRow.press('Shift+F10');
+			await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+			await page.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
+			await expect.poll(() => copied().then(value => value && parseOpenSessionLinkUri(URI.parse(value)))).toEqual(address);
 			await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
 			await expect(chat).toHaveAttribute('data-session-id', session.sessionId);
 			const restored = await workbench.reopenAgentsWindow(application, page);
@@ -2071,14 +1957,9 @@ test.describe('Unified Chat sidebar', () => {
 		const ashRequests: string[] = [];
 		await using catalog = createAshModelServer(ashRequests);
 		await configureAshModel(catalog, application, workbench, testWorkspace.directory);
-		await using shareService = await createConversationShareServer();
-		const settings = await readUserSettings(workbench.page);
-		await writeUserSettings(workbench.page, JSON.stringify({
-			...JSON.parse(settings.content), 'sessions.chat.shareServiceUrl': shareService.origin,
-		}), settings.revision);
 		const page = await workbench.openAgentsWindow(target.kind);
 		const titlebar = page.locator('.ash-sessions-titlebar-widget');
-		const share = titlebar.getByRole('button', { name: '分享', exact: true });
+		const share = titlebar.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
 		const titleMenu = titlebar.getByRole('button', { name: /^聊天操作/u });
 		const rename = async (title: string): Promise<void> => {
 			await titleMenu.press('ArrowDown');
@@ -2190,7 +2071,7 @@ test.describe('Unified Chat sidebar', () => {
 		await expect(ashRow).toHaveAttribute('data-parent-section', 'recent');
 		await rename('Ash title from the title bar');
 		await expect(ashTitle).toContainText('Ash title from the title bar');
-		await expect(share).toHaveClass(/\bash-button-primary\b/u);
+		await expect(share).toBeVisible();
 
 		let expectedSends = 0;
 		const sendChatGPT = async (text: string, whileStreaming?: () => Promise<void>): Promise<void> => {
@@ -2221,40 +2102,19 @@ test.describe('Unified Chat sidebar', () => {
 		await expect(page.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await share.press('Enter');
-		const confirmation = page.getByRole('dialog', { name: '分享对话', exact: true });
-		await expect(confirmation).toContainText('ChatGPT title from the title bar');
-		await expect(confirmation).toHaveAccessibleDescription(/ChatGPT 分享链接/u);
-		await expect(confirmation).toHaveCSS('border-top-left-radius', '12px');
-		await expect(confirmation).toHaveCSS('padding-top', '12px');
-		await expect(confirmation.locator('.ash-dialog-icon')).toHaveCount(0);
-		const cancelShare = confirmation.getByRole('button', { name: '取消', exact: true });
-		await expect(cancelShare).toBeFocused();
-		await test.info().attach('chatgpt-share-confirmation', { body: await page.screenshot(), contentType: 'image/png' });
-		await cancelShare.press('Escape');
-		await expect(confirmation).toBeHidden();
-		await expect(share).toBeFocused();
-		expect(await application.evaluate(() => ashNativeFixture.shareRequests)).toBe(0);
-		expect(await copied()).toBeUndefined();
-		await application.evaluate(() => ashNativeFixture.setShareUrl('https://chatgpt.com/share/'));
-		await share.press('Enter');
-		await confirmation.getByRole('button', { name: '分享', exact: true }).click();
-		await expect(page.locator('.ash-notification-error')).toContainText('ChatGPT 返回了暂不支持的响应。');
-		expect(await application.evaluate(() => ashNativeFixture.shareRequests)).toBe(1);
-		expect(await copied()).toBeUndefined();
-		await application.evaluate(() => ashNativeFixture.setShareUrl('https://chatgpt.com/share/fixture-live'));
-		await share.press('Enter');
-		await confirmation.getByRole('button', { name: '分享', exact: true }).click();
-		await expect.poll(copied).toBe('https://chatgpt.com/share/fixture-live');
-		expect(await application.evaluate(() => ashNativeFixture.shareRequests)).toBe(2);
-		expect(shareService.records.size).toBe(0);
+		await expect.poll(copied).toBe('https://chatgpt.com/c/fixture-live');
+		await titleMenu.press('Enter');
+		await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitem', { name: '复制为 Markdown', exact: true }).press('Enter');
+		await expect.poll(copied).toMatch(/First ChatGPT message[\s\S]*First chunk, second chunk, complete/u);
+		await share.focus();
 		await expect(share).toBeFocused();
 		const titleBounds = (await titlebar.locator('.ash-sessions-titlebar-title').boundingBox())!;
 		const shareBounds = (await share.boundingBox())!;
 		const bar = page.locator('.ash-sessions-titlebar');
-		// The session content ends before any window actions and native caption controls.
-		const contentBounds = (await bar.locator('.ash-sessions-titlebar-session-content').boundingBox())!;
+		const toggleBounds = (await bar.getByRole('button', { name: '切换侧面板', exact: true }).boundingBox())!;
 		expect(titleBounds.x + titleBounds.width).toBeLessThan(shareBounds.x);
-		expect(shareBounds.x + shareBounds.width).toBeCloseTo(contentBounds.x + contentBounds.width, 0);
+		expect(shareBounds.x + shareBounds.width).toBeLessThanOrEqual(toggleBounds.x);
 		await test.info().attach('chat-conversation-title-bar', { body: await bar.screenshot(), contentType: 'image/png' });
 
 		await ashTitle.press('Enter');
@@ -2278,43 +2138,18 @@ test.describe('Unified Chat sidebar', () => {
 		expect(await application.evaluate(() => globalThis.ashNativeFixture.sends)).toBe(1);
 
 		await share.press('Enter');
-		const nativeShare = page.getByRole('dialog');
-		await expect(nativeShare).toContainText(shareService.origin);
-		expect(shareService.records.size).toBe(0);
-		await nativeShare.getByRole('button', { name: '分享', exact: true }).click();
-		await expect.poll(copied).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/s\/[a-f0-9-]{36}$/u);
+		await expect.poll(copied).toMatch(/^agent-host-session:/u);
 		const link = (await copied())!;
-		const readerPage = application.waitForEvent('window');
-		const reader = await application.evaluateHandle(({ BrowserWindow }, url) => {
-			const window = new BrowserWindow({ show: false, webPreferences: { partition: 'conversation-share-reader', sandbox: true } });
-			void window.loadURL(url);
-			return window;
-		}, link);
-		try {
-			const sharedPage = await readerPage;
-			await sharedPage.waitForURL(link);
-			await expect(sharedPage.getByRole('heading', { name: 'Ash title from the title bar' })).toBeVisible();
-			await expect(sharedPage.locator('article')).toHaveCount(4);
-			await expect(sharedPage.locator('main')).toContainText(/First Ash message[\s\S]*Answer from Ash[\s\S]*Follow up with Ash[\s\S]*Answer from Ash/u);
-		} finally {
-			await reader.evaluate(window => window.destroy());
-			await reader.dispose();
-		}
+		const originalThreadId = (await ash.getAttribute('data-thread-id'))!;
+		expect(parseOpenSessionLinkUri(URI.parse(link))).toMatchObject({ sessionId: ashSessionId, threadId: originalThreadId });
+		await titleMenu.press('Enter');
+		await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitem', { name: '复制为 Markdown', exact: true }).press('Enter');
+		await expect.poll(copied).toMatch(/First Ash message[\s\S]*Answer from Ash[\s\S]*Follow up with Ash/u);
 
 		const ashResponseActions = ash.getByRole('toolbar', { name: '回复操作', exact: true }).first();
-		const ashShareReply = ashResponseActions.getByRole('button', { name: '分享 Ash 回复', exact: true });
-		await ashResponseActions.getByRole('button', { name: '更多操作', exact: true }).press('Enter');
-		await expect(page.getByRole('menuitem', { name: '在 ChatGPT 中打开对话', exact: true })).toHaveCount(0);
-		await page.keyboard.press('Escape');
-		await ashShareReply.press('Enter');
-		await expect(nativeShare).toContainText('分享截至这条回复的对话？');
-		expect(shareService.records.size).toBe(1);
-		await nativeShare.getByRole('button', { name: '分享', exact: true }).click();
-		await expect.poll(copied).not.toBe(link);
-		await expect.poll(() => shareService.records.size).toBe(2);
-		const replyShare = JSON.parse([...shareService.records.values()].at(-1)!);
-		expect(replyShare.messages.map((message: { text: string; }) => message.text)).toEqual(['First Ash message', 'Answer from Ash']);
-		const originalThreadId = (await ash.getAttribute('data-thread-id'))!;
+		await ashResponseActions.getByRole('button', { name: '复制对话链接', exact: true }).press('Enter');
+		await expect.poll(copied).toBe(link);
 		await ashResponseActions.getByRole('button', { name: '分叉', exact: true }).press('Enter');
 		await expect(ash).not.toHaveAttribute('data-thread-id', originalThreadId);
 		await expect(ash).toContainText('First Ash message');

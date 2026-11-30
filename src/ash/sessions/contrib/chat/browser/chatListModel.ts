@@ -2,7 +2,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { createSessionWorkspaceActions } from '../../../browser/agentSessionsModel.js';
+import { createConversationCopyMenu, createSessionWorkspaceActions, sessionCopyOperations, type ConversationCopyOperations } from '../../../browser/agentSessionsModel.js';
 import { ISessionGroupsService, type SessionGroup } from '../../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { canOpenThreadInCode, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
@@ -36,7 +36,6 @@ import type { ISessionStatusIcon } from '../../../browser/sessionStatusIcon.js';
 import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
 
 import { sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from '../../sessions/browser/views/sessionsListActions.js';
-import { NativeConversationShare } from './nativeConversationShare.js';
 import { ChatListForks } from './chatListForks.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -85,7 +84,7 @@ export interface ChatListEntry extends SessionListOrganization {
 	readonly open: (signal: AbortSignal, threadId?: string) => Promise<void>;
 	readonly rename?: (title: string) => Promise<void>;
 	readonly validateRename?: (title: string) => string | undefined;
-	readonly share?: () => Promise<void>;
+	readonly copy?: ConversationCopyOperations;
 	readonly archive?: () => Promise<boolean>;
 	/** Deletes this conversation after the host confirms the action. */
 	readonly remove?: () => Promise<void>;
@@ -122,7 +121,8 @@ export async function getChatListEntryActions(
 	entry: ChatListEntry, signal: AbortSignal, commands: ICommandService, configuration: IConfigurationService,
 ): Promise<IAction[]> {
 	const contributed = await entry.getActions?.(signal);
-	const actions = [...contributed ?? []];
+	const copy = createConversationCopyMenu(entry.copy);
+	const actions = Separator.join([...contributed ?? []], copy ? [copy] : []);
 	if (signal.aborted || !(entry.archive || entry.remove)) return actions;
 	if (actions.length) actions.push(new Separator());
 	if (entry.archive) {
@@ -238,6 +238,14 @@ export interface IChatListCatalog {
 
 export const IChatListCatalog = createServiceIdentifier<IChatListCatalog>('chatListCatalog');
 
+export function getSelectedChatListEntry(catalog: IChatListCatalog, reader: IReader): ChatListEntry | undefined {
+	for (const source of catalog.sources) {
+		const entry = source.snapshot.read(reader).entries.find(row => row.selected);
+		if (entry) return entry;
+	}
+	return undefined;
+}
+
 export class ChatListCatalog extends Disposable implements IChatListCatalog {
 	readonly sources: readonly ChatListSource[];
 	readonly forks: ChatListForks;
@@ -305,10 +313,8 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		@ISessionsSearchService search: ISessionsSearchService,
 		@ISessionsManagementService management: ISessionsManagementService,
 		@ISessionsService view: ISessionsService,
-		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
-		const sharing = instantiation.createInstance(NativeConversationShare);
 		const context = new Set([ASH_CHAT_SELECTED_CONTEXT]);
 		const visible = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(context)) listener(event);
@@ -397,7 +403,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					moveToGroup: group => groups.move(id, group),
 					open,
 					rename: title => management.renameSession(id, title),
-					share: () => sharing.share(id, selectedThreadId ?? thread.threadId, title),
+					copy: sessionCopyOperations({ session, threadId: selectedThreadId ?? thread.threadId }, commands),
 					getActions: signal => {
 						const saved = management.sessions.find(session => session.sessionId === id);
 						const codeThreadId = selectedThreadId ?? thread.threadId;

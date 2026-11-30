@@ -52,6 +52,8 @@
 }
 
 .ash-context-view-hover {
+	/* Measure the tooltip independently of its previous horizontal position. */
+	inline-size: max-content;
 	color: var(--ash-hover-foreground);
 	background: var(--ash-hover-background);
 	border: var(--ash-strokeThickness) solid var(--ash-hover-border);

@@ -256,6 +256,7 @@ export interface IChatGPTService {
 	readonly onDidRetireConversationIdentity: Event<{ readonly id: string; readonly replacementId?: string; }>;
 	readonly onDidCreateFork?: Event<{ readonly id: string; readonly parentId: string; }>;
 	readForkEvidence?(id: string, signal: AbortSignal): ReturnType<ChatGPTClient['readForkEvidence']>;
+	readConversationMessages?(id: string, accountScope: string): Promise<readonly ChatGPTMessage[]>;
 	initialize(): void;
 	refresh(): Promise<void>;
 	setNetworkAvailable(available: boolean): void;
@@ -274,7 +275,6 @@ export interface IChatGPTService {
 	deleteConversation(id: string): Promise<void>;
 	moveToProject(id: string, projectId: string | null): Promise<void>;
 	createProject(details: ChatGPTProjectEdit['details'], conversationId?: string): Promise<ChatGPTProjectCreation>;
-	share(id: string, messageId?: string): Promise<string | undefined>;
 	fork(id: string, messageId: string): Promise<void>;
 	readResponseAudio(id: string, messageId: string, signal: AbortSignal): Promise<Blob>;
 	editProjectDetails(id: string, signal: AbortSignal): Promise<ChatGPTProjectEdit>;
@@ -1128,10 +1128,32 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		});
 	}
 
-	public share(id: string, messageId?: string): Promise<string | undefined> { return this.manage(id, signal => this.client.share(id, signal, messageId)); }
-
 	public readForkEvidence(id: string, signal: AbortSignal): ReturnType<ChatGPTClient['readForkEvidence']> {
 		return this.client.readForkEvidence(id, AbortSignal.any([signal, this.management.signal, this.historyConnection.signal]));
+	}
+
+	/** Read a saved conversation without changing selection or draft state. */
+	public async readConversationMessages(id: string, accountScope: string): Promise<readonly ChatGPTMessage[]> {
+		const signal = AbortSignal.any([this.management.signal, this.historyConnection.signal, AbortSignal.timeout(30_000)]);
+		const assertAccount = async (): Promise<void> => {
+			const scope = await this.transport.getCacheScope();
+			signal.throwIfAborted();
+			if (scope !== accountScope || this.model.get().catalogScope !== accountScope) throw canceled();
+		};
+		await assertAccount();
+		const history = await this.client.history(id, signal);
+		const pages = [history.messages];
+		const seen = new Set<string>();
+		let cursor = history.olderCursor;
+		while (cursor) {
+			if (seen.has(cursor)) throw new Error(localize('sessions.chatgpt.copyHistoryUnavailable', 'Could not read the complete conversation.'));
+			seen.add(cursor);
+			const page = await this.client.olderHistory(id, cursor, signal);
+			pages.push(page.messages);
+			cursor = page.olderCursor;
+		}
+		await assertAccount();
+		return [...new Map(pages.reverse().flatMap(page => page.map(message => [message.id, message] as const))).values()];
 	}
 
 	public async fork(id: string, messageId: string): Promise<void> {

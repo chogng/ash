@@ -2057,31 +2057,6 @@ suite('ChatGPT shared service', () => {
 		assert.deepEqual(chat.state.get().projects, [{ id: 'g-p-one', title: 'One' }, { id: 'g-p-two', title: 'Two' }]);
 	});
 
-	for (const [description, invalidResponse] of [
-		['a missing share URL', {}],
-		['a URL without a share ID', { share_url: 'https://chatgpt.com/share/' }],
-		['a URL from a different origin', { share_url: 'https://other.test/share/one' }],
-	] as const) {
-		test(`share rejects ${description} and can be retried`, async () => {
-			const validUrl = 'https://chatgpt.com/share/one';
-			let shareResponse: { readonly share_url?: string; } = invalidResponse;
-			using chat = fixture(async (path, _signal, request) => {
-				if (request.method === 'POST' && path.endsWith('/share/v2/create')) {
-					return Response.json(shareResponse);
-				}
-				return response(path);
-			});
-			await chat.reload();
-
-			assert.equal(await chat.share('one'), undefined);
-			assert.equal(chat.state.get().error, 'ChatGPT returned an unsupported response.');
-
-			shareResponse = { share_url: validUrl };
-			assert.equal(await chat.share('one'), validUrl);
-			assert.equal(chat.state.get().error, '');
-		});
-	}
-
 	test('typing prepares only routing context and a later Send reuses it with the latest draft', async () => {
 		const preparations: Record<string, unknown>[] = [];
 		const submitted: Record<string, unknown>[] = [];

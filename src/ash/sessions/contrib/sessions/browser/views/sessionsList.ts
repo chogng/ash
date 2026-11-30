@@ -65,7 +65,7 @@ import { raceCancellationError, RunOnceScheduler } from '../../../../../base/com
 import { basename, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { ISessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { createSessionItemActions, getSessionWorkspaceMenuState } from '../../../../browser/agentSessionsModel.js';
+import { createConversationCopyMenu, createSessionItemActions, getSessionWorkspaceMenuState, sessionCopyOperations } from '../../../../browser/agentSessionsModel.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
 import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -1045,6 +1045,8 @@ export class SessionsList extends DomWidget {
 			return;
 		}
 		const { session, threadId } = selection.active;
+		const copy = createConversationCopyMenu(sessionCopyOperations(selection.active, this.commands));
+		if (copy) actions.push(copy);
 		const project = this.getOrganization(item.domNode)?.project;
 		if (project) actions.push(...this.projectActions(item, project));
 		actions.push(...this.automationVisibilityActions(selection));

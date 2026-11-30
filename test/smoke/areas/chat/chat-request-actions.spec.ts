@@ -223,7 +223,6 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				const toolbar = reply.getByRole('toolbar', { name: 'Response actions', exact: true });
 				await expect(toolbar.getByRole('button', { name: 'Copy message', exact: true })).toBeVisible();
 				await expect(toolbar.getByRole('button', { name: /ChatGPT/u })).toHaveCount(0);
-				await expect(toolbar.getByRole('button', { name: 'Share Ash response', exact: true })).toHaveCount(ashChat ? 1 : 0);
 				await expect(toolbar.getByRole('button', { name: 'Review comments', exact: true })).toHaveCount(ashChat ? 0 : 1);
 				if ('windows' in application) await expect(toolbar.getByRole('button', { name: 'Read aloud', exact: true })).toBeVisible();
 				else await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

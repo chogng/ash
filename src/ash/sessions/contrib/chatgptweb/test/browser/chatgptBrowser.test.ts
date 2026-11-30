@@ -666,7 +666,6 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 			HTMLMediaElement.prototype.pause = function () { document.body.dataset.audioPlaying = 'false'; };
 		});
 		let read: URLSearchParams | undefined;
-		let share: unknown;
 		let forkRequest: unknown;
 		let continuation: unknown;
 		const branchMapping = {
@@ -687,10 +686,6 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 			read = new URL(route.request().url()).searchParams;
 			return route.fulfill({ contentType: 'audio/mpeg', body: 'synthetic' });
 		});
-		await page.route('**/service/backend-api/share/v2/create', route => {
-			share = route.request().postDataJSON();
-			return route.fulfill({ json: { share_url: 'https://chatgpt.com/share/fixture-response' } });
-		});
 		await page.goto('/chatgptNavigation.html?locale=zh-CN');
 		const chat = page.locator('.ash-chatgpt-widget .ash-chat');
 		await expect(chat).toBeVisible();
@@ -708,7 +703,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		const readAloud = toolbar.getByRole('button', { name: '朗读', exact: true });
 		const more = toolbar.getByRole('button', { name: '更多操作', exact: true });
 		const fork = toolbar.getByRole('button', { name: '分叉', exact: true });
-		const shareResponse = toolbar.getByRole('button', { name: '分享 ChatGPT 回复' });
+		const copyConversationLink = toolbar.getByRole('button', { name: '复制对话链接', exact: true });
 		const openOriginal = page.getByRole('menuitem', { name: '在 ChatGPT 中打开对话', exact: true });
 		await expect(toolbar.getByRole('button')).toHaveCount(5);
 		await expect(toolbar.getByRole('button', { name: '在 ChatGPT 中打开对话' })).toHaveCount(0);
@@ -717,7 +712,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await page.keyboard.press('ArrowRight');
 		await expect(readAloud).toBeFocused();
 		await page.keyboard.press('ArrowRight');
-		await expect(shareResponse).toBeFocused();
+		await expect(copyConversationLink).toBeFocused();
 		await page.keyboard.press('ArrowRight');
 		await expect(fork).toBeFocused();
 		await expectVisibleFocusOutline(fork);
@@ -737,14 +732,9 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-audio-playing', 'false');
 		await expect(readAloud).toBeFocused();
 		await page.keyboard.press('ArrowRight');
-		await expect(shareResponse).toBeFocused();
+		await expect(copyConversationLink).toBeFocused();
 		await page.keyboard.press('Enter');
-		const dialog = page.getByRole('dialog');
-		await expect(dialog).toContainText('截至这条回复');
-		expect(share).toBeUndefined();
-		await dialog.getByRole('button', { name: '分享', exact: true }).click();
-		await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/share/fixture-response');
-		expect(share).toEqual({ conversation_id: 'fixture-chat', current_node_id: 'previous-reply', is_anonymous: true });
+		await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/c/fixture-chat');
 
 		const markdown = reply.locator('.ash-chat-markdown-part');
 		const retained = await markdown.elementHandle();

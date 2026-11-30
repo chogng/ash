@@ -1,17 +1,17 @@
 import { Menus } from '../../../browser/menus.js';
-import { ActionViewItem, ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import './media/sessionsTitleBarWidget.css';
 import { getActiveElement, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
-import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
+import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, derived, observableFromEvent, observableValue } from '../../../../base/common/observable.js';
+import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
 import { basename } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
@@ -30,7 +30,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
-import { createSessionItemActions, createSessionWorkspaceActions } from '../../../browser/agentSessionsModel.js';
+import { createConversationCopyMenu, createSessionItemActions, createSessionWorkspaceActions } from '../../../browser/agentSessionsModel.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
@@ -40,7 +40,7 @@ import { ICustomViewService } from '../../../services/customView/browser/customV
 import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
-import { IChatListCatalog, type ChatListEntry } from '../../chat/browser/chatListModel.js';
+import { getSelectedChatListEntry, IChatListCatalog, type ChatListEntry } from '../../chat/browser/chatListModel.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { IBlockedSessionsIndicatorService } from './blockedSessionsIndicatorModel.js';
 import { BlockedSessionsCIFixModel } from './blockedSessionsCIFixModel.js';
@@ -106,11 +106,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const desktopChat = mode.map(value => environment.runtime === 'electron' && value === 'chat');
 		const activeChat = derived(reader => {
 			if (!desktopChat.read(reader) || !conversation.hasDesktopChatSource.read(reader)) return undefined;
-			for (const source of catalog.sources) {
-				const entry = source.snapshot.read(reader).entries.find(row => row.selected);
-				if (entry) return entry;
-			}
-			return undefined;
+			return getSelectedChatListEntry(catalog, reader);
 		});
 		const activeKey = () => {
 			const entry = activeChat.get();
@@ -285,6 +281,11 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				icon: Lxicon.edit, enabled: true, tooltip: '',
 				run: rename,
 			});
+			const copy = createConversationCopyMenu(entry.copy);
+			if (copy) {
+				if (actions.length) actions.push(new Separator());
+				actions.push(copy);
+			}
 			if (actions.length && (entry.sessionId || entry.archive || entry.remove)) actions.push(new Separator());
 			if (entry.sessionId || entry.archive) {
 				const archive = getChatSessionArchiveActionPresentation(getChatSessionArchiveActionWording(configuration)).archive;
@@ -313,7 +314,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				projectScope: surface,
 				openInNewWindow: surface === 'code' ? () => commands.executeCommand('sessions.openInNewWindow', selection) : undefined,
 			})]);
-			return actions.map(action => action instanceof Separator ? action : {
+			return actions.map(action => action instanceof Separator || action instanceof SubmenuAction ? action : {
 				...action, run: () => {
 					if (activeKey() !== targetKey) return;
 					if (action.id === 'agentSession.rename') return beginSessionEdit(target, restoreFocus);
@@ -337,39 +338,12 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		element.append(actionsHost);
 		this._register(instantiation.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.SessionTitleBar, {
 			ariaLabel: localize('sessions.titlebar.actions', 'Conversation actions'),
+			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
 			menuOptions: { shouldForwardArgs: true },
 			highlightToggledItems: true,
 		}));
 
-		const sharing = observableValue('sessionTitleSharing', false);
-		const shareAction: IAction = {
-			id: 'sessions.shareConversation',
-			label: localize('sessions.titlebar.share', 'Share'),
-			tooltip: localize('sessions.titlebar.share', 'Share'),
-			icon: Lxicon.share,
-			enabled: true,
-			run: async () => {
-				const entry = activeChat.get();
-				if (!entry?.share || !canAct(entry) || sharing.get()) return;
-				sharing.set(true, undefined);
-				try {
-					await entry.share();
-				} catch (error) {
-					notifications.error(toErrorMessage(error));
-				} finally {
-					sharing.set(false, undefined);
-				}
-			},
-		};
-		const disabledShareAction = { ...shareAction, enabled: false };
-		const shareActions = this._register(new WorkbenchToolBar(actionsHost, contextMenus, {
-			ariaLabel: shareAction.label,
-			actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, {
-				...options, buttonPresentation: 'primary', iconOnly: false,
-			}),
-		}));
-		shareActions.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-share');
 		const folders = observableFromEvent(this, workspace.onDidChangeWorkspaceFolders, () => workspace.getWorkspace().folders);
 		let displayedKey: string | undefined;
 		this._register(autorun(reader => {
@@ -386,9 +360,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const covered = !!customViews.activeCustomView.read(reader);
 			const target = renameTarget(selection);
 			const key = entry ? chatTitleKey(entry) : target === undefined ? undefined : JSON.stringify([surface, target]);
-			const sharePending = sharing.read(reader);
 			const hasActions = useDesktopCatalog
-				? !!(entry && (entry.rename || entry.setPinned || entry.archive || entry.sessionId || entry.remove))
+				? !!(entry && (entry.rename || entry.setPinned || entry.archive || entry.sessionId || entry.remove || entry.copy))
 				: !!selection && count === 0;
 			combinedMenu = !codeMode && hasActions;
 			element.classList.toggle('ash-sessions-titlebar-chat', useDesktopCatalog);
@@ -401,10 +374,6 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			updateTitleVisibility();
 			if (!combinedMenu || element.hidden || !titleAction.enabled || key !== displayedKey) titleMenu.hide();
 			displayedKey = key;
-			// Keep the trigger's identity and focus while its confirmation dialog is open.
-			shareActions.setActions(entry?.share ? [sharePending || canAct(entry) ? shareAction : disabledShareAction] : []);
-			if (sharePending) shareActions.element.setAttribute('aria-disabled', 'true');
-			else shareActions.element.removeAttribute('aria-disabled');
 			if (activeMenu && (element.hidden || key !== activeMenu.key || menuButton.hidden)) {
 				activeMenu.cancellation.cancel();
 			}

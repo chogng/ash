@@ -1618,8 +1618,8 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await more.click();
 			const menu = page.getByRole('menu');
 			await expect(menu.getByRole('menuitem')).toHaveText(zh
-				? ['重命名', '分享', '移至项目', '从项目中移除', '归档', '删除']
-				: ['Rename', 'Share', 'Move to project', 'Remove from project', 'Archive', 'Delete']);
+				? ['重命名', '复制', '移至项目', '从项目中移除', '归档', '删除']
+				: ['Rename', 'Copy', 'Move to project', 'Remove from project', 'Archive', 'Delete']);
 			await page.keyboard.press('Escape');
 			await expect(more).toBeFocused();
 			await first.press('Shift+F10');
@@ -2179,8 +2179,8 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 
 			const zh = locale === 'zh-CN';
 			const labels = zh
-				? { more: '更多操作', pin: '置顶聊天', unpin: '取消置顶聊天', rename: '重命名', share: '分享', archive: '归档', delete: '删除', move: '移至项目', cancel: '取消' }
-				: { more: 'More actions', pin: 'Pin chat', unpin: 'Unpin chat', rename: 'Rename', share: 'Share', archive: 'Archive', delete: 'Delete', move: 'Move to project', cancel: 'Cancel' };
+				? { more: '更多操作', pin: '置顶聊天', unpin: '取消置顶聊天', rename: '重命名', copy: '复制', deepLink: '复制深度链接', markdown: '复制为 Markdown', archive: '归档', delete: '删除', move: '移至项目', cancel: '取消' }
+				: { more: 'More actions', pin: 'Pin chat', unpin: 'Unpin chat', rename: 'Rename', copy: 'Copy', deepLink: 'Copy Deep Link', markdown: 'Copy as Markdown', archive: 'Archive', delete: 'Delete', move: 'Move to project', cancel: 'Cancel' };
 			await mockChatGPTRequests(page);
 			await page.route('**/service/backend-api/conversations?*', route => route.fulfill({
 				json: {
@@ -2207,8 +2207,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 						return;
 					}
 					await route.fulfill({
-						json: url.pathname.endsWith('/share/v2/create') ? { share_url: 'https://chatgpt.com/share/fixture-link' }
-							: url.pathname.endsWith('/backend-api/projects') ? { gizmo: { id: 'g-p-three', memory_scope: 'global' } } : { success: true }
+						json: url.pathname.endsWith('/backend-api/projects') ? { gizmo: { id: 'g-p-three', memory_scope: 'global' } } : { success: true }
 					});
 				} else { await route.fallback(); }
 			});
@@ -2282,7 +2281,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await page.keyboard.press('ArrowDown');
 			await expect(rename).toBeFocused();
 			const menuItems = menu.getByRole('menuitem');
-			await expect(menu.getByRole('separator').or(menuItems)).toHaveText([labels.rename, '', labels.share, labels.move, '', labels.archive, labels.delete]);
+			await expect(menu.getByRole('separator').or(menuItems)).toHaveText([labels.rename, '', labels.copy, labels.move, '', labels.archive, labels.delete]);
 			await expect(menuItems.locator('.ash-menu-leading-slot .ash-icon')).toHaveCount(5);
 			const deleteItem = menuItems.last();
 			const errorColor = await deleteItem.evaluate(element => {
@@ -2405,11 +2404,15 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await expect(name).toHaveCount(0);
 			await expect(title).toHaveText('Renamed conversation');
 			await openMore();
-			await page.getByRole('menuitem', { name: labels.share, exact: true }).click();
+			await page.getByRole('menuitem', { name: labels.copy, exact: true }).press('ArrowRight');
+			await page.getByRole('menuitem', { name: labels.deepLink, exact: true }).press('Enter');
+			await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/c/fixture-chat');
+			await openMore();
+			await page.getByRole('menuitem', { name: labels.copy, exact: true }).press('ArrowRight');
+			await page.getByRole('menuitem', { name: labels.markdown, exact: true }).press('Enter');
+			await expect(page.locator('body')).toHaveAttribute('data-copied-link', /Synthetic answer/u);
+			await expect(page.locator('.ash-chat-item')).toHaveCount(0);
 			const dialog = page.getByRole('dialog');
-			await expect(dialog).toBeVisible();
-			await dialog.getByRole('button', { name: labels.share, exact: true }).click();
-			await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/share/fixture-link');
 			await openMore();
 			await page.getByRole('menuitem', { name: labels.delete, exact: true }).click();
 			await expect(dialog).toContainText(zh ? '要永久删除“Renamed conversation”吗？' : 'Permanently delete Renamed conversation?');
@@ -2437,7 +2440,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 				['POST', '/service/backend-api/projects'], ['PATCH', '/service/backend-api/conversation/fixture-chat'],
 				...(zh ? [['PATCH', '/service/backend-api/conversation/fixture-chat']] : []),
 				['PATCH', '/service/backend-api/conversation/fixture-chat'], ['PATCH', '/service/backend-api/conversation/fixture-chat'],
-				['POST', '/service/backend-api/conversation/id/fixture-chat/rename'], ['POST', '/service/backend-api/share/v2/create'],
+				['POST', '/service/backend-api/conversation/id/fixture-chat/rename'],
 				['PATCH', '/service/backend-api/conversation/fixture-chat'], ['DELETE', '/service/backend-api/conversation/id/third'],
 			]);
 		});

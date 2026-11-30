@@ -651,12 +651,7 @@ export const SettingsNavigation = [
 				description: localize({ bundle: 'ash.settings', key: 'categories.network.description' }, 'Configure application HTTP compatibility and check service connectivity.'),
 				keywords: ['proxy', 'VPN', 'HTTP', 'domains', 'connectivity'],
 				presentation: 'general',
-				groups: [{
-					id: 'network',
-					label: localize({ bundle: 'ash.settings', key: 'categories.network.label' }, 'Network'),
-					description: '',
-					settings: ['sessions.chat.shareServiceUrl'],
-				}],
+				groups: [],
 			},
 			{
 				id: 'interaction',

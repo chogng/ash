@@ -13,11 +13,112 @@ import { AutomationSessionsListingContribution } from './automationSessionsListi
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { combinedDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../browser/menus.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
+import { isRecord } from '../../../../base/common/types.js';
+import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { sessionCopyOperations } from '../../../browser/agentSessionsModel.js';
+import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
+import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
+import { getSelectedChatListEntry, IChatListCatalog } from '../../chat/browser/chatListModel.js';
+
+const shareAvailable = new RawContextKey<boolean>('sessions.conversationShareAvailable', false);
+const shareEnabled = new RawContextKey<boolean>('sessions.conversationShareEnabled', false);
+const shareConversation = 'sessions.shareConversation';
+
+registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.BlockRestore, accessor => {
+	const contextKeys = accessor.get(IContextKeyService);
+	const layout = accessor.get(IAgentWorkbenchLayoutService);
+	const catalog = accessor.get(IChatListCatalog);
+	const conversation = accessor.get(ISessionsConversationService);
+	const sessions = accessor.get(ISessionsService);
+	const commands = accessor.get(ICommandService);
+	const customViews = accessor.get(ICustomViewService);
+	const notifications = accessor.get(INotificationService);
+	const resources = new DisposableStore();
+	const modeKey = SessionsWorkspaceModeContext.key;
+	const modeKeys = new Set([modeKey]);
+	const mode = observableFromEvent(resources, listener => contextKeys.onDidChangeContext(event => {
+		if (event.affectsSome(modeKeys)) listener(event);
+	}), () => contextKeys.getValue(modeKey));
+	const visible = observableFromEvent(resources, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
+	let copying = false;
+	const link = derived(reader => {
+		if (!visible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
+		if (mode.read(reader) !== 'code' && conversation.hasDesktopChatSource.read(reader)) {
+			const entry = getSelectedChatListEntry(catalog, reader);
+			return entry?.copy?.link && { run: entry.copy.link, enabled: !entry.disabled && !entry.actionsDisabled };
+		}
+		const selection = sessions.getSelection(reader).activeSelection;
+		return selection?.kind === 'session'
+			? { run: sessionCopyOperations(selection.active, commands).link, enabled: true }
+			: undefined;
+	});
+	const available = shareAvailable.bindTo(contextKeys);
+	const enabled = shareEnabled.bindTo(contextKeys);
+	resources.add(toDisposable(() => contextKeys.bufferChangeEvents(() => {
+		available.reset();
+		enabled.reset();
+	})));
+	resources.add(autorun(reader => {
+		const selected = link.read(reader);
+		contextKeys.bufferChangeEvents(() => {
+			available.set(!!selected);
+			enabled.set(selected?.enabled ?? false);
+		});
+	}));
+	resources.add(CommandsRegistry.register(shareConversation, async () => {
+		const selected = link.get();
+		if (!selected?.enabled || copying) return;
+		copying = true;
+		try {
+			await selected.run();
+		} catch (error) {
+			notifications.error(toErrorMessage(error));
+		} finally {
+			copying = false;
+		}
+	}));
+	resources.add(MenusRegistry.appendMenuItem(Menus.SessionTitleBar, {
+		command: {
+			id: shareConversation,
+			title: localize2('sessions.titlebar.share', 'Share'),
+			icon: Lxicon.share,
+			precondition: shareEnabled.isEqualTo(true),
+		},
+		when: shareAvailable.isEqualTo(true),
+		group: 'navigation',
+		order: 0,
+	}));
+	return resources;
+});
+
+CommandsRegistry.register('sessions.copyWorkingDirectory', async (accessor, target: unknown) => {
+	const management = accessor.get(ISessionsManagementService);
+	if (!isRecord(target) || typeof target.sessionId !== 'string' || typeof target.threadId !== 'string') return;
+	const session = management.sessions.find(session => session.sessionId === target.sessionId);
+	const chat = session?.chats.find(chat => chat.threadId === target.threadId);
+	const workspace = session && chat && chatExecutionWorkspace(session, chat);
+	if (!workspace) throw new Error(localize('sessions.copy.directoryUnavailable', 'This conversation has no working directory.'));
+	await accessor.get(IClipboardService).writeText(workspace.root);
+	accessor.get(IAccessibilityService).status(localize('sessions.copy.directoryCopied', 'Working directory copied.'));
+});
 
 registerSingleton(IBlockedSessionsIndicatorService, BlockedSessionsIndicatorModel, InstantiationType.Delayed);
 

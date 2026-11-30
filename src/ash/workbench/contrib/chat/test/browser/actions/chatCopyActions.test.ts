@@ -15,10 +15,12 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { IAppServerApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
+import { IActionViewItemService } from '../../../../../../platform/actions/browser/actionViewItemService.js';
 import { buildOpenSessionLinkUri, parseOpenSessionLinkUri } from '../../../../../../platform/agentHost/common/openSessionLink.js';
 import { IClipboardService } from '../../../../../../platform/clipboard/common/clipboardService.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
+import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
 import { IMenuService, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
 import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -72,6 +74,7 @@ suite('Conversation links', () => {
 				const commands = lifetime.add(new CommandService(services));
 				const keys = lifetime.add(new ContextKeyService());
 				services.registerInstance(IMenuService, new MenuService(commands, keys));
+				services.registerSingleton(IActionViewItemService, () => services.createInstance(getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)![1]) as IActionViewItemService);
 				services.registerInstance(IContextMenuService, { showContextMenu } as IContextMenuService);
 				return lifetime.add(services.createInstance(ChatViewTitleControl, container, 'chat-link', async () => { }));
 			},

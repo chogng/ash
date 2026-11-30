@@ -3,13 +3,12 @@ import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ChatResponseActionContext, IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { ChatGPTWidgetModel, ChatGPTResponseCanOpenOriginalContext, ChatGPTResponseOnlineContext } from './chatGPTWidgetModel.js';
-import { shareChatGPTConversation } from './chatGPTShare.js';
+import { chatGPTConversationUrl, copyChatGPTConversationLink } from './chatGPTShare.js';
 
 function responseTarget(accessor: ServicesAccessor, context: unknown) {
 	if (!(context instanceof ChatResponseActionContext) || !context.visible) return undefined;
@@ -71,11 +70,11 @@ export function registerChatGPTResponseActions(): void {
 		}
 	});
 
-	registerAction2(class ShareChatGPTResponseAction extends Action2 {
+	registerAction2(class CopyChatGPTConversationLinkAction extends Action2 {
 		constructor() {
 			super({
 				id: 'sessions.chatgpt.response.share',
-				title: localize2('sessions.chatgpt.shareResponse', 'Share ChatGPT response'),
+				title: localize2('chat.copySessionLink.label', 'Copy Conversation Link'),
 				icon: Lxicon.share,
 				menu: { id: MenuId.ChatMessageFooter, group: 'navigation', order: 11, when: online },
 			});
@@ -84,8 +83,7 @@ export function registerChatGPTResponseActions(): void {
 		override async run(accessor: ServicesAccessor, context: unknown): Promise<void> {
 			const target = responseTarget(accessor, context);
 			if (!target?.online) return;
-			await shareChatGPTConversation(target.backend, accessor.get(IDialogService), accessor.get(IClipboardService),
-				target.conversationId, target.title, target.messageId);
+			await copyChatGPTConversationLink(accessor.get(IClipboardService), target.conversationId);
 		}
 	});
 
@@ -102,7 +100,7 @@ export function registerChatGPTResponseActions(): void {
 		override async run(accessor: ServicesAccessor, context: unknown): Promise<void> {
 			const target = responseTarget(accessor, context);
 			if (!target?.canOpenOriginal) return;
-			const url = `https://chatgpt.com/c/${encodeURIComponent(target.conversationId)}`;
+			const url = chatGPTConversationUrl(target.conversationId);
 			if (!await accessor.get(IOpenerService).open(url, { openExternal: true, fromUserGesture: true })) {
 				throw new Error(localize('sessions.chatgpt.openConversationOnWebFailed', 'Could not open the conversation in ChatGPT.'));
 			}

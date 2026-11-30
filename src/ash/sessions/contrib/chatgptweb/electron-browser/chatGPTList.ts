@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
+import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { disposableWindowInterval, disposableWindowTimeout } from '../../../../base/browser/scheduler.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
@@ -13,7 +14,6 @@ import { SHOW_EXPERIMENTAL_CHATGPT } from '../common/chatGPTNative.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
-import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import type { ISessionStatusIcon } from '../../../browser/sessionStatusIcon.js';
@@ -21,7 +21,10 @@ import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_LAST_BACKEND_KEY } from '../.
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import type { CatalogProjectDetails, ChatListEntry, ChatListForkReference, ChatListProject, ChatListSnapshot, ChatListSource } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
-import { shareChatGPTConversation } from './chatGPTShare.js';
+import { toPortableMarkdown } from '../../../../workbench/contrib/chat/browser/widget/chatClipboard.js';
+import { expandChatRichContentForCopy } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
+import { decodeChatGPTReply } from '../browser/chatGPTRichContent.js';
+import { copyChatGPTConversationLink } from './chatGPTShare.js';
 import { ChatGPTProjectDraftModel } from './chatGPTProjectDraftModel.js';
 import { chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectConversationId, chatGPTProjectPreferenceKey, IChatGPTNativeService, IChatGPTService, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
 
@@ -65,7 +68,6 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		@ICommandService private readonly commands: ICommandService,
 		@ISessionsConversationService private readonly conversation: ISessionsConversationService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IDialogService private readonly dialogs: IDialogService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IStorageService private readonly storage: IStorageService,
 		@IInstantiationService instantiation: IInstantiationService,
@@ -73,6 +75,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		super();
 		const onDidCreateFork = chat.onDidCreateFork;
 		const readForkEvidence = chat.readForkEvidence?.bind(chat);
+		const readMessages = chat.readConversationMessages?.bind(chat);
 		this.onDidCreateFork = onDidCreateFork && (listener => onDidCreateFork(({ id, parentId }) => {
 			const state = chat.state.get();
 			const key = conversationPreferenceKey(id, state.catalogScope);
@@ -131,8 +134,25 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 				const rename = canManage ? async (name: string) => {
 					if (currentAccount()) await chat.rename(id, name);
 				} : undefined;
-				const share = canManage && !conversation.local ? async () => {
-					if (currentAccount()) await shareChatGPTConversation(chat, this.dialogs, this.clipboard, id, title);
+				const savedRemote = !conversation.local && /^[A-Za-z0-9_-]{1,240}$/u.test(id);
+				const scope = state.catalogScope;
+				const copy = savedRemote ? {
+					link: async () => {
+						if (currentAccount()) await copyChatGPTConversationLink(this.clipboard, id);
+					},
+					markdown: scope && state.connected && state.networkAvailable && readMessages ? async () => {
+						if (!currentAccount()) return;
+						const messages = await readMessages(id, scope);
+						if (!currentAccount()) return;
+						const markdown = messages.filter(message => !message.activity && message.text).map(message => {
+							if (message.role === 'user') return `${localize('chat.copyAll.user', 'User')}: ${message.text}`;
+							const reply = decodeChatGPTReply(message.text, message.references, id, message.imageGroups);
+							return `${localize('chat.copyAll.assistant', 'Assistant')}: ${expandChatRichContentForCopy(reply.text, reply.richContent)}`;
+						}).join('\n\n');
+						if (!markdown) return;
+						await this.clipboard.writeText(toPortableMarkdown(markdown));
+						status(localize('chat.copyAll.copied', 'Conversation copied to clipboard'));
+					} : undefined,
 				} : undefined;
 				return {
 					id: catalogId,
@@ -162,7 +182,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 						if (parent && /^[A-Za-z0-9_-]{1,240}$/u.test(parent) && currentAccount()) await this.open(parent, signal);
 					} : undefined,
 					open: signal => this.open(id, signal),
-					rename, share,
+					rename, copy,
 					validateRename: name => name.length >= 1 && name.length <= 256
 						? undefined
 						: localize('sessions.chatgpt.invalidTitle', 'Enter a name between 1 and 256 characters.'),
@@ -180,12 +200,6 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 							await this.chat.moveToProject(id, destination ?? null);
 						},
 					} : undefined,
-					getActions: share && (() => [{
-						id: 'sessions.chatgpt.share',
-						label: localize('sessions.chatgpt.share', 'Share'),
-						tooltip: localize('sessions.chatgpt.share', 'Share'),
-						icon: Lxicon.share, enabled: true, run: share,
-					}]),
 				};
 			});
 			return {
