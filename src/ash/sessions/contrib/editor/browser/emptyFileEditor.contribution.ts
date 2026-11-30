@@ -13,7 +13,7 @@ import { NEW_UNTITLED_FILE_COMMAND_ID, newUntitledFileTitle } from '../../../../
 import { EmptyFileEditorInput, EmptyFileEditorSerializer } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { Menus } from '../../../browser/menus.js';
-import { EmptyFileEditorFocusedContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, EmptyFileEditorFocusedContext } from '../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { EmptyFileEditor } from './emptyFileEditor.js';
 import { ISessionFileSearchService, SessionFileSearchService, sessionFileSearchWhen } from './emptyFileEditorSearch.js';
@@ -31,7 +31,6 @@ EditorInputSerializers.registerStatic(serializer);
 registerSingleton(ISessionFileSearchService, SessionFileSearchService, InstantiationType.Delayed);
 
 const code = SessionsCodeEditorContext.isEqualTo(true);
-const fileActionMenus = [Menus.EmptyFileEditorActions, Menus.EditorAddTab];
 
 registerAction2(class SearchSessionFilesAction extends Action2 {
 	constructor() {
@@ -41,7 +40,10 @@ registerAction2(class SearchSessionFilesAction extends Action2 {
 			icon: Lxicon.search,
 			f1: true,
 			precondition: sessionFileSearchWhen,
-			menu: fileActionMenus.map(id => ({ id, when: sessionFileSearchWhen, group: 'navigation', order: 0.25 })),
+			menu: [
+				{ id: Menus.EmptyFileEditorActions, when: sessionFileSearchWhen, group: 'navigation', order: 0.25 },
+				{ id: Menus.EditorAddTab, when: ChatConversationPageContext.isEqualTo(true), group: 'navigation', order: 0.25 },
+			],
 			keybinding: {
 				weight: KeybindingWeight.SessionsContrib,
 				primary: Keybinding.single(logicalKey('p', { primaryKey: true })),
@@ -68,6 +70,6 @@ const newFile = {
 	order: 0.5,
 };
 MenusRegistry.appendMenuItems([
-	...fileActionMenus.map(id => ({ id, item: newFile })),
+	{ id: Menus.EmptyFileEditorActions, item: newFile },
 	{ id: MenuId.CommandPalette, item: { ...newFile, when: IsSessionsWindowContext.isEqualTo(true) } },
 ]);

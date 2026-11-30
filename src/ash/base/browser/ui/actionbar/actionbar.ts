@@ -21,6 +21,8 @@ export type ActionViewItemProvider = (
 
 /** Optional drag lifecycle for action collections that define their own drop semantics. */
 export interface ActionBarDragAndDrop {
+	/** Whether an action participates in the drop order. Excluded actions cannot anchor an insertion from surrounding whitespace. */
+	readonly isDropTarget?: (action: IAction) => boolean;
 	readonly canDrop: (event: DragEvent, target: IAction | undefined, position: ActionBarDropPosition) => boolean;
 	readonly onDragStart: (action: IAction, event: DragEvent) => void;
 	readonly onDragEnter?: (target: IAction | undefined, position: ActionBarDropPosition, event: DragEvent) => void;
@@ -615,7 +617,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	private onEntryDragEnter(entry: ActionBarEntry, event: DragEvent): void {
 		const position = this.dropPositionForEntry(entry, event);
-		if (!this.dragAndDrop?.canDrop(event, entry.action, position)) {
+		if (!position || !this.dragAndDrop?.canDrop(event, entry.action, position)) {
 			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
 			this.clearDropTarget();
 			return;
@@ -627,7 +629,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	private onEntryDragOver(entry: ActionBarEntry, event: DragEvent, duration: number): void {
 		const position = this.dropPositionForEntry(entry, event);
-		if (!this.dragAndDrop?.canDrop(event, entry.action, position)) {
+		if (!position || !this.dragAndDrop?.canDrop(event, entry.action, position)) {
 			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
 			this.clearDropTarget();
 			return;
@@ -639,7 +641,7 @@ export class ActionBar extends Disposable implements IActionRunner {
 
 	private onEntryDrop(entry: ActionBarEntry, event: DragEvent): void {
 		const position = this.dropPositionForEntry(entry, event);
-		if (!this.dragAndDrop?.canDrop(event, entry.action, position)) {
+		if (!position || !this.dragAndDrop?.canDrop(event, entry.action, position)) {
 			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
 			this.endDrag();
 			return;
@@ -672,7 +674,9 @@ export class ActionBar extends Disposable implements IActionRunner {
 	private dropTargetFromEvent(event: DragEvent): { entry: ActionBarEntry | undefined; position: ActionBarDropPosition; } {
 		const coordinate = this.orientation === 'horizontal' ? event.clientX : event.clientY;
 		let lastLaidOutEntry: ActionBarEntry | undefined;
+		const isDropTarget = this.dragAndDrop?.isDropTarget;
 		for (const entry of this.entries) {
+			if (isDropTarget?.(entry.action) === false) continue;
 			const rect = entry.container.getBoundingClientRect();
 			const start = this.orientation === 'horizontal' ? rect.left : rect.top;
 			const extent = this.orientation === 'horizontal' ? rect.width : rect.height;
@@ -680,12 +684,11 @@ export class ActionBar extends Disposable implements IActionRunner {
 			lastLaidOutEntry = entry;
 			if (coordinate < start + extent / 2) return { entry, position: 'before' };
 		}
-		if (lastLaidOutEntry) return { entry: lastLaidOutEntry, position: 'after' };
-		const entry = this.entryFromEvent(event);
-		return { entry, position: entry ? 'before' : 'after' };
+		return { entry: lastLaidOutEntry, position: 'after' };
 	}
 
-	private dropPositionForEntry(entry: ActionBarEntry, event: DragEvent): ActionBarDropPosition {
+	private dropPositionForEntry(entry: ActionBarEntry, event: DragEvent): ActionBarDropPosition | undefined {
+		if (this.dragAndDrop?.isDropTarget?.(entry.action) === false) return undefined;
 		const rect = entry.container.getBoundingClientRect();
 		const offset = this.orientation === 'horizontal' ? event.clientX - rect.left : event.clientY - rect.top;
 		const extent = this.orientation === 'horizontal' ? rect.width : rect.height;

@@ -382,7 +382,7 @@
     "sessions.layout.sidePane": "侧面板",
     "sessions.layout.sidePaneShown": "已展开侧面板",
     "sessions.layout.sidePaneHidden": "已收起侧面板",
-    "sessions.layout.openFiles": "显示文件",
+    "sessions.layout.openFiles": "文件",
     "sessions.layout.openChanges": "打开更改",
     "sessions.layout.restoreFailed": "无法恢复此会话的编辑器。详情请查看窗口日志。",
     "sessions.design.canvas": "设计画布",

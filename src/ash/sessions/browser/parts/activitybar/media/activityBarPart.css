@@ -4,7 +4,6 @@
 	flex-direction: column;
 	justify-content: space-between;
 	align-items: center;
-	padding: var(--ash-spacing-size80) 0;
 }
 
 .ash-sessions-activity-content.horizontal {
@@ -75,12 +74,61 @@
 }
 
 .ash-sessions-navigation {
-	gap: var(--ash-spacing-size80);
+	--ash-actionBar-gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-activity-content:not(.horizontal, .labeled)
-	> .ash-sessions-navigation {
-	--ash-actionBar-gap: var(--ash-spacing-size80);
+.ash-sessions-navigation.vertical {
+	/* Include the empty rail above and below the items in the drop area. */
+	flex: 1 0 auto;
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-sessions-navigation > :is(.ash-dnd-drop-before, .ash-dnd-drop-after) {
+	position: relative;
+}
+
+/* Both sides of a gap mark the same insertion position. */
+.ash-sessions-navigation
+	> :is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+	position: absolute;
+	z-index: 1;
+	content: "";
+	pointer-events: none;
+	background: var(--ash-focusBorder);
+}
+
+.ash-sessions-navigation.vertical
+	> :is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+	inset-inline: 0;
+	height: calc(2 * var(--ash-strokeThickness));
+	margin-block: calc(
+		var(--ash-actionBar-gap) / -2 - var(--ash-strokeThickness)
+	);
+}
+
+.ash-sessions-navigation.vertical > .ash-dnd-drop-before::before {
+	top: 0;
+}
+
+.ash-sessions-navigation.vertical > .ash-dnd-drop-after::before {
+	bottom: 0;
+}
+
+.ash-sessions-navigation.horizontal
+	> :is(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+	inset-block: 0;
+	width: calc(2 * var(--ash-strokeThickness));
+	margin-inline: calc(
+		var(--ash-actionBar-gap) / -2 - var(--ash-strokeThickness)
+	);
+}
+
+.ash-sessions-navigation.horizontal > .ash-dnd-drop-before::before {
+	left: 0;
+}
+
+.ash-sessions-navigation.horizontal > .ash-dnd-drop-after::before {
+	right: 0;
 }
 
 .ash-sessions-activity-content.labeled {
@@ -89,7 +137,7 @@
 }
 
 .ash-sessions-activity-content.labeled > .ash-sessions-navigation {
-	gap: var(--ash-spacing-size20);
+	--ash-actionBar-gap: var(--ash-spacing-size20);
 }
 
 .ash-sessions-activity-content.labeled .ash-sessions-activity-item,

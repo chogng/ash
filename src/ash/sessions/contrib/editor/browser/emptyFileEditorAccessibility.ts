@@ -17,7 +17,7 @@ AccessibleViewRegistry.register({
 		return new AccessibleContentProvider(
 			AccessibleViewProviderId.EmptyFileEditor,
 			{ type: AccessibleViewType.Help },
-			() => localize('sessions.emptyFileEditor.help', 'Type part of a file name to search the current session workspace. Use the arrow keys to choose a result, Enter to open it, or Escape to return to the search field. Use Tab to reach the file actions. Use the {0} shortcut in the Files editor to search. Search Session Files is also available in Add Tab and the Command Palette.', `<keybinding:${OPEN_SESSION_FILE_COMMAND_ID}>`),
+			() => localize('sessions.emptyFileEditor.help', 'Type part of a file name to search the current session workspace. Use the arrow keys to choose a result, Enter to open it, or Escape to return to the search field. Use Tab to reach the file actions. Use the {0} shortcut in the Files editor to search. Search Session Files is available in the Command Palette and in the Add Tab menu in Chat.', `<keybinding:${OPEN_SESSION_FILE_COMMAND_ID}>`),
 			() => editor.focus(),
 			AccessibilityVerbositySettingId.Explorer,
 		);

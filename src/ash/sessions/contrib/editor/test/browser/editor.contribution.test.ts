@@ -36,7 +36,7 @@ import { productLanguagePackCatalogs } from '../../../../../workbench/services/l
 import { resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { registerDesktopEditorLayoutActions } from '../../../../browser/layoutActions.js';
 import { Menus, SessionsFlatLayoutContext } from '../../../../browser/menus.js';
-import { SessionsEditorToolContext } from '../../../../common/contextkeys.js';
+import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import type { SessionsPart } from '../../../../browser/parts/sessionsPart.js';
@@ -260,10 +260,10 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const layoutTitleActions = () => desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1] ?? [];
 	const titleState = () => layoutTitleActions().map(action => [action.label, action.enabled, action.checked]);
 	assert.deepEqual(titleState(), [['Toggle details', true, false], ['Show editor', true, undefined]]);
-	assert.deepEqual(addTabLabels(), ['Show Files', 'Search Session Files', 'New File', 'Open Changes']);
+	assert.deepEqual(addTabLabels(), ['Files', 'Open Changes']);
 	const appServerAvailable = AppServerAvailableContext.bindTo(contextKeys);
 	appServerAvailable.set(true);
-	assert.deepEqual(addTabLabels(), ['Show Files', 'Search Session Files', 'New File', 'Open Changes', 'New Terminal']);
+	assert.deepEqual(addTabLabels(), ['Files', 'Open Changes', 'New Terminal']);
 	const terminal = addTab.getActions().flatMap(([, actions]) => actions).at(-1);
 	assert.equal(terminal?.id, TerminalCommandId.CreateTerminalEditor);
 	assert.equal(terminal?.icon, Lxicon.terminalSession);
@@ -362,7 +362,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
 	contextKeys.setContext('sessions.editorHasMultipleTools', false);
 	assert.deepEqual(headerActions(), []);
-	assert.deepEqual(addTabLabels(), ['Show Files', 'Search Session Files']);
+	assert.deepEqual(addTabLabels(), ['Files', 'Search Session Files']);
 	await commands.executeCommand(NEW_FILE_TAB_COMMAND_ID);
 	assert.equal(effects.pop(), 'chat files');
 	contextKeys.setContext('sessions.chatConversationPage', false);
@@ -400,9 +400,9 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
 		assert.deepEqual(detailsActions().map(action => action.label), ['切换详情', '编辑器上方', '编辑器下方', '左侧', '右侧', '浮动']);
 		appServerAvailable.set(true);
-		assert.deepEqual(addTabLabels().slice(3), ['打开更改', '新建终端']);
+		assert.deepEqual(addTabLabels(), ['文件', '打开更改', '新建终端']);
 		appServerAvailable.reset();
-		assert.equal(palette.getActions().flatMap(([, actions]) => actions).find(action => action.id === NEW_FILE_TAB_COMMAND_ID)?.label, '显示文件');
+		assert.equal(palette.getActions().flatMap(([, actions]) => actions).find(action => action.id === NEW_FILE_TAB_COMMAND_ID)?.label, '文件');
 		contextKeys.setContext('sessions.sessionActivityBarVisible', true);
 		assert.equal(changesAction().label, '更改');
 		editorTool.set('terminal');
@@ -509,21 +509,24 @@ test('Word Wrap in Files updates the Agents Window preference and reflects the e
 	assert.equal(wordWrap(), undefined);
 });
 
-test('Files, Add Tab and the Command Palette share the registered file action definitions', () => {
+test('Add Tab offers Search Session Files in Chat while Code Files keeps file search and creation', () => {
 	using contextKeys = new ContextKeyService();
 	IsSessionsWindowContext.bindTo(contextKeys).set(true);
-	SessionsCodeEditorContext.bindTo(contextKeys).set(true);
+	const code = SessionsCodeEditorContext.bindTo(contextKeys);
+	const chat = ChatConversationPageContext.bindTo(contextKeys);
+	code.set(true);
 	const files = MenusRegistry.getMenuItems(Menus.EmptyFileEditorActions).filter(isMenuItem);
 	assert.deepEqual(files.map(item => item.command.id), [OPEN_SESSION_FILE_COMMAND_ID, NEW_UNTITLED_FILE_COMMAND_ID]);
-	for (const menu of [Menus.EditorAddTab, MenuId.CommandPalette]) {
-		const commands = MenusRegistry.getMenuItems(menu).filter(isMenuItem);
-		for (const item of files) {
-			const matches = commands.filter(entry => entry.command.id === item.command.id && contextKeys.contextMatchesRules(entry.when));
-			assert.equal(matches.length, 1);
-			assert.equal(matches[0]?.command, item.command);
-		}
-	}
-	SessionsCodeEditorContext.bindTo(contextKeys).set(false);
+	const fileCommands = (menu: MenuId) => MenusRegistry.getMenuItems(menu).filter(isMenuItem)
+		.filter(entry => files.some(item => item.command.id === entry.command.id) && contextKeys.contextMatchesRules(entry.when))
+		.map(entry => entry.command);
+	assert.deepEqual(fileCommands(Menus.EditorAddTab), []);
+	assert.deepEqual(fileCommands(Menus.EmptyFileEditorActions), files.map(item => item.command));
+	assert.deepEqual(fileCommands(MenuId.CommandPalette), files.map(item => item.command));
+	code.set(false);
+	chat.set(true);
+	assert.deepEqual(fileCommands(Menus.EditorAddTab), [files[0].command]);
+	assert.deepEqual(fileCommands(Menus.EmptyFileEditorActions), [files[0].command]);
 	const newFile = files.find(item => item.command.id === NEW_UNTITLED_FILE_COMMAND_ID);
 	assert.ok(newFile?.command.precondition);
 	assert.equal(contextKeys.contextMatchesRules(newFile.command.precondition), false);

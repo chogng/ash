@@ -489,6 +489,42 @@ suite('ActionBar drag feedback lifecycle', () => {
 		}
 	});
 
+	test('anchors whitespace to the last drop target when an overflow button follows it', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			const drops: string[] = [];
+			using bar = new ActionBar(dom.window.document.body, {
+				actions: [action('first'), action('last'), action('more')],
+				dragAndDrop: {
+					isDropTarget: action => action.id !== 'more',
+					canDrop: () => true,
+					onDragStart: () => { },
+					onDrop: (target, position) => drops.push(`${target?.id}:${position}`),
+					onDragEnd: () => { },
+				},
+			});
+			const [first, last, more] = bar.domNode.querySelectorAll<HTMLElement>('.ash-action-view-item');
+			first.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 24, 24);
+			last.getBoundingClientRect = () => new dom.window.DOMRect(32, 0, 24, 24);
+			more.getBoundingClientRect = () => new dom.window.DOMRect(64, 0, 24, 24);
+
+			for (const coordinate of [60, 100]) {
+				bar.domNode.dispatchEvent(dragEvent(dom.window, 'dragover', coordinate));
+				assert.equal(last.classList.contains('ash-dnd-drop-after'), true);
+				bar.domNode.dispatchEvent(dragEvent(dom.window, 'drop', coordinate));
+				assert.equal(last.classList.contains('ash-dnd-drop-after'), false);
+			}
+
+			bar.domNode.dispatchEvent(dragEvent(dom.window, 'dragover', 60));
+			more.dispatchEvent(dragEvent(dom.window, 'dragenter', 76));
+			more.dispatchEvent(dragEvent(dom.window, 'drop', 76));
+			assert.equal(bar.domNode.querySelector('.ash-dnd-drop-before, .ash-dnd-drop-after'), null);
+			assert.deepEqual(drops, ['last:after', 'last:after']);
+		} finally {
+			dom.window.close();
+		}
+	});
+
 	test('leaving the previous item retains feedback on the newly entered item', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

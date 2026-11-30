@@ -111,7 +111,8 @@ export class ActivityBar extends Disposable {
 				return new CompositeActionViewItem(action, options);
 			},
 			dragAndDrop: {
-				canDrop: (_event, target) => this.draggedActionId !== undefined && target !== this.moreAction,
+				isDropTarget: target => target !== this.moreAction,
+				canDrop: (_event, target) => this.draggedActionId !== undefined && target !== undefined,
 				onDragStart: (action, event) => {
 					this.draggedActionId = action.id;
 					event.dataTransfer!.setData('text/plain', action.id);
@@ -281,6 +282,10 @@ export class ActivityBar extends Disposable {
 	private moveAction(id: string, targetId: string | undefined, position: 'before' | 'after'): void {
 		const action = this.actions.get(id);
 		if (!action || id === targetId || (targetId !== undefined && !this.actions.has(targetId))) { return; }
+		const primaryActions = this.primaryActions;
+		const targetIndex = primaryActions.findIndex(action => action.id === targetId);
+		// Dropping on either side of the same gap must not move any hidden actions.
+		if (targetIndex >= 0 && primaryActions[targetIndex + (position === 'before' ? -1 : 1)] === action) { return; }
 		const actions = this.orderedActions.filter(action => action.id !== id);
 		const index = targetId === undefined ? actions.length : actions.findIndex(action => action.id === targetId) + (position === 'after' ? 1 : 0);
 		actions.splice(index, 0, action);

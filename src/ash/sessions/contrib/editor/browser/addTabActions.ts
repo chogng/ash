@@ -30,7 +30,7 @@ export function registerAddTabActions(
 	const actions = [
 		{
 			id: NEW_FILE_TAB_COMMAND_ID,
-			title: localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Show Files'),
+			title: localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Files'),
 			icon: Lxicon.folder,
 			run: openFiles,
 			when: filesWhen,
