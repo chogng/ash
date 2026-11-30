@@ -859,11 +859,11 @@ test('SessionsList updates passive status without changing row identity or selec
 	const actions = menu!.getActions().filter(action => action.id !== 'ash.actions.separator');
 	assert.equal(more.getAttribute('aria-expanded'), 'true');
 	assert.deepEqual(actions.map(action => action.id), [
-		'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject',
+		'sessions.copyConversation', 'sessions.list.togglePin', 'agentSession.rename', 'agentSession.addToProject',
 		'agentSession.moveToGroup', 'agentSession.archive', 'agentSession.delete',
 	]);
-	await actions[2]!.run();
-	actions[1]!.run();
+	await actions.find(action => action.id === 'agentSession.addToProject')!.run();
+	await actions.find(action => action.id === 'agentSession.rename')!.run();
 	assert.deepEqual(executed, [
 		['agentSession.addToProject', { sessionId: 'background', threadId: 'root' }, 'chat'],
 		['agentSession.rename', { sessionId: 'background', threadId: 'root' }],
@@ -871,7 +871,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	menu!.onHide?.(true);
 	assert.equal(more.getAttribute('aria-expanded'), 'false');
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	const pin = menu!.getActions()[0]!;
+	const pin = menu!.getActions().find(action => action.id === 'sessions.list.togglePin')!;
 	assert.ok(button.closest(`.${contextMenuTargetClass}`));
 	await pin.run();
 	assert.ok(button.closest('[data-parent-section="pinned"]'));
@@ -882,13 +882,13 @@ test('SessionsList updates passive status without changing row identity or selec
 	activeSelection = { kind: 'session', active: { session: session as unknown as ISession, threadId: 'nested' } };
 	changes.fire();
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	await menu!.getActions()[0]!.run();
+	await menu!.getActions().find(action => action.id === 'sessions.list.togglePin')!.run();
 	menu!.onHide?.(false);
 
 	// The next Pin moves the open Thread into a section the user last left collapsed.
 	storage.store('sessions.list.chat.collapsed.pinned', true, StorageScope.PROFILE, StorageTarget.MACHINE);
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	await menu!.getActions()[0]!.run();
+	await menu!.getActions().find(action => action.id === 'sessions.list.togglePin')!.run();
 	const nested = list.domNode.querySelector('[data-item^="chat:"] .ash-sessions-list-item');
 	assert.equal(list.domNode.querySelector('[data-section="pinned"] button')?.getAttribute('aria-expanded'), 'true');
 	assert.equal(nested?.getAttribute('aria-current'), 'page');
