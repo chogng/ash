@@ -15,6 +15,20 @@ pub struct PdfRect {
     pub height: f32,
 }
 
+/// A clip in the displayed page's pixel grid at the requested render dimension.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PdfRasterRegion {
+    #[schemars(range(max = 32767))]
+    pub x: u32,
+    #[schemars(range(max = 32767))]
+    pub y: u32,
+    #[schemars(range(min = 1, max = 2048))]
+    pub width: u32,
+    #[schemars(range(min = 1, max = 2048))]
+    pub height: u32,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PdfPoint {

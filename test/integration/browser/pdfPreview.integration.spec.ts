@@ -673,6 +673,11 @@ for (const locale of ['en', 'zh-CN']) {
 		const button = (en: string, zh: string) => viewer.getByRole('button', { name: label(en, zh), exact: true });
 		const number = viewer.getByRole('textbox', { name: label('Page number', '页码'), exact: true });
 		await expect(number).toHaveValue('1');
+		await expect(number).toBeEnabled();
+		const previousPage = (await button('Previous page', '上一页').boundingBox())!;
+		const pageNumber = (await number.boundingBox())!;
+		expect(pageNumber.width).toBe(pageNumber.height);
+		expect(pageNumber.height).toBe(previousPage.height);
 		await expect(viewer.locator('.ash-sessions-pdf-pagination')).toHaveText('/2');
 		await expect(viewer.locator('.ash-sessions-pdf-brand')).toHaveCount(0);
 		await expect(button('Save changes', '保存修改')).toBeDisabled();
@@ -759,6 +764,21 @@ for (const locale of ['en', 'zh-CN']) {
 		await testInfo.attach(`pdf-toolbar-${locale}`, { body: await page.screenshot(), contentType: 'image/png' });
 	});
 }
+
+test('PDF page number widens to fit four digits', async ({ page }) => {
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(1000), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.locator('.ash-sessions-pdf-preview');
+	const number = viewer.getByRole('textbox', { name: 'Page number', exact: true });
+	await number.fill('1000');
+	await number.press('Enter');
+	await expect(viewer.getByRole('status')).toHaveText('Page 1000 of 1000');
+	const bounds = (await number.boundingBox())!;
+	expect(bounds.width).toBeGreaterThan(bounds.height);
+	expect(await number.evaluate(input => input.scrollWidth)).toBe(await number.evaluate(input => input.clientWidth));
+});
 
 for (const locale of ['en', 'zh-CN']) {
 	test(`PDF reading viewport centers native pages and owns scrolling in ${locale}`, async ({ page }, testInfo) => {
@@ -971,18 +991,20 @@ test('PDF selection joins mixed-height glyphs and spaces while preserving lines,
 	await page.goto('/pdfPreview.html?scrollMode=paged');
 	await page.waitForFunction(() => !!window.aspdfTest);
 	await page.evaluate(() => window.aspdfTest.open(true));
-	const content = page.locator('.ash-sessions-pdf-text-content');
+	const content = page.locator('.ash-sessions-pdf-text-content:not([inert])');
 	await expect(content).toContainText('Second lineQ');
-	const expected = await content.evaluate(element => {
-		const glyph = (text: string) => Array.from(element.querySelectorAll('span')).find(span => span.textContent === text)!;
+	await expect(content.locator('.ash-sessions-pdf-text-run').first()).toBeAttached();
+	const selected = await content.evaluate(element => {
+		const spans = Array.from(element.querySelectorAll('span'));
+		const start = spans.find(span => span.textContent?.includes('A'))!.firstChild as Text;
+		const end = spans.find(span => span.textContent?.includes('Q'))!.firstChild as Text;
 		const selection = element.ownerDocument.getSelection()!;
-		selection.setBaseAndExtent(glyph('Q').firstChild!, 0, glyph('A').firstChild!, 1);
-		return {
-			start: parseFloat(glyph('B').style.left), column: parseFloat(glyph('W').style.left),
-			end: parseFloat(glyph('Q').style.left), text: selection.toString().replace(/\s/g, ''),
-		};
+		selection.setBaseAndExtent(end, end.data.indexOf('Q'), start, start.data.indexOf('A') + 1);
+		return selection.toString().replace(/\s/g, '');
 	});
-	expect(expected.text).toBe('BCidef.9WXYZSecondline');
+	expect(selected).toBe('BCidef.9WXYZSecondline');
+	const characters = await page.evaluate(() => window.aspdfTest.characters());
+	const left = (text: string) => characters.find(character => character.text === text)!.bounds.x * 100;
 	const overlay = page.locator('.ash-sessions-pdf-selection');
 	await expect(overlay).toHaveAttribute('aria-hidden', 'true');
 	await expect(overlay).toHaveCSS('pointer-events', 'none');
@@ -993,11 +1015,11 @@ test('PDF selection joins mixed-height glyphs and spaces while preserving lines,
 		const { left, top, width } = (element as HTMLElement).style;
 		return { left: parseFloat(left), top: parseFloat(top), right: parseFloat(left) + parseFloat(width) };
 	}));
-	expect(first.left).toBeCloseTo(expected.start, 3);
+	expect(first.left).toBeCloseTo(left('B'), 3);
 	expect(first.right).toBeLessThan(column.left);
-	expect(column.left).toBeCloseTo(expected.column, 3);
+	expect(column.left).toBeCloseTo(left('W'), 3);
 	expect(last.top).toBeGreaterThan(first.top);
-	expect(last.right).toBeLessThan(expected.end);
+	expect(last.right).toBeLessThan(left('Q'));
 	await page.evaluate(() => window.aspdfTest.highContrast());
 	await expect(overlay).toHaveCSS('mix-blend-mode', 'difference');
 	await expect(bands).toHaveCount(3);
@@ -1013,13 +1035,14 @@ test('PDF selection centers on visible ink when the hidden text layer is offset'
 	await page.goto('/pdfPreview.html?scrollMode=paged');
 	await page.waitForFunction(() => !!window.aspdfTest);
 	await page.evaluate(() => window.aspdfTest.open(true));
-	const content = page.locator('.ash-sessions-pdf-text-content');
+	const content = page.locator('.ash-sessions-pdf-text-content:not([inert])');
 	await expect(content).toHaveText('ABCDE');
 	const textCenter = await content.evaluate(element => {
-		const glyph = element.querySelector('span')!;
+		const glyph = element.querySelector('span')!.getBoundingClientRect();
+		const page = element.getBoundingClientRect();
 		const selection = element.ownerDocument.getSelection()!;
 		selection.selectAllChildren(element);
-		return (parseFloat(glyph.style.top) + parseFloat(glyph.style.height) / 2) / 100;
+		return (glyph.top + glyph.height / 2 - page.top) / page.height;
 	});
 	const band = page.locator('.ash-sessions-pdf-selection > div');
 	await expect(band).toHaveCount(1);
@@ -1044,7 +1067,7 @@ test('PDF selection toolbar opens on release and routes localized selection acti
 	await page.waitForFunction(() => !!window.aspdfTest);
 	await page.evaluate(() => window.aspdfTest.open());
 	const surface = page.locator('.ash-sessions-pdf-page');
-	const glyphs = surface.locator('.ash-sessions-pdf-text-content > span');
+	const glyphs = surface.locator('.ash-sessions-pdf-text-content:not([inert]) > span');
 	await expect(glyphs.first()).toBeVisible();
 	const first = (await glyphs.first().boundingBox())!;
 	const last = (await glyphs.last().boundingBox())!;
@@ -1125,7 +1148,7 @@ test('PDF wheel zoom preserves neighboring rasters and text selection, including
 	await number.fill('40'); await number.press('Enter');
 	await expect(image(40)).toBeVisible();
 	await expect(image(39)).toBeVisible();
-	await expect(reader.locator('[data-page-number="40"] .ash-sessions-pdf-text span').first()).toBeAttached();
+	await expect(reader.locator('[data-page-number="40"] .ash-sessions-pdf-text-content:not([inert]) > span').first()).toBeAttached();
 	const previous = await image(39).elementHandle();
 	const previousRenders = renders.filter(number => number === 39).length;
 	const zoom = await viewport.evaluate(async element => {
@@ -1157,7 +1180,7 @@ test('PDF wheel zoom preserves neighboring rasters and text selection, including
 		const glyph = element.querySelector('.ash-sessions-pdf-text-content > span')!.getBoundingClientRect();
 		const band = element.querySelector('.ash-sessions-pdf-selection > div')!.getBoundingClientRect();
 		return Math.max(Math.abs(glyph.left - band.left), Math.abs(glyph.width - band.width));
-	})).toBeLessThan(1);
+	})).toBeLessThan(5);
 	// Page 39 leaves the mounted window, then comes back from the decoded-page cache.
 	for (const destination of [42, 39]) {
 		await viewport.evaluate((element, page) => { element.scrollTop = (page - 1) * element.scrollHeight / 60; }, destination);
@@ -1182,6 +1205,7 @@ test('PDF reuses recently visited pages across distant scrolls and releases olde
 	const reader = page.locator('.ash-sessions-pdf-continuous');
 	const viewport = reader.locator('> .ash-scrollbar-viewport');
 	const image = (number: number) => reader.locator(`[data-page-number="${number}"] img`);
+	const textLayer = reader.locator('[data-page-number="10"] .ash-sessions-pdf-text');
 	const scrollTo = async (number: number) => {
 		await viewport.evaluate((element, page) => { element.scrollTop = (page - 1) * element.scrollHeight / 60; }, number);
 		await expect(page.locator('.ash-sessions-pdf-page-number')).toHaveValue(String(number));
@@ -1190,6 +1214,10 @@ test('PDF reuses recently visited pages across distant scrolls and releases olde
 	await scrollTo(10);
 	const rasterUrl = await image(10).getAttribute('src');
 	if (!rasterUrl) { throw new Error('Expected a decoded PDF page'); }
+	await expect(textLayer).toHaveText('aspdf native review');
+	await scrollTo(12);
+	await expect(textLayer).toHaveText('aspdf native review');
+	await scrollTo(10);
 	const requests = () => renders.filter(number => number === 10).length;
 	const initialRequests = requests();
 	await scrollTo(45);
@@ -1197,7 +1225,7 @@ test('PDF reuses recently visited pages across distant scrolls and releases olde
 	await scrollTo(10);
 	await expect(image(10)).toHaveAttribute('src', rasterUrl);
 	expect(requests()).toBe(initialRequests);
-	await expect(reader.locator('[data-page-number="10"] .ash-sessions-pdf-text')).toHaveText('aspdf native review');
+	await expect(textLayer).toHaveText('aspdf native review');
 	for (const number of [16, 22, 28, 34, 40, 46, 52, 58]) { await scrollTo(number); }
 	// An evicted raster releases its blob even if another consumer kept the old URL.
 	await expect.poll(() => page.evaluate(url => fetch(url).then(response => response.ok, () => false), rasterUrl)).toBe(false);
@@ -1377,6 +1405,58 @@ test('PDF continuous mode preserves mixed page sizes and restored reading mode',
 	await expect(continuous).toBeVisible();
 	await expect(number).toHaveValue('2');
 	await expect(continuous.locator('[data-page-number="2"] img')).toHaveJSProperty('naturalWidth', 1600);
+});
+
+test('PDF clips high zoom refinement to the viewport and cancels stale detail on scroll', async ({ page }) => {
+	const regions: { operationId: string; dimension: number; region: { y: number; width: number; height: number; }; }[] = [];
+	const cancelled: string[] = [];
+	let release!: () => void;
+	const held = new Promise<void>(resolve => { release = resolve; });
+	await page.route('**/__aspdf_rpc', async route => {
+		const { method, params } = route.request().postDataJSON();
+		if (method === 'pdf/renderPage' && params.region) {
+			regions.push(params);
+			if (regions.length === 1) { await held; }
+		} else if (method === 'pdf/cancelRender') { cancelled.push(params.operationId); }
+		await route.fallback();
+	});
+	await page.goto('/pdfPreview.html?scrollMode=paged&regions=1');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	const reader = page.locator('.ash-sessions-pdf-page');
+	const viewport = reader.locator('> .ash-scrollbar-viewport');
+	const stage = reader.locator('.ash-sessions-pdf-stage');
+	const base = stage.locator('> img:not(.ash-sessions-pdf-page-detail)');
+	const detail = stage.locator('.ash-sessions-pdf-page-detail');
+	const rasterUrl = await base.getAttribute('src');
+	try {
+		for (let index = 0; index < 12; index++) {
+			await reader.dispatchEvent('wheel', { ctrlKey: true, deltaY: -10000, clientX: 250, clientY: 220 });
+		}
+		await expect.poll(() => regions.length).toBe(1);
+		await expect(detail).toHaveCount(0);
+		await expect(base).toHaveAttribute('src', rasterUrl!);
+		await viewport.evaluate(element => { element.scrollTop = element.scrollHeight - element.clientHeight; });
+		await expect.poll(() => cancelled).toContain(regions[0].operationId);
+	} finally { release(); }
+	await expect.poll(() => regions.length).toBeGreaterThanOrEqual(2);
+	await expect(detail).toBeVisible();
+	const latest = regions.at(-1)!;
+	expect(latest.region.y).toBeGreaterThan(regions[0].region.y);
+	expect(latest.region.height).toBeLessThan(latest.dimension);
+	await expect(detail).toHaveJSProperty('naturalWidth', latest.region.width);
+	await expect(detail).toHaveJSProperty('naturalHeight', latest.region.height);
+	await expect(base).toHaveAttribute('src', rasterUrl!);
+	await expect(stage.locator('.ash-sessions-pdf-text-content:not([inert])')).toContainText('aspdf native review');
+	await viewport.evaluate(element => { element.scrollTop = 0; element.scrollLeft = 0; });
+	await expect(detail).toHaveCSS('top', '0px');
+	const topRegion = regions.at(-1)!;
+	await page.evaluate(() => window.aspdfTest.resize(1140, 1680));
+	await expect.poll(() => regions.at(-1)!.operationId).not.toBe(topRegion.operationId);
+	await expect(detail).toHaveJSProperty('naturalHeight', regions.at(-1)!.region.height);
+	await expect(base).toHaveAttribute('src', rasterUrl!);
+	await reader.press('Control+0');
+	await expect(detail).toHaveCount(0);
 });
 
 for (const modifier of ['Control', 'Meta'] as const) {

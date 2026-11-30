@@ -25,6 +25,7 @@ fn execute(bytes: &[u8], edit: Option<PdfAnnotationEdit>) -> TestResult {
             modified: modified.clone(),
             page: 1,
             dimension: 800,
+            region: None,
             output: PdfOutput::Image,
             edit,
         },

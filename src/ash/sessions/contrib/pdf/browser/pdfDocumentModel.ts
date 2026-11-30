@@ -9,7 +9,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileRevisionConflictError, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
-import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage } from '../../../../platform/pdf/common/pdfService.js';
+import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterRegion } from '../../../../platform/pdf/common/pdfService.js';
 import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/common/editor.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { localize } from '../../../../nls.js';
@@ -75,6 +75,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public get canRedo(): boolean { return this.undone.length > 0; }
 	public get savesCopy(): boolean { return this.sourceFileReadOnly || this.sourceUnavailable || this.input.initialBytes !== undefined; }
 	public get recoveryError(): unknown { return this.failedRecovery?.error; }
+	public get canRenderRegion(): boolean { return this.document?.canRenderRegion === true; }
 
 	public open(readBackup?: () => Promise<string | undefined>): Promise<void> {
 		return this.serialize(async () => {
@@ -154,6 +155,14 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			operation.throwIfAborted();
 			return this.document?.outline?.(operation) ?? [];
+		});
+	}
+
+	public renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array | undefined> {
+		return this.serialize(async () => {
+			const operation = AbortSignal.any([this.lifetime.signal, signal]);
+			operation.throwIfAborted();
+			return this.document?.renderRegion?.(page, dimension, region, operation);
 		});
 	}
 

@@ -11,6 +11,7 @@ pub use ash_pdf_contract::PdfCharacter;
 pub use ash_pdf_contract::PdfOutlineEntry;
 pub use ash_pdf_contract::PdfPage;
 pub use ash_pdf_contract::PdfPoint;
+pub use ash_pdf_contract::PdfRasterRegion;
 pub use ash_pdf_contract::PdfRect;
 pub use service::PdfService;
 
@@ -74,6 +75,7 @@ struct PageRequest {
     modified: Option<std::path::PathBuf>,
     page: u32,
     dimension: u32,
+    region: Option<PdfRasterRegion>,
     output: PdfOutput,
     edit: Option<PdfAnnotationEdit>,
 }

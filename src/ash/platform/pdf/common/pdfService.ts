@@ -4,6 +4,8 @@ import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
 
 export interface PdfRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
+/** Coordinates in the full raster's pixel grid at the requested dimension. */
+export interface PdfRasterRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
 export interface PdfPoint { readonly x: number; readonly y: number; }
 export interface PdfCharacter { readonly text: string; readonly bounds: PdfRect; }
 export interface PdfAnnotation { readonly index: number; readonly kind: string; readonly contents: string; readonly author: string; readonly bounds: PdfRect; }
@@ -47,6 +49,8 @@ export interface PdfPage {
 /** One editor owns the working PDF snapshot; saving still belongs to the file/working-copy owner. */
 export interface IPdfDocument extends IDisposable {
 	outline?(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]>;
+	readonly canRenderRegion?: boolean;
+	renderRegion?(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array>;
 	page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage>;
 	image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array>;
 	export(page: PdfPage, signal: AbortSignal): Promise<Uint8Array>;

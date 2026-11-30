@@ -6,6 +6,7 @@ use serde::Serialize;
 pub use ash_pdf_contract::PdfAnnotationEdit;
 use ash_pdf_contract::PdfOutlineEntry;
 pub use ash_pdf_contract::PdfPage;
+use ash_pdf_contract::PdfRasterRegion;
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,8 +83,12 @@ pub struct PdfRenderPageParams {
     pub revision: u32,
     #[schemars(range(min = 1))]
     pub page: u32,
-    #[schemars(range(min = 256, max = 2048))]
+    #[schemars(range(min = 256, max = 32768))]
     pub dimension: u32,
+    /// A region returns image metadata without extracting text or annotations again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub region: Option<PdfRasterRegion>,
     #[schemars(length(min = 1, max = 128))]
     pub operation_id: String,
 }

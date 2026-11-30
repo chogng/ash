@@ -240,8 +240,13 @@ pub(super) fn execute(
     sha256: &str,
     file_size: usize,
 ) -> Result<PdfPage, String> {
+    let maximum = if request.region.is_some() {
+        32768
+    } else {
+        2048
+    };
     if request.page == 0
-        || !(256..=2048).contains(&request.dimension)
+        || !(256..=maximum).contains(&request.dimension)
         || request.edit.is_some() != request.modified.is_some()
     {
         return Err("Invalid PDF operation".into());
@@ -250,6 +255,51 @@ pub(super) fn execute(
     let mut page = document.pages().get(page_index).map_err(pdf_error)?;
     let width_points = page.width().value;
     let height_points = page.height().value;
+    if let Some(region) = request.region {
+        let scale = f64::from(request.dimension) / f64::from(width_points.max(height_points));
+        let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
+        let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
+        if request.edit.is_some()
+            || !(1..=2048).contains(&region.width)
+            || !(1..=2048).contains(&region.height)
+            || region.x.saturating_add(region.width) > width
+            || region.y.saturating_add(region.height) > height
+        {
+            return Err("Invalid PDF raster region".into());
+        }
+        // Offset the entire page in a region-sized buffer. This also aligns form
+        // fields and annotations, which PDFium's matrix renderer cannot do together.
+        let config = PdfRenderConfig::new()
+            .set_fixed_size(width as i32, height as i32)
+            .set_origin(-(region.x as i32), -(region.y as i32))
+            .limit_render_image_cache_size(true)
+            .render_annotations(true);
+        let (image_size, image_sha256) = write_raster(
+            &page,
+            config,
+            region.width as i32,
+            region.height as i32,
+            &request.image,
+        )?;
+        return Ok(PdfPage {
+            revision: 0,
+            sha256: sha256.into(),
+            page_count: document.pages().len() as u32,
+            page: request.page,
+            width: region.width,
+            height: region.height,
+            width_points,
+            height_points,
+            text: String::new(),
+            text_truncated: false,
+            characters: Vec::new(),
+            annotations: Vec::new(),
+            annotations_truncated: false,
+            image_size,
+            image_sha256,
+            file_size,
+        });
+    }
     let scale = request.dimension as f32 / width_points.max(height_points);
     let width = (width_points * scale).round().max(1.0) as i32;
     let height = (height_points * scale).round().max(1.0) as i32;
@@ -403,26 +453,7 @@ pub(super) fn execute(
         })
         .collect::<Result<Vec<_>, String>>()?;
     let (image_size, image_sha256) = if include_geometry {
-        // BGRA has no row padding. PDFium's reversed byte order yields RGBA in
-        // this buffer, which the encoder can borrow after the bitmap is released.
-        let mut pixels = vec![0; width as usize * height as usize * 4];
-        {
-            let mut bitmap =
-                PdfBitmap::from_bytes(width, height, PdfBitmapFormat::BGRA, &mut pixels)
-                    .map_err(pdf_error)?;
-            page.render_into_bitmap_with_config(&mut bitmap, &config.set_reverse_byte_order(true))
-                .map_err(pdf_error)?;
-        }
-        let mut output = ArtifactWriter::new(&request.image, MAX_PAGE_IMAGE_BYTES)?;
-        PngEncoder::new(&mut output)
-            .write_image(
-                &pixels,
-                width as u32,
-                height as u32,
-                image::ExtendedColorType::Rgba8,
-            )
-            .map_err(|error| error.to_string())?;
-        output.finish()?
+        write_raster(&page, config, width, height, &request.image)?
     } else {
         (0, format!("{:x}", Sha256::digest([])))
     };
@@ -452,6 +483,34 @@ pub(super) fn execute(
         file_size,
     };
     Ok(result)
+}
+
+fn write_raster(
+    page: &pdfium_render::prelude::PdfPage<'_>,
+    config: PdfRenderConfig,
+    width: i32,
+    height: i32,
+    path: &Path,
+) -> Result<(usize, String), String> {
+    // BGRA has no row padding. PDFium writes RGBA with reversed byte order.
+    let mut pixels = vec![0; width as usize * height as usize * 4];
+    {
+        let mut bitmap = PdfBitmap::from_bytes(width, height, PdfBitmapFormat::BGRA, &mut pixels)
+            .map_err(pdf_error)?;
+        let config = config.set_reverse_byte_order(true);
+        page.render_into_bitmap_with_config(&mut bitmap, &config)
+            .map_err(pdf_error)?;
+    }
+    let mut output = ArtifactWriter::new(path, MAX_PAGE_IMAGE_BYTES)?;
+    PngEncoder::new(&mut output)
+        .write_image(
+            &pixels,
+            width as u32,
+            height as u32,
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(|error| error.to_string())?;
+    output.finish()
 }
 
 /// Writes worker artifacts within their disk budget and hashes them as they are written.

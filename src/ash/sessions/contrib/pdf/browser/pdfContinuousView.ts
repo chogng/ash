@@ -46,6 +46,8 @@ export class PdfContinuousView extends Disposable {
 	private documentWidth = 0;
 	private notifiedPage = 0;
 	private notifiedTop = -1;
+	private viewportTop = 0;
+	private scrollingDown = true;
 	private hiddenScrollTop: number | undefined;
 	private revealing: { readonly number: number; readonly restoreTop: number; } | undefined;
 	private revealedPage: { readonly number: number; readonly top: number; } | undefined;
@@ -59,7 +61,9 @@ export class PdfContinuousView extends Disposable {
 		this.defaultGeometry = { width: first.widthPoints * 96 / 72, height: first.heightPoints * 96 / 72 };
 		this.defaultSize = this.defaultGeometry;
 		this.list = this._register(new ListView(container, {
-			scrolling: 'managed', horizontalScrolling: true, handleMouseWheel: false, overscanRows: 1,
+			scrolling: 'managed', horizontalScrolling: true, handleMouseWheel: false,
+			// Keep nearby rasters and selectable text mounted through short scroll reversals.
+			overscanRows: 2,
 			ariaLabel: localize('sessions.pdfPreview.document', 'PDF document'),
 			getId: number => String(number), getHeight: number => this.size(number).height + this.inset * 2,
 			role: 'rowgroup', accessibilityProvider: { getRole: () => 'presentation' },
@@ -114,6 +118,10 @@ export class PdfContinuousView extends Disposable {
 			this.layoutViewport(this.zoom, undefined, undefined, top);
 		}
 		const top = this.list.scrollTop;
+		if (top !== this.viewportTop) {
+			this.scrollingDown = top > this.viewportTop;
+			this.viewportTop = top;
+		}
 		const bottom = top + this.list.renderHeight;
 		const first = this.list.indexAt(top) + 1;
 		const last = this.list.indexAt(Math.max(top, bottom - 1)) + 1;
@@ -134,7 +142,9 @@ export class PdfContinuousView extends Disposable {
 			}
 			const visible = number >= first && number <= last;
 			if (visible) { entry.view.ensureTextLayer(); }
-			const distance = Math.abs(number - current) + (visible ? 0 : last - first + 1);
+			// Visible pages always win. Use the remaining prefetch work in the direction of travel first.
+			const side = this.scrollingDown ? number - last : first - number;
+			const distance = visible ? Math.abs(number - current) : last - first + 1 + Math.abs(side) + (side > 0 ? 0 : 2);
 			if (!entry.ready && distance < bestDistance) {
 				next = entry;
 				bestDistance = distance;

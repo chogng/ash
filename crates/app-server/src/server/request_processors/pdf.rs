@@ -101,7 +101,7 @@ impl super::AppServer {
                 &params.document_id,
                 params.revision,
                 params.page,
-                params.dimension,
+                (params.dimension, params.region),
                 &|| cancellation.is_cancelled(),
             )
             .map_err(error)?;

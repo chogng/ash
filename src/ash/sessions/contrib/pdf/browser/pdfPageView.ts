@@ -2,7 +2,8 @@ import { addDisposableListener, getWindow, h, runWhenWindowIdle, scheduleAtNextA
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import type { PdfPage } from '../../../../platform/pdf/common/pdfService.js';
+import type { PdfPage, PdfRect } from '../../../../platform/pdf/common/pdfService.js';
+import { PdfTextLayerRenderer } from './pdfTextLayer.js';
 import { PdfTextSelection } from './pdfTextSelection.js';
 
 export interface PdfThumbnail extends Pick<PdfPage, 'widthPoints' | 'heightPoints'> {
@@ -15,17 +16,20 @@ export class PdfPageView extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly raster = this._register(new MutableDisposable<IDisposable>());
 	private readonly decoding = this._register(new MutableDisposable<IDisposable>());
+	private readonly detail = this._register(new MutableDisposable<IDisposable>());
 	private readonly textLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeText = this.changed.event;
 	private textLayer: HTMLElement | undefined;
+	private textSelection: PdfTextSelection | undefined;
 	private snapshot: PdfPage | undefined;
 	private preview: { canvas: HTMLCanvasElement; widthPoints: number; heightPoints: number; } | undefined;
 	private generation = 0;
 	public dimension = 1600;
 	public get page(): PdfPage | undefined { return this.snapshot; }
 	public get geometry(): Pick<PdfPage, 'widthPoints' | 'heightPoints'> | undefined { return this.preview ?? this.snapshot; }
-	public get hasText(): boolean { return this.textLayer !== undefined; }
+	public get hasText(): boolean { return this.textSelection !== undefined; }
+	public selectionBounds(range: Range): PdfRect | undefined { return this.textSelection?.getBounds(range); }
 
 	constructor(document: Document, handlers: {
 		pointerDown(event: PointerEvent): void;
@@ -72,6 +76,7 @@ export class PdfPageView extends Disposable {
 	public clear(): void {
 		this.generation++;
 		this.clearThumbnail();
+		this.clearDetail();
 		this.decoding.clear(); this.releaseTextLayer(); this.raster.clear();
 		this.snapshot = undefined;
 		this.domNode.replaceChildren();
@@ -79,15 +84,7 @@ export class PdfPageView extends Disposable {
 
 	public async render(page: PdfPage, bytes: Uint8Array, dimension: number, signal?: AbortSignal, deferText = false): Promise<void> {
 		const generation = ++this.generation;
-		const data = bytes.buffer instanceof ArrayBuffer ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : bytes.slice();
-		const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
-		const image = h(this.domNode.ownerDocument, 'img', { properties: { src: url, draggable: false }, attributes: { alt: '', 'aria-hidden': 'true' } });
-		const raster = toDisposable(() => {
-			// Clearing src after detachment can register a Chromium viewport listener
-			// that retains the image along with the page and its text layer.
-			image.remove();
-			URL.revokeObjectURL(url);
-		});
+		const { image, resource: raster } = this.createRaster(bytes);
 		this.decoding.value = raster;
 		try {
 			// Eviction must release the render queue even while Chromium is still decoding.
@@ -111,6 +108,7 @@ export class PdfPageView extends Disposable {
 			return;
 		}
 		this.releaseTextLayer();
+		this.clearDetail();
 		this.snapshot = page;
 		this.dimension = dimension;
 		this.domNode.dataset.pageNumber = String(page.page);
@@ -119,10 +117,48 @@ export class PdfPageView extends Disposable {
 		if (!deferText) { this.ensureTextLayer(); }
 	}
 
+	public clearDetail(): void { this.detail.clear(); }
+
+	private createRaster(bytes: Uint8Array): { image: HTMLImageElement; resource: IDisposable; } {
+		const data = bytes.buffer instanceof ArrayBuffer ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : bytes.slice();
+		const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+		const image = h(this.domNode.ownerDocument, 'img', { properties: { src: url, draggable: false }, attributes: { alt: '', 'aria-hidden': 'true' } });
+		return {
+			image, resource: toDisposable(() => {
+				// Resetting src after detachment can register a Chromium listener retaining the page.
+				image.remove();
+				URL.revokeObjectURL(url);
+			})
+		};
+	}
+
+	/** A decoded detail overlays the base raster without replacing text or selection. */
+	public async renderDetail(bytes: Uint8Array, bounds: PdfRect, signal: AbortSignal): Promise<void> {
+		const page = this.snapshot;
+		const { image, resource } = this.createRaster(bytes);
+		try {
+			await raceCancellationError(image.decode(), signal);
+			signal.throwIfAborted();
+			if (this.isDisposed || this.snapshot !== page) { return; }
+			const base = this.domNode.querySelector(':scope > img');
+			if (!base) { return; }
+			image.classList.add('ash-sessions-pdf-page-detail');
+			image.style.left = `${bounds.x * 100}%`;
+			image.style.top = `${bounds.y * 100}%`;
+			image.style.width = `${bounds.width * 100}%`;
+			image.style.height = `${bounds.height * 100}%`;
+			this.detail.value = resource;
+			base.after(image);
+		} finally {
+			if (this.detail.value !== resource) { resource.dispose(); }
+		}
+	}
+
 	/** Keep the decoded raster on eviction from the viewport. Detached glyphs would all reflow on remount. */
 	public releaseTextLayer(): void {
 		this.textLifetime.clear();
 		this.textLayer = undefined;
+		this.textSelection = undefined;
 	}
 
 	/** Offscreen prefetch can decode the raster before allocating selectable glyphs. */
@@ -139,30 +175,31 @@ export class PdfPageView extends Disposable {
 		const highlight = h(document, 'div', { className: 'ash-sessions-pdf-selection', attributes: { 'aria-hidden': 'true' } });
 		content.style.width = `${page.width}px`;
 		content.style.height = `${page.height}px`;
+		content.inert = true;
 		text.append(highlight, content);
 		const pending = store.add(new MutableDisposable<IDisposable>());
-		let index = 0;
+		const renderer = new PdfTextLayerRenderer(document, page);
 		const build = (idle: IdleDeadline): void => {
 			const stop = window.performance.now() + (idle.didTimeout ? 4 : Math.min(4, idle.timeRemaining()));
+			const batch = document.createDocumentFragment();
+			let nodes = 0;
 			do {
-				const character = page.characters[index++];
-				const span = document.createElement('span');
-				span.textContent = character.text;
-				span.style.left = `${character.bounds.x * 100}%`;
-				span.style.top = `${character.bounds.y * 100}%`;
-				span.style.width = `${character.bounds.width * 100}%`;
-				span.style.height = `${character.bounds.height * 100}%`;
-				span.style.fontSize = `${character.bounds.height * page.height}px`;
-				content.append(span);
-			} while (index < page.characters.length && window.performance.now() < stop);
-			if (index < page.characters.length) { pending.value = runWhenWindowIdle(window, build, 100); return; }
+				renderer.appendNext(batch);
+				nodes++;
+			} while (renderer.positions.length < page.characters.length && nodes < 256 && window.performance.now() < stop);
+			if (!this.textLayer) {
+				content.style.transform = `scale(${parseFloat(this.domNode.style.width) / page.width})`;
+				this.textLayer = content;
+				this.domNode.querySelector(':scope > img')?.after(text);
+			}
+			content.append(batch);
+			if (renderer.positions.length < page.characters.length) { scheduleBuild(); return; }
 			pending.clear();
-			content.style.transform = `scale(${parseFloat(this.domNode.style.width) / page.width})`;
-			this.textLayer = content;
-			this.domNode.querySelector(':scope > img')?.after(text);
-			store.add(new PdfTextSelection(page, this.domNode, content, highlight));
+			content.inert = false;
+			this.textSelection = store.add(new PdfTextSelection(page, this.domNode, content, highlight, renderer.positions));
 			this.changed.fire();
 		};
-		pending.value = scheduleAtNextAnimationFrame(window, () => { pending.value = runWhenWindowIdle(window, build, 100); });
+		const scheduleBuild = () => { pending.value = scheduleAtNextAnimationFrame(window, () => { pending.value = runWhenWindowIdle(window, build, 100); }); };
+		scheduleBuild();
 	}
 }

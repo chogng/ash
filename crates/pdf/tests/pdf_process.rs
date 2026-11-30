@@ -47,6 +47,9 @@ fn serve() {
 
 fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
     let params = &request["params"];
+    if request["method"] == "pdf/cancelRender" {
+        return Ok(Value::Null);
+    }
     let id = params["documentId"].as_str().ok_or("Missing document ID")?;
     let number = |key: &str| {
         params[key]
@@ -97,6 +100,21 @@ fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
                 .map_err(fail)?;
             serde_json::to_value(page).map_err(|error| error.to_string())
         }
+        "pdf/renderPage" => {
+            let region = serde_json::from_value(params["region"].clone())
+                .map_err(|error| error.to_string())?;
+            let page = service
+                .render_page(
+                    1,
+                    id,
+                    number("revision")? as u32,
+                    number("page")? as u32,
+                    (number("dimension")? as u32, region),
+                    &|| false,
+                )
+                .map_err(fail)?;
+            serde_json::to_value(page).map_err(|error| error.to_string())
+        }
         "pdf/outline" => Ok(json!({ "entries": service.outline(1, id, &|| false).map_err(fail)? })),
         "pdf/read" => {
             let (bytes, eof) = service
@@ -134,14 +152,14 @@ fn real_document_acceptance(service: &PdfService) {
         original = Some(service.page(2, id, 0, 1, 800, None).unwrap());
     }
     let checks = std::cell::Cell::new(0);
-    let cancelled = service.render_page(2, "third", 0, 1, 1024, &|| {
+    let cancelled = service.render_page(2, "third", 0, 1, (1024, None), &|| {
         checks.set(checks.get() + 1);
         checks.get() >= 4
     });
     assert!(matches!(cancelled, Err(ash_pdf::PdfError::Cancelled)));
     assert_eq!(
         service
-            .render_page(2, "third", 0, 1, 1024, &|| false)
+            .render_page(2, "third", 0, 1, (1024, None), &|| false)
             .unwrap()
             .page,
         1
@@ -167,6 +185,50 @@ fn real_document_acceptance(service: &PdfService) {
             page.image_sha256
         );
     }
+    let full = service.page(2, "first", 0, 1, 512, None).unwrap();
+    let glyph = &full.characters[0].bounds;
+    let glyph_x = (glyph.x * full.width as f32) as u32;
+    let glyph_y = (glyph.y * full.height as f32) as u32;
+    let region = ash_pdf::PdfRasterRegion {
+        x: glyph_x.saturating_sub(24).min(full.width - 128),
+        y: glyph_y.saturating_sub(24).min(full.height - 128),
+        width: 128,
+        height: 128,
+    };
+    let cropped = service
+        .render_page(2, "first", 0, 1, (512, Some(region)), &|| false)
+        .unwrap();
+    assert!(cropped.characters.is_empty() && cropped.annotations.is_empty());
+    let pixels = |page: &ash_pdf::PdfPage| {
+        let (image, eof) = service
+            .read(
+                2,
+                "first",
+                0,
+                true,
+                Some(&page.image_sha256),
+                0,
+                ash_pdf::MAX_CHUNK_BYTES,
+            )
+            .unwrap();
+        assert!(eof);
+        image::load_from_memory(&image).unwrap().to_rgba8()
+    };
+    let full = pixels(&full);
+    let cropped = pixels(&cropped);
+    let expected =
+        image::imageops::crop_imm(&full, region.x, region.y, region.width, region.height)
+            .to_image();
+    assert!(
+        expected
+            .pixels()
+            .any(|pixel| pixel.0[..3] != [255, 255, 255])
+    );
+    assert_eq!(cropped.dimensions(), expected.dimensions());
+    assert!(
+        cropped == expected,
+        "region differs from the corresponding full-page pixels"
+    );
     let original = original.unwrap();
     let edited = service
         .page(

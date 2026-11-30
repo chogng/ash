@@ -42,6 +42,7 @@ import { ConfigurationTarget, IConfigurationService } from '../../../src/ash/pla
 import { TestConfigurationService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
 import { pdfScrollModeSetting } from '../../../src/ash/sessions/contrib/pdf/browser/pdfConfiguration.js';
 import { IPdfWorkingCopyService, PdfWorkingCopyService } from '../../../src/ash/sessions/contrib/pdf/browser/pdfWorkingCopyService.js';
+import { PdfDocumentModel } from '../../../src/ash/sessions/contrib/pdf/browser/pdfDocumentModel.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { ILogService, NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../src/ash/workbench/common/contributions.js';
@@ -70,6 +71,10 @@ class Transport implements AppServerTransport {
 			const result = createTestInitializeResult();
 			result.capabilities.contracts.pdf = { version: 1 };
 			result.capabilities.contracts.pdfOutline = { version: 1 };
+			if (new URLSearchParams(location.search).has('regions')) {
+				result.capabilities.contracts.pdfRender = { version: 1 };
+				result.capabilities.contracts.pdfRenderRegion = { version: 1 };
+			}
 			this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) });
 			return;
 		}
@@ -189,6 +194,10 @@ const pdfTest = {
 		pane?.layout({ width, height });
 	},
 	dirty() { return pane?.workingCopy?.isDirty ?? false; },
+	characters() {
+		const workingCopy = pane?.workingCopy;
+		return workingCopy instanceof PdfDocumentModel ? workingCopy.current?.characters ?? [] : [];
+	},
 	chatDraft() { return chatDraft; },
 	errors() { return notifications.model.getNotifications().filter(item => item.severity === Severity.Error).map(item => item.message); },
 	setScrollMode(value: unknown) { return configuration.updateValue(pdfScrollModeSetting, value, ConfigurationTarget.USER_LOCAL); },

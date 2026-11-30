@@ -56,7 +56,15 @@
 
 .ash-sessions-pdf-page-number {
 	box-sizing: content-box;
-	min-inline-size: 2ch;
+	inline-size: 2ch;
+	min-inline-size: calc(
+		var(--ash-toolbar-actionSize) - 2 *
+			(var(--ash-spacing-size20) + var(--ash-strokeThickness))
+	);
+	block-size: calc(
+		var(--ash-toolbar-actionSize) - 2 * var(--ash-strokeThickness)
+	);
+	padding: 0 var(--ash-spacing-size20);
 	text-align: center;
 	font-variant-numeric: tabular-nums;
 }
@@ -82,7 +90,6 @@
 		var(--ash-input-border, transparent);
 	border-radius: var(--ash-cornerRadius-small);
 	font: inherit;
-	padding: var(--ash-spacing-size40);
 }
 
 .ash-sessions-pdf-page {
@@ -197,6 +204,11 @@
 	user-select: none;
 }
 
+.ash-sessions-pdf-page-detail {
+	position: absolute;
+	pointer-events: none;
+}
+
 .ash-sessions-pdf-stage:has(> .ash-sessions-pdf-page-thumbnail)
 	> :not(.ash-sessions-pdf-page-thumbnail) {
 	display: none;
@@ -226,6 +238,17 @@
 .ash-sessions-pdf-text-content > span::selection {
 	background: transparent;
 	color: transparent;
+}
+
+.ash-sessions-pdf-text-content > .ash-sessions-pdf-text-run {
+	font-kerning: none;
+	font-style: normal;
+	font-weight: var(--ash-fontWeight-regular);
+	font-variant-ligatures: none;
+	line-height: 1;
+	letter-spacing: normal;
+	word-spacing: normal;
+	transform-origin: top left;
 }
 
 .ash-sessions-pdf-selection {
@@ -315,6 +338,7 @@
 .ash-sessions-pdf-text-editor textarea {
 	flex: 1;
 	min-block-size: 0;
+	padding: var(--ash-spacing-size40);
 	resize: none;
 }
 

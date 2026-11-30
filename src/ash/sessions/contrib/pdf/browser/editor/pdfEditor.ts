@@ -26,6 +26,7 @@ import { RawContextKey } from '../../../../../platform/contextkey/common/context
 import { KeybindingsRegistry, KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { PdfAnnotationEdit, PdfPage, PdfPoint, PdfRect } from '../../../../../platform/pdf/common/pdfService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -42,6 +43,7 @@ import { PdfPageView } from '../pdfPageView.js';
 import { PdfAnnotations, isReviewAnnotation } from '../annotations/pdfAnnotations.js';
 import { PdfNavigation } from '../navigation/pdfNavigation.js';
 import { PdfContinuousView } from '../pdfContinuousView.js';
+import { containsPdfRasterRegion, getPdfRasterDetail, type PdfRasterDetail } from '../pdfRasterDetail.js';
 import { PdfSelectionActions, type PdfSelectionActionsHost } from '../pdfSelectionActions.js';
 import { PdfScrollMode, pdfScrollModeSetting } from '../pdfConfiguration.js';
 import { PdfEditorLayout } from './layout.js';
@@ -115,6 +117,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private pagePaint: Promise<void> | undefined;
 	private readonly pageTurnDelay = this._register(new Delayer<void>(90));
 	private readonly zoomRefinement = this._register(new RunOnceScheduler(() => this.refineZoom(), 160));
+	private detailRequest: AbortController | undefined;
+	private detailRaster: PdfRasterDetail | undefined;
 	private pageNumber = 1;
 	private busy = false;
 	private savedPage = 1;
@@ -127,6 +131,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ILogService private readonly logService: ILogService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IThemeService theme: IThemeService,
 		@IStorageService storage: IStorageService,
@@ -136,6 +141,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const document = parent.ownerDocument;
 		this.element = h(document, 'section', { className: 'ash-sessions-pdf-preview' });
 		this._register(toDisposable(() => this.element.remove()));
+		this._register(toDisposable(() => this.detailRequest?.abort()));
 		const controls = h(document, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-pdf-controls', attributes: { role: 'group', 'aria-label': localize('sessions.pdfPreview.controls', 'PDF controls') } });
 		this._register(observeElementSize(controls, ({ width }) => controls.classList.toggle('narrow', width < 640)));
 		const navigationLabel = localize('sessions.pdfPreview.pageNavigation', 'PDF page navigation');
@@ -253,13 +259,18 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			if (!this.busy && !this.stroke && wheel.deltaY !== 0) { this.queueWheelZoom(wheel); }
 		}, { capture: true, passive: false }));
 		this._register(addDisposableListener(this.readingArea, 'pointerdown', () => this.flushWheelZoom(), true));
-		this._register(this.pageScroll.onDidScroll(() => this.flushWheelZoom()));
+		this._register(this.pageScroll.onDidScroll(() => { if (!this.continuous) { this.handleReadingScroll(); } }));
 		this.pageScroll.contentElement.classList.add('ash-sessions-pdf-sheet');
 		this.pagedView = this._register(this.createPageView());
 		this.activeView = this.pagedView;
 		this.stage = this.pagedView.domNode;
 		this._register(addDisposableListener(this.readingArea, 'keydown', event => this.handlePageKeydown(event), true));
-		const observer = new ResizeObserver(() => { this.flushWheelZoom(); this.updateZoom(); this.restorePendingViewState(); });
+		const observer = new ResizeObserver(() => {
+			this.flushWheelZoom();
+			this.updateZoom();
+			this.restorePendingViewState();
+			if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.queueZoomRefinement(); }
+		});
 		observer.observe(this.readingArea);
 		this._register(toDisposable(() => observer.disconnect()));
 		this.pageScroll.append(this.stage);
@@ -436,7 +447,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const range = selection.getRangeAt(0);
 		const inTextLayer = (node: Node) => {
 			const element = isHTMLElement(node) ? node : node.parentElement;
-			return this.surface.contains(element) && !!element?.closest('.ash-sessions-pdf-text-content');
+			return this.surface.contains(element) && !!element?.closest('.ash-sessions-pdf-text-content:not([inert])');
 		};
 		if (!inTextLayer(range.startContainer) || !inTextLayer(range.endContainer)) { return; }
 		const text = range.toString();
@@ -550,7 +561,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					onError: error => this.showError(error),
 				}));
 				this.surface = continuous.domNode;
-				store.add(addDisposableListener(continuous.viewport, 'scroll', () => this.flushWheelZoom()));
+				store.add(addDisposableListener(continuous.viewport, 'scroll', () => this.handleReadingScroll()));
 				continuous.layout(this.zoom);
 				try {
 					const view = await continuous.reveal(number);
@@ -582,6 +593,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const input = this.inputLifetime.value;
 		this.flushWheelZoom();
 		this.zoomRefinement.cancel();
+		this.detailRequest?.abort();
 		this.pageRender?.controller.abort();
 		this.pageTurnDelay.cancel();
 		this.busy = true; this.updateControls();
@@ -589,7 +601,12 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		catch (error) {
 			if (input === this.inputLifetime.value && !isCancellationError(error)) { this.showError(error); }
 		}
-		finally { this.busy = false; this.updateControls(); this.restorePendingViewState(); }
+		finally {
+			this.busy = false;
+			this.updateControls();
+			this.restorePendingViewState();
+			if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.zoomRefinement.schedule(); }
+		}
 	}
 
 	private isNavigating(): boolean {
@@ -608,6 +625,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const signal = request.controller.signal;
 		if (number !== previous) {
 			this.zoomRefinement.cancel();
+			this.clearZoomDetail();
 			this.textLifetime.clear(); this.cancelStroke();
 		}
 		this.pageNumber = number;
@@ -703,15 +721,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 
 	private selectionBounds(range: Range): PdfRect | undefined {
 		if (!this.stage.contains(range.commonAncestorContainer)) { return; }
-		const page = this.stage.getBoundingClientRect();
-		const bounds = range.getBoundingClientRect();
-		// Selection geometry is normalized before crossing the native boundary.
-		const left = Math.max(page.left, bounds.left);
-		const top = Math.max(page.top, bounds.top);
-		const right = Math.min(page.right, bounds.right);
-		const bottom = Math.min(page.bottom, bounds.bottom);
-		if (left >= right || top >= bottom) { return; }
-		return { x: (left - page.left) / page.width, y: (top - page.top) / page.height, width: (right - left) / page.width, height: (bottom - top) / page.height };
+		return this.activeView.selectionBounds(range);
 	}
 
 	private async paint(edit?: PdfAnnotationEdit, number = this.pageNumber, dimension = this.renderedDimension, signal?: AbortSignal): Promise<void> {
@@ -731,6 +741,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private activatePage(view: PdfPageView): void {
 		const page = view.page;
 		if (!page || (this.activeView === view && this.displayedPage === page)) { return; }
+		this.clearZoomDetail();
 		if (this.displayedPage?.page !== page.page) {
 			this.zoomRefinement.cancel();
 			if (this.pageRender?.refinement) { this.pageRender.controller.abort(); }
@@ -755,6 +766,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		if (this.continuous) { this.updateFitAction(); }
 		else { this.updateZoom(); }
 		this.updateControls();
+		if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.zoomRefinement.schedule(); }
 	}
 
 	private selectTool(tool: PdfTool | undefined): void {
@@ -1046,6 +1058,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	}
 
 	private queueZoomRefinement(): void {
+		this.detailRequest?.abort();
 		if (this.pageRender?.refinement) {
 			this.pageRender.controller.abort();
 		}
@@ -1056,9 +1069,56 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		if (!this.displayedPage || this.busy || this.stroke || this.isNavigating()) { return; }
 		this.flushWheelZoom();
 		const size = this.stage.getBoundingClientRect();
-		const physicalEdge = Math.max(size.width, size.height) * getWindow(this.stage).devicePixelRatio;
+		const pixelRatio = getWindow(this.stage).devicePixelRatio;
+		const physicalEdge = Math.max(size.width, size.height) * pixelRatio;
+		const viewport = this.continuous?.viewport ?? this.pageScroll.scrollableElement;
+		if (typeof this.zoom === 'number' && physicalEdge > maximumRasterDimension && this.model?.canRenderRegion) {
+			const detail = getPdfRasterDetail(this.displayedPage, size, viewport.getBoundingClientRect(), pixelRatio);
+			if (detail && detail.dimension > maximumRasterDimension) {
+				if (this.detailRaster?.dimension !== detail.dimension || !containsPdfRasterRegion(this.detailRaster.region, detail.visible)) {
+					void this.renderZoomDetail(detail);
+				}
+				return;
+			}
+		}
+		this.clearZoomDetail();
 		const dimension = Math.min(maximumRasterDimension, Math.ceil(physicalEdge / 256) * 256);
 		if (dimension > this.renderedDimension) { void this.showPage(this.pageNumber, dimension, true); }
+	}
+
+	private handleReadingScroll(): void {
+		this.flushWheelZoom();
+		if (this.detailRequest || this.detailRaster || this.zoomRefinement.isScheduled()) {
+			this.detailRequest?.abort();
+			this.zoomRefinement.schedule();
+		}
+	}
+
+	private clearZoomDetail(): void {
+		this.detailRequest?.abort();
+		this.detailRequest = undefined;
+		this.detailRaster = undefined;
+		this.activeView?.clearDetail();
+	}
+
+	private async renderZoomDetail(detail: PdfRasterDetail): Promise<void> {
+		const model = this.model;
+		const view = this.activeView;
+		const page = view.page;
+		if (!model || !page) { return; }
+		this.detailRequest?.abort();
+		const controller = this.detailRequest = new AbortController();
+		try {
+			const bytes = await model.renderRegion(page.page, detail.dimension, detail.region, controller.signal);
+			if (!bytes || controller.signal.aborted || this.activeView !== view || view.page !== page) { return; }
+			await view.renderDetail(bytes, detail.bounds, controller.signal);
+			if (!controller.signal.aborted) { this.detailRaster = detail; }
+		} catch (error) {
+			// The base raster stays usable when a refinement fails or is superseded.
+			if (!controller.signal.aborted && !isCancellationError(error)) { this.logService.trace('PDF detail rendering failed', error); }
+		} finally {
+			if (this.detailRequest === controller) { this.detailRequest = undefined; }
+		}
 	}
 
 	private updateZoom(): void {
@@ -1136,6 +1196,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.cancelWheelZoom();
 		this.wheelNavigation = undefined;
 		this.zoomRefinement.cancel();
+		this.clearZoomDetail();
 		this.pageRender?.controller.abort();
 		this.pageTurnDelay.cancel();
 		this.pageRender = undefined;
@@ -1156,9 +1217,16 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	}
 	public override focus(): void { this.surface.focus(); }
 	public override setVisible(visible: boolean): void {
-		if (!visible) this.continuous?.retainViewport();
+		if (!visible) {
+			this.continuous?.retainViewport();
+			this.zoomRefinement.cancel();
+			this.clearZoomDetail();
+		}
 		super.setVisible(visible);
-		if (visible) this.continuous?.layout(this.zoom);
+		if (visible) {
+			this.continuous?.layout(this.zoom);
+			if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.zoomRefinement.schedule(); }
+		}
 	}
 	public override layout(_dimension: IDimension): void {
 		this.flushWheelZoom();

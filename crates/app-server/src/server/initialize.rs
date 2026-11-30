@@ -266,6 +266,10 @@ impl AppServer {
                 "pdfRender".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
+            capabilities.contracts.insert(
+                "pdfRenderRegion".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
         }
         if self.home.is_some()
             && self.provider_runtime.is_some()

@@ -5,7 +5,7 @@ import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
-import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfOutlineEntry, PdfPage } from '../common/pdfService.js';
+import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfOutlineEntry, PdfPage, PdfRasterRegion } from '../common/pdfService.js';
 
 /** Generated transport values stay at this adapter; viewers consume only PDF domain values. */
 export class AppServerPdfService implements IPdfService {
@@ -65,6 +65,7 @@ class AppServerPdfDocument implements IPdfDocument {
 	private disposed = false;
 
 	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string) { }
+	public get canRenderRegion(): boolean { return this.connection.capabilities?.contracts.pdfRenderRegion?.version === 1; }
 
 	public async outline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {
 		this.check(signal);
@@ -87,7 +88,16 @@ class AppServerPdfDocument implements IPdfDocument {
 		} finally { signal.removeEventListener('abort', abort); }
 	}
 
-	public async page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage> {
+	public page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage> {
+		return this.requestPage(page, dimension, signal, edit);
+	}
+
+	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array> {
+		const raster = await this.requestPage(page, dimension, signal, undefined, region);
+		return this.image(raster, signal);
+	}
+
+	private async requestPage(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, region?: PdfRasterRegion): Promise<PdfPage> {
 		this.check(signal);
 		const generation = this.connection.generation;
 		const operationId = !edit && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
@@ -102,7 +112,7 @@ class AppServerPdfDocument implements IPdfDocument {
 		try {
 			const params = { documentId: this.id, revision: this.revision, page, dimension };
 			const result = operationId
-				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId })
+				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId, region })
 				: await appServerRequest(this.connection, 'pdf/page', {
 					...params, edit: edit?.kind === 'ink' ? { ...edit, points: edit.points.map(point => ({ ...point })) } : edit ?? null,
 				});

@@ -3,6 +3,7 @@ import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { binarySearch2 } from '../../../../base/common/arrays.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import type { PdfPage, PdfRect } from '../../../../platform/pdf/common/pdfService.js';
+import type { PdfTextPosition } from './pdfTextLayer.js';
 
 interface PdfSelectionLine {
 	readonly first: number;
@@ -21,6 +22,7 @@ export class PdfTextSelection extends Disposable {
 		private readonly stage: HTMLElement,
 		private readonly content: HTMLElement,
 		private readonly highlight: HTMLElement,
+		private readonly positions: readonly PdfTextPosition[],
 	) {
 		super();
 		const update = this._register(new AnimationFrameScheduler(getWindow(content), () => this.paint()));
@@ -37,17 +39,7 @@ export class PdfTextSelection extends Disposable {
 			if (this.highlight.firstChild) { this.highlight.replaceChildren(); }
 			return;
 		}
-		// One span per PDF character keeps this lookup independent of DOM text measurements.
-		const first = ~binarySearch2(this.page.characters.length, index => {
-			const node = this.content.children[index].firstChild as Text;
-			const endsAtStart = node === range.startContainer && node.length === range.startOffset;
-			return endsAtStart || range.comparePoint(node, node.length) < 0 ? -1 : 1;
-		});
-		const end = ~binarySearch2(this.page.characters.length, index => {
-			const node = this.content.children[index].firstChild as Text;
-			const startsAtEnd = node === range.endContainer && range.endOffset === 0;
-			return startsAtEnd || range.comparePoint(node, 0) > 0 ? 1 : -1;
-		});
+		const { first, end } = this.characterRange(range);
 
 		const bands = document.createDocumentFragment();
 		this.lines ??= selectionLines(this.page);
@@ -73,6 +65,25 @@ export class PdfTextSelection extends Disposable {
 			bands.append(band);
 		}
 		this.highlight.replaceChildren(bands);
+	}
+
+	public getBounds(range: Range): PdfRect | undefined {
+		const { first, end } = this.characterRange(range);
+		return this.selectedBounds(first, end);
+	}
+
+	private characterRange(range: Range): { readonly first: number; readonly end: number; } {
+		const first = ~binarySearch2(this.positions.length, index => {
+			const { node, end } = this.positions[index];
+			const endsAtStart = node === range.startContainer && end === range.startOffset;
+			return endsAtStart || range.comparePoint(node, end) < 0 ? -1 : 1;
+		});
+		const end = ~binarySearch2(this.positions.length, index => {
+			const { node, start } = this.positions[index];
+			const startsAtEnd = node === range.endContainer && start === range.endOffset;
+			return startsAtEnd || range.comparePoint(node, start) > 0 ? 1 : -1;
+		});
+		return { first, end };
 	}
 
 	private selectedBounds(first: number, end: number): PdfRect | undefined {

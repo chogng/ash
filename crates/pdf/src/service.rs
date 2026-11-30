@@ -9,6 +9,7 @@ use crate::PdfError;
 use crate::PdfOutlineEntry;
 use crate::PdfOutput;
 use crate::PdfPage;
+use crate::PdfRasterRegion;
 use crate::worker;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -52,6 +53,7 @@ struct DocumentState {
 
 struct CachedPage {
     dimension: u32,
+    region: Option<PdfRasterRegion>,
     metadata: PdfPage,
     image: PathBuf,
 }
@@ -221,7 +223,9 @@ impl PdfService {
         dimension: u32,
         edit: Option<PdfAnnotationEdit>,
     ) -> Result<PdfPage, PdfError> {
-        self.page_with_cancellation(owner, id, revision, (page, dimension), edit, &|| false)
+        self.page_with_cancellation(owner, id, revision, (page, dimension, None), edit, &|| {
+            false
+        })
     }
 
     pub fn render_page(
@@ -230,10 +234,17 @@ impl PdfService {
         id: &str,
         revision: u32,
         page: u32,
-        dimension: u32,
+        (dimension, region): (u32, Option<PdfRasterRegion>),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
-        self.page_with_cancellation(owner, id, revision, (page, dimension), None, cancelled)
+        self.page_with_cancellation(
+            owner,
+            id,
+            revision,
+            (page, dimension, region),
+            None,
+            cancelled,
+        )
     }
 
     pub fn outline(
@@ -268,7 +279,7 @@ impl PdfService {
         owner: u64,
         id: &str,
         revision: u32,
-        (page, dimension): (u32, u32),
+        (page, dimension, region): (u32, u32, Option<PdfRasterRegion>),
         edit: Option<PdfAnnotationEdit>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
@@ -281,18 +292,28 @@ impl PdfService {
         if state.revision != revision {
             return Err(PdfError::Conflict);
         }
-        if page == 0 || !(256..=2048).contains(&dimension) || state.uploaded != document.expected {
+        let maximum = if region.is_some() { 32768 } else { 2048 };
+        if page == 0 || !(256..=maximum).contains(&dimension) || state.uploaded != document.expected
+        {
+            return Err(PdfError::Invalid);
+        }
+        if let Some(region) = region
+            && (!(1..=2048).contains(&region.width)
+                || !(1..=2048).contains(&region.height)
+                || region.x.saturating_add(region.width) > dimension
+                || region.y.saturating_add(region.height) > dimension)
+        {
             return Err(PdfError::Invalid);
         }
         if cancelled() {
             return Err(PdfError::Cancelled);
         }
         if edit.is_none() {
-            if let Some(index) = state
-                .pages
-                .iter()
-                .position(|cached| cached.metadata.page == page && cached.dimension == dimension)
-            {
+            if let Some(index) = state.pages.iter().position(|cached| {
+                cached.metadata.page == page
+                    && cached.dimension == dimension
+                    && cached.region == region
+            }) {
                 let cached = state.pages.remove(index).ok_or(PdfError::NotFound)?;
                 let result = cached.metadata.clone();
                 state.pages.push_back(cached);
@@ -301,8 +322,7 @@ impl PdfService {
         }
         self.perform(
             &mut state,
-            page,
-            dimension,
+            (page, dimension, region),
             PdfOutput::Image,
             edit,
             &cancelled,
@@ -312,8 +332,7 @@ impl PdfService {
     fn perform(
         &self,
         state: &mut DocumentState,
-        page: u32,
-        dimension: u32,
+        (page, dimension, region): (u32, u32, Option<PdfRasterRegion>),
         output: PdfOutput,
         edit: Option<PdfAnnotationEdit>,
         cancelled: &dyn Fn() -> bool,
@@ -337,6 +356,7 @@ impl PdfService {
                 modified: modified.clone(),
                 page,
                 dimension,
+                region,
                 output,
                 edit,
             }),
@@ -391,6 +411,7 @@ impl PdfService {
         if matches!(output, PdfOutput::Image) {
             state.pages.push_back(CachedPage {
                 dimension,
+                region,
                 metadata: metadata.clone(),
                 image,
             });
@@ -507,7 +528,7 @@ impl PdfService {
         let mut state = DocumentState::new()?;
         std::fs::write(&state.source, bytes).map_err(failed)?;
         let modified = edit.is_some();
-        let metadata = self.perform(&mut state, page, 1600, output, edit, &cancelled)?;
+        let metadata = self.perform(&mut state, (page, 1600, None), output, edit, &cancelled)?;
         let image = state
             .pages
             .back()

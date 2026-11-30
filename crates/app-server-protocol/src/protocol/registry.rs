@@ -347,6 +347,8 @@ use ash_pdf_contract::PdfPage;
 #[cfg(any(test, feature = "export"))]
 use ash_pdf_contract::PdfPoint;
 #[cfg(any(test, feature = "export"))]
+use ash_pdf_contract::PdfRasterRegion;
+#[cfg(any(test, feature = "export"))]
 use ash_pdf_contract::PdfRect;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::SymphonyControl;
@@ -8061,6 +8063,7 @@ typescript_bindings! {
     PdfOutlineParams,
     PdfOutlineResult,
     PdfOutlineTarget,
+    PdfRasterRegion,
     PdfPageParams,
     PdfReadParams,
     PdfReadResult,
