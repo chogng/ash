@@ -2045,20 +2045,42 @@ suite('ChatGPT shared service', () => {
 		assert.equal(chat.state.get().conversations[0]!.pinned, true);
 	});
 
-	test('catalog reload reads every project page and share links reject a foreign origin', async () => {
-		using chat = fixture(async (path, _signal, request) => {
+	test('catalog reload reads every project page', async () => {
+		using chat = fixture(async path => {
 			if (path.includes('/gizmos/snorlax/sidebar?')) {
 				const next = new URL(path, 'https://test.invalid').searchParams.get('cursor');
 				return Response.json({ items: [{ gizmo: { id: next ? 'g-p-two' : 'g-p-one', display: { name: next ? 'Two' : 'One' } } }], cursor: next ? null : 'next' });
 			}
-			if (request.method === 'POST' && path.endsWith('/share/v2/create')) { return Response.json({ share_url: 'https://other.test/share/one' }); }
 			return response(path);
 		});
 		await chat.reload();
 		assert.deepEqual(chat.state.get().projects, [{ id: 'g-p-one', title: 'One' }, { id: 'g-p-two', title: 'Two' }]);
-		assert.equal(await chat.share('one'), undefined);
-		assert.match(chat.state.get().error, /unsupported/);
 	});
+
+	for (const [description, invalidResponse] of [
+		['a missing share URL', {}],
+		['a URL without a share ID', { share_url: 'https://chatgpt.com/share/' }],
+		['a URL from a different origin', { share_url: 'https://other.test/share/one' }],
+	] as const) {
+		test(`share rejects ${description} and can be retried`, async () => {
+			const validUrl = 'https://chatgpt.com/share/one';
+			let shareResponse: { readonly share_url?: string; } = invalidResponse;
+			using chat = fixture(async (path, _signal, request) => {
+				if (request.method === 'POST' && path.endsWith('/share/v2/create')) {
+					return Response.json(shareResponse);
+				}
+				return response(path);
+			});
+			await chat.reload();
+
+			assert.equal(await chat.share('one'), undefined);
+			assert.equal(chat.state.get().error, 'ChatGPT returned an unsupported response.');
+
+			shareResponse = { share_url: validUrl };
+			assert.equal(await chat.share('one'), validUrl);
+			assert.equal(chat.state.get().error, '');
+		});
+	}
 
 	test('typing prepares only routing context and a later Send reuses it with the latest draft', async () => {
 		const preparations: Record<string, unknown>[] = [];
