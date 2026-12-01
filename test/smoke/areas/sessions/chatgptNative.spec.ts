@@ -43,6 +43,7 @@ interface FixtureReply {
 	readonly timestamp?: number;
 	readonly sources?: readonly { readonly ref_id: string; readonly url: string; readonly title: string; readonly snippet: string; }[];
 	readonly workbook?: { readonly name: string; readonly bytes: readonly number[]; };
+	readonly files?: readonly { readonly name: string; readonly bytes: readonly number[]; }[];
 }
 
 /** Keep production IPC, Rust authentication, transport, verification and UI; replace only service I/O. */
@@ -283,6 +284,10 @@ async function installService(application: ElectronApplication, holdInitializati
 				if (historyReply.workbook && (url.pathname === '/backend-api/files/file_workbook/download' || url.searchParams.get('sandbox_path') === '/mnt/data/report.xlsx')) {
 					workbookRequests++;
 					return new Response(new Uint8Array(historyReply.workbook.bytes), { headers: { 'Content-Type': 'application/octet-stream' } });
+				}
+				const file = historyReply.files?.find(file => url.searchParams.get('sandbox_path') === `/mnt/data/${file.name}`);
+				if (file) {
+					return new Response(new Uint8Array(file.bytes), { headers: { 'Content-Type': 'application/octet-stream' } });
 				}
 				if (url.pathname === '/backend-api/conversations') { recentHistoryRequests++; }
 				if (offline) { return new Response(null, { status: 503 }); }
@@ -1452,6 +1457,43 @@ test.describe('Unified Chat sidebar', () => {
 		await page.keyboard.press('Escape');
 		await expect(inlineSources).toBeFocused();
 		await expect(paragraph.locator('.ash-chat-markdown-media')).toHaveCount(0);
+	});
+
+	test('renders downloadable reply file icons with keyboard access', { tag: ['@electron-app-server'] }, async ({ application, workbench }, testInfo) => {
+		const electron = application as ElectronApplication;
+		const files = [
+			{ name: 'report.docx', icon: 'docx-blue', bytes: [60] },
+			{ name: 'table.xlsx', icon: 'xls-green', bytes: [61] },
+			{ name: 'table.csv', icon: 'csv-green', bytes: [62] },
+			{ name: 'report.pdf', icon: 'pdf-red', bytes: [63] },
+			{ name: 'notes.TXT', icon: 'file-text', bytes: [65] },
+			{ name: 'sources.tar.gz', icon: 'archive', bytes: [66] },
+			{ name: 'analysis.py', icon: 'file-code', bytes: [67] },
+			{ name: 'data.unknown', icon: 'file', bytes: [68] },
+		];
+		const fileLinks = files.map(({ name }) => `[${name}](sandbox:/mnt/data/${name})`).join(' · ');
+		await installService(electron, false, { suffix: `\n\n${fileLinks}`, files });
+		const page = await workbench.openAgentsWindow('electron');
+		await page.locator('[data-item="chatgpt:history-one"] .ash-sessions-list-item').click();
+		const downloads = files.map(({ name }) => [name, testInfo.outputPath(name)] as const);
+		await electron.evaluate(({ BrowserWindow }, { url, downloads }) => {
+			const owner = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url);
+			if (!owner) throw new Error('Download window is missing');
+			const paths = new Map(downloads);
+			owner.webContents.session.on('will-download', (_event, item) => {
+				const path = paths.get(item.getFilename());
+				if (path) item.setSavePath(path);
+				else item.cancel();
+			});
+		}, { url: page.url(), downloads });
+		for (const file of files) {
+			const link = page.getByRole('link', { name: file.name, exact: true });
+			await expect(link.locator(`[data-ash-icon-id="${file.icon}"][aria-hidden="true"]`)).toBeVisible();
+			await link.focus();
+			await expect(link).toBeFocused();
+			await page.keyboard.press('Enter');
+			await expect.poll(() => readFile(testInfo.outputPath(file.name)).catch(() => undefined)).toEqual(Buffer.from(file.bytes));
+		}
 	});
 
 	test('renders the shared code card for Ash and ChatGPT replies', { tag: ['@electron-app-server'] }, async ({ application: browser, target, workbench, testWorkspace }, testInfo) => {
