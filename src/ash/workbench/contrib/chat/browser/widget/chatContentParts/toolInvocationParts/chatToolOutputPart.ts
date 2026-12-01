@@ -14,7 +14,7 @@ import { ChatCollapsibleInputOutputContentPart, type IToolOutputPresentation } f
 export class ChatToolOutputSubPart extends BaseChatToolInvocationSubPart {
 	public getFileTreeInfos() { return this.resources.value?.getFileTreeInfos() ?? []; }
 	public getLastFocusedFileTree() { return this.resources.value?.getLastFocusedFileTree(); }
-	private readonly inputOutput: ChatCollapsibleInputOutputContentPart;
+	public readonly inputOutput: ChatCollapsibleInputOutputContentPart;
 	private readonly resources = this._register(new MutableDisposable<ChatResultListSubPart>());
 	private readonly resourceChanges = this._register(new MutableDisposable());
 	private readonly preview: ChatToolOutputContentSubPart;

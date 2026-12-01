@@ -541,6 +541,8 @@
     "chat.tool.outputNextPage": "下一页",
     "chat.tool.outputRead": "读取完整输出",
     "chat.tool.outputPreviewHelp": "如果工具结果较长，请展开“结果”并选择“读取完整输出”。使用“下一页”和“上一页”逐页阅读，选择“返回预览”可回到摘要。",
+    "chat.tool.focusedTerminalOutputHelp": "聚焦终端工具的标准输出、标准错误或结果区域，然后按 {0} 以纯文本阅读命令和输出。",
+    "chat.tool.terminalOutputHelp": "按 {0} 以纯文本阅读命令及其输出。视图打开时会同步更新。按 Escape 返回输出。结果较长时，可在“结果”中翻页，再打开无障碍视图阅读当前页。",
     "chat.tool.result": "结果",
     "chat.tool.command": "命令：{0}\n参数：{1}\n目录：{2}",
     "chat.tool.read": "读取：{0}",

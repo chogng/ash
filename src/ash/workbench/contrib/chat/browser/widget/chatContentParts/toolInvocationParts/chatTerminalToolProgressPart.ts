@@ -1,8 +1,11 @@
-import { h } from '../../../../../../../base/browser/dom.js';
+import { addDisposableListener, h } from '../../../../../../../base/browser/dom.js';
+import { restoreFocus } from '../../../../../../../base/browser/focus.js';
 import { status } from '../../../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
+import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../../../platform/accessibility/browser/accessibleView.js';
 import { IClipboardService } from '../../../../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../../../../platform/commands/common/commands.js';
+import { IContextKeyService } from '../../../../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IAgentCommandTerminalTarget } from '../../../../../../../platform/terminal/common/terminal.js';
 import { IInstantiationService } from '../../../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
@@ -14,11 +17,19 @@ import { BaseChatToolInvocationSubPart } from './chatToolInvocationSubPart.js';
 import { ChatToolOutputSubPart } from './chatToolOutputPart.js';
 import type { IToolOutputPresentation } from '../chatToolInputOutputContentPart.js';
 import { Emitter } from '../../../../../../../base/common/event.js';
+import { toDisposable } from '../../../../../../../base/common/lifecycle.js';
+import { ChatContextKeys } from '../../../../common/actions/chatContextKeys.js';
 import { TerminalChatCommandId } from '../../../../../terminal/terminalContribChatExports.js';
 import '../media/chatTerminalToolProgressPart.css';
 
 /** Command coordinates come from the frozen binding; command output remains literal evidence. */
 export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart {
+	private static readonly outputOwners = new WeakMap<Element, ChatTerminalToolProgressPart>();
+
+	public static getFocusedProgressPart(target: Element): ChatTerminalToolProgressPart | undefined {
+		return target.isConnected ? this.outputOwners.get(target) : undefined;
+	}
+
 	private readonly executed = this._register(new Emitter<void>());
 	public readonly onCommandExecuted = this.executed.event;
 	private readonly finished = this._register(new Emitter<void>());
@@ -36,10 +47,13 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 	private readonly output: ChatToolOutputSubPart;
 
 	constructor(document: Document,
+		private readonly invocationSummary: HTMLElement,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IClipboardService clipboard: IClipboardService,
 		@INotificationService notifications: INotificationService,
 		@ICommandService commands: ICommandService,
+		@IContextKeyService contexts: IContextKeyService,
+		@IAccessibleViewService accessibleViews: IAccessibleViewService,
 	) {
 		super(h(document, 'div'));
 		this.domNode.className = 'ash-chat-tool-io';
@@ -84,6 +98,20 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 		this.output = this._register(instantiation.createInstance(ChatToolOutputSubPart, document));
 		this._register(this.output.onDidChangeHeight(() => this.changedHeight.fire()));
 		this.domNode.append(this.command, this.directory, actions, this.output.domNode);
+		for (const region of this.output.inputOutput.outputRegions) {
+			this._register(addDisposableListener(region, 'focus', () => {
+				// Rows are built off DOM. Bind the context once the region has a live Chat ancestor.
+				if (!ChatTerminalToolProgressPart.outputOwners.has(region)) {
+					const scope = this._register(contexts.createScoped(region));
+					ChatContextKeys.inChatTerminalToolOutput.bindTo(scope).set(true);
+					ChatTerminalToolProgressPart.outputOwners.set(region, this);
+					this._register(toDisposable(() => ChatTerminalToolProgressPart.outputOwners.delete(region)));
+				}
+				const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.TerminalChatOutput);
+				if (hint) region.setAttribute('aria-description', hint);
+				else region.removeAttribute('aria-description');
+			}));
+		}
 	}
 
 	public render(invocation: IChatToolInvocation, source: IChatListItem['attachmentSource'], options: { readonly generatedImages: boolean; }): void {
@@ -106,12 +134,25 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 		this.active = running;
 		const activity = invocation.call.binding?.activity;
 		const command = activity?.type === 'command' ? activity : undefined;
-		this.command.textContent = command ? `${command.program} ${JSON.stringify(command.arguments)}` : '';
+		const commandText = command ? `${command.program} ${JSON.stringify(command.arguments)}` : '';
+		const directoryText = command ? localize('chat.tool.workingDirectory', 'Working directory: {0}', command.workingDirectory) : '';
+		const commandChanged = this.command.textContent !== commandText || this.directory.textContent !== directoryText;
+		if (this.command.textContent !== commandText) this.command.textContent = commandText;
 		this.command.hidden = !command;
-		this.directory.textContent = command ? localize('chat.tool.workingDirectory', 'Working directory: {0}', command.workingDirectory) : '';
+		if (this.directory.textContent !== directoryText) this.directory.textContent = directoryText;
 		this.directory.hidden = !command;
 		this.copy.enabled = command !== undefined;
 		this.output.render(invocation, source, options, presentation);
+		if (commandChanged) this.changedHeight.fire();
+	}
+
+	public getCommandAndOutputAsText(): string {
+		const command = [this.command.textContent, this.directory.textContent].filter(Boolean).join('\n');
+		return [command, this.output.inputOutput.getOutputText()].filter(Boolean).join('\n\n');
+	}
+
+	public focusOutput(origin: HTMLElement): void {
+		if (!restoreFocus(origin)) restoreFocus(this.invocationSummary);
 	}
 
 	public getFileTreeInfos() { return this.output.getFileTreeInfos(); }

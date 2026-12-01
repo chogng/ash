@@ -13,6 +13,7 @@ import { IChatSideChatService, ChatSideChatService } from '../common/chatSideCha
 import { IChatSlashCommandService, ChatSlashCommandService } from '../common/participants/chatSlashCommands.js';
 import { ChatQueuePickerRendering } from './widget/input/chatQueuePickerActionItem.js';
 import { PanelChatAccessibilityHelp } from './actions/chatAccessibilityHelp.js';
+import { ChatTerminalOutputAccessibleView } from './accessibility/chatTerminalOutputAccessibleView.js';
 import { registerChatExportActions } from './actions/chatImportExport.js';
 import './chatShareLink.contribution.js';
 import { registerChatSpeechToTextActions } from './actions/chatSpeechToTextActions.js';
@@ -219,6 +220,8 @@ registerWorkbenchContribution('workbench.contrib.chatInputSessionLinks', Workben
 registerChatQueueActions();
 registerWorkbenchContribution(ChatQueuePickerRendering.ID, WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatQueuePickerRendering));
 registerChatAccessibilityActions();
+AccessibleViewRegistry.register(new ChatTerminalOutputAccessibleView());
+AccessibleViewRegistry.register(new ChatTerminalOutputAccessibleView(AccessibleViewType.Help));
 AccessibleViewRegistry.register(new ChatFindAccessibilityHelp());
 AccessibleViewRegistry.register(new PanelChatAccessibilityHelp());
 

@@ -18,6 +18,8 @@ interface ToolTextSection {
 	readonly text: Text;
 }
 
+const outputSections = ['stdout', 'stderr', 'result'] as const;
+
 export interface IToolOutputPresentation {
 	readonly stdout: string;
 	readonly stderr: string;
@@ -37,7 +39,7 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 		super();
 		this.domNode = h(document, 'div');
 		this.domNode.className = 'ash-chat-tool-io';
-		for (const key of ['input', 'stdout', 'stderr', 'result'] as const) {
+		for (const key of ['input', ...outputSections] as const) {
 			const details = h(document, 'details');
 			details.className = 'ash-chat-tool-io-section';
 			details.dataset.toolSection = key;
@@ -54,6 +56,20 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 			this._register(addDisposableListener(details, 'toggle', () => this.changedHeight.fire()));
 		}
 		this._register(toDisposable(() => this.domNode.remove()));
+	}
+
+	public get outputRegions(): readonly HTMLElement[] {
+		return outputSections.map(key => this.sections.get(key)!.content);
+	}
+
+	/** Reads the same literal output as the disclosures, including the current page of a large result. */
+	public getOutputText(): string {
+		const blocks: string[] = [];
+		for (const key of outputSections) {
+			const { summary, text } = this.sections.get(key)!;
+			if (text.length) blocks.push(`${summary.textContent}\n${text.data}`);
+		}
+		return blocks.join('\n\n');
 	}
 
 	public render(invocation: IChatToolInvocation, presentation?: IToolOutputPresentation, source?: IChatListItem['attachmentSource']): void {
@@ -95,6 +111,7 @@ export class ChatCollapsibleInputOutputContentPart extends Disposable {
 			if (section.summary.textContent !== value.label) {
 				section.summary.textContent = value.label;
 				section.content.setAttribute('aria-label', value.label);
+				changed = true;
 			}
 			section.details.classList.toggle('error', key === 'stderr' || key === 'result' && result?.isError === true);
 			section.details.hidden = !value.text && !(key === 'result' && this.pager.value);

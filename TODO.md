@@ -285,4 +285,5 @@ Git 首次发现已由 watcher 或首个 Git 查询接手。使用同一 Electro
 
 ## Chat accessibility · 缺失宿主入口
 
-- [ ] **前置** · `src/ash/workbench/contrib/chat/browser/accessibility/` 已接入消息标签、响应纯文本视图和 Chat 信号 owner；37 项定向测试与 1 项 Desktop 自托管场景通过。上游对应的 `chatTerminalOutputAccessibleView.ts`、`chatBackgroundShellOutputAccessibleView.ts`、`chatPetJumpGameAccessibleView.ts` 尚无 Ash 生产入口：缺少终端工具输出的焦点／内容契约、后台 Shell 输出视图和宠物游戏 owner。先闭合各自真实宿主及焦点恢复契约，再在对应路径接入 Accessible View 并验证键盘、内容更新和释放；不提前创建无调用方文件。
+- [ ] **后台 Shell** · Ash 的 `shell-session` 支持通过终端面板读取已附加的 PTY；Chat 缺少按会话枚举后台命令和读取输出的契约，以及对应的输出界面。宿主就绪后接入 `chatBackgroundShellOutputAccessibleView.ts`，验证命令、状态、输出和关闭后的焦点。
+- [ ] **宠物游戏** · Ash Desktop 缺少 Chat 宠物游戏宿主。游戏上线后接入 `chatPetJumpGameAccessibleView.ts`，验证打开帮助或视图时暂停、关闭时恢复游戏与焦点、释放时结束订阅。

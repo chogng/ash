@@ -101,6 +101,20 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 });
 
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: AccessibilityVerbositySettingId.TerminalChatOutput,
+	defaultValue: true,
+	parse(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError(localize('terminalChatOutput.verbosityInvalid', 'Chat terminal output verbosity must be boolean.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize('terminalChatOutput.verbosityTitle', 'Chat terminal output accessibility help'); },
+		get description() { return localize('terminalChatOutput.verbosityDescription', 'Announce how to open accessibility help when terminal tool output in Chat receives focus.'); },
+	},
+});
+
 for (const signal of AccessibilitySignal.allAccessibilitySignals) {
 	const hasAnnouncement = signal.announcementMessage !== undefined;
 	Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({

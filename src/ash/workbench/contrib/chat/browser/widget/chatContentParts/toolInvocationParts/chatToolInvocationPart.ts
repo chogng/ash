@@ -78,7 +78,7 @@ export class ChatToolInvocationPart extends Disposable implements IChatContentPa
 		const lifetime = new DisposableStore();
 		this.outputLifetime.value = lifetime;
 		this.output = lifetime.add(invocation.call.binding?.activity?.type === 'command'
-			? this.instantiation.createInstance(ChatTerminalToolProgressPart, this.domNode.ownerDocument)
+			? this.instantiation.createInstance(ChatTerminalToolProgressPart, this.domNode.ownerDocument, this.progress.summary)
 			: this.instantiation.createInstance(ChatToolOutputSubPart, this.domNode.ownerDocument));
 		lifetime.add(this.output.onDidChangeHeight(() => this._onDidChangeHeight.fire()));
 		if (this.output instanceof ChatTerminalToolProgressPart) {

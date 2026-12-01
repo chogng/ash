@@ -22,7 +22,7 @@ export class ChatToolProgressSubPart extends BaseChatToolInvocationSubPart<HTMLD
 		this.userInteracted = state.userInteracted;
 		this.domNode.open = state.open;
 	}
-	private readonly summary: HTMLElement;
+	public readonly summary: HTMLElement;
 	private readonly statusIcon: HTMLElement;
 	private readonly label: HTMLElement;
 	private readonly source: HTMLElement;

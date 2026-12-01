@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { suite, suiteSetup, test } from 'mocha';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../../../test/unit/browser/context.js';
-import { DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { getWindows } from '../../../../../../../base/browser/window.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
 import { createCodeEditorServices } from '../../../../../../../editor/test/browser/testCodeEditor.js';
 import { browserEnvironment } from '../../../../../../../editor/test/browser/testEditorDom.js';
 import { createTestEditorServices } from '../../../../../../test/common/testEditorServices.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../../nls.js';
+import { IAccessibleViewService } from '../../../../../../../platform/accessibility/browser/accessibleView.js';
 import type { ChatToolCallBinding } from '../../../../../../../platform/agentHost/common/agent.js';
 import type { ToolResultPresentation } from '../../../../../../../platform/agentHost/common/agent.js';
 import { IChatSessionNavigationService } from '../../../../../../services/chat/common/chatSessionNavigationService.js';
@@ -31,6 +32,15 @@ function toolItem(activity?: ChatToolCallBinding['activity']): IChatListItem {
 	}])[0];
 }
 
+function createToolTestServices(resources: DisposableStore) {
+	const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+	services.registerInstance(IAccessibleViewService, {
+		...Disposable.None, getOpenAriaHint: () => undefined, show: () => false,
+		disableHint: async () => { }, showAccessibleViewHelp() { },
+	});
+	return services;
+}
+
 function approvalTurn(pendingInteraction: Turn['pendingInteraction'], status: Turn['status'] = 'waitingForApproval'): Turn {
 	const total = { reported: 0, complete: true };
 	return {
@@ -45,7 +55,7 @@ suite('Tool activity and input/output presentation', () => {
 
 	test('built-in shell output has separate streams and exit details, including restored results', () => {
 		using resources = new DisposableStore();
-		const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+		const services = createToolTestServices(resources);
 		using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 		const item = toolItem({ type: 'command', program: 'git', arguments: ['status', '--short'], workingDirectory: '/workspace' });
 		const invocation = item.toolInvocation!;
@@ -108,7 +118,7 @@ suite('Tool activity and input/output presentation', () => {
 
 	test('the transcript uses backend activity for summaries without inferring success or guessing tool arguments', () => {
 		using resources = new DisposableStore();
-		const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+		const services = createToolTestServices(resources);
 		using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 		const activities: readonly [ChatToolCallBinding['activity'], string][] = [
 			[{ type: 'fileRead', path: 'src/main.ts', offset: 0, limit: 10 }, 'Read src/main.ts'],
@@ -135,7 +145,7 @@ suite('Tool activity and input/output presentation', () => {
 	for (const replaced of ['call', 'turn', 'content'] as const) {
 		test(`a changed ${replaced} retires the old tool owner even when the row text is unchanged`, () => {
 			using resources = new DisposableStore();
-			const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+			const services = createToolTestServices(resources);
 			using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 			const item = toolItem();
 			widget.render([item]);
@@ -161,7 +171,7 @@ suite('Tool activity and input/output presentation', () => {
 			}
 			try {
 				using resources = new DisposableStore();
-				const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+				const services = createToolTestServices(resources);
 				const container = document.createElement('main');
 				document.body.append(container);
 				resources.add(toDisposable(() => container.remove()));
@@ -222,7 +232,7 @@ suite('Tool activity and input/output presentation', () => {
 
 	test('streaming retains independently expanded regions, selected output, focus and literal tool evidence', () => {
 		using resources = new DisposableStore();
-		const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+		const services = createToolTestServices(resources);
 		const container = document.createElement('main');
 		document.body.append(container);
 		resources.add(toDisposable(() => container.remove()));
@@ -267,7 +277,7 @@ suite('Tool activity and input/output presentation', () => {
 			if (locale === 'zh-CN') setNlsMessages(locale, chineseCatalog.bundles);
 			try {
 				using resources = new DisposableStore();
-				const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+				const services = createToolTestServices(resources);
 				const container = document.createElement('main'); document.body.append(container);
 				resources.add(toDisposable(() => container.remove()));
 				using widget = services.createInstance(ChatListWidget, container, {});
@@ -294,7 +304,7 @@ suite('Tool activity and input/output presentation', () => {
 
 	test('typed result navigation carries its original host and cancels retired actions without parsing ordinary JSON', async () => {
 		using resources = new DisposableStore();
-		const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+		const services = createToolTestServices(resources);
 		const requests: { source: string; target: ToolResultPresentation; signal: AbortSignal; }[] = [];
 		services.registerInstance(IChatSessionNavigationService, { openToolResult: async (source: string, target: ToolResultPresentation, signal: AbortSignal) => { requests.push({ source, target, signal }); await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true })); } } as unknown as IChatSessionNavigationService);
 		using part = services.createInstance(ChatToolOutputSubPart, document);
@@ -327,7 +337,7 @@ suite('Tool activity and input/output presentation', () => {
 
 	test('completed parameterless tools use a literal compact result and restore full output when evidence grows', () => {
 		using resources = new DisposableStore();
-		const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+		const services = createToolTestServices(resources);
 		using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 		const item = toolItem();
 		const invocation = { ...item.toolInvocation!, call: { ...item.toolInvocation!.call, argumentsJson: '{}' }, result: { type: 'toolResult' as const, itemId: 'result', turnId: 'turn', toolCallId: 'call', text: '<script>literal</script>', isError: false } };
@@ -345,7 +355,7 @@ suite('Tool activity and input/output presentation', () => {
 		setNlsMessages('zh-CN', chineseCatalog.bundles);
 		try {
 			using resources = new DisposableStore();
-			const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+			const services = createToolTestServices(resources);
 			using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 			widget.render([toolItem({ type: 'fileSearch', path: '/workspace', pattern: 'TODO' })]);
 			assert.equal(widget.element.querySelector('summary')!.textContent, '在 /workspace 中搜索 TODO · 等待结果');
@@ -360,6 +370,53 @@ suite('Tool activity and input/output presentation', () => {
 
 suite('Rendered tool input/output', () => {
 	const browserTests = useBrowserTests();
+
+	test('the accessible view reads only the focused terminal tool and follows its output', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html');
+		const item = toolItem({ type: 'command', program: 'printf', arguments: ['%s', 'hello'], workingDirectory: '/workspace' });
+		const invocation = item.toolInvocation!;
+		const output = { type: 'toolOutput' as const, entryId: 'stdout', turnId: 'turn', toolCallId: 'call', stream: 'stdout' as const, text: '<script>literal output</script>' };
+		const stderr = { ...output, entryId: 'stderr', stream: 'stderr' as const, text: 'diagnostic' };
+		const other = { id: 'reply', type: 'agentMessage' as const, text: 'Separate response', transient: false };
+		const render = (parts: typeof invocation.output) => page.evaluate(items => window.ashChatTranscriptIntegration.renderItems(items), [
+			{ ...item, toolInvocation: { ...invocation, output: parts, executionStarted: true } }, other,
+		]);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.setMessageForkEnabled(true));
+		await render([output]);
+		const tool = page.locator('.ash-chat-tool-invocation');
+		const summary = tool.locator(':scope > summary');
+		await summary.press('Enter');
+		const stdout = tool.locator('[data-tool-section="stdout"]');
+		await stdout.locator('summary').press('Space');
+		await page.keyboard.press('Tab');
+		const region = stdout.getByRole('region', { name: 'Standard output' });
+		await expect(region).toBeFocused();
+		const show = (help = false) => page.evaluate(help => window.ashChatTranscriptIntegration.openAccessibleView(help), help);
+		assert.equal(await show(true), true);
+		const accessible = page.locator('.ash-accessible-view-content');
+		await expect(accessible).toHaveValue(/to read the command and its output as plain text/);
+		await accessible.press('Escape');
+		await expect(region).toBeFocused();
+		assert.equal(await show(), true);
+		await expect(accessible).toBeFocused();
+		await expect(accessible).toHaveValue('printf ["%s","hello"]\nWorking directory: /workspace\n\nStandard output\n<script>literal output</script>');
+		await render([{ ...output, text: 'more output' }, stderr]);
+		await expect(accessible).toHaveValue(/Standard output\nmore output\n\nStandard error\ndiagnostic$/);
+		await accessible.press('Escape');
+		await expect(region).toBeFocused();
+
+		assert.equal(await show(), true);
+		await render([stderr]);
+		await expect(accessible).toHaveValue(/Standard error\ndiagnostic$/);
+		await accessible.press('Escape');
+		await expect(summary).toBeFocused();
+		await page.evaluate(item => window.ashChatTranscriptIntegration.renderItems([item]), other);
+		await page.locator('[data-item-id="reply"]').focus();
+		assert.equal(await show(), true);
+		await expect(accessible).toHaveValue('Ash\n\nSeparate response');
+	});
+
 	for (const theme of ['light', 'dark', 'hc', 'hcLight'] as const) {
 		test(`keyboard disclosures and bounded output survive updates in ${theme}`, async () => {
 			const { page } = browserTests;
