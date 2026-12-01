@@ -260,10 +260,10 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const layoutTitleActions = () => desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1] ?? [];
 	const titleState = () => layoutTitleActions().map(action => [action.label, action.enabled, action.checked]);
 	assert.deepEqual(titleState(), [['Toggle details', true, false], ['Show editor', true, undefined]]);
-	assert.deepEqual(addTabLabels(), ['Files', 'Open Changes']);
+	assert.deepEqual(addTabLabels(), ['Files', 'Changes']);
 	const appServerAvailable = AppServerAvailableContext.bindTo(contextKeys);
 	appServerAvailable.set(true);
-	assert.deepEqual(addTabLabels(), ['Files', 'Open Changes', 'New Terminal']);
+	assert.deepEqual(addTabLabels(), ['Files', 'Changes', 'Terminal']);
 	const terminal = addTab.getActions().flatMap(([, actions]) => actions).at(-1);
 	assert.equal(terminal?.id, TerminalCommandId.CreateTerminalEditor);
 	assert.equal(terminal?.icon, Lxicon.terminalSession);
@@ -400,7 +400,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
 		assert.deepEqual(detailsActions().map(action => action.label), ['切换详情', '编辑器上方', '编辑器下方', '左侧', '右侧', '浮动']);
 		appServerAvailable.set(true);
-		assert.deepEqual(addTabLabels(), ['文件', '打开更改', '新建终端']);
+		assert.deepEqual(addTabLabels(), ['文件', '变更', '终端']);
 		appServerAvailable.reset();
 		assert.equal(palette.getActions().flatMap(([, actions]) => actions).find(action => action.id === NEW_FILE_TAB_COMMAND_ID)?.label, '文件');
 		contextKeys.setContext('sessions.sessionActivityBarVisible', true);

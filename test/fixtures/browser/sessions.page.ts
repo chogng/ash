@@ -62,7 +62,7 @@ if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 				if (conversationVisible !== undefined) layout.setPartAvailable('sessions', conversationVisible);
 				for (const group of editor.groups) editor.setGroupVisible(group.id, false);
 				// Keep the synthetic pane visible while its editor group headers are empty.
-				editor.area.syncVisible([], undefined, false, true);
+				editor.area.syncVisible([], undefined, false, 'empty');
 				layout.showPart('editor');
 			};
 		},

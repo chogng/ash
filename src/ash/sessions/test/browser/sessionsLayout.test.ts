@@ -1609,8 +1609,9 @@ suite('sessions browser component', () => {
 		await expect(searchIcon).toBeVisible();
 		const group = editor.locator('.ash-editor-group:not(.ash-code-page-group):visible');
 		const owner = await group.elementHandle();
+		const editorBounds = await editor.boundingBox();
 		await strip.getByRole('button', { name: 'Add Tab', exact: true }).press('Enter');
-		await page.getByRole('menuitem', { name: 'Open Changes', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Changes', exact: true }).click();
 		await expect(changes).toHaveAttribute('aria-selected', 'true');
 		await expect(files).toHaveAttribute('aria-selected', 'false');
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeVisible();
@@ -1619,11 +1620,13 @@ suite('sessions browser component', () => {
 		const runReview = group.getByRole('button', { name: 'Run Code Review', exact: true });
 		await expect(runReview).toBeVisible();
 		await expect(titlebar.getByRole('button', { name: 'Run Code Review', exact: true })).toHaveCount(0);
+		expect(await editor.boundingBox()).toEqual(editorBounds);
 		await files.click();
 		await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeHidden();
 		await expect(runReview).toHaveCount(0);
 		await expect(changes).toBeVisible();
+		expect(await editor.boundingBox()).toEqual(editorBounds);
 		expect(await group.evaluate((node, previous) => node === previous, owner)).toBe(true);
 
 		await emptyFileEditor.getByRole('button', { name: 'Search Session Files', exact: true }).click();

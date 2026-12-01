@@ -103,12 +103,14 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	const { ViewPane } = await import('../../../workbench/browser/parts/views/viewPane.js');
 	const { ViewContainerLocation } = await import('../../../workbench/common/views.js');
 	const { SyncDescriptor } = await import('../../../platform/instantiation/common/descriptors.js');
+	const { ISessionFileSearchService } = await import('../../contrib/editor/browser/emptyFileEditorSearch.js');
 	using resources = new (await import('../../../base/common/lifecycle.js')).DisposableStore();
 	using services = registerTestComponentServices(createTestEditorServices(), browserEnvironment.window.document);
 	registerDesktopDetailsTestServices(resources, services);
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	services.registerInstance(IOpenerService, { open: async () => false } as unknown as IOpenerService);
 	services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
+	services.registerInstance(ISessionFileSearchService, { show: () => undefined });
 	using editor = services.createInstance(DesktopMainEditorPart, browserEnvironment.window.document.body, {});
 	let created = 0;
 	class TestDetailsView extends ViewPane {
@@ -379,6 +381,73 @@ test('Code tools own independent EditorParts and tool movement and hiding retain
 	}
 });
 
+test('Opening a launcher or tool in a visible empty editor area preserves the resized split', async () => {
+	const { URI } = await import('../../../base/common/uri.js');
+	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
+	const { EditorPane, EditorPaneMatch } = await import('../../../workbench/browser/parts/editor/editorPane.js');
+	const { SearchEditorID } = await import('../../../workbench/contrib/searchEditor/browser/constants.js');
+	const { TerminalEditorInput } = await import('../../../workbench/contrib/terminal/browser/terminalEditorInput.js');
+	const { SessionSideChatEditorInput } = await import('../../contrib/chat/browser/sessionSideChatEditorInput.js');
+	const cases = [
+		{ tool: 'terminal', input: new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1')) },
+		{ tool: 'browser', input: { resource: URI.parse('ash-browser:/fixture') }, skipLauncher: true },
+		{ tool: 'search', input: { resource: URI.parse('untitled:/fixture.code-search'), editorId: SearchEditorID } },
+		{ tool: 'chat', input: new SessionSideChatEditorInput('fixture', 'Side Chat fixture', { sessionId: 'session', threadId: 'thread' }) },
+	] as const;
+	const document = browserEnvironment.window.document;
+	const dimension = new Dimension(1_600, 890);
+	for (const entry of cases) {
+		const { tool, input } = entry;
+		using services = registerTestComponentServices(createTestEditorServices(), document);
+		using registry = new EditorPaneRegistry();
+		const paneId = 'editorId' in input ? input.editorId : 'test.tool';
+		using pane = registry.registerEditorPane({
+			id: paneId, name: 'Tool fixture',
+			canOpen: () => EditorPaneMatch.Optional,
+			create: () => new class extends EditorPane {
+				readonly id = paneId;
+				async setInput(): Promise<void> { }
+				clearInput(): void { }
+				layout(): void { }
+				focus(): void { }
+			}(paneId, services.get(IThemeService), services.get(IStorageService)),
+		});
+		using hosts = createDesktopEditorTestServices(services, { registry }, document);
+		const { editor, area } = hosts;
+		const parts = createParts(document);
+		parts.get('editor')!.dispose();
+		parts.set('editor', area);
+		try {
+			using layoutServices = new InstantiationService();
+			using contextKeys = new ContextKeyService();
+			layoutServices.registerInstance(IContextKeyService, contextKeys);
+			SessionsCodeEditorContext.bindTo(contextKeys).set(true);
+			using layout = createLayout(document.body, parts, { initialDimension: dimension }, layoutServices);
+			layout.hidePart('auxiliarybar');
+			layout.showPart('editor');
+			assert.equal(layout.isPartVisible('editor'), true);
+			layout.resizePart('editor', new Dimension(510, dimension.height));
+			const editorWidth = layout.getPartSize('editor').width;
+			const conversationWidth = layout.getPartSize('sessions').width;
+			assert.equal(editorWidth, 510);
+			if (!('skipLauncher' in entry)) {
+				editor.showEmptyGroup();
+				assert.equal(area.isToolVisible('files'), true, tool);
+				assert.equal(layout.getPartSize('editor').width, editorWidth, tool);
+			}
+
+			await editor.openEditor(input, { pinned: true });
+			assert.equal(editor.activeGroup.activeInput, input, tool);
+			assert.equal(area.isToolVisible(tool), true, tool);
+			assert.equal(area.isToolVisible('files'), false, tool);
+			assert.equal(layout.getPartSize('editor').width, editorWidth, tool);
+			assert.equal(layout.getPartSize('sessions').width, conversationWidth, tool);
+		} finally {
+			for (const part of parts.values()) if (part !== area) part.dispose();
+		}
+	}
+});
+
 test('An empty editor group takes over the side pane and Browser recovers its saved width', async () => {
 	const { URI } = await import('../../../base/common/uri.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
@@ -424,7 +493,7 @@ test('An empty editor group takes over the side pane and Browser recovers its sa
 		assert.equal(area.isToolVisible('browser'), false);
 		assert.equal(area.isToolVisible('files'), true);
 		assert.equal(layout.isPartVisible('editor'), true);
-		assert.ok(layout.getPartSize('editor').width >= area.minimumWidth);
+		assert.equal(layout.getPartSize('editor').width, browserWidth);
 		const workspaceWidth = wide.width - layout.getPartSize('sidebar').width;
 		assert.equal(layout.getPartSize('sessions').width + layout.getPartSize('editor').width, workspaceWidth);
 		assert.equal(editor.isGroupVisible(emptyGroup.id), true);

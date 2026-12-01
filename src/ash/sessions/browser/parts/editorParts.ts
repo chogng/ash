@@ -303,11 +303,13 @@ export class EditorParts extends WorkbenchEditorParts {
 			}
 		}
 		// An empty Files group can present the add-tab actions as the whole editor area.
-		if (tools.length === 0 && this.filesPart.groups.some(group => group.id !== this.pageGroupId && this.filesPart.isGroupVisible(group.id))) {
+		const showingEmptyGroup = tools.length === 0
+			&& this.filesPart.groups.some(group => group.id !== this.pageGroupId && this.filesPart.isGroupVisible(group.id));
+		if (showingEmptyGroup) {
 			tools.push('files');
 		}
 		const active = this.isWindowEditorPart(this.activePart) ? undefined : this.toolForGroup(this.activeGroup.id);
-		this.area.syncVisible(tools, active, productPage, tools.length > 0);
+		this.area.syncVisible(tools, active, productPage, showingEmptyGroup ? 'empty' : tools.length > 0 ? 'tools' : 'none');
 	}
 
 	private toolForGroup(groupId: number): DesktopEditorTool {

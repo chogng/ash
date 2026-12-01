@@ -20,9 +20,11 @@ export function registerAddTabActions(
 	codeWhen: ContextKeyExpression,
 ): IDisposable {
 	const registrations = new DisposableStore();
+	const filesTitle = localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Files');
 	const changes = {
 		id: VIEW_SESSION_CHANGES_COMMAND_ID,
 		title: localize2({ bundle: 'ash', key: 'sessions.layout.openChanges' }, 'Open Changes'),
+		addTabTitle: localize2({ bundle: 'ash', key: 'sessions.layout.addTab.changes' }, 'Changes'),
 		icon: Lxicon.diffChanges,
 		run: openChanges,
 		when: codeWhen,
@@ -30,7 +32,8 @@ export function registerAddTabActions(
 	const actions = [
 		{
 			id: NEW_FILE_TAB_COMMAND_ID,
-			title: localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Files'),
+			title: filesTitle,
+			addTabTitle: filesTitle,
 			icon: Lxicon.folder,
 			run: openFiles,
 			when: filesWhen,
@@ -38,7 +41,7 @@ export function registerAddTabActions(
 		changes,
 	];
 	for (const [order, action] of actions.entries()) {
-		const command = { id: action.id, title: action.title, icon: action.icon };
+		const command = { id: action.id, title: action.addTabTitle, icon: action.icon };
 		registrations.add(CommandsRegistry.registerMany([{ id: action.id, handler: () => action.run(), metadata: { description: action.title, title: action.title } }]));
 		registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
 			command, when: action.when, group: 'navigation', order,
@@ -58,7 +61,7 @@ export function registerAddTabActions(
 	registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
 		command: {
 			id: TerminalCommandId.CreateTerminalEditor,
-			title: localize2({ bundle: 'ash', key: 'terminal.title.new' }, 'New Terminal'),
+			title: localize2({ bundle: 'ash', key: 'sessions.layout.addTab.terminal' }, 'Terminal'),
 			icon: Lxicon.terminalSession,
 		},
 		when: ContextKeyExpr.and(codeWhen, AppServerAvailableContext.isEqualTo(true)),

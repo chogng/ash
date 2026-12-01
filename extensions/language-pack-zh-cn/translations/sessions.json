@@ -380,6 +380,8 @@
     "sessions.layout.sidePaneHidden": "已收起侧面板",
     "sessions.layout.openFiles": "文件",
     "sessions.layout.openChanges": "打开更改",
+    "sessions.layout.addTab.changes": "变更",
+    "sessions.layout.addTab.terminal": "终端",
     "sessions.layout.restoreFailed": "无法恢复此会话的编辑器。详情请查看窗口日志。",
     "sessions.design.canvas": "设计画布",
     "sessions.artifacts.canvasTools": "画布工具",

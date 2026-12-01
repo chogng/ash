@@ -111,7 +111,7 @@ suite('Sessions native titlebar layout', () => {
 		await filePicker.press('Escape');
 		await expect(searchFilesCard).toBeFocused();
 		await expect(editor.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
-		await expect(editor.getByRole('button', { name: '打开更改', exact: true })).toHaveCount(0);
+		await expect(editor.getByRole('button', { name: '变更', exact: true })).toHaveCount(0);
 		await expect(emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true })).toHaveCount(0);
 		await addTab.press('Enter');
 		await expect(page.getByRole('menuitem', { name: '文件', exact: true })).toBeVisible();
@@ -167,13 +167,13 @@ suite('Sessions native titlebar layout', () => {
 		const simulatorCard = emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true });
 		await expect(simulatorCard).toBeVisible();
 		await expect(simulatorCard).toBeDisabled();
-		await expect(editor.getByRole('button', { name: '打开更改', exact: true })).toBeVisible();
+		await expect(editor.getByRole('button', { name: '变更', exact: true })).toBeVisible();
 		await expect(editor.locator('[data-action-id="ash.sessions.maximizeTool"]')).toHaveCount(0);
 		await addTab.press('Enter');
 		await expect(page.getByRole('menuitem', { name: '文件', exact: true })).toBeVisible();
 		await expect(searchFilesMenuItem).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: '新建文件', exact: true })).toHaveCount(0);
-		await expect(page.getByRole('menuitem', { name: '打开更改', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '变更', exact: true })).toBeVisible();
 		const simulatorMenuItem = page.getByRole('menuitem', { name: 'iOS 模拟器', exact: true });
 		await expect(simulatorMenuItem).toBeVisible();
 		await expect(simulatorMenuItem).toBeDisabled();
@@ -217,7 +217,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(chat).toHaveAttribute('aria-pressed', 'true');
 		await expectEmptyGroup();
 		await expect(searchFilesCard).toBeVisible();
-		await expect(editor.getByRole('button', { name: '打开更改', exact: true })).toHaveCount(0);
+		await expect(editor.getByRole('button', { name: '变更', exact: true })).toHaveCount(0);
 		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 		await maximize.click();
 		await expect(conversation).toBeHidden();
@@ -252,7 +252,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(titlebar.getByRole('button', { name: '添加标签页', exact: true })).toBeVisible();
 		await expect(group.locator('.ash-editor-group-header')).toBeHidden();
 		const files = open.getByRole('button', { name: '文件', exact: true });
-		const changes = open.getByRole('button', { name: '打开更改', exact: true });
+		const changes = open.getByRole('button', { name: '变更', exact: true });
 		await expect(files.and(page.locator(':focus-visible'))).toBeFocused();
 		await expect(group).toHaveCSS('outline-style', 'none');
 		await files.press('ArrowRight');
@@ -290,6 +290,11 @@ suite('Sessions native titlebar layout', () => {
 		await sidePanel.press('Enter');
 		await expect(editor).toBeVisible();
 		await expect(open.getByRole('button').and(page.locator(':focus'))).toHaveCount(1);
+		const emptyBounds = await editor.boundingBox();
+		await changes.click();
+		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
+		await expect(open).toBeHidden();
+		expect(await editor.boundingBox()).toEqual(emptyBounds);
 	});
 
 	test('Chat rechecks titlebar capacity when the configured tab width changes', async () => {

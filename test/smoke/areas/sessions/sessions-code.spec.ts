@@ -616,10 +616,10 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	await expect(empty.getByRole('button', { name: 'New File', exact: true })).toHaveCount(0);
 	await expect(empty.getByRole('button', { name: 'Search Session Files', exact: true })).toHaveCount(0);
 	await expect(empty.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
-	await expect(empty.getByRole('button', { name: 'Open Changes', exact: true })).toBeVisible();
+	await expect(empty.getByRole('button', { name: 'Changes', exact: true })).toBeVisible();
 	await expect(empty.getByRole('button', { name: 'Browser', exact: true })).toHaveText('Browser');
 	const terminalIcon = '[data-ash-icon-id="terminal-session"]';
-	await expect(empty.getByRole('button', { name: 'New Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
+	await expect(empty.getByRole('button', { name: 'Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('empty-editor-area.png') });
 
 	const picker = new QuickAccess(page);
@@ -677,7 +677,7 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	await expect(page.getByRole('tab', { name: 'Untitled-4', exact: true })).toHaveAttribute('aria-selected', 'true');
 
 	await addTab.click();
-	await expect(page.getByRole('menuitem', { name: 'New Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'iOS Simulator', exact: true })).toBeDisabled();
 	await page.getByRole('menuitem', { name: 'Browser: New Tab', exact: true }).click();
 	await expect(page.locator('[data-editor-tool="browser"] .ash-browser-welcome')).toBeVisible();

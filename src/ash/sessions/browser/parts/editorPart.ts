@@ -124,6 +124,7 @@ class ToolPartView extends WorkbenchPartView<DesktopEditorTool> implements ISeri
 
 type ToolBranch = Extract<SerializedGridDescriptor, { type: 'branch'; }>;
 type ToolLeaf = Extract<SerializedGridDescriptor, { type: 'leaf'; }>;
+type EditorAreaContent = 'none' | 'empty' | 'tools';
 
 function toolLeaves(node: SerializedGridDescriptor): ToolLeaf[] {
 	return node.type === 'leaf' ? [node] : node.children.flatMap(toolLeaves);
@@ -162,7 +163,8 @@ export class EditorArea extends Part {
 	private topTool: DesktopEditorTool | undefined;
 	private dimension: IDimension = new Dimension(0, 0);
 	private desired = new Set<DesktopEditorTool>();
-	private contentAvailable = false;
+	private content: EditorAreaContent = 'none';
+	private visibleInGrid = false;
 	private readonly multipleToolsContext;
 	private dragging: DesktopEditorTool | undefined;
 	private active: DesktopEditorTool | undefined;
@@ -207,13 +209,18 @@ export class EditorArea extends Part {
 	public override get minimumWidth(): number { return Math.max(EDITOR_PART_MINIMUM_WIDTH, this.grid.value?.minimumWidth ?? 0); }
 	public override get minimumHeight(): number { return Math.max(120, this.grid.value?.minimumHeight ?? 0); }
 
+	public override setVisible(visible: boolean): void {
+		super.setVisible(visible);
+		this.visibleInGrid = visible;
+	}
+
 	private toolFrameInsets(tool: DesktopEditorTool): WorkbenchPartFrameInsets {
 		const modern = this.configuration.getValue<SessionsLayoutStyle>(SessionsConfiguration.layoutStyle) === 'modern';
 		return modern && !(tool === 'files' && this.hasProductPage) ? modernToolFrameInsets : NoWorkbenchPartFrameInsets;
 	}
 
 	private setGrid(grid: SerializableGrid<ToolPartView>): void {
-		grid.element.hidden = !this.contentAvailable;
+		grid.element.hidden = !this.hasContent;
 		this.gridConstraints.clear();
 		this.grid.value = grid;
 		this.gridConstraints.value = grid.onDidChange(() => this.publishMinimumSize());
@@ -290,7 +297,7 @@ export class EditorArea extends Part {
 	}
 
 	public get hasTools(): boolean { return this.desired.size > 0; }
-	public get hasContent(): boolean { return this.contentAvailable; }
+	public get hasContent(): boolean { return this.content !== 'none'; }
 	public get hasProductPage(): boolean { return this.domNode.classList.contains('has-product-page'); }
 
 	/** A strip can use the titlebar region when its tool owns the full top edge. */
@@ -377,7 +384,7 @@ export class EditorArea extends Part {
 		this.applyVisibility();
 	}
 
-	public syncVisible(tools: readonly DesktopEditorTool[], active: DesktopEditorTool | undefined, productPage: boolean, hasContent: boolean): void {
+	public syncVisible(tools: readonly DesktopEditorTool[], active: DesktopEditorTool | undefined, productPage: boolean, content: EditorAreaContent): void {
 		const files = this.views.get('files')!;
 		const frameChanged = this.hasProductPage !== productPage;
 		files.element.classList.toggle('ash-product-page-host', productPage);
@@ -386,11 +393,14 @@ export class EditorArea extends Part {
 		const place = !productPage;
 		if (active && !tools.includes(active)) active = undefined;
 		const previous = this.desired;
+		// Replacing a visible empty column or returning to its launcher reuses the same split.
+		const preserveSplitWidth = this.visibleInGrid && !frameChanged && tools.length === 1
+			&& (previous.size === 0 || previous.size === 1 && (this.content === 'empty' || content === 'empty'));
 		const openingAutomaticPair = !this.manuallyArranged && previous.size === 1 && tools.length === 2
 			&& tools.some(tool => previous.has(tool));
 		const restoring = this.restoringPlacement;
 		this.restoringPlacement = undefined;
-		const changed = frameChanged || hasContent !== this.contentAvailable || active !== this.active
+		const changed = frameChanged || content !== this.content || active !== this.active
 			|| tools.length !== previous.size || tools.some(tool => !previous.has(tool));
 		if (!restoring && place) {
 			const layout = this.withDesiredVisibility(this.saveLayout());
@@ -400,7 +410,7 @@ export class EditorArea extends Part {
 				if (slot) this.slots[tool] = slot;
 				else delete this.slots[tool];
 			}
-			if (!frameChanged && this.toolWidthWeight !== undefined) {
+			if (!frameChanged && !preserveSplitWidth && this.toolWidthWeight !== undefined) {
 				const columns = toolColumns(layout, leaf => leaf.visible);
 				const total = columns.reduce((sum, column) => sum + (column.size || 1), 0);
 				const retained = columns.filter(column => toolLeaves(column).some(leaf => leaf.visible && tools.includes(leaf.data as DesktopEditorTool)))
@@ -410,10 +420,10 @@ export class EditorArea extends Part {
 		}
 		this.active = active;
 		this.desired = new Set(tools);
+		this.content = content;
 		// Keep individual close actions available when a narrow layout shows a subset of the tools.
 		this.multipleToolsContext.set(place && this.desired.size > 1);
-		this.contentAvailable = hasContent;
-		this.grid.value!.element.hidden = !hasContent;
+		this.grid.value!.element.hidden = !this.hasContent;
 		if (!tools.length) {
 			this.firstTool = undefined;
 			this.toolWidthWeight = undefined;
@@ -421,7 +431,7 @@ export class EditorArea extends Part {
 			this.firstTool = toolLeaves(this.saveLayout()).find(leaf => this.desired.has(leaf.data as DesktopEditorTool))?.data as DesktopEditorTool | undefined;
 		} else if (place && !tools.some(tool => previous.has(tool))) {
 			this.firstTool = active ?? tools[0];
-			this.toolWidthWeight = this.initialToolWeight();
+			if (!preserveSplitWidth) this.toolWidthWeight = this.initialToolWeight();
 		}
 		this.updatingVisibility = true;
 		try {
