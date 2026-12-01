@@ -55,13 +55,13 @@ enum DirectoryOpening {
     #[default]
     Idle,
     Running {
-        waiters: BTreeMap<u64, tokio::sync::oneshot::Sender<Result<Arc<AppServer>, String>>>,
+        waiters: BTreeMap<u64, tokio::sync::oneshot::Sender<io::Result<Arc<AppServer>>>>,
     },
     Failed(String),
 }
 
 enum DirectoryWaiter {
-    Queued(tokio::sync::oneshot::Sender<Result<Arc<AppServer>, String>>),
+    Queued(tokio::sync::oneshot::Sender<io::Result<Arc<AppServer>>>),
     Registered { directory: Arc<DirRuntime>, id: u64 },
     Released,
 }
@@ -197,16 +197,16 @@ impl ProfileAppServerRegistry {
         &self,
         root: &Path,
         cancellation: &CancellationToken,
-    ) -> Result<Arc<AppServer>, String> {
+    ) -> io::Result<Arc<AppServer>> {
         cancellation
             .check()
-            .map_err(|_| "Directory connection closed".to_string())?;
+            .map_err(|_| io::Error::other("Directory connection closed"))?;
         self.startup
             .waiters
             .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < 64).then_some(count + 1)
             })
-            .map_err(|_| "Directory startup waiter capacity exhausted".to_string())?;
+            .map_err(|_| io::Error::other("Directory startup waiter capacity exhausted"))?;
         let (response, received) = tokio::sync::oneshot::channel();
         let waiter = Arc::new(Mutex::new(DirectoryWaiter::Queued(response)));
         let _admission = DirectoryAdmission {
@@ -222,12 +222,12 @@ impl ProfileAppServerRegistry {
                 waiter,
                 id: self.startup.next_waiter_id.fetch_add(1, Ordering::Relaxed),
             })
-            .map_err(|_| "Directory startup capacity exhausted".to_string())?;
+            .map_err(|_| io::Error::other("Directory startup capacity exhausted"))?;
         received
             .with_cancellation(cancellation.clone())
             .await
-            .map_err(|_| "Directory connection closed".to_string())?
-            .map_err(|_| "Directory startup worker closed".to_string())?
+            .map_err(|_| io::Error::other("Directory connection closed"))?
+            .map_err(|_| io::Error::other("Directory startup worker closed"))?
     }
 
     /// Find an already-authorized local runtime without interpreting the visible Workspace.
@@ -532,19 +532,16 @@ fn resolve_directory(
     host: &ConnectionOptions,
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     prelude: ConnectionOptions,
-) -> Result<(Arc<DirRuntime>, ConnectionOptions), String> {
-    let dir_root = prelude
-        .dir_root()
-        .map(dunce::canonicalize)
-        .transpose()
-        .map_err(io_error)?;
+) -> io::Result<(Arc<DirRuntime>, ConnectionOptions)> {
+    let dir_root = prelude.dir_root().map(dunce::canonicalize).transpose()?;
     // A health probe or CLI client may omit distribution configuration. It shares
     // the running profile's provider authority rather than opening an empty one.
     let product_services = prelude
         .product_services()
         .or_else(|| host.product_services());
     let product_services_identity =
-        product_services_identity(product_services, host.profile_root())?;
+        product_services_identity(product_services, host.profile_root())
+            .map_err(io::Error::other)?;
     let key = DirRuntimeKey {
         dir_root: dir_root.clone(),
         dir_grant_source: prelude.dir_grant_source(),
@@ -555,7 +552,7 @@ fn resolve_directory(
     let runtime = Arc::clone(
         servers
             .lock()
-            .map_err(|_| "local App Server dir registry lock poisoned".to_string())?
+            .map_err(|_| io::Error::other("local App Server dir registry lock poisoned"))?
             .entry(key)
             .or_default(),
     );
@@ -563,7 +560,7 @@ fn resolve_directory(
         DIRECTORY_ACCESS_SEQUENCE.fetch_add(1, Ordering::Relaxed),
         Ordering::Relaxed,
     );
-    prune_idle_directories(servers)?;
+    prune_idle_directories(servers).map_err(io::Error::other)?;
     let options = ConnectionOptions::new(
         host.profile_root(),
         dir_root,
@@ -649,7 +646,7 @@ fn finish_directory(
     runtime.changed.notify_all();
     drop(opening);
     for waiter in waiters.into_values() {
-        let _ = waiter.send(result.clone());
+        let _ = waiter.send(result.clone().map_err(io::Error::other));
     }
     result
 }
@@ -662,7 +659,7 @@ fn server_for(
     diff_handler: crate::DiffRequestHandler,
 ) -> Result<Arc<AppServer>, String> {
     let _directory = ash_app_server_daemon::startup_trace::StartupTrace::span("directory-open");
-    let (runtime, options) = resolve_directory(host, servers, prelude)?;
+    let (runtime, options) = resolve_directory(host, servers, prelude).map_err(io_error)?;
     let mut opening = runtime
         .opening
         .lock()

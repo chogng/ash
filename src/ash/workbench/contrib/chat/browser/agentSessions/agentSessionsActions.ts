@@ -406,10 +406,7 @@ export function registerAgentSessionActions(): void {
 			if (!session) throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', id));
 			await confirmSessionDeletion(dialogs, session.title,
 				localize('chatSession.delete.detail', 'This removes the session and its conversation history and cannot be undone. Any resumed work in this session will be stopped. Other sessions and unsent drafts are kept.'),
-				async () => {
-					if (session.status === 'active') await sessions.archiveSession(session.sessionId);
-					await sessions.deleteSession(session.sessionId);
-				});
+				() => sessions.deleteSession(session.sessionId));
 		}
 	});
 }

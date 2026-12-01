@@ -844,8 +844,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	async deleteSession(sessionId: SessionId): Promise<void> {
 		await this.initialize();
-		const session = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'archived');
-		if (!session) throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', sessionId));
+		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		if (!session) throw new Error(localize('chatSession.target.invalid', 'Choose a valid session.'));
 		await this.owner(sessionId).deleteSession(backendSession(session, this.defaultProviderId));
 		if (this.isDisposed) return;
 		// A fresh catalog generation retires reads that began before the deletion,

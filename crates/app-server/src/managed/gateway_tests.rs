@@ -4,6 +4,98 @@ use std::io::BufReader;
 use std::sync::mpsc;
 
 #[test]
+fn gateway_deletes_local_session_after_its_workspace_disappears() {
+    use crate::server::request_dispatch::tests::Client;
+    use ash_app_server_daemon::ConnectionOptions;
+    use ash_app_server_daemon::GrantSource;
+
+    let profile = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let options =
+        ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None);
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(options.clone(), ash_app_server_diff::compute).unwrap(),
+    );
+    let directory_server = registry
+        .server_for(ConnectionOptions::new(
+            profile.path(),
+            Some(workspace.path().to_path_buf()),
+            GrantSource::HostConfiguration,
+            None,
+        ))
+        .unwrap();
+    let mut connection = directory_server.product_host_connection();
+    let initialized = crate::tests::call(
+        &directory_server,
+        &mut connection,
+        serde_json::json!({
+            "jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "clientInfo":{"name":"missing-workspace-test","version":"1"}
+            }
+        }),
+    );
+    assert!(initialized["result"].is_object(), "{initialized}");
+    let created = crate::tests::call(
+        &directory_server,
+        &mut connection,
+        serde_json::json!({
+            "jsonrpc":"2.0","id":2,"method":"session/create","params":{
+                "commandId":"workspace-to-delete","title":"Missing workspace","kind":"code",
+                "executionTarget":{"type":"local","root":workspace.path()}
+            }
+        }),
+    );
+    let id = created["result"]["session"]["sessionId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{created}"));
+    directory_server.close_connection(connection);
+    workspace.close().unwrap();
+
+    let server = registry.server_for(options).unwrap();
+    let (mut client, host) = Client::pair();
+    let served = thread::spawn(move || {
+        serve(
+            registry,
+            server,
+            BufReader::new(host.try_clone().unwrap()),
+            host,
+            RemoteLaunch::from_environment(),
+        )
+    });
+    client.initialize();
+    let read_reply = |client: &mut Client, id| loop {
+        let message = client.read();
+        if message.get("method").is_none() {
+            assert_eq!(message["id"], id, "{message}");
+            break message;
+        }
+    };
+    client.send(2, "session/read", serde_json::json!({"sessionId":id}));
+    let unavailable = read_reply(&mut client, 2);
+    assert_eq!(unavailable["error"]["code"], -32603, "{unavailable}");
+    client.send(
+        3,
+        "session/request",
+        serde_json::json!({"sessionId":id,"commandId":"delete-missing-workspace","request":{"type":"delete"}}),
+    );
+    let deleted = read_reply(&mut client, 3);
+    assert_eq!(
+        deleted["result"],
+        serde_json::json!({"type":"deleted","value":id}),
+        "{deleted}"
+    );
+    client.send(4, "session/list", serde_json::json!({}));
+    let listed = read_reply(&mut client, 4);
+    assert_eq!(
+        listed["result"]["sessions"],
+        serde_json::json!([]),
+        "{listed}"
+    );
+    client.close();
+    served.join().unwrap().unwrap();
+}
+
+#[test]
 fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     let profile = tempfile::tempdir().unwrap();
     let old = tempfile::tempdir().unwrap();

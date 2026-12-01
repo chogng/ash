@@ -746,7 +746,7 @@ async fn cancelling_directory_wait_removes_registration_without_further_traffic(
 
     cancellation.cancel();
     assert_eq!(
-        wait.await.err().as_deref(),
+        wait.await.err().map(io_error).as_deref(),
         Some("Directory connection closed")
     );
 
@@ -806,7 +806,10 @@ async fn failed_directory_initialization_completes_waiters_and_allows_a_new_atte
     }
 
     assert!(finish_directory(&directory, Err("initialization failed".into())).is_err());
-    assert_eq!(wait.await.err().as_deref(), Some("initialization failed"));
+    assert_eq!(
+        wait.await.err().map(io_error).as_deref(),
+        Some("initialization failed")
+    );
     assert!(
         matches!(&*directory.opening.lock().unwrap(), DirectoryOpening::Failed(error) if error == "initialization failed")
     );

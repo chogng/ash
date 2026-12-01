@@ -299,7 +299,8 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                 Some(SessionExecutionTarget::Local { root }) => registry
                     .open_local_session(Path::new(&root), &cancellation)
                     .await
-                    .map(Some),
+                    .map(Some)
+                    .map_err(|error| error.to_string()),
                 Some(
                     SessionExecutionTarget::Ssh { .. } | SessionExecutionTarget::Provider { .. },
                 ) => Err("Remote Voice Core routing is unavailable".to_owned()),
@@ -730,7 +731,10 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                             let target = LocalTarget::start(
                                 scope,
                                 Arc::clone(&registry),
-                                Arc::clone(&profile.server),
+                                Target {
+                                    server: Arc::clone(&profile.server),
+                                    connection: profile.connection.clone(),
+                                },
                                 root.clone(),
                                 initialize.clone(),
                                 Arc::clone(&ide_attachment),

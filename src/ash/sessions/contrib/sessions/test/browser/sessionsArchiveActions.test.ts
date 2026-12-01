@@ -390,7 +390,7 @@ test('Session action wording rejects unsupported persisted values', async () => 
 
 
 for (const locale of ['en', 'zh-CN']) {
-	test(`archived deletion captures its target, requires confirmation and preserves other sessions and drafts (${locale})`, async () => {
+	test(`deletion captures its target, requires confirmation and preserves other sessions and drafts (${locale})`, async () => {
 		initializeTestLocalization(locale);
 		try {
 			using current = await fixture('archive', true);
@@ -418,7 +418,7 @@ for (const locale of ['en', 'zh-CN']) {
 			assert.deepEqual(current.provider.archived, [], 'cancelling delete must not archive an active chat');
 			confirmed = true;
 			await current.commands.executeCommand('agentSession.delete', 'second');
-			assert.deepEqual(current.provider.archived, ['second']);
+			assert.deepEqual(current.provider.archived, [], 'the provider owns the lifecycle of a deleted session');
 			assert.deepEqual(current.sessions.sessions, []);
 			assert.equal(current.sessions.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
 		} finally { resetNlsResolver(); }

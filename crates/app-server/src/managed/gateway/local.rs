@@ -1,7 +1,6 @@
 use super::ProfileAppServerRegistry;
 use super::Target;
 use super::tag_host_request;
-use crate::AppServer;
 use crate::server::message_queue::OutboundSender;
 use crate::server::request_dispatch::IncomingRequest;
 use crate::server::request_dispatch::RequestDispatchHandle;
@@ -22,6 +21,7 @@ const CONTROL_CAPACITY: usize = 16;
 #[derive(Default)]
 struct State {
     closed: bool,
+    missing_directory: bool,
     target: Option<Arc<Target>>,
     ordinary: usize,
     control: usize,
@@ -46,6 +46,7 @@ struct RoutedRequest {
     raw: IncomingRequest,
     admission: Admission,
     switched_session: Option<ash_protocol::SessionId>,
+    deletes_session: bool,
 }
 
 /// Directory IO and initialization belong to this route task. The reader only offers bounded
@@ -63,7 +64,7 @@ impl<'scope> LocalTarget<'scope> {
     pub(super) fn start<'env: 'scope>(
         scope: &'scope thread::Scope<'scope, 'env>,
         registry: Arc<ProfileAppServerRegistry>,
-        profile: Arc<AppServer>,
+        profile: Target,
         root: PathBuf,
         initialize: IncomingRequest,
         ide_attachment: Arc<crate::client_host::IdeAttachment>,
@@ -83,9 +84,8 @@ impl<'scope> LocalTarget<'scope> {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
-                let server = runtime
-                    .block_on(registry.open_local_session(&root, &opening_cancellation))
-                    .map_err(io::Error::other)?;
+                let server =
+                    runtime.block_on(registry.open_local_session(&root, &opening_cancellation))?;
                 let mut connection = server.product_host_connection();
                 connection.ide_attachment = ide_attachment;
                 let response = server.handle_json(&mut connection, &initialize);
@@ -99,6 +99,38 @@ impl<'scope> LocalTarget<'scope> {
             })();
             let target = match opened {
                 Ok(target) => target,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    // Retire this route on the next lookup, but serve accepted requests until
+                    // the sender closes. This also covers a send racing the failed startup.
+                    opening_state.lock().unwrap().missing_directory = true;
+                    for request in incoming {
+                        if request.deletes_session {
+                            // Local history belongs to the profile even when its workspace is gone.
+                            let output = outbound.clone();
+                            let admission = request.admission;
+                            requests.dispatch(
+                                Arc::clone(&profile.server),
+                                &profile.connection,
+                                request.raw,
+                                move |response| {
+                                    let result = output
+                                        .send(response.into())
+                                        .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
+                                    drop(admission);
+                                    result
+                                },
+                            )?;
+                        } else {
+                            let id = serde_json::from_str::<Value>(&request.raw)
+                                .expect("gateway validated request")["id"]
+                                .clone();
+                            outbound
+                                .send(super::local_request_error(id, &error).into())
+                                .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+                        }
+                    }
+                    return Ok(());
+                }
                 Err(error) => {
                     // Seal before draining: acceptance and startup failure cannot race past
                     // each other and leave a request without a terminal response.
@@ -152,12 +184,13 @@ impl<'scope> LocalTarget<'scope> {
                     raw,
                     admission,
                     switched_session,
+                    ..
                 } = request;
                 let retirement = switched_session.map(|session| {
                     (
                         Arc::clone(&registry),
                         Arc::clone(&target.server),
-                        Arc::clone(&profile),
+                        Arc::clone(&profile.server),
                         session,
                     )
                 });
@@ -209,7 +242,8 @@ impl<'scope> LocalTarget<'scope> {
     }
 
     pub(super) fn is_alive(&self) -> bool {
-        !self.state.lock().unwrap().closed
+        let state = self.state.lock().unwrap();
+        !state.closed && !state.missing_directory
     }
 
     pub(super) fn send(&self, mut raw: IncomingRequest, request: &Value) -> io::Result<()> {
@@ -243,11 +277,15 @@ impl<'scope> LocalTarget<'scope> {
             )
         })?;
         *count += 1;
-        let switched_session = if request["method"] == "session/request"
-            && matches!(
-                request["params"]["request"]["type"].as_str(),
-                Some("bindDirectory" | "changeDirectory" | "clearDirectory")
-            ) {
+        let session_operation = if request["method"] == "session/request" {
+            request["params"]["request"]["type"].as_str()
+        } else {
+            None
+        };
+        let switched_session = if matches!(
+            session_operation,
+            Some("bindDirectory" | "changeDirectory" | "clearDirectory")
+        ) {
             request["params"]["sessionId"]
                 .as_str()
                 .and_then(|id| ash_protocol::SessionId::new(id).ok())
@@ -257,6 +295,7 @@ impl<'scope> LocalTarget<'scope> {
         let routed = RoutedRequest {
             raw,
             switched_session,
+            deletes_session: session_operation == Some("delete"),
             admission: Admission {
                 state: Arc::clone(&self.state),
                 lane,
