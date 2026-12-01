@@ -38,22 +38,68 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Auto
             "directory must be absolute".into(),
         ));
     }
-    if let Some(ash_protocol::AutomationCondition::GitHubChecks {
-        host,
-        owner,
-        repository,
-        number,
-        account_id,
-        credential_revision,
-        artifact_id,
-    }) = &definition.condition
-    {
+    if let Some(condition) = &definition.condition {
+        use ash_protocol::AutomationCondition::*;
+        let (
+            host,
+            owner,
+            repository,
+            number,
+            account_id,
+            credential_revision,
+            artifact_id,
+            agent_merge,
+        ) = match condition {
+            GitHubChecks {
+                host,
+                owner,
+                repository,
+                number,
+                account_id,
+                credential_revision,
+                artifact_id,
+                agent_merge,
+            } => {
+                if agent_merge.is_some() && artifact_id.is_none() {
+                    return Err(AutomationError::Invalid(
+                        "Agent Merge requires an attached artifact".into(),
+                    ));
+                }
+                (
+                    host,
+                    owner,
+                    repository,
+                    Some(*number),
+                    account_id,
+                    credential_revision,
+                    artifact_id.as_ref(),
+                    agent_merge.as_ref(),
+                )
+            }
+            GitHubPullRequestCreation {
+                host,
+                owner,
+                repository,
+                account_id,
+                credential_revision,
+                agent_merge,
+                ..
+            } => (
+                host,
+                owner,
+                repository,
+                None,
+                account_id,
+                credential_revision,
+                None,
+                Some(agent_merge),
+            ),
+        };
         if !matches!(
             definition.session,
             ash_protocol::AutomationSession::Continue { .. }
         ) || !matches!(definition.schedule, AutomationSchedule::Interval { .. })
-            || *number == 0
-            || *number > 9_007_199_254_740_991
+            || number.is_some_and(|n| n == 0 || n > 9_007_199_254_740_991)
             || host.is_empty()
             || host.len() > 253
             || !host
@@ -66,6 +112,19 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Auto
                     || value.as_str() == ".."
                     || !value.bytes().all(|c| {
                         c.is_ascii_lowercase() || c.is_ascii_digit() || b"-_.".contains(&c)
+                    })
+            })
+            || agent_merge.as_ref().is_some_and(|policy| {
+                !matches!(policy.approved_head.len(), 40 | 64)
+                    || !policy.approved_head.bytes().all(|c| c.is_ascii_hexdigit())
+                    || [
+                        &policy.head_repository,
+                        &policy.head_branch,
+                        &policy.base_branch,
+                    ]
+                    .iter()
+                    .any(|value| {
+                        value.is_empty() || value.len() > 255 || value.chars().any(char::is_control)
                     })
             })
             || account_id.is_empty()

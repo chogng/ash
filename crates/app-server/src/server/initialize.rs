@@ -209,12 +209,29 @@ impl AppServer {
             );
         }
 
+        if capabilities.github && self.thread_pull_requests.is_some() {
+            capabilities.contracts.insert(
+                "githubArtifactActions".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+        }
         if capabilities.threads {
+            if connection.authority == super::ConnectionAuthority::RemoteHost
+                && self.dir_services.is_some()
+            {
+                capabilities.contracts.insert(
+                    "bindPublishedSessionDirectory".into(),
+                    ash_app_server_protocol::protocol::initialize::CapabilityContract {
+                        version: 1,
+                    },
+                );
+            }
             for contract in [
                 "sideChats",
                 "moveThreadToSession",
                 "changeSessionDirectory",
                 "bindSessionDirectory",
+                "sessionDirectoryTransactions",
                 "clearSessionDirectory",
             ] {
                 capabilities.contracts.insert(
@@ -322,6 +339,14 @@ impl AppServer {
             if !connection.code_sessions_only() {
                 capabilities.contracts.insert(
                     "chatSchedules".into(),
+                    ash_app_server_protocol::protocol::initialize::CapabilityContract {
+                        version: 1,
+                    },
+                );
+            }
+            if capabilities.github && self.thread_pull_requests.is_some() {
+                capabilities.contracts.insert(
+                    "agentMerge".into(),
                     ash_app_server_protocol::protocol::initialize::CapabilityContract {
                         version: 1,
                     },

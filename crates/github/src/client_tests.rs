@@ -190,3 +190,86 @@ fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account()
         .is_err()
     );
 }
+
+#[test]
+fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
+    struct ReviewProvider {
+        conflicted: bool,
+        approved: bool,
+    }
+    impl GitHubProvider for ReviewProvider {
+        fn call(
+            &self,
+            _: Option<GitHubAuthorization>,
+            request: GitHubRequest,
+            _: &CancellationToken,
+        ) -> Result<GitHubResponse> {
+            use serde_json::json;
+            Ok(match request {
+                GitHubRequest::PullRequest { .. } => GitHubResponse::PullRequest(serde_json::from_value(json!({
+                    "number":7,"node_id":"node","title":"PR","html_url":"https://github.com/team/repo/pull/7","state":"open",
+                    "draft":false,"mergeable":!self.conflicted,"mergeable_state":if self.conflicted {"dirty"} else {"clean"},
+                    "head":{"sha":"a".repeat(40),"ref":"topic","repo":{"full_name":"team/repo"}},
+                    "base":{"sha":"b".repeat(40),"ref":"main","repo":{"full_name":"team/repo"}}
+                })).unwrap()),
+                GitHubRequest::PullRequestChecks { .. } => GitHubResponse::PullRequestChecks(PullRequestChecks {
+                    status:PullRequestChecksStatus::Success, latest_check_at_unix_ms:None,unreported_required_checks:vec![],
+                }),
+                GitHubRequest::ReviewThreads { .. } => GitHubResponse::ReviewThreads(ReviewThreadPage {
+                    nodes:vec![],page_info:PageInfo{has_next_page:false,end_cursor:None},
+                }),
+                GitHubRequest::PullRequestReviews { page, .. } => {
+                    let state=if page == 1 {"CHANGES_REQUESTED"} else {"APPROVED"};
+                    GitHubResponse::PullRequestReviews(Page { items:vec![serde_json::from_value(json!({
+                        "id":page,"user":{"login":"reviewer"},"state":state,"body":"cover error recovery","html_url":"https://github.com/team/repo/pull/7#review","commit_id":"a".repeat(40)
+                    })).unwrap()],next_page:(self.approved && page==1).then_some(2) })
+                }
+                GitHubRequest::MergeOptions { .. } => GitHubResponse::MergeOptions(MergeOptions {allow_squash_merge:false,allow_merge_commit:false,allow_rebase_merge:true,allow_auto_merge:false}),
+                _ => panic!("Unexpected observation request"),
+            })
+        }
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let repo = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    for (conflicted, approved) in [(false, false), (true, true), (false, true)] {
+        let client = GitHub::for_account(
+            Arc::new(Credentials),
+            Arc::new(ReviewProvider {
+                conflicted,
+                approved,
+            }),
+            CancellationSource::new().token(),
+        )
+        .unwrap();
+        assert_eq!(
+            runtime
+                .block_on(client.agent_merge_follow_up(&repo, 7, "team/repo", "topic", "release"))
+                .unwrap(),
+            PullRequestFollowUp::Closed
+        );
+        let outcome = runtime
+            .block_on(client.agent_merge_follow_up(&repo, 7, "team/repo", "topic", "main"))
+            .unwrap();
+        if approved && !conflicted {
+            assert_eq!(
+                outcome,
+                PullRequestFollowUp::MergeReady {
+                    head: "a".repeat(40),
+                    method: MergeMethod::Rebase
+                }
+            );
+        } else {
+            let PullRequestFollowUp::Failed { context, .. } = outcome else {
+                panic!("{outcome:?}")
+            };
+            let context: serde_json::Value = serde_json::from_str(&context).unwrap();
+            assert_eq!(context["mergeConflicts"], conflicted);
+            assert_eq!(
+                context["changesRequested"].as_array().unwrap().is_empty(),
+                approved
+            );
+        }
+    }
+}

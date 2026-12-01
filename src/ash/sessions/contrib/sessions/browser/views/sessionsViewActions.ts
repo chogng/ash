@@ -220,19 +220,25 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 		if (!id || !sessions.canChangeDirectory?.(id) || !sessions.changeDirectory) return;
 		const getSession = () => sessions.sessions.find(session => session.sessionId === id);
 		const session = getSession();
-		if (!session || session.workspace) return;
-		const dialogs = accessor.get(IFileDialogService);
-		const [folder] = await dialogs.showOpenDialog({
-			title: localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
-			canSelectFolders: true, canSelectFiles: false, canSelectMany: false, availableFileSystems: ['file'],
-		}) ?? [];
-		if (folder?.scheme !== 'file' || folder.authority) return;
-		// The session may have been bound while the folder picker was open.
+		if (!session) return;
+		const pick = sessions.getDirectoryPicker?.(id);
+		let path: string | undefined;
+		if (pick) {
+			path = await pick();
+		} else {
+			const [folder] = await accessor.get(IFileDialogService).showOpenDialog({
+				title: session.workspace ? localize('sessions.directory.change', 'Change Workspace…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+				canSelectFolders: true, canSelectFiles: false, canSelectMany: false, availableFileSystems: ['file'],
+			}) ?? [];
+			if (folder?.scheme === 'file' && !folder.authority) path = folder.fsPath;
+		}
+		if (!path) return;
+		// Another window may have switched directories while the picker was open.
 		const current = getSession();
-		if (!current || current.workspace) return;
+		if (!current || current.workspace?.root !== session.workspace?.root || current.workspace?.authorityId !== session.workspace?.authorityId) return;
 		try {
-			await sessions.changeDirectory(id, folder.fsPath);
-			status(localize({ bundle: 'ash.sessions', key: 'sessions.workspace.enabled' }, 'Workspace set to {0}.', folder.fsPath));
+			await sessions.changeDirectory(id, path);
+			status(localize({ bundle: 'ash.sessions', key: 'sessions.workspace.enabled' }, 'Workspace set to {0}.', path));
 		} catch (error) {
 			if (!isCancellationError(error)) throw error;
 		}

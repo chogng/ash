@@ -93,6 +93,16 @@ pub struct AutomationDefinition {
     deny_unknown_fields
 )]
 pub enum AutomationCondition {
+    /// Waits for an artifact produced by the exact Turn submitted from the Create PR form.
+    GitHubPullRequestCreation {
+        host: String,
+        owner: String,
+        repository: String,
+        account_id: String,
+        credential_revision: String,
+        command_id: crate::CommandId,
+        agent_merge: AgentMergePolicy,
+    },
     GitHubChecks {
         host: String,
         owner: String,
@@ -105,7 +115,30 @@ pub enum AutomationCondition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         artifact_id: Option<String>,
+        /// Present only for an explicitly enabled, host-owned Agent Merge plan.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        agent_merge: Option<AgentMergePolicy>,
     },
+}
+
+/// Branch identities and head observed when the user enabled Agent Merge.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentMergePolicy {
+    pub head_repository: String,
+    pub head_branch: String,
+    pub base_branch: String,
+    pub approved_head: String,
+    pub merge_pull_request: AgentMergeBehavior,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentMergeBehavior {
+    Never,
+    IfUnchanged,
+    Always,
 }
 
 /// Durable provider observation, reserved before dispatch and retained across restart.

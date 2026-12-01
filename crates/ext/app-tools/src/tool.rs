@@ -910,18 +910,26 @@ fn definitions() -> Vec<ToolDefinition> {
             &[],
         ),
     ];
-    let definition_schema = serde_json::to_value(
+    let mut definition_schema = serde_json::to_value(
         schemars::generate::SchemaSettings::draft2020_12()
             .with(|settings| settings.inline_subschemas = true)
             .into_generator()
             .into_root_schema_for::<ash_protocol::AutomationDefinition>(),
     )
     .expect("automation schema serializes");
+    // The model may follow CI. Artifact grants and Agent Merge are host controls and
+    // must not increase every model request's tool budget or appear as callable options.
+    definition_schema["properties"]["condition"] = json!({"anyOf":[{
+        "type":"object","additionalProperties":false,
+        "properties":{"type":{"const":"gitHubChecks"},"host":string,"owner":string,"repository":string,
+            "number":{"type":"integer","minimum":1},"accountId":string,"credentialRevision":string},
+        "required":["type","host","owner","repository","number","accountId","credentialRevision"]
+    },{"type":"null"}]});
     let modes = json!({"type":"object","properties":{
         "mode":{"type":"string","enum":["list","view","save","delete","run","runs","stop"],"description":"Operation to perform. Unused fields must be null."},
         "id":{"type":["string","null"],"description":"Automation ID for view/save/delete/run/runs; null for list/stop."},
         "expected_revision":{"type":["integer","null"],"minimum":0,"description":"Required for save/delete; zero creates a new record; null otherwise."},
-        "definition":{"anyOf":[definition_schema,{"type":"null"}],"description":"Complete shared AutomationDefinition for save; null otherwise."},
+        "definition":{"anyOf":[definition_schema,{"type":"null"}],"description":"Automation definition for save; null otherwise."},
         "status":{"type":["string","null"],"enum":["enabled","paused",null],"description":"Saved status; null unless mode=save."},
         "run_id":{"type":["string","null"],"description":"Run ID for stop; null otherwise."}
     },"required":["mode","id","expected_revision","definition","status","run_id"],"additionalProperties":false});

@@ -78,6 +78,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 		this._register(integrations.register({
 			id: 'githubPullRequest',
 			match: (resource, _token, artifact) => artifact.isArtifact === true && resource.scheme === 'https' && /\/pull\/[1-9]\d*$/u.test(resource.path),
+			acquireResource: session => this.watchSessionPullRequests([session]),
 			createBinding: (session, artifact, id, token) => this.createPullRequestBinding(session, artifact, id, token),
 		}, artifactRuntimeId));
 		this._register(this.operation);
@@ -238,7 +239,17 @@ export class GitHubService extends Disposable implements IGitHubService {
 		using scopes = this.scopes.onDidChangeScopes(() => {
 			try { scope.assertCurrent(); } catch { cancellation.cancel(); }
 		});
-		await this.artifactIntegrations.invoke(scope.provider.providerId, artifactRuntimeId, sessionId, artifact, select, cancellation.token);
+		await this.artifactIntegrations.invoke(scope.provider.providerId, artifactRuntimeId, sessionId, artifact, select, cancellation.token, async (text, token) => {
+			const chat = scope.provider.services.chat;
+			const threadId = scope.provider.backendIdentity(initial.active.threadId);
+			const sessionId = scope.backendSessionId;
+			const { thread } = await chat.readThread(sessionId, threadId);
+			scope.assertCurrent();
+			if (token.isCancellationRequested || !isCurrent() || thread.threadId !== threadId || thread.status === 'archived') throw new CancellationError();
+			const submission = { sessionId, threadId, text, expectedSequence: thread.sequence };
+			if (thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status))) await chat.queueTurn(submission);
+			else await chat.startTurn(submission);
+		});
 	}
 
 	private async createPullRequestBinding(sessionId: SessionId, artifact: ArtifactRecord, id: string, token: CancellationToken): Promise<IArtifactIntegrationBinding> {
@@ -256,8 +267,9 @@ export class GitHubService extends Disposable implements IGitHubService {
 				scope.github.listAccounts(token),
 			]);
 			assertCurrent();
-			if (!references.some(item => item.isArtifact && (item.artifactId ?? linkKey(artifact.resource)) === artifact.id && item.number === reference.number
-				&& item.repository.host.toLowerCase() === host && item.repository.owner.toLowerCase() === owner && item.repository.name.toLowerCase() === name)) {
+			const record = references.find(item => item.isArtifact && (item.artifactId ?? linkKey(artifact.resource)) === artifact.id && item.number === reference.number
+				&& item.repository.host.toLowerCase() === host && item.repository.owner.toLowerCase() === owner && item.repository.name.toLowerCase() === name);
+			if (!record) {
 				throw new CancellationError();
 			}
 			const account = accounts.find(item => item.status === 'ready' && item.host.toLowerCase() === host.toLowerCase());
@@ -273,7 +285,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			if (pr.state !== 'open' || pr.draft || pr.mergedAt || !pr.headCommit) {
 				throw new Error(localize('sessions.github.artifactMergeUnavailable', 'This pull request is no longer available to merge.'));
 			}
-			return { repository, account, pr, info };
+			return { repository, account, pr, info, artifactId: record.artifactId };
 		};
 		const readMergeBlock = async (target: Awaited<ReturnType<typeof readTarget>>): Promise<string | undefined> => {
 			const checks = await scope.github.readPullRequestChecks(target.repository, reference.number, target.pr.headCommit, token).catch(error => {
@@ -310,7 +322,10 @@ export class GitHubService extends Disposable implements IGitHubService {
 				}
 				return async () => {
 					assertCurrent();
-					const merge = { commit: target.pr.headCommit, method: option.method };
+					const merge = {
+						commit: target.pr.headCommit, method: option.method,
+						...(current.artifactId ? { artifact: { sessionId: scope.backendSessionId, artifactId: current.artifactId } } : {})
+					};
 					try {
 						if (auto) {
 							await scope.github.enableAutoMerge(current.repository, reference.number, merge);
@@ -344,7 +359,19 @@ export class GitHubService extends Disposable implements IGitHubService {
 				});
 			}
 		}
-		return { id, artifact, actions, unavailableReason };
+		actions.push({
+			id: 'review', label: localize('sessions.github.requestReview', 'Ask agent to review'),
+			description: localize('sessions.github.reviewEffect', 'Send a review request for commit {0} to this conversation.', target.pr.headCommit),
+			preparePrompt: async () => {
+				const current = await readTarget();
+				if (current.account.id !== target.account.id || current.account.credentialRevision !== target.account.credentialRevision
+					|| current.pr.headCommit !== target.pr.headCommit || current.pr.baseBranch !== target.pr.baseBranch) {
+					throw new Error(localize('sessions.github.artifactTargetChanged', 'The pull request or GitHub account changed. Open its actions again.'));
+				}
+				return localize('sessions.github.reviewPrompt', 'Review the changes in pull request {0} at commit {1}. Report findings in this conversation.', artifact.resource, current.pr.headCommit);
+			},
+		});
+		return { id, artifact, actions, unavailableReason, details: { title: artifact.label, description: target.pr.title } };
 	}
 
 	public getSessionPullRequests(sessionId: SessionId): readonly IResolvedSessionPullRequest[] {

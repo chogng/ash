@@ -2,6 +2,7 @@ import type { INewChatViewOptions } from '../../chat/browser/chatView.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableSignalFromEvent, type IReader } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
@@ -132,7 +133,7 @@ export class RoleConversation extends Disposable {
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.newConversation', label: localize('sessions.bots.newUserBotConversation', 'New Conversation'), group: 'navigation', order: 1,
+	id: 'sessions.bots.newConversation', label: localize('sessions.bots.newUserBotConversation', 'New Conversation'), icon: Lxicon.newChat, group: 'navigation', order: 1,
 	appliesTo: () => true,
 	run: (services, context) => {
 		services.get(IStorageService).store(roleConversationKey(context.bot), '', StorageScope.PROFILE, StorageTarget.MACHINE);

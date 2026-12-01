@@ -1094,6 +1094,7 @@ export abstract class Workbench extends Disposable {
 		if (services.has(IProfileStorageService)) {
 			this._register(registerWorktreeStorageSuggestion(
 				services.get(ISessionsManagementService), services.get(IProfileStorageService), services.get(INotificationService),
+				services.get(ISessionsListModelService), this.configurationService,
 				async () => {
 					const action = await preferences.openStorage();
 					if (action) await commandService.executeCommand(action === 'restore' ? 'agentSession.restore' : 'agentSession.delete');

@@ -37,6 +37,7 @@ export class AppServerGitHubService implements IGitHubService {
 			number: reference.number,
 			...(reference.isArtifact === true ? { isArtifact: true } : {}),
 			...(reference.artifactId !== undefined ? { artifactId: reference.artifactId } : {}),
+			...(reference.lastAction ? { lastAction: { ...reference.lastAction } } : {}),
 			...(reference.artifactOrigin !== undefined ? { artifactOrigin: { ...reference.artifactOrigin } } : {}),
 		}));
 	}
@@ -235,10 +236,10 @@ export class AppServerGitHubService implements IGitHubService {
 		return { ...await this.request('github/pullRequest/review', { repository, number, ...review, comments: [...(review.comments ?? [])] }, RequestKind.Write, token) };
 	}
 	public async mergePullRequest(repository: GitHubRepository, number: number, merge: GitHubMerge, token?: CancellationToken): Promise<GitHubMergeResult> {
-		return { ...await this.request('github/pullRequest/merge', { repository, number, ...merge }, RequestKind.Write, token) };
+		return { ...await this.request('github/pullRequest/merge', { repository, number, commit: merge.commit, method: merge.method, ...(this.connection.capabilities?.contracts.githubArtifactActions?.version === 1 && merge.artifact ? { artifact: merge.artifact } : {}) }, RequestKind.Write, token) };
 	}
 	public async enableAutoMerge(repository: GitHubRepository, number: number, merge: GitHubMerge, token?: CancellationToken): Promise<void> {
-		await this.request('github/pullRequest/autoMerge', { repository, number, ...merge }, RequestKind.Write, token);
+		await this.request('github/pullRequest/autoMerge', { repository, number, commit: merge.commit, method: merge.method, ...(this.connection.capabilities?.contracts.githubArtifactActions?.version === 1 && merge.artifact ? { artifact: merge.artifact } : {}) }, RequestKind.Write, token);
 	}
 	public async readCheckDetails(repository: GitHubRepository, target: GitHubCheckTarget, page: number, token?: CancellationToken): Promise<GitHubCheckDetails> {
 		const details = await this.request('github/check/details', { repository, ...target, page }, RequestKind.Read, token);

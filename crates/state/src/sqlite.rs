@@ -36,6 +36,7 @@ pub use projects::SqliteProjectStore;
 pub use teams::SqliteTeamStore;
 pub use thread::SqliteThreadStore;
 pub use thread_completions::ThreadCompletion;
+pub use thread_pull_requests::{ArtifactActionRecord, ArtifactActionRequest};
 
 #[cfg(test)]
 #[path = "sqlite/git_turn_commits_tests.rs"]

@@ -434,6 +434,18 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     fn append_batch(&self, batch: &ThreadEventBatch)
     -> Result<AppendBatchResult, ThreadStoreError>;
 
+    /// Commits a directory binding for every member of an unbound Session. Membership and
+    /// per-Thread sequence checks must share the write transaction with all of the events.
+    fn bind_session_directory(
+        &self,
+        _session: &SessionId,
+        _batches: &[&ThreadEventBatch],
+    ) -> Result<(), ThreadStoreError> {
+        Err(ThreadStoreError::InvalidBatch(
+            "Atomic Session binding is unavailable".into(),
+        ))
+    }
+
     /// Commits a batch only while its authority remains current. Stores without an
     /// atomic implementation must reject the request rather than check and then append.
     fn append_batch_with_precondition(
@@ -445,6 +457,74 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
             "Thread store does not support admission preconditions".into(),
         ))
     }
+}
+
+/// Validates the complete write set against the catalog read inside the transaction.
+pub fn validate_session_directory_binding(
+    session: &SessionId,
+    members: &[ThreadCatalogRecord],
+    batches: &[&ThreadEventBatch],
+) -> Result<(), ThreadStoreError> {
+    let invalid =
+        || ThreadStoreError::InvalidBatch("Session membership or directory changed".into());
+    let target = &batches
+        .first()
+        .ok_or_else(invalid)?
+        .catalog
+        .execution_target;
+    let root = members
+        .iter()
+        .find(|record| record.thread.thread_id.as_str() == session.as_str())
+        .ok_or_else(invalid)?;
+    if members.iter().any(|record| {
+        &record.session_id != session || record.execution_target != root.execution_target
+    }) {
+        return Err(invalid());
+    }
+    let mut remaining = members
+        .iter()
+        .map(|record| &record.thread.thread_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    for batch in batches {
+        let [event] = batch.events.as_slice() else {
+            return Err(invalid());
+        };
+        let ash_protocol::ThreadEvent::ThreadDirectoryChanged { root, thread_id } = &event.event
+        else {
+            return Err(invalid());
+        };
+        let requested = root
+            .as_ref()
+            .map(|path| ash_protocol::SessionExecutionTarget::Local { root: path.clone() });
+        if &batch.catalog.session_id != session
+            || &batch.catalog.execution_target != target
+            || &requested != target
+            || thread_id != &batch.thread_id
+            || !remaining.remove(&batch.thread_id)
+        {
+            return Err(invalid());
+        }
+    }
+    if !remaining.is_empty() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// A newly created conversation must inherit the last explicit Session directory even
+/// when another process switched directories between reading its parent and committing.
+pub fn validate_new_thread_directory(
+    root: Option<&ThreadCatalogRecord>,
+    new: &ThreadCatalogRecord,
+) -> Result<(), ThreadStoreError> {
+    if root.is_some_and(|root| {
+        root.directory_configured && root.execution_target != new.execution_target
+    }) {
+        return Err(ThreadStoreError::InvalidBatch(
+            "Session directory changed during Thread creation".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub fn validate_append_batch(

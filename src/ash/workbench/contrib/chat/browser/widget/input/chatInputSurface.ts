@@ -15,11 +15,13 @@ import type { IChatInputEditor } from './chatInputEditorRegistry.js';
 import { installChatInputLayout } from './chatInputLayout.js';
 import '../media/chat.css';
 
+export type ChatInputLayout = 'compact' | 'compact-without-footer';
+
 interface ChatInputSurfaceOptions<T extends IChatInputEditor> {
 	readonly createEditor: (container: HTMLElement) => T;
 	readonly submit: () => void;
 	readonly modelPickerPosition: 'leading' | 'trailing';
-	readonly layout?: 'compact';
+	readonly layout?: ChatInputLayout;
 	readonly alwaysExpanded?: IObservable<boolean>;
 	readonly actionViewItemProvider: ActionViewItemProvider;
 }
@@ -28,7 +30,7 @@ interface ChatInputSurfaceOptions<T extends IChatInputEditor> {
 export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 	readonly form: HTMLFormElement;
 	readonly editor: T;
-	readonly toolbar: WorkbenchToolBar;
+	readonly toolbar: WorkbenchToolBar | undefined;
 	readonly attachmentToolbar: WorkbenchToolBar | undefined;
 	readonly inlineActionsToolbar: WorkbenchToolBar | undefined;
 	readonly footer: HTMLElement | undefined;
@@ -55,19 +57,22 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 			options.actionViewItemProvider(action, presentation)
 			?? (action instanceof ChatInputAction ? new ChatInputButtonViewItem(action) : undefined);
 		const ariaLabel = localize('chat.input.actions', 'Chat input actions');
-		this.toolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, { ariaLabel, actionViewItemProvider }));
-		this.toolbar.element.classList.add('ash-chat-input-toolbars');
-		this.toolbar.element.classList.toggle('model-picker-trailing', options.modelPickerPosition === 'trailing');
-		if (options.layout === 'compact') {
+		if (options.layout !== 'compact-without-footer') {
+			this.toolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, { ariaLabel, actionViewItemProvider }));
+			this.toolbar.element.classList.add('ash-chat-input-toolbars');
+			this.toolbar.element.classList.toggle('model-picker-trailing', options.modelPickerPosition === 'trailing');
+			if (options.layout === 'compact') {
+				this.footer = h(document, 'div', { className: 'ash-chat-input-footer' }, this.toolbar.element);
+			}
+		}
+		if (options.layout) {
 			container.classList.add('compact');
-			this.footer = h(document, 'div', { className: 'ash-chat-input-footer' });
 			this.attachmentToolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, {
 				ariaLabel: localize('chat.context.add', 'Add context'),
 				actionViewItemProvider,
 			}));
 			this.inlineActionsToolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, { ariaLabel, actionViewItemProvider }));
 			this.inlineActionsToolbar.element.classList.add('ash-chat-input-toolbars');
-			this.footer.append(this.toolbar.element);
 			this._register(installChatInputLayout(this.form, this.editor, this.inlineActionsToolbar.element, this.attachmentToolbar.element, options.alwaysExpanded));
 		}
 		this._register(addDisposableListener(this.form, 'submit', event => {

@@ -6,7 +6,10 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '..
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { GitHubError, GitHubMergeMethod, type GitHubRepository } from '../../../../platform/github/common/githubService.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import type { AgentMergePolicy, AutomationDefinition } from '../../../../platform/automations/common/automation.js';
+import { agentMergePrompt } from './agentMerge.js';
+import { GitHubError, GitHubIssueState, GitHubMergeMethod, type GitHubRepository } from '../../../../platform/github/common/githubService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
@@ -231,6 +234,25 @@ export class CreatePullRequestContextView extends Disposable {
 				throw new Error(localize('sessions.changes.prChanged', 'The branch, remote or account changed. Reopen the pull request form.'));
 			}
 		};
+		const enableAgentMerge = async (behavior: AgentMergePolicy['mergePullRequest'], baseBranch: string, binding: { commandId: string; } | { number: number; artifactId: string; }) => {
+			assertHostCurrent();
+			if (!host.automation?.supportsAgentMerge || !choice.repository.head.objectId) throw new Error(localize('sessions.github.mergeUnavailable', 'Agent Merge is unavailable on this host.'));
+			const agentMerge = {
+				mergePullRequest: behavior, headRepository: `${target.owner}/${target.name}`, headBranch: choice.repository.head.name,
+				baseBranch, approvedHead: choice.repository.head.objectId
+			};
+			const account = {
+				host: target.host.toLowerCase(), owner: target.owner.toLowerCase(), repository: target.name.toLowerCase(),
+				accountId: choice.account.id, credentialRevision: choice.account.credentialRevision.toString(), agentMerge
+			};
+			const condition: AutomationDefinition['condition'] = 'commandId' in binding
+				? { type: 'gitHubPullRequestCreation', ...account, ...binding } : { type: 'gitHubChecks', ...account, ...binding };
+			await host.automation.save(`pr-creation-${'commandId' in binding ? binding.commandId : generateUuid()}`, 0, {
+				title: localize('sessions.github.agentMergeName', 'Agent Merge: {0}', `${target.owner}/${target.name} ${agentMerge.headBranch} → ${baseBranch}`),
+				prompt: agentMergePrompt(), directory: workspace.root, session: { type: 'continue', sessionId: backendSessionId, threadId: scope.backendIdentity(threadId) },
+				schedule: { type: 'interval', anchor: Date.now() + 1000, minutes: 1 }, condition,
+			}, 'enabled');
+		};
 		return {
 			prepare: async token => {
 				assertHostCurrent();
@@ -243,6 +265,7 @@ export class CreatePullRequestContextView extends Disposable {
 					baseBranchName: info.defaultBranch,
 					repository: repositoryName,
 					autoMergeAllowed: info.allowAutoMerge,
+					supportsAgentMerge: host.automation?.supportsAgentMerge,
 					mergeMethods: [info.allowMergeCommit && 'MERGE', info.allowSquashMerge && 'SQUASH', info.allowRebaseMerge && 'REBASE'].filter((method): method is SessionPullRequestMergeMethod => !!method),
 					context: {
 						workingDirectory: choice.repository.path,
@@ -252,7 +275,18 @@ export class CreatePullRequestContextView extends Disposable {
 					},
 				};
 			},
-			prepareChatRequest: async (message, options) => { await validateContext(options); return message; },
+			prepareChatRequest: async (message, options, commandId) => {
+				await validateContext(options);
+				if (options.agentMerge && !options.draft && commandId) {
+					const existing = await github.listPullRequests(target, GitHubIssueState.Open, 1, this.pending.token, { head: `${target.owner}:${choice.repository.head.name}` });
+					if (existing.nextPage || existing.items.some(pr => pr.baseBranch === options.expectedContext.baseBranchName)) {
+						throw new Error(localize('sessions.github.mergeExisting', 'Review the existing pull request and start Agent Merge from its actions.'));
+					}
+					await validateContext(options);
+					await enableAgentMerge(options.agentMerge, options.expectedContext.baseBranchName, { commandId });
+				}
+				return message;
+			},
 			create: async options => {
 				await validateContext(options);
 				// Once submitted, completion belongs to the initiating Session even if the form closes.
@@ -268,6 +302,16 @@ export class CreatePullRequestContextView extends Disposable {
 				if (!matchesLocalHead) { warnings.push(localize('sessions.changes.prHeadChanged', 'The published branch differs from the local commit. Review the pull request before merging.')); }
 				try { assertHostCurrent(); await github.attachSessionPullRequest(backendSessionId, { repository: { host: target.host, owner: target.owner, name: target.name }, number: result.number, isArtifact: true }); }
 				catch { warnings.push(localize('sessions.changes.prAttachFailed', 'The pull request was created, but could not be attached to this session.')); }
+				if (options.agentMerge && matchesLocalHead && !options.draft) {
+					try {
+						assertHostCurrent();
+						const references = await github.listSessionPullRequests(backendSessionId);
+						const artifact = references.find(ref => ref.isArtifact && ref.number === result.number && ref.repository.host.toLowerCase() === target.host.toLowerCase()
+							&& ref.repository.owner.toLowerCase() === target.owner.toLowerCase() && ref.repository.name.toLowerCase() === target.name.toLowerCase());
+						if (!artifact?.artifactId) throw new Error();
+						await enableAgentMerge(options.agentMerge, options.expectedContext.baseBranchName, { number: result.number, artifactId: artifact.artifactId });
+					} catch { warnings.push(localize('sessions.github.mergeStartFailed', 'The pull request was created. Agent Merge could not be started.')); }
+				}
 				if (options.autoMergeMethod && matchesLocalHead && !options.draft) {
 					try {
 						assertHostCurrent();

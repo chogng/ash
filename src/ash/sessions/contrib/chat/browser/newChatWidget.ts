@@ -125,7 +125,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 							throw error;
 						}
 					},
-				}, model, replyOnly ? input : { ...input, openWorkspacePicker: () => this.focusWorkspacePicker() });
+				}, model, replyOnly || input?.layout === 'compact-without-footer' ? input : { ...input, openWorkspacePicker: () => this.focusWorkspacePicker() });
 				return composer.input;
 			}, {
 			// Before first send, the environment card reviews the selected checkout.
@@ -141,7 +141,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		this.codePresentation = codePresentation;
 		const parent = this.input.element;
 		const inputContainer = this.input.composerForm;
-		const footer = this.input.composerFooter!;
+		const footer = this.input.composerFooter;
 		parent.classList.add('ash-sessions-chat-input', 'chat-composer');
 		inputContainer.classList.add('ash-sessions-chat-input-card', 'floating-card');
 		const toolbar = this._register(instantiationService.createInstance(SessionChatInputToolbar, parent, () => this.input.focus(), model));
@@ -171,8 +171,8 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.TipsEnabled)) this.tips.update();
 		}));
-		footer.classList.add('ash-sessions-chat-input-footer');
-		if (!replyOnly && !model.isNestedDraft) {
+		footer?.classList.add('ash-sessions-chat-input-footer');
+		if (footer && !replyOnly && !model.isNestedDraft) {
 			this.environmentSetup = h(parent.ownerDocument, 'div', { className: 'ash-sessions-environment-setup' });
 			parent.before(this.environmentSetup);
 			this._register(toDisposable(() => this.environmentSetup?.remove()));
@@ -188,8 +188,10 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 			}));
 		}
 		this.renderDraftNotice(parent);
-		parent.append(footer);
-		this.input.useResponsiveFooter(() => this.sessionControls?.responsivePickers ?? []);
+		if (footer) {
+			parent.append(footer);
+			this.input.useResponsiveFooter(() => this.sessionControls?.responsivePickers ?? []);
+		}
 		refreshChatInputStack(parent);
 		this.composerThreadId = model.threadId;
 		const pickersAvailable = NewSessionPickersAvailableContext.bindTo(this.scopedContextKeys);
@@ -197,7 +199,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		const updatePickerAvailability = () => {
 			const available = !replyOnly && this.visible && !!model.untitledSessionId && !model.isNestedDraft
 				&& !model.inputState.aiDisabled && model.inputState.phase !== 'submitting';
-			pickersAvailable.set(available);
+			pickersAvailable.set(available && !!this.sessionControls);
 			backgroundSendAvailable.set(available && !model.inputState.inputBlocked);
 		};
 		this._register(this.onDidChangeVisibility(updatePickerAvailability));

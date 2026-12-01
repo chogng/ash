@@ -25,7 +25,7 @@ export interface ISessionGroupsService {
 	create(name: string, signal?: AbortSignal, kind?: SessionGroup['kind']): Promise<SessionGroup>;
 	rename(sectionId: string, name: string, signal?: AbortSignal): Promise<void>;
 	setGroupAppearance(sectionId: string, property: 'icon' | 'color', value: string | undefined): Promise<void>;
-	delete(sectionId: string, signal?: AbortSignal): Promise<void>;
+	delete(sectionId: string, signal?: AbortSignal): Promise<void | (() => Promise<void>)>;
 	move(sessionId: string, sectionId: string | null, signal?: AbortSignal): Promise<void>;
 	reorder(sectionId: string, sessionIds: readonly string[], signal?: AbortSignal): Promise<void>;
 }
@@ -110,8 +110,25 @@ export class SessionGroupsService extends Disposable implements ISessionGroupsSe
 			return groups.map(candidate => candidate === group ? { ...candidate, [property]: value } : candidate);
 		});
 	}
-	async delete(sectionId: string, signal?: AbortSignal): Promise<void> {
-		await this.change(groups => { findGroup(groups, sectionId); return groups.filter(group => group.sectionId !== sectionId); }, signal);
+	async delete(sectionId: string, signal?: AbortSignal): Promise<() => Promise<void>> {
+		let deleted: SessionGroup;
+		let index: number;
+		await this.change(groups => {
+			deleted = findGroup(groups, sectionId);
+			index = groups.indexOf(deleted);
+			return groups.filter(group => group !== deleted);
+		}, signal);
+		let restoredOnce = false;
+		return () => this.change(groups => {
+			if (restoredOnce || groups.some(group => group.sectionId === sectionId)) return groups;
+			if (groups.length >= 100) throw new Error('Maximum session groups reached');
+			const unavailable = new Set(groups.flatMap(group => group.sessionIds));
+			for (const session of this.sessions.sessions) {
+				if (session.status === 'archived') unavailable.add(session.sessionId);
+			}
+			const restored = { ...deleted, sessionIds: deleted.sessionIds.filter(id => !unavailable.has(id)) };
+			return [...groups.slice(0, index), restored, ...groups.slice(index)];
+		}).then(() => { restoredOnce = true; });
 	}
 	async move(sessionId: string, sectionId: string | null, signal?: AbortSignal): Promise<void> {
 		if (!sessionId) throw new Error('Session ID is required');

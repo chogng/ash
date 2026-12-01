@@ -211,6 +211,9 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
         };
         match method {
             ClientMethod::GitHubSessionPullRequests => {
+                let mut actions = store
+                    .latest_artifact_actions(&thread_id)
+                    .map_err(storage_error)?;
                 let references = store
                     .list_pull_requests(&thread_id)
                     .map_err(storage_error)?;
@@ -223,6 +226,10 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
                                     repository: repository_view(repository),
                                     number,
                                     is_artifact: is_artifact.then_some(true),
+                                    last_action: artifact_id.as_ref().and_then(|id| actions.remove(id)).map(|action|
+                                        ash_app_server_protocol::protocol::github::GitHubArtifactActionRecord {
+                                            action: action.action, method: action.method, head: action.head, state: action.state,
+                                        }),
                                     artifact_id,
                                     artifact_origin: artifact_origin.map(|(chat, turn_id)| {
                                         GitHubPullRequestArtifactOrigin { chat, turn_id }
@@ -309,6 +316,7 @@ impl GitHubRequestProcessor {
 
     pub(super) fn request_blocking(
         processor: Option<&Self>,
+        store: Option<&ash_state::SqliteThreadStore>,
         method: ClientMethod,
         params: &Value,
         cancellation: &CancellationToken,
@@ -324,7 +332,7 @@ impl GitHubRequestProcessor {
             .block_on(
                 processor
                     .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::AccountUnavailable))?
-                    .request(method, params, cancellation),
+                    .request_with_artifact(store, method, params, cancellation),
             )
     }
 
@@ -422,6 +430,96 @@ impl GitHubRequestProcessor {
                 | ClientMethod::GitHubLabelUpdate
                 | ClientMethod::GitHubAssigneesList
         )
+    }
+
+    pub(super) async fn request_with_artifact(
+        &self,
+        store: Option<&ash_state::SqliteThreadStore>,
+        method: ClientMethod,
+        params: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        if !matches!(
+            method,
+            ClientMethod::GitHubPullRequestMerge | ClientMethod::GitHubPullRequestAutoMerge
+        ) || params.get("artifact").is_none_or(Value::is_null)
+        {
+            return self.request(method, params, cancellation).await;
+        }
+        let p: GitHubPullRequestMergeParams = decode(params)?;
+        let scope = p
+            .artifact
+            .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+        if scope.artifact_id.len() != 32
+            || !scope.artifact_id.bytes().all(|c| c.is_ascii_hexdigit())
+            || p.operation_id.is_empty()
+            || p.operation_id.len() > 128
+            || !matches!(p.commit.len(), 40 | 64)
+            || !p.commit.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let thread = ash_protocol::ThreadId::new(scope.session_id.as_str())
+            .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+        let repository =
+            github::Repository::new(p.repository.host, p.repository.owner, p.repository.name)
+                .map_err(github_error)?;
+        let store =
+            store.ok_or_else(|| RpcError::new(-32070, AppServerErrorName::GitHubUnavailable))?;
+        let storage_error = |error: thread_store::ThreadStoreError| {
+            RpcError::with_details(
+                -32070,
+                AppServerErrorName::GitHubOperationFailed,
+                error.to_string(),
+            )
+        };
+        let action = if method == ClientMethod::GitHubPullRequestMerge {
+            "merge"
+        } else {
+            "autoMerge"
+        };
+        store
+            .begin_artifact_action(ash_state::ArtifactActionRequest {
+                thread: &thread,
+                artifact: &scope.artifact_id,
+                operation_id: &p.operation_id,
+                repository: &repository,
+                number: p.number,
+                action,
+                method: match p.method {
+                    GitHubMergeMethod::Merge => "merge",
+                    GitHubMergeMethod::Rebase => "rebase",
+                    GitHubMergeMethod::Squash => "squash",
+                },
+                head: &p.commit,
+            })
+            .map_err(storage_error)?;
+        // A transport error or process exit leaves the request unconfirmed. Never resend it on reconnect.
+        let response = match self.request(method, params, cancellation).await {
+            Ok(response) => response,
+            Err(error) => {
+                if matches!(
+                    error.message,
+                    AppServerErrorName::InvalidParams
+                        | AppServerErrorName::AccountAuthenticationRequired
+                        | AppServerErrorName::GitHubPermissionDenied
+                        | AppServerErrorName::GitHubRateLimited
+                        | AppServerErrorName::GitHubNotFound
+                        | AppServerErrorName::GitHubConflict
+                ) {
+                    store
+                        .finish_artifact_action(&p.operation_id, false)
+                        .map_err(storage_error)?;
+                }
+                return Err(error);
+            }
+        };
+        let accepted = method == ClientMethod::GitHubPullRequestAutoMerge
+            || response["merged"].as_bool() == Some(true);
+        store
+            .finish_artifact_action(&p.operation_id, accepted)
+            .map_err(storage_error)?;
+        Ok(response)
     }
 
     pub(super) async fn request(

@@ -156,11 +156,14 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 	};
 	return {
 		canObserveRuntimeEngineAvailability,
-		canChangeDirectory: () => !remoteHost && connection.capabilities?.contracts.bindSessionDirectory?.version === 1,
+		canChangeDirectory: options => (!remoteHost || (!options?.replace && connection.capabilities?.contracts.bindPublishedSessionDirectory?.version === 1))
+			&& connection.capabilities?.contracts.bindSessionDirectory?.version === 1
+			&& (!(options?.replace || options?.multiple) || connection.capabilities.contracts.sessionDirectoryTransactions?.version === 1),
 		canClearDirectory: () => !remoteHost && connection.capabilities?.contracts.clearSessionDirectory?.version === 1,
 		async changeDirectory(params) {
 			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params,
-				params.root === null ? { type: 'clearDirectory' } : { type: 'bindDirectory', root: params.root })));
+				params.root === null ? { type: 'clearDirectory' } : params.expectedRoot === undefined ? { type: 'bindDirectory', root: params.root }
+					: { type: 'changeDirectory', root: params.root, expectedRoot: params.expectedRoot })));
 			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different conversation. Refresh before trying again.'));
 		},
 		onDidChangeSession: Event.any((listener, thisArgs) => connection.onNotification(event => {
@@ -252,7 +255,6 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 		},
 		// The SSH carrier already selected this host; the server consumes its own filesystem paths.
 		create: (params) => appServerRequest(connection, 'session/create', {
-			agentId: params.agentId,
 			...params,
 			executionTarget: toBackendExecutionTarget(params.executionTarget, remoteHost)
 		}).then(result => {

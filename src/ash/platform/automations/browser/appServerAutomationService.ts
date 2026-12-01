@@ -23,6 +23,10 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 		return this.client.capabilities?.contracts?.automationConditions?.version === 1;
 	}
 
+	public get supportsAgentMerge(): boolean {
+		return this.client.capabilities?.contracts?.agentMerge?.version === 1;
+	}
+
 	public get supportsChatSchedules(): boolean {
 		return this.client.capabilities?.contracts?.chatSchedules?.version === 1;
 	}
@@ -36,7 +40,7 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 		if (definition.session.type === 'newChat' && !this.supportsChatSchedules) {
 			return Promise.reject(new Error(localize('automations.chatHostUnavailable', 'Chat schedules require a connected host that supports them.')));
 		}
-		if (definition.condition && !this.supportsPullRequestFollowUp) {
+		if (definition.condition && (!this.supportsPullRequestFollowUp || definition.condition.agentMerge && !this.supportsAgentMerge)) {
 			return Promise.reject(new Error(localize('automations.followUpUnavailable', 'PR follow-up requires a backend that supports conditional execution. Update or reconnect to the owning host.')));
 		}
 		const schedule = definition.schedule.type === 'weekly' ? { ...definition.schedule, weekdays: [...definition.schedule.weekdays] } : definition.schedule;

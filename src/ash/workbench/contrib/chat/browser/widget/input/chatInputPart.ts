@@ -41,7 +41,7 @@ import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
-import { ChatInputAction, ChatInputButtonViewItem, ChatInputSurface } from './chatInputSurface.js';
+import { ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputLayout } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
 import { ChatChangesPill } from './chatChangesPill.js';
@@ -192,8 +192,8 @@ export interface ChatInputPartOptions {
 	readonly workspacePickerDelegate?: IWorkspacePickerDelegate;
 	/** Mounts host-owned controls before the compact footer's model toolbar. */
 	readonly renderLeadingFooter?: (footer: HTMLElement) => IDisposable;
-	/** Keep attachment and dictation or stop beside the editor; submit with Enter and keep configuration below. */
-	readonly layout?: 'compact';
+	/** Keep attachment and dictation or stop beside the editor and submit with Enter. */
+	readonly layout?: ChatInputLayout;
 	/** Keep the adaptive composer's controls below the editor, including short drafts. */
 	readonly alwaysExpanded?: IObservable<boolean>;
 	/** Places captured images in the attachment row, outside the editable message text. */
@@ -338,7 +338,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly interaction: HTMLDivElement;
 	protected readonly inputContainer: HTMLFormElement;
 	protected readonly input: IChatInputEditor;
-	private readonly inputToolbar: WorkbenchToolBar;
+	private readonly inputToolbar: WorkbenchToolBar | undefined;
 	private readonly executeMenu: IMenu;
 	private readonly executeContext: IContextKeyService;
 	private readonly executeInstantiation: IInstantiationService;
@@ -365,10 +365,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly modelPickerPresentationChanged = this._register(new Emitter<void>());
 	private readonly modelSelection = this._register(new ChatInputModelSelectionController());
 	// The toolbar owns the retained item; commands open it without synthesizing DOM events.
-	private modelPickerActionItem!: ModelPickerActionItem;
+	private modelPickerActionItem: ModelPickerActionItem | undefined;
 	private agentPickerActionItem: AgentPickerActionItem | undefined;
 	private readonly inputDecorations: InputEditorDecorations | undefined;
-	private readonly pickerResponsiveLayout: ChatInputPickerResponsiveLayout;
+	private readonly pickerResponsiveLayout: ChatInputPickerResponsiveLayout | undefined;
 	private readonly slashCommands: SlashCommandCatalog;
 	private readonly skills = new SkillSelectorCatalog();
 	private state: ChatInputState = { queuedMessages: 0, approvalMode: 'manual', phase: 'loading', canInterrupt: false, models: [], isAutomaticModel: false, slashCommands: [], skillSelectors: [], canSelectAgent: false };
@@ -572,7 +572,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (surface.footer && options.renderLeadingFooter) {
 			this._register(options.renderLeadingFooter(surface.footer));
 		}
-		this.pickerResponsiveLayout = this._register(new ChatInputPickerResponsiveLayout(this.inputToolbar.element));
+		if (this.inputToolbar) {
+			this.pickerResponsiveLayout = this._register(new ChatInputPickerResponsiveLayout(this.inputToolbar.element));
+		}
 		const updateCursorAtTop = (): void => cursorAtTop.set(this.input.isAtHistoryBoundary('previous'));
 		this._register(this.input.onDidChange(updateCursorAtTop));
 		if (this.input.codeEditor) {
@@ -696,7 +698,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 					const previewName = previewAttachment?.name ?? this.state.draft?.files.find(file => file.id === referencePreview?.dataset.attachmentId)?.name;
 					const previewOwned = !!referencePreview && previewName !== undefined;
 					const composerHelpFocused = type === AccessibleViewType.Help && focused && this.element.contains(focused);
-					if (!focused || (!composerHelpFocused && !previewOwned && !footerFocused && !changesFocused && !this.input.element.contains(focused) && !this.inputToolbar.element.querySelector('[data-action-id="ash.chat.input.attach"]')?.contains(focused))) { return undefined; }
+					if (!focused || (!composerHelpFocused && !previewOwned && !footerFocused && !changesFocused && !this.input.element.contains(focused) && !this.inputToolbar?.element.querySelector('[data-action-id="ash.chat.input.attach"]')?.contains(focused))) { return undefined; }
 					if ((footerFocused || changesFocused) && type === AccessibleViewType.View) { return undefined; }
 					if (type === AccessibleViewType.View && this.contexts.length === 0 && !previewOwned) { return undefined; }
 					return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type }, () => {
@@ -1043,7 +1045,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	public useResponsiveFooter(getLeadingPickers: () => readonly IChatInputPickerResponsiveLayoutItem[]): void {
 		if (!this.inputFooter) return;
-		this.pickerResponsiveLayout.setFooter(this.inputFooter, () => [
+		this.pickerResponsiveLayout?.setFooter(this.inputFooter, () => [
 			getLeadingPickers(),
 			[this.agentPickerActionItem, this.modelPickerActionItem, this.permissionWidget].flatMap(item => item && !item.isDisposed ? [item] : []),
 		]);
@@ -1453,7 +1455,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	openModelPicker(): void {
 		if (this.isDisposed || !this.visible || this.state.aiDisabled) return;
-		this.modelPickerActionItem.openModelPicker();
+		if (this.inputToolbar) {
+			this.modelPickerActionItem?.openModelPicker();
+		} else {
+			// Model recovery actions still work in a composer with no picker trigger.
+			this.modelPickerActionItem ??= this._register(this.createModelPickerActionItem(this.modelAction));
+			this.modelPickerActionItem.openModelPicker(this.inputContainer);
+		}
 	}
 
 	openAgentPicker(): void {
@@ -1537,7 +1545,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		});
 		return [
 			this.replyOnly
-				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0)
+				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar })
 				: getChatInputAccessibilityHelp(this.imageEditors.accessibilityHelp, !!this.secondaryToolbarContainer, commands.length > 0,
 					{
 						changes: this.delegate.readWorkspaceChanges ? 'workspace' : this.delegate.openChanges ? 'conversation' : undefined,
@@ -2060,9 +2068,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const showInlineDictation = recording || trailingActions.length === 0
 			|| executionActions.length === 0 && !this.toolbarState.canInterrupt && !voice?.isActive;
 		this.inlineActionsToolbar?.setActions(showInlineDictation ? [...dictationActions, ...trailingActions] : trailingActions);
-		this.inputToolbar.setActions(this.inlineActionsToolbar ? inputActions : [...inputActions, ...trailingActions]);
+		this.inputToolbar?.setActions(this.inlineActionsToolbar ? inputActions : [...inputActions, ...trailingActions]);
 		this.modelPickerPresentationChanged.fire();
-		this.pickerResponsiveLayout.layout();
+		this.pickerResponsiveLayout?.layout();
 	}
 
 	public supportsImages(): boolean {
@@ -2302,6 +2310,31 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 	}
 
+	private createModelPickerActionItem(action: IAction): ModelPickerActionItem {
+		const options = this.options;
+		return this.instantiationService.createInstance(ModelPickerActionItem, action, {
+			configureInMenu: options.configureModelInMenu,
+			useWorkbenchModelManagement: options.useWorkbenchModelManagement,
+			get chatModelSlider() { return options.chatModelSlider; },
+			onDidChangePresentation: this.modelPickerPresentationChanged.event,
+			selection: this.modelSelection,
+			getInputLifecycle: () => this.inputLifecycle.signal,
+			getModels: () => this.state.models,
+			canSelectModel: () => this.state.canSelectModel !== false,
+			getSelectedModel: () => this.state.selectedModel,
+			getSelectedModelEntry: () => this.state.selectedModelEntry ?? findModelForChatInput(this.state.models, this.state.selectedModel),
+			getSelectedReasoningEffort: () => this.state.selectedReasoningEffort,
+			getSelectedPreset: () => this.state.selectedPreset,
+			isAutomaticModel: () => this.state.isAutomaticModel,
+			getModelsError: () => this.state.modelsError,
+			selectModel: (model: ModelRef) => this.delegate.selectModel(model),
+			selectPreset: (presetId: string) => this.delegate.selectPreset?.(presetId) ?? Promise.resolve(),
+			selectAutomaticModel: this.delegate.selectAutomaticModel,
+			selectReasoningEffort: (effort: ModelReasoningEffort | undefined) => this.delegate.selectReasoningEffort(effort),
+			openSettings: () => this.delegate.openModelSettings(),
+		});
+	}
+
 	private createToolbarViewItem(action: IAction, contextViewService: IContextViewService): ActionViewItem | undefined {
 		const permissions = this.options.primaryPermissionPicker;
 		if (permissions && action === permissions.action) {
@@ -2330,28 +2363,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			return this.instantiationService.createInstance(DictationCancelActionViewItem, action);
 		}
 		if (action.presentation === 'model') {
-			const options = this.options;
-			return this.modelPickerActionItem = this.instantiationService.createInstance(ModelPickerActionItem, action, {
-				configureInMenu: this.options.configureModelInMenu,
-				useWorkbenchModelManagement: this.options.useWorkbenchModelManagement,
-				get chatModelSlider() { return options.chatModelSlider; },
-				onDidChangePresentation: this.modelPickerPresentationChanged.event,
-				selection: this.modelSelection,
-				getInputLifecycle: () => this.inputLifecycle.signal,
-				getModels: () => this.state.models,
-				canSelectModel: () => this.state.canSelectModel !== false,
-				getSelectedModel: () => this.state.selectedModel,
-				getSelectedModelEntry: () => this.state.selectedModelEntry ?? findModelForChatInput(this.state.models, this.state.selectedModel),
-				getSelectedReasoningEffort: () => this.state.selectedReasoningEffort,
-				getSelectedPreset: () => this.state.selectedPreset,
-				isAutomaticModel: () => this.state.isAutomaticModel,
-				getModelsError: () => this.state.modelsError,
-				selectModel: (model: ModelRef) => this.delegate.selectModel(model),
-				selectPreset: (presetId: string) => this.delegate.selectPreset?.(presetId) ?? Promise.resolve(),
-				selectAutomaticModel: this.delegate.selectAutomaticModel,
-				selectReasoningEffort: (effort: ModelReasoningEffort | undefined) => this.delegate.selectReasoningEffort(effort),
-				openSettings: () => this.delegate.openModelSettings(),
-			});
+			return this.modelPickerActionItem = this.createModelPickerActionItem(action);
 		}
 		if (action instanceof SelectorAction) {
 			return this.agentPickerActionItem = this.instantiationService.createInstance(AgentPickerActionItem, action, () => {

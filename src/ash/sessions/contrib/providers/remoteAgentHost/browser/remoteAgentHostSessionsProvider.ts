@@ -1,3 +1,4 @@
+import { canceled } from '../../../../../base/common/errors.js';
 import { DisposableMap, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -38,6 +39,24 @@ export class RemoteAgentHostSessionsProvider extends AppServerSessionsProvider {
 		super(remoteHost, appServer, sessionApi, modelApi, turnApi, hostApi, instantiation, containers, artifactCatalog);
 		this._register(management.onDidChange(() => this.synchronizeDirectories()));
 		this.synchronizeDirectories();
+	}
+
+	// A connected host publishes one directory grant. Session binding must use that exact root.
+	async pickDirectory(): Promise<string | undefined> {
+		const target = this.remoteHost.workspace();
+		if (target.type !== 'ssh' && target.type !== 'remote') return undefined;
+		const selection = await this.remoteHost.selectWorkspace([{ label: target.root, target }]);
+		return selection?.root === target.root && selection.type === target.type ? target.root : undefined;
+	}
+
+	override canChangeDirectory(options?: { readonly replace: boolean; readonly multiple: boolean; }): boolean {
+		return !options?.replace && this.connectionStatus.get() === 'connected' && super.canChangeDirectory(options);
+	}
+
+	override async changeDirectory(sessionId: string, root: string | null, commandId: string, signal?: AbortSignal, expectedRoot?: string): Promise<void> {
+		const published = this.remoteHost.workspace();
+		if ((published.type !== 'ssh' && published.type !== 'remote') || root !== published.root || expectedRoot !== undefined) throw canceled();
+		await super.changeDirectory(sessionId, root, commandId, signal);
 	}
 
 	private synchronizeDirectories(): void {

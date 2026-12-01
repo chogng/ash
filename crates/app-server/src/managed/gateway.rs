@@ -1513,6 +1513,12 @@ fn selected_execution_target(
     // issued while reviewing on that Session's execution runtime. Ignore unrelated
     // top-level identity fields that are not part of these methods' contracts.
     let session_selector = match method {
+        Some("automation/write") => params
+            .and_then(|p| p.get("definition"))
+            .filter(|d| {
+                d["condition"]["agentMerge"].is_object() && d["session"]["type"] == "continue"
+            })
+            .and_then(|d| d["session"].get("sessionId")),
         Some(
             "file/search/glob"
             | "file/search/glob/cancel"

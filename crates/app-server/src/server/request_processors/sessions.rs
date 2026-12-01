@@ -42,7 +42,10 @@ fn role_source(source: &agent_roles::AgentRoleSource) -> ash_protocol::AgentRole
 
 pub(super) enum SessionDirectoryChange {
     Bind(PathBuf),
-    Replace(PathBuf),
+    Replace {
+        root: PathBuf,
+        expected_root: Option<PathBuf>,
+    },
     Clear,
 }
 
@@ -133,11 +136,13 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         change: SessionDirectoryChange,
     ) -> Result<SessionResult, RpcError> {
         let only_if_unbound = matches!(change, SessionDirectoryChange::Bind(_));
-        let root = match change {
-            SessionDirectoryChange::Bind(root) | SessionDirectoryChange::Replace(root) => {
-                Some(root)
-            }
-            SessionDirectoryChange::Clear => None,
+        let (root, expected_root) = match change {
+            SessionDirectoryChange::Bind(root) => (Some(root), None),
+            SessionDirectoryChange::Replace {
+                root,
+                expected_root,
+            } => (Some(root), expected_root),
+            SessionDirectoryChange::Clear => (None, None),
         };
         let destination = root
             .map(|root| {
@@ -180,37 +185,37 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             .as_ref()
             .map(|(runtime, _, _)| runtime)
             .or(self.git_turn_changes.as_ref());
-        let thread_id = ThreadId::new(mutation.session_id.as_str())
-            .map_err(|error| core_error(core_api::CoreError::InvalidInput(error.to_string())))?;
-        if let Some(queue) = self.queue.as_ref()
-            && queue
-                .list(&mutation.session_id, &thread_id)
-                .map_err(|_| RpcError::new(-32010, AppServerErrorName::QueueOperationFailed))?
-                .iter()
-                .any(|message| {
-                    matches!(
-                        message.status,
-                        queue::QueueStatus::Pending
-                            | queue::QueueStatus::Paused
-                            | queue::QueueStatus::Delivering
-                    )
-                })
-        {
-            return Err(RpcError::new(-32010, AppServerErrorName::QueueConflict));
-        }
-        let changed = self
-            .context
+        let mut queue_failure = None;
+        let mut activated = Vec::new();
+        self.context
             .agent_runtime()
             .change_session_directory(
                 &mutation.session_id,
                 destination.as_ref().map(|(_, dir, _)| dir.canonical_path()),
                 mutation.command_id,
                 |thread, current_target| {
+                    // Queue ownership is checked for every member while the Session's writer leases are held.
+                    if let Some(queue) = self.queue.as_ref() {
+                        let messages = queue.list(&mutation.session_id, thread).map_err(|error| {
+                            queue_failure = Some(AppServerErrorName::QueueOperationFailed);
+                            core_api::CoreError::Journal(error.to_string())
+                        })?;
+                        if messages.iter().any(|message| matches!(message.status,
+                            queue::QueueStatus::Pending | queue::QueueStatus::Paused | queue::QueueStatus::Delivering)) {
+                            queue_failure = Some(AppServerErrorName::QueueConflict);
+                            return Err(core_api::CoreError::InvalidInput("Wait for queued messages before changing directories".into()));
+                        }
+                    }
                     // Preparation holds the Thread writer lease and is skipped on command replay.
                     if only_if_unbound && current_target.is_some() {
                         return Err(core_api::CoreError::InvalidInput(
                             "The Session already has an execution directory".into(),
                         ));
+                    }
+                    if let Some(expected) = expected_root.as_ref()
+                        && !matches!(current_target, Some(SessionExecutionTarget::Local { root }) if root == expected)
+                    {
+                        return Err(core_api::CoreError::InvalidInput("The Session execution directory has changed".into()));
                     }
                     if destination.is_none() {
                         // The gateway selects a runtime before dispatch. Check ownership under
@@ -257,18 +262,28 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     }
                     authorize()
                 },
-                |thread| {
+                |thread, sequence| {
                     if let Some((runtime, _, _)) = &destination {
                         authorize()?;
                         runtime.activate_switched_directory(thread)?;
-                        self.context.bind_session_runtime(&mutation.session_id)?;
                     }
+                    activated.push((thread.clone(), sequence));
                     Ok(())
                 },
             )
-            .map_err(core_error)?;
-        self.context
-            .notify_thread_updates(&thread_id, changed.sequence.saturating_sub(1))?;
+            .map_err(|error| match queue_failure {
+                Some(name) => RpcError::new(-32010, name),
+                None => core_error(error),
+            })?;
+        if destination.is_some() {
+            self.context
+                .bind_session_runtime(&mutation.session_id)
+                .map_err(core_error)?;
+        }
+        for (thread, sequence) in activated {
+            self.context
+                .notify_thread_updates(&thread, sequence.saturating_sub(1))?;
+        }
         self.updates
             .publish_session_details_changed(&mutation.session_id);
         self.context.session_result(&mutation.session_id)

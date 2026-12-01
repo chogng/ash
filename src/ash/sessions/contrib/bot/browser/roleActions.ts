@@ -1,3 +1,4 @@
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
@@ -22,12 +23,12 @@ async function openRoleDraft(services: ServicesAccessor, bot: IBotEntry, select:
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.startIssue', label: localize('sessions.bots.startIssue', 'Start Issue Task'), group: '1_bot', order: 1,
+	id: 'sessions.bots.startIssue', label: localize('sessions.bots.startIssue', 'Start Issue Task'), icon: Lxicon.issues, group: '1_bot', order: 1,
 	appliesTo: bot => bot.id === 'issue',
 	run: (services, { bot }) => openRoleDraft(services, bot, () => bot.agent),
 });
 registerBotItemAction({
-	id: 'sessions.bots.chooseRole', label: localize('sessions.bots.chooseRole', 'Choose Agent'), group: '1_bot', order: 1,
+	id: 'sessions.bots.chooseRole', label: localize('sessions.bots.chooseRole', 'Choose Agent'), icon: Lxicon.account, group: '1_bot', order: 1,
 	appliesTo: bot => bot.id === 'workspace',
 	run: (services, { bot, token, isCurrent }) => openRoleDraft(services, bot, async () => {
 		const agent = await pickFolderRole(bot, services.get(IBotsViewState).entries.get(), services.get(IQuickInputService), token);

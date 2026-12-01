@@ -46,7 +46,8 @@ export interface IAgentSessionActionsService {
 	getReviewEnvironmentTargets(target: { readonly sessionId?: string; readonly threadId?: string; readonly untitledSessionId?: string; }, workspace: IWorkspace): readonly IAgentSessionReviewEnvironmentTarget[];
 	discardDraft(argument: unknown): boolean;
 	togglePin(argument: unknown): Promise<string>;
-	archiveSession(id: string): Promise<void>;
+	/** Returns an undo operation for the confirmed archive, including its previous group. */
+	archiveSession(id: string): Promise<() => Promise<void>>;
 	restoreSession(id: string): Promise<void>;
 	renameSession(id: string, title: string): Promise<void>;
 	deleteSession(id: string): Promise<void>;

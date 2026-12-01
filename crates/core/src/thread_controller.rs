@@ -3431,14 +3431,20 @@ impl ThreadController {
         session_id: &SessionId,
         root: Option<&std::path::Path>,
         command_id: CommandId,
-        prepare: impl FnOnce(
+        mut prepare: impl FnMut(
             &ThreadId,
             Option<&ash_protocol::SessionExecutionTarget>,
         ) -> Result<(), CoreError>,
-        activate: impl FnOnce(&ThreadId) -> Result<(), CoreError>,
+        mut activate: impl FnMut(&ThreadId, u64) -> Result<(), CoreError>,
     ) -> Result<ThreadSnapshot, CoreError> {
         let thread_id = ThreadId::new(session_id.as_str())
             .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        let mut members = self.store.list_session_thread_ids(session_id)?;
+        if members.len() > 1 {
+            members.sort_unstable();
+            return self
+                .bind_session_directory(session_id, &members, root, command_id, prepare, activate);
+        }
         self.mutate_thread(&thread_id, |snapshot| {
             let root = root.map(std::path::Path::to_path_buf);
             let command = ThreadCommand::ChangeDirectory { root: root.clone() };
@@ -3452,7 +3458,7 @@ impl ThreadController {
             {
                 return if existing.receipt.command == command && snapshot.execution_target == target
                 {
-                    activate(&thread_id)?;
+                    activate(&thread_id, existing.response_sequence)?;
                     Ok(snapshot.clone())
                 } else {
                     Err(CoreError::CommandConflict)
@@ -3488,9 +3494,149 @@ impl ThreadController {
             prepare(&thread_id, snapshot.execution_target.as_ref())?;
             self.commit_batch(&batch)?;
             *snapshot = next;
-            activate(&thread_id)?;
+            activate(&thread_id, snapshot.sequence)?;
             Ok(snapshot.clone())
         })
+    }
+
+    /// Switches the common execution route atomically. Worktrees belong to each Thread
+    /// and source directory. The host reattaches them when switching back.
+    fn bind_session_directory(
+        &self,
+        session: &SessionId,
+        members: &[ThreadId],
+        directory: Option<&std::path::Path>,
+        command_id: CommandId,
+        mut prepare: impl FnMut(
+            &ThreadId,
+            Option<&ash_protocol::SessionExecutionTarget>,
+        ) -> Result<(), CoreError>,
+        mut activate: impl FnMut(&ThreadId, u64) -> Result<(), CoreError>,
+    ) -> Result<ThreadSnapshot, CoreError> {
+        if ash_protocol::SessionSource::from_session_id(session).is_some()
+            || !members.iter().any(|id| id.as_str() == session.as_str())
+        {
+            return Err(CoreError::InvalidInput(
+                "Session cannot bind a directory".into(),
+            ));
+        }
+        // All callers acquire the gates and cross-process leases in Thread ID order.
+        let slots = members
+            .iter()
+            .map(|id| self.loaded_threads.slot(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let _permits = slots
+            .iter()
+            .map(|slot| slot.enter_mutation())
+            .collect::<Result<Vec<_>, _>>()?;
+        let _leases = members
+            .iter()
+            .map(|id| self.acquire_writer_lease(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let snapshots = members
+            .iter()
+            .map(|id| self.read_thread(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let target = directory.map(|root| ash_protocol::SessionExecutionTarget::Local {
+            root: root.to_owned(),
+        });
+        let command = ThreadCommand::ChangeDirectory {
+            root: directory.map(std::path::Path::to_path_buf),
+        };
+        let root = snapshots
+            .iter()
+            .find(|snapshot| snapshot.thread_id.as_str() == session.as_str())
+            .expect("root is a member");
+        if let Some(receipt) = root
+            .commands
+            .iter()
+            .find(|entry| entry.receipt.command_id == command_id)
+        {
+            if receipt.receipt.command != command
+                || snapshots.iter().any(|snapshot| {
+                    snapshot.execution_target != target || &snapshot.session_id != session
+                })
+            {
+                return Err(CoreError::CommandConflict);
+            }
+            for snapshot in &snapshots {
+                if let Some(entry) = snapshot.commands.iter().find(|entry| {
+                    entry.receipt.command_id == command_id && entry.receipt.command == command
+                }) {
+                    activate(&snapshot.thread_id, entry.response_sequence)?;
+                }
+            }
+            return Ok(root.clone());
+        }
+        let previous = root.execution_target.clone();
+        let mut updates = Vec::with_capacity(members.len());
+        for snapshot in snapshots {
+            let id = snapshot.thread_id.clone();
+            if &snapshot.session_id != session
+                || snapshot.execution_target != previous
+                || self.store.execution_binding(&id)?
+                    != ash_thread_store::ThreadExecutionBinding::Recorded
+            {
+                return Err(CoreError::InvalidInput(
+                    "Conversations belong to different execution targets".into(),
+                ));
+            }
+            self.execution_mailboxes.retire_idle(&id)?;
+            let update = self.project_batch(
+                Some(snapshot),
+                &id,
+                vec![ThreadEvent::ThreadDirectoryChanged {
+                    thread_id: id.clone(),
+                    root: directory.map(std::path::Path::to_path_buf),
+                }],
+                BatchCommand::AtEvent {
+                    index: 0,
+                    receipt: ThreadCommandReceipt {
+                        command_id: command_id.clone(),
+                        command: command.clone(),
+                    },
+                },
+            )?;
+            updates.push(update);
+        }
+        for id in members {
+            prepare(id, previous.as_ref())?;
+        }
+        let mut loaded = slots
+            .iter()
+            .map(|slot| {
+                slot.loaded
+                    .lock()
+                    .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.store.bind_session_directory(
+            session,
+            &updates
+                .iter()
+                .map(|(_, batch)| &batch.data)
+                .collect::<Vec<_>>(),
+        )?;
+        for ((snapshot, batch), slot) in updates.iter().zip(&mut loaded) {
+            if let Some(state) = slot.as_mut() {
+                state.snapshot = snapshot.clone();
+            }
+            for capture in &batch.captures {
+                capture.commit();
+            }
+        }
+        drop(loaded);
+        for slot in &slots {
+            slot.activity.notify();
+        }
+        for (snapshot, _) in &updates {
+            activate(&snapshot.thread_id, snapshot.sequence)?;
+        }
+        Ok(updates
+            .into_iter()
+            .find(|(snapshot, _)| snapshot.thread_id.as_str() == session.as_str())
+            .expect("root binding committed")
+            .0)
     }
 
     pub fn archive_thread(&self, thread_id: &ThreadId) -> Result<ThreadSnapshot, CoreError> {
@@ -5088,6 +5234,71 @@ impl ThreadStore for InMemoryThreadStore {
             .0
             .lock()
             .map_err(|_| ThreadStoreError::Storage("in-memory store lock poisoned".into()))?;
+        if batch
+            .events
+            .iter()
+            .any(|event| matches!(event.event, ThreadEvent::ThreadDirectoryChanged { .. }))
+        {
+            let mut members = state
+                .catalog
+                .values()
+                .filter(|record| record.session_id == batch.catalog.session_id);
+            if members
+                .next()
+                .is_none_or(|record| record.thread.thread_id != batch.thread_id)
+                || members.next().is_some()
+            {
+                return Err(ThreadStoreError::InvalidBatch(
+                    "Directory change requires a single-conversation Session".into(),
+                ));
+            }
+        }
+        let (result, staged) = state.prepare_batch(batch)?;
+        state.apply_batch(batch, staged);
+        Ok(result)
+    }
+
+    fn bind_session_directory(
+        &self,
+        session: &SessionId,
+        batches: &[&ThreadEventBatch],
+    ) -> Result<(), ThreadStoreError> {
+        let mut state = self
+            .0
+            .lock()
+            .map_err(|_| ThreadStoreError::Storage("in-memory store lock poisoned".into()))?;
+        let members = state
+            .catalog
+            .values()
+            .filter(|record| &record.session_id == session)
+            .cloned()
+            .collect::<Vec<_>>();
+        ash_thread_store::validate_session_directory_binding(session, &members, batches)?;
+        let mut identifiers = BTreeSet::new();
+        let mut events = BTreeSet::new();
+        let mut prepared = Vec::with_capacity(batches.len());
+        for batch in batches {
+            if !identifiers.insert(&batch.batch_id) || !events.insert(&batch.events[0].event_id.0) {
+                return Err(ThreadStoreError::InvalidBatch(
+                    "Duplicate directory binding batch".into(),
+                ));
+            }
+            prepared.push(state.prepare_batch(batch)?.1);
+        }
+        for (batch, staged) in batches.iter().zip(prepared) {
+            state.apply_batch(batch, staged);
+        }
+        Ok(())
+    }
+}
+
+type StagedPrefixes = BTreeMap<String, ash_history::HistoryPrefix>;
+
+impl InMemoryThreadStoreState {
+    fn prepare_batch(
+        &self,
+        batch: &ThreadEventBatch,
+    ) -> Result<(AppendBatchResult, StagedPrefixes), ThreadStoreError> {
         let staged = batch
             .history_prefixes
             .iter()
@@ -5107,18 +5318,28 @@ impl ThreadStore for InMemoryThreadStore {
             for prefix in event.event.history_prefixes() {
                 staged
                     .get(prefix.digest.as_str())
-                    .or_else(|| state.prefixes.get(prefix.digest.as_str()))
+                    .or_else(|| self.prefixes.get(prefix.digest.as_str()))
                     .ok_or_else(|| ThreadStoreError::Storage("history prefix is missing".into()))?
                     .validate(prefix)
                     .map_err(ThreadStoreError::Storage)?;
             }
         }
-        if state.batch_ids.contains(&batch.batch_id) {
+        if batch.expected_sequence == 0
+            && batch.thread_id.as_str() != batch.catalog.session_id.as_str()
+        {
+            let root = ThreadId::new(batch.catalog.session_id.as_str())
+                .map_err(|e| ThreadStoreError::InvalidBatch(e.to_string()))?;
+            ash_thread_store::validate_new_thread_directory(
+                self.catalog.get(&root),
+                &batch.catalog,
+            )?;
+        }
+        if self.batch_ids.contains(&batch.batch_id) {
             return Err(ThreadStoreError::InvalidBatch(
                 "batch ID already exists".into(),
             ));
         }
-        if let Some(previous) = state.catalog.get(&batch.thread_id) {
+        if let Some(previous) = self.catalog.get(&batch.thread_id) {
             let mut expected = previous.binding.clone();
             if let [stored] = batch.events.as_slice()
                 && let ThreadEvent::ThreadMovedToSession {
@@ -5129,7 +5350,7 @@ impl ThreadStore for InMemoryThreadStore {
                 && source_session_id == &expected.session_id
             {
                 let active_root = |session: &SessionId| {
-                    state.catalog.values().find(|record| {
+                    self.catalog.values().find(|record| {
                         &record.session_id == session
                             && record.thread.thread_id.as_str() == session.as_str()
                             && record.thread.status == ash_protocol::ThreadStatus::Active
@@ -5141,7 +5362,7 @@ impl ThreadStore for InMemoryThreadStore {
                     || active_root(source_session_id).is_none()
                     || !active_root(destination_session_id)
                         .is_some_and(|root| root.execution_target == batch.catalog.execution_target)
-                    || state.catalog.values().any(|record| {
+                    || self.catalog.values().any(|record| {
                         &record.session_id == source_session_id
                             && record.binding.source_thread_id() == Some(&batch.thread_id)
                     })
@@ -5159,7 +5380,7 @@ impl ThreadStore for InMemoryThreadStore {
                 ));
             }
         } else if let Some(source) = batch.catalog.binding.source_thread_id() {
-            let source = state.catalog.get(source).ok_or_else(|| {
+            let source = self.catalog.get(source).ok_or_else(|| {
                 ThreadStoreError::InvalidBatch("Thread origin does not exist".into())
             })?;
             ash_thread_store::validate_binding_source(&batch.catalog, source)?;
@@ -5167,21 +5388,20 @@ impl ThreadStore for InMemoryThreadStore {
                 source_thread_id, ..
             } = &batch.catalog.binding.origin
             {
-                if state.catalog.values().any(|record| matches!(&record.binding.origin,
+                if self.catalog.values().any(|record| matches!(&record.binding.origin,
                     ThreadOrigin::Replacement { source_thread_id: replaced, .. } if replaced == source_thread_id)) {
                     return Err(ThreadStoreError::InvalidBatch("Thread already has a replacement".into()));
                 }
             }
         }
-        let actual_sequence = state
+        let actual_sequence = self
             .threads
             .get(&batch.thread_id)
             .and_then(|events| events.last())
             .map_or(0, |event| event.sequence);
         let result = validate_append_batch(batch, actual_sequence)?;
         if batch.events.iter().any(|event| {
-            state
-                .threads
+            self.threads
                 .values()
                 .flatten()
                 .any(|existing| existing.event_id == event.event_id)
@@ -5190,27 +5410,27 @@ impl ThreadStore for InMemoryThreadStore {
                 "event ID already exists".into(),
             ));
         }
-        state
-            .threads
+        Ok((result, staged))
+    }
+
+    fn apply_batch(&mut self, batch: &ThreadEventBatch, staged: StagedPrefixes) {
+        self.threads
             .entry(batch.thread_id.clone())
             .or_default()
             .extend(batch.events.iter().cloned());
-        state
-            .agents
+        self.agents
             .entry(batch.catalog.binding.agent_id.clone())
             .or_insert_with(|| agent_graph_store::AgentRecord {
                 agent_id: batch.catalog.binding.agent_id.clone(),
                 created_at_unix_ms: batch.catalog.thread.created_at_unix_ms,
             });
-        state
-            .catalog
+        self.catalog
             .insert(batch.thread_id.clone(), batch.catalog.clone());
         if let Some(index) = &batch.history_index {
-            update_memory_history_index(&mut state.history_indices, index);
+            update_memory_history_index(&mut self.history_indices, index);
         }
-        state.prefixes.extend(staged);
-        state.batch_ids.insert(batch.batch_id.clone());
-        Ok(result)
+        self.prefixes.extend(staged);
+        self.batch_ids.insert(batch.batch_id.clone());
     }
 }
 

@@ -11,7 +11,8 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { GitHubError, GitHubErrorCode } from '../../../../platform/github/common/githubService.js';
-import type { ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions, SessionPullRequestMergeMethod } from '../common/pullRequestCreation.js';
+import { agentMergeOptions } from './agentMerge.js';
+import type { ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions } from '../common/pullRequestCreation.js';
 import { CreatePullRequestFocusedContext } from '../common/pullRequestCreation.js';
 import { CreatePullRequestPreferences } from '../common/createPullRequestPreferences.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -200,13 +201,13 @@ export class CreatePullRequestWidget extends Disposable {
 			if (!this.baseEdited) { this.baseInput.value = details.baseBranchName; }
 			if (!this.descriptionEdited) { this.descriptionInput.value = details.description; }
 			this.message.textContent = localize('sessions.changes.prContext', '{0}: {1} → {2}', details.repository, details.branchName, details.baseBranchName);
-			if (details.autoMergeAllowed && details.mergeMethods.length) {
+			if (details.supportsAgentMerge || details.autoMergeAllowed && details.mergeMethods.length) {
 				this.merge.hidden = false;
 				const manual = h(this.domNode.ownerDocument, 'option');
 				manual.value = '';
 				manual.textContent = localize('sessions.changes.prManual', 'Merge manually');
 				this.merge.append(manual);
-				for (const method of details.mergeMethods) {
+				for (const method of details.autoMergeAllowed ? details.mergeMethods : []) {
 					const option = h(this.domNode.ownerDocument, 'option');
 					option.value = method;
 					option.textContent = method === 'MERGE'
@@ -216,8 +217,16 @@ export class CreatePullRequestWidget extends Disposable {
 							: localize('sessions.changes.prAutoRebase', 'Auto-merge with rebase');
 					this.merge.append(option);
 				}
+				if (details.supportsAgentMerge) {
+					for (const { behavior, label } of agentMergeOptions()) {
+						const option = h(this.domNode.ownerDocument, 'option');
+						option.value = behavior;
+						option.textContent = localize('sessions.github.agentMergeName', 'Agent Merge: {0}', label);
+						this.merge.append(option);
+					}
+				}
 				const preferences = this.preferences.read();
-				if (preferences.mergeMode === 'auto' && preferences.mergeMethod && details.mergeMethods.includes(preferences.mergeMethod) && !this.draft.checked) { this.merge.value = preferences.mergeMethod; }
+				if (details.autoMergeAllowed && preferences.mergeMode === 'auto' && preferences.mergeMethod && details.mergeMethods.includes(preferences.mergeMethod) && !this.draft.checked) { this.merge.value = preferences.mergeMethod; }
 			}
 			this.merge.disabled = this.draft.checked;
 			this.submit.enabled = true;
@@ -235,13 +244,16 @@ export class CreatePullRequestWidget extends Disposable {
 			(!title ? this.titleInput : this.baseInput).focus();
 			return;
 		}
-		const autoMergeMethod = this.merge.value as SessionPullRequestMergeMethod | '';
+		const value = this.draft.checked ? '' : this.merge.value;
+		const autoMergeMethod = this.details.autoMergeAllowed && this.details.mergeMethods.find(method => method === value);
+		const agentMerge = this.details.supportsAgentMerge && agentMergeOptions().find(option => option.behavior === value)?.behavior;
 		const options: ISessionPullRequestOptions = {
 			title,
 			description: this.descriptionInput.value,
 			draft: this.draft.checked,
 			expectedContext: { ...this.details.context, baseBranchName: base },
 			...(autoMergeMethod ? { autoMergeMethod } : {}),
+			...(agentMerge ? { agentMerge } : {}),
 		};
 		this.submitting = true;
 		// Disabling a focused button drops focus to the document. Keep it in the

@@ -34,7 +34,7 @@ import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/brows
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
 import { agentBotHandle, qualifiedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
 
-export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly'> & Pick<NonNullable<ChatInputPartOptions['attachMenuHost']>, 'additionalActions'> & {
+export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly' | 'layout'> & Pick<NonNullable<ChatInputPartOptions['attachMenuHost']>, 'additionalActions'> & {
 	readonly draftScope?: string;
 	/** A pending draft for the same recipient, composed before a thread was selected. */
 	readonly initialUntitledId?: string;
@@ -64,7 +64,8 @@ export class SharedChatInputComposer extends Disposable {
 		@ILanguageFeaturesService languageFeatures: ILanguageFeaturesService,
 	) {
 		super();
-		const { inputLabel, replyOnly, openWorkspacePicker } = options ?? {};
+		const { inputLabel, replyOnly, openWorkspacePicker, layout = 'compact' } = options ?? {};
+		const hasFooter = layout === 'compact';
 		const permissionPicker: ChatInputPartOptions['primaryPermissionPicker'] = replyOnly ? undefined : {
 			action: {
 				id: 'sessions.chat.permissions',
@@ -101,13 +102,13 @@ export class SharedChatInputComposer extends Disposable {
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
-			layout: 'compact', modelPickerPosition: 'trailing', configureModelInMenu: true, renderSecondaryToolbar: false, draftStorage: 'host',
+			layout, modelPickerPosition: 'trailing', configureModelInMenu: true, renderSecondaryToolbar: false, draftStorage: 'host',
 			stageImages: true,
-			contextUsageInFooter: true,
+			contextUsageInFooter: hasFooter,
 			agentPicker: 'hidden',
 			inputLabel,
 			replyOnly,
-			accessibilityHelp: getSessionsChatAccessibilityHelp,
+			accessibilityHelp: () => getSessionsChatAccessibilityHelp({ hasContextUsageMeter: hasFooter }),
 			statusText: (state, contexts, status) => {
 				// The host exposes catalog loading through aria-busy. Keep actionable draft status visible.
 				if (!state.aiDisabled && model.untitledSessionId !== undefined && state.phase === 'loading' && !state.error && state.status === undefined) {

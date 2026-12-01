@@ -159,9 +159,35 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
             .unwrap_or_else(|| panic!("{before}")),
     );
     std::fs::write(old_copy.join("from-old.txt"), "keep my changes").unwrap();
+    let peer = crate::tests::call(
+        &old_server,
+        &mut old_connection,
+        serde_json::json!({
+            "jsonrpc":"2.0","id":41,"method":"session/request","params":{
+                "sessionId":id,"commandId":"directory-peer","request":{"type":"createThread","title":"Peer"}
+            }
+        }),
+    );
+    let peer_id = peer["result"]["value"]["threadId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{peer}"));
+    let peer_read = serde_json::json!({
+        "jsonrpc":"2.0","id":42,"method":"session/thread/read","params":{"sessionId":id,"threadId":peer_id}
+    });
+    let peer_dir = |server: &AppServer, connection: &mut _| {
+        let value = crate::tests::call(server, connection, peer_read.clone());
+        PathBuf::from(
+            value["result"]["directory"]["root"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{value}")),
+        )
+    };
+    let old_peer = peer_dir(&old_server, &mut old_connection);
+    assert_ne!(old_peer, old_copy);
+    std::fs::write(old_peer.join("peer-only.txt"), "uncommitted peer changes").unwrap();
     let change = serde_json::json!({
         "jsonrpc":"2.0","id":4,"method":"session/request","params":{
-            "sessionId":id,"commandId":"switch-directory","request":{"type":"changeDirectory","root":root}
+            "sessionId":id,"commandId":"switch-directory","request":{"type":"changeDirectory","root":root, "expectedRoot":created["result"]["session"]["executionTarget"]["root"]}
         }
     });
     let remotes = RemoteSessionIndex::default();
@@ -177,6 +203,15 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     );
     assert_eq!(
         selected_execution_target(&registry, &remotes, &change).unwrap(),
+        target
+    );
+    let mut stale = change.clone();
+    stale["id"] = serde_json::json!(48);
+    stale["params"]["request"]["expectedRoot"] = serde_json::json!(root);
+    let denied = crate::tests::call(&new_server, &mut new_connection, stale);
+    assert!(denied.get("error").is_some(), "{denied}");
+    assert_ne!(
+        selected_execution_target(&registry, &remotes, &peer_read).unwrap(),
         target
     );
     let result = crate::tests::call(&new_server, &mut new_connection, change.clone());
@@ -197,6 +232,11 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
             .as_str()
             .unwrap_or_else(|| panic!("{after}")),
     );
+    let new_peer = peer_dir(&new_server, &mut new_connection);
+    assert_ne!(new_peer, new_copy);
+    assert_ne!(new_peer, old_peer);
+    assert!(!new_peer.join("peer-only.txt").exists());
+    std::fs::write(new_peer.join("new-peer-only"), "persist across restart").unwrap();
     assert_ne!(new_copy, old_copy);
     assert_eq!(
         std::fs::read_to_string(new_copy.join("from-new.txt")).unwrap(),
@@ -258,6 +298,11 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     );
     let server = restarted.server_for(options(Some(root.clone()))).unwrap();
     let mut connection = initialize(&server);
+    assert_eq!(peer_dir(&server, &mut connection), new_peer);
+    assert_eq!(
+        std::fs::read_to_string(new_peer.join("new-peer-only")).unwrap(),
+        "persist across restart"
+    );
     let recovered = crate::tests::call(&server, &mut connection, read);
     assert_eq!(
         recovered["result"]["directory"]["root"], after["result"]["directory"]["root"],
@@ -298,6 +343,11 @@ fn saved_session_switches_directory_and_keeps_its_previous_working_copy() {
     assert_eq!(
         std::fs::read_to_string(old_copy.join("from-old.txt")).unwrap(),
         "keep my changes"
+    );
+    assert_eq!(peer_dir(&original, &mut connection), old_peer);
+    assert_eq!(
+        std::fs::read_to_string(old_peer.join("peer-only.txt")).unwrap(),
+        "uncommitted peer changes"
     );
     let clear = serde_json::json!({
         "jsonrpc":"2.0","id":7,"method":"session/request","params":{

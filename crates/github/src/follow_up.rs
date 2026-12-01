@@ -8,7 +8,18 @@ use std::collections::BTreeSet;
 pub enum PullRequestFollowUp {
     Closed,
     Waiting,
-    Failed { head: String, context: String },
+    WaitingFor {
+        head: String,
+        reason: String,
+    },
+    MergeReady {
+        head: String,
+        method: crate::MergeMethod,
+    },
+    Failed {
+        head: String,
+        context: String,
+    },
 }
 
 impl GitHub {
@@ -113,5 +124,170 @@ impl GitHub {
             ));
         }
         Ok(PullRequestFollowUp::Failed { head, context })
+    }
+}
+
+impl GitHub {
+    /// Observes an explicitly selected PR. The final read discards evidence collected for a
+    /// different head or base. GitHub rechecks branch protection when the host submits the SHA.
+    pub async fn agent_merge_follow_up(
+        &self,
+        repository: &Repository,
+        number: u64,
+        head_repository: &str,
+        head_branch: &str,
+        base_branch: &str,
+    ) -> crate::Result<PullRequestFollowUp> {
+        let matches_target = |pr: &crate::PullRequest| {
+            pr.number == number
+                && pr.state == "open"
+                && pr.merged_at.is_none()
+                && pr.head.name == head_branch
+                && pr.base.name == base_branch
+                && pr
+                    .head
+                    .repo
+                    .as_ref()
+                    .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(head_repository))
+                && pr.base.repo.as_ref().is_some_and(|repo| {
+                    repo.full_name
+                        .eq_ignore_ascii_case(&format!("{}/{}", repository.owner, repository.name))
+                })
+        };
+        let pr = self.pull_request(repository, number).await?;
+        if !matches_target(&pr) {
+            return Ok(PullRequestFollowUp::Closed);
+        }
+        let head = &pr.head.sha;
+        let wait = |reason: &str| PullRequestFollowUp::WaitingFor {
+            head: head.clone(),
+            reason: reason.to_owned(),
+        };
+        if pr.draft {
+            return Ok(wait("Pull request is a draft"));
+        }
+        let checks = self.pull_request_checks(repository, number, head).await?;
+        let mut cursor = None;
+        let mut seen = BTreeSet::new();
+        let mut feedback = Vec::new();
+        loop {
+            let threads = self
+                .review_threads(repository, number, cursor.as_deref())
+                .await?;
+            for thread in threads.nodes {
+                if !thread.is_resolved && !thread.is_outdated && feedback.len() < 10 {
+                    let comments = thread
+                        .comments
+                        .nodes
+                        .iter()
+                        .rev()
+                        .take(5)
+                        .map(|comment| comment.body.chars().take(180).collect::<String>())
+                        .collect::<Vec<_>>();
+                    feedback.push(serde_json::json!({"id":thread.id,"path":thread.path,"line":thread.line,"comments":comments}));
+                }
+            }
+            if !threads.page_info.has_next_page {
+                break;
+            }
+            let next = threads
+                .page_info
+                .end_cursor
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| Error::InvalidResponse("Missing review thread cursor".into()))?;
+            if !seen.insert(next.clone()) || seen.len() >= 100 {
+                return Err(Error::InvalidResponse(
+                    "Incomplete PR review threads".into(),
+                ));
+            }
+            cursor = Some(next);
+        }
+        // Review summaries may request changes without an inline thread. A later approval
+        // by the same reviewer supersedes that request; ordinary comments do not.
+        let mut reviews = std::collections::BTreeMap::new();
+        let mut next_page = Some(1);
+        let mut pages = BTreeSet::new();
+        while let Some(page) = next_page {
+            if !pages.insert(page) || pages.len() > 100 {
+                return Err(Error::InvalidResponse("Incomplete PR reviews".into()));
+            }
+            let response = self.pull_request_reviews(repository, number, page).await?;
+            for review in response.items {
+                let Some(user) = review.user else {
+                    continue;
+                };
+                match review.state.as_str() {
+                    "CHANGES_REQUESTED" => {
+                        reviews.insert(
+                            user.login,
+                            review.body.chars().take(300).collect::<String>(),
+                        );
+                    }
+                    "APPROVED" | "DISMISSED" => {
+                        reviews.remove(&user.login);
+                    }
+                    _ => {}
+                }
+            }
+            next_page = response.next_page;
+        }
+        let failure = if checks.status == crate::PullRequestChecksStatus::Failure {
+            match self.pull_request_follow_up(repository, number).await? {
+                PullRequestFollowUp::Failed {
+                    head: failed_head,
+                    context,
+                } if &failed_head == head => Some(context.chars().take(6000).collect::<String>()),
+                _ => return Ok(PullRequestFollowUp::Waiting),
+            }
+        } else {
+            None
+        };
+        let after = self.pull_request(repository, number).await?;
+        self.validate_authorization()?;
+        if !matches_target(&after) {
+            return Ok(PullRequestFollowUp::Closed);
+        }
+        if &after.head.sha != head || after.base.sha != pr.base.sha || after.draft {
+            return Ok(PullRequestFollowUp::Waiting);
+        }
+        let conflicts =
+            after.mergeable == Some(false) || after.mergeable_state.as_deref() == Some("dirty");
+        let behind = after.mergeable_state.as_deref() == Some("behind");
+        if failure.is_some() || !feedback.is_empty() || !reviews.is_empty() || conflicts || behind {
+            let context = serde_json::json!({"pullRequest":pr.html_url,"headCommit":head,"headBranch":head_branch,
+                "baseBranch":base_branch,"baseCommit":after.base.sha,"mergeConflicts":conflicts,"behind":behind,
+                "checks":failure,"reviewThreads":feedback,"changesRequested":reviews.into_iter().take(5).collect::<Vec<_>>()}).to_string();
+            return Ok(PullRequestFollowUp::Failed {
+                head: head.clone(),
+                context,
+            });
+        }
+        if matches!(
+            checks.status,
+            crate::PullRequestChecksStatus::Success | crate::PullRequestChecksStatus::Neutral
+        ) && checks.unreported_required_checks.is_empty()
+            && after.mergeable == Some(true)
+            && after.mergeable_state.as_deref() == Some("clean")
+        {
+            let options = self.merge_options(repository).await?;
+            let method = if options.allow_squash_merge {
+                crate::MergeMethod::Squash
+            } else if options.allow_merge_commit {
+                crate::MergeMethod::Merge
+            } else if options.allow_rebase_merge {
+                crate::MergeMethod::Rebase
+            } else {
+                return Ok(wait("Repository has no enabled merge method"));
+            };
+            return Ok(PullRequestFollowUp::MergeReady {
+                head: head.clone(),
+                method,
+            });
+        }
+        Ok(wait(&format!(
+            "GitHub checks: {:?}, merge state: {}",
+            checks.status,
+            after.mergeable_state.as_deref().unwrap_or("unknown")
+        )))
     }
 }

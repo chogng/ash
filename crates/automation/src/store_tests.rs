@@ -258,6 +258,7 @@ fn follow_up(directory: &Path) -> AutomationWrite {
         account_id: "account".into(),
         credential_revision: "1".into(),
         artifact_id: None,
+        agent_merge: None,
     });
     request
 }

@@ -77,7 +77,16 @@ export class RemoteAgentHostContribution extends Disposable {
 			id: remoteAgentHostProviderId(info), label: connection.name,
 			root, directory: info.directory!,
 			workspace: () => isSSHAgentHost(connection) ? { type: 'ssh', host: connection.host, root: connection.workspace } : { type: 'remote', authority: root.authority, root: connection.workspace },
-			selectWorkspace: async () => undefined,
+			selectWorkspace: async (folders: readonly { readonly target: SessionExecutionTarget; }[]) => {
+				const folder = folders.find(folder => folder.target.root === connection.workspace);
+				if (!folder) return undefined;
+				const result = await services.get(IDialogService).confirm({
+					message: localize('sessions.directory.onHost', 'Choose a folder on {0}', connection.name),
+					detail: folder.target.root,
+					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+				});
+				return result.confirmed ? folder.target : undefined;
+			},
 			isWorkspaceTrusted: async (target: SessionExecutionTarget) => {
 				if (tunnel) {
 					const directory = info.directory!.target;

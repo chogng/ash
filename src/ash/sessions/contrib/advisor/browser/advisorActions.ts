@@ -1,4 +1,5 @@
 import { localize } from '../../../../nls.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
@@ -19,12 +20,12 @@ async function requireAdvisor(scopes: ISessionProviderScopeService, sessionId: s
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.configureAdvisor', label: localize('sessions.bots.configureAdvisor', 'Configure Advisor'), group: '2_appearance', order: 2,
+	id: 'sessions.bots.configureAdvisor', label: localize('sessions.bots.configureAdvisor', 'Configure Advisor'), icon: Lxicon.gear, group: '2_appearance', order: 2,
 	appliesTo: bot => bot.id === 'advisor',
 	run: async services => { await services.get(ICommandService).executeCommand(CONFIGURE_ADVISOR_COMMAND_ID); },
 });
 registerBotItemAction({
-	id: 'sessions.bots.askAdvisor', label: localize('sessions.bots.askAdvisor', 'Ask Advisor'), group: '1_bot', order: 1,
+	id: 'sessions.bots.askAdvisor', label: localize('sessions.bots.askAdvisor', 'Ask Advisor'), icon: Lxicon.commentDiscussion, group: '1_bot', order: 1,
 	appliesTo: bot => bot.id === 'advisor', enabled: services => !!activeCodeThread(services.get(ISessionsManagementService)),
 	run: async (services, { isCurrent, token }) => {
 		const scopes = services.get(ISessionProviderScopeService);

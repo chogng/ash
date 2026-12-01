@@ -1005,10 +1005,11 @@ test('Fork and edit dispatch existing typed session operations and keep their re
 	await assert.rejects(service.rewrite({ ...base, beforeTurnId: 'turn', input: [{ type: 'text', text: 'Edited' }] }), /different conversation/);
 });
 
-test('Binding and clearing a directory use the same Session identity', async () => {
+test('Directory operations respect the host contracts and keep the Session identity', async () => {
 	const requests: unknown[] = [];
+	const contracts: Record<string, { version: number; }> = { bindSessionDirectory: { version: 1 }, clearSessionDirectory: { version: 1 } };
 	const connection = {
-		capabilities: { contracts: { bindSessionDirectory: { version: 1 }, clearSessionDirectory: { version: 1 } } },
+		capabilities: { contracts },
 		async request(definition: { method: string; }, params: unknown) {
 			requests.push({ method: definition.method, params });
 			return { type: 'session', value: { session: { sessionId: 'saved' } } };
@@ -1020,9 +1021,18 @@ test('Binding and clearing a directory use the same Session identity', async () 
 	const remote = createAppServerAgentSessionService(connection, 'remote');
 	assert.equal(remote.canChangeDirectory?.(), false);
 	assert.equal(remote.canClearDirectory?.(), false);
+	assert.equal(service.canChangeDirectory?.({ multiple: true, replace: false }), false);
+	assert.equal(service.canChangeDirectory?.({ multiple: false, replace: true }), false);
+	contracts.sessionDirectoryTransactions = { version: 1 };
+	contracts.bindPublishedSessionDirectory = { version: 1 };
+	assert.equal(service.canChangeDirectory?.({ replace: true, multiple: true }), true);
+	assert.equal(remote.canChangeDirectory?.({ multiple: true, replace: false }), true);
+	assert.equal(remote.canChangeDirectory?.({ multiple: false, replace: true }), false);
+	await service.changeDirectory!({ sessionId: 'saved', commandId: 'replace', root: '/new', expectedRoot: '/previous' });
 	await service.changeDirectory!({ sessionId: 'saved', commandId: 'change', root: '/new' });
 	await service.changeDirectory!({ sessionId: 'saved', commandId: 'clear', root: null });
 	assert.deepEqual(requests, [
+		{ method: 'session/request', params: { sessionId: 'saved', commandId: 'replace', request: { type: 'changeDirectory', root: '/new', expectedRoot: '/previous' } } },
 		{ method: 'session/request', params: { sessionId: 'saved', commandId: 'change', request: { type: 'bindDirectory', root: '/new' } } },
 		{ method: 'session/request', params: { sessionId: 'saved', commandId: 'clear', request: { type: 'clearDirectory' } } },
 	]);

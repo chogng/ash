@@ -1,4 +1,5 @@
 import { ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
+import { ISessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
 import { isRecord } from '../../base/common/types.js';
 import { localize } from '../../nls.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
@@ -78,11 +79,27 @@ export class SessionActionsService implements IAgentSessionActionsService {
 		@IStorageService private readonly storage: IStorageService,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
+		@ISessionGroupsService private readonly groups: ISessionGroupsService,
 	) { }
 
 	get sessions(): readonly IAgentSessionActionItem[] { return this.sessionsOwner.sessions.map(actionItem); }
 	initialize(): Promise<void> { return this.sessionsOwner.initialize(); }
-	archiveSession(id: string): Promise<void> { return this.sessionsOwner.archiveSession(id); }
+	async archiveSession(id: string): Promise<() => Promise<void>> {
+		const group = this.groups.groups.find(candidate => candidate.sessionIds.includes(id));
+		await this.sessionsOwner.archiveSession(id);
+		let restored = false;
+		return async () => {
+			if (!restored) {
+				if (!this.sessionsOwner.sessions.some(session => session.sessionId === id && session.status === 'archived')) return;
+				await this.sessionsOwner.restoreSession(id);
+				restored = true;
+			}
+			if (group && this.groups.groups.some(candidate => candidate.sectionId === group.sectionId)
+				&& !this.groups.groups.some(candidate => candidate.sessionIds.includes(id))) {
+				await this.groups.move(id, group.sectionId);
+			}
+		};
+	}
 	restoreSession(id: string): Promise<void> { return this.sessionsOwner.restoreSession(id); }
 	renameSession(id: string, title: string): Promise<void> { return this.sessionsOwner.renameSession(id, title); }
 	deleteSession(id: string): Promise<void> { return this.sessionsOwner.deleteSession(id); }

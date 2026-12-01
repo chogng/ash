@@ -37,6 +37,13 @@ export function getPullRequestLabel(request: IResolvedSessionPullRequest): strin
 	if (request.title) {
 		labels.push(request.title);
 	}
+	const receipt = request.recordedReference?.lastAction;
+	if (receipt) {
+		const action = receipt.action === 'autoMerge' ? localize('sessions.github.receiptAuto', 'Auto-merge') : localize('sessions.github.receiptMerge', 'Merge');
+		const outcome = receipt.state === 'accepted' ? localize('sessions.github.receiptAccepted', 'accepted')
+			: receipt.state === 'rejected' ? localize('sessions.github.receiptRejected', 'declined') : localize('sessions.github.receiptUnconfirmed', 'unconfirmed');
+		labels.push(localize('sessions.github.receipt', '{0} request for {1}: {2}', action, receipt.head, outcome));
+	}
 	labels.push(states[request.state]);
 	if (request.status.hasMergeConflicts) {
 		labels.push(localize('sessions.github.conflicts', 'Merge conflicts'));

@@ -96,6 +96,9 @@ pub struct PullRequest {
     pub merged_at: Option<String>,
     /// GitHub returns null while computing mergeability; it is not a conflict verdict.
     pub mergeable: Option<bool>,
+    /// GitHub computes branch protection, review and mergeability gates for this head.
+    #[serde(default)]
+    pub mergeable_state: Option<String>,
     pub head: PullRequestBranch,
     pub base: PullRequestBranch,
     #[serde(default)]
@@ -484,6 +487,8 @@ pub struct PullRequestFile {
 
 #[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
 pub struct PullRequestReview {
+    #[serde(default)]
+    pub user: Option<ReviewAuthor>,
     pub id: u64,
     pub body: String,
     pub state: String,

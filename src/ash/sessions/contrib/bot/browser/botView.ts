@@ -1,4 +1,3 @@
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -41,7 +40,7 @@ export class BotView extends ViewPane {
 			id: createUserBotAction.id,
 			label: createUserBotAction.label,
 			tooltip: createUserBotAction.label,
-			icon: Lxicon.add,
+			icon: createUserBotAction.icon,
 			enabled: !configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			run: async () => {
 				const pane = editors.activePane;

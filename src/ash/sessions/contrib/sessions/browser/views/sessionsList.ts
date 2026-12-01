@@ -434,6 +434,31 @@ export class SessionsList extends DomWidget {
 		}
 		this.empty = h(ownerDocument, 'p');
 		this.empty.className = 'ash-sessions-empty';
+		if (!this.entry && !this.projectsOnly) {
+			const noticeView = this._register(new DisposableStore());
+			this._register(autorun(reader => {
+				noticeView.clear();
+				const notice = listModel.notices.read(reader).find(value => !value.mode || value.mode === this.mode);
+				if (!notice) return;
+				const region = h(ownerDocument, 'section', { className: 'ash-sessions-list-notice', attributes: { 'aria-label': notice.message } });
+				const actions = h(ownerDocument, 'div');
+				region.append(h(ownerDocument, 'p', {}, notice.message), actions);
+				this.domNode.append(region);
+				for (const action of notice.actions) {
+					const button = noticeView.add(new Button(actions, { ...defaultButtonStyles, label: action.label, size: 'small', presentation: 'secondary' }));
+					noticeView.add(button.onDidClick(async () => {
+						try { await action.run(); } catch (error) { this.notifications.error(toErrorMessage(error)); }
+					}));
+				}
+				noticeView.add(addDisposableListener(region, 'keydown', event => {
+					if (event.key === 'Escape') { event.stopPropagation(); notice.dismiss(); }
+				}));
+				noticeView.add(toDisposable(() => {
+					if (region.contains(ownerDocument.activeElement)) this.focus();
+					region.remove();
+				}));
+			}));
+		}
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
 		this._register(addDisposableListener(this.list, 'keydown', event => {
@@ -565,7 +590,14 @@ export class SessionsList extends DomWidget {
 				choice('sessions.list.showAutomationSessionsAfterReply', localize('sessions.list.showAutomationSessionsAfterReply', 'Show Task Run Conversations After Reply'),
 					automation === 'afterReply', () => model.setAutomationSessionsMode(automation === 'afterReply' ? 'never' : 'afterReply')),
 			]),
-		], [...contributed]);
+		], [...contributed], [{
+			id: 'sessionsViewPane.resetFilters', label: localize('sessions.list.resetFilters', 'Reset Filters'),
+			tooltip: '', enabled: true, run: () => {
+				const restore = model.resetFilters(this.mode);
+				if (!restore) return;
+				this.showUndo(localize('sessions.list.filtersReset', 'Session list filters reset.'), restore);
+			},
+		}]);
 	}
 
 	private loadExpandedProjectFiles(): void {
@@ -931,10 +963,24 @@ export class SessionsList extends DomWidget {
 				field => this.commands.executeCommand(CHANGE_SESSION_GROUP_APPEARANCE, group.sectionId, field),
 				localize('sessions.list.changeGroupIcon', 'Change group icon'),
 				localize('sessions.list.changeGroupColor', 'Change group color')));
+			actions.push({
+				id: 'sessions.list.deleteGroup', label: localize('sessions.list.deleteGroup', 'Delete Group'), tooltip: '', enabled: true,
+				run: async () => {
+					const restore = await this.groups.delete(group.sectionId);
+					if (restore && !this.isDisposed) this.showUndo(localize('sessions.list.groupDeleted', 'Deleted group {0}.', group.name), restore);
+				},
+			});
 		}
 		if (actions.length) {
 			this.contextMenus.showContextMenu({ getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: true });
 		}
+	}
+
+	private showUndo(message: string, undo: () => void | Promise<void>): void {
+		this.notifications.notify({
+			severity: Severity.Info, message,
+			actions: { primary: [{ id: 'sessions.list.undo', label: localize('sessions.list.undo', 'Undo'), tooltip: '', enabled: true, run: undo }] },
+		});
 	}
 
 	private showLocalProjectMenu(title: string, project: ProjectSummary, row: ProjectMenuRow, anchor: ContextMenuAnchor): void {

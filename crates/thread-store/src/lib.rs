@@ -28,5 +28,7 @@ pub use store::ThreadStore;
 pub use store::session_from_catalog;
 pub use store::validate_append_batch;
 pub use store::validate_binding_source;
+pub use store::validate_new_thread_directory;
+pub use store::validate_session_directory_binding;
 
 pub use store::voice_event_matches;

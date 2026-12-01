@@ -17,6 +17,7 @@ export interface IArtifactIntegrationService {
 		artifact: ArtifactRecord,
 		select: (binding: IArtifactIntegrationBinding, token: CancellationToken) => Promise<ArtifactAction | undefined>,
 		token: CancellationToken,
+		submitPrompt: (text: string, token: CancellationToken) => Promise<void>,
 	): Promise<void>;
 }
 
@@ -35,6 +36,7 @@ export class ArtifactIntegrationService extends Disposable implements IArtifactI
 		artifact: ArtifactRecord,
 		select: (binding: IArtifactIntegrationBinding, token: CancellationToken) => Promise<ArtifactAction | undefined>,
 		token: CancellationToken,
+		submitPrompt: (text: string, token: CancellationToken) => Promise<void>,
 	): Promise<void> {
 		if (token.isCancellationRequested || this.isDisposed) throw new CancellationError();
 		const resource = URI.parse(artifact.resource, true);
@@ -46,6 +48,7 @@ export class ArtifactIntegrationService extends Disposable implements IArtifactI
 		using subscription = this.registry.integrations.onDidChange(integrations => {
 			if (!integrations.includes(registration)) source.cancel();
 		});
-		await this.execution.invoke(id, token => integration.createBinding(session, artifact, id, token), select, source.token);
+		using resourceLease = integration.acquireResource(session, artifact);
+		await this.execution.invoke(id, token => integration.createBinding(session, artifact, id, token), select, source.token, submitPrompt);
 	}
 }

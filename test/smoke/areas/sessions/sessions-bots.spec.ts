@@ -171,6 +171,7 @@ test.describe('Localized Bots', () => {
 				await tree.getByText(name, { exact: true }).click();
 				await expect(bots).toHaveAccessibleName(name);
 				await expect(input.input).toBeVisible();
+				await expect(bots.locator('.ash-chat-input-footer')).toHaveCount(0);
 			};
 			const originalSessions = (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.map(session => session.sessionId);
 			for (const name of ['审查员', '议题', '工作区机器人', '顾问']) await open(name);
@@ -209,6 +210,7 @@ test.describe('Localized Bots', () => {
 			await input.input.press('Enter');
 			await recipient.click();
 			await expect(bots.getByRole('log')).toContainText('Personal helper followed its instructions.');
+			await expect(bots.locator('.ash-chat-input-footer')).toHaveCount(0);
 			await expect(bots.getByRole('log').locator('.ash-chat-item-agentMessage .ash-chat-participant').last()).toContainText('draft-helper');
 			await input.waitForEditorContents(value => !value.includes(message));
 			await input.waitForEditorFocus();
@@ -274,6 +276,7 @@ test.describe('Localized Bots', () => {
 			await expect(collection).toHaveAttribute('aria-selected', 'true');
 			await expect(advisor.locator('.ash-bots-tree-group')).toHaveClass(/ash-context-menu-target/);
 			await expect(action('咨询顾问')).toBeDisabled();
+			await expect(action('咨询顾问').locator('.ash-menu-leading-slot [data-ash-icon-id="comment-discussion"]')).toBeVisible();
 			await expect(action('配置顾问')).toBeVisible();
 			await expect(action('删除机器人')).toHaveCount(0);
 			await testInfo.attach('bot-item-menu-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
@@ -292,7 +295,19 @@ test.describe('Localized Bots', () => {
 			await expect(action('删除机器人')).toHaveCount(0);
 			await page.keyboard.press('Escape');
 			await item('议题').click({ button: 'right' });
-
+			const iconPositions = [];
+			for (const [label, icon] of [['打开机器人', 'bot'], ['新建对话', 'new-chat'], ['开始处理议题', 'issues'], ['更换头像', 'image-simple']]) {
+				const row = action(label);
+				const slot = row.locator('.ash-menu-leading-slot');
+				const glyph = slot.locator(`[data-ash-icon-id="${icon}"]`);
+				await expect(glyph).toBeVisible();
+				await expect(slot).toHaveAttribute('aria-hidden', 'true');
+				const glyphBounds = (await glyph.boundingBox())!;
+				const labelBounds = (await row.locator('.ash-button-label').boundingBox())!;
+				expect(glyphBounds.x + glyphBounds.width).toBeLessThan(labelBounds.x);
+				iconPositions.push(glyphBounds.x);
+			}
+			expect(Math.max(...iconPositions) - Math.min(...iconPositions)).toBeLessThan(1);
 			await testInfo.attach('issue-bot-menu-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
 			await page.keyboard.press('Escape');
 			for (const [name, command] of [['工作区机器人', '选择智能体'], ['我的机器人', '创建机器人']] as const) {

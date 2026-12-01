@@ -31,8 +31,8 @@ export class SessionsListTools implements ISessionsListTools {
 		return this.groups.rename(sectionId, name, signal);
 	}
 
-	deleteSection(sectionId: string, signal: AbortSignal): Promise<void> {
-		return this.groups.delete(sectionId, signal);
+	async deleteSection(sectionId: string, signal: AbortSignal): Promise<void> {
+		await this.groups.delete(sectionId, signal);
 	}
 
 	moveSession(sessionId: string, sectionId: string | null, signal: AbortSignal): Promise<void> {

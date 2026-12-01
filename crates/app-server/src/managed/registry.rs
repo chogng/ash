@@ -810,8 +810,30 @@ impl ash_automation::AutomationExecutor for ProfileAppServerRegistry {
         run: &ash_protocol::AutomationRun,
         now: ash_protocol::UnixMillis,
     ) -> Result<ash_protocol::AutomationRun, String> {
-        let directory = (run.definition.session != ash_protocol::AutomationSession::NewChat)
-            .then(|| PathBuf::from(&run.definition.directory));
+        // Agent Merge captures the visible checkout for consent, while the Session's
+        // source directory owns the runtime that restores that checkout after restart.
+        let directory = match (&run.definition.session, &run.definition.condition) {
+            (ash_protocol::AutomationSession::NewChat, _) => None,
+            (
+                ash_protocol::AutomationSession::Continue { session_id, .. },
+                Some(
+                    ash_protocol::AutomationCondition::GitHubChecks {
+                        agent_merge: Some(_),
+                        ..
+                    }
+                    | ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. },
+                ),
+            ) => {
+                match self
+                    .local_session(session_id)?
+                    .and_then(|session| session.execution_target)
+                {
+                    Some(ash_protocol::SessionExecutionTarget::Local { root }) => Some(root),
+                    _ => None,
+                }
+            }
+            _ => Some(PathBuf::from(&run.definition.directory)),
+        };
         let options = ConnectionOptions::new(
             self.host.profile_root(),
             directory,

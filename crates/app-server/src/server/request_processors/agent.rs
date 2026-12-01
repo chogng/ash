@@ -908,10 +908,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     thread_id,
                 }))
             }
-            SessionRequest::ChangeDirectory { root } => self.change_session_directory(
+            SessionRequest::ChangeDirectory {
+                root,
+                expected_root,
+            } => self.change_session_directory(
                 connection,
                 mutation,
-                SessionDirectoryChange::Replace(root),
+                SessionDirectoryChange::Replace {
+                    root,
+                    expected_root,
+                },
             ),
             SessionRequest::BindDirectory { root } => self.change_session_directory(
                 connection,

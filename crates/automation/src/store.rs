@@ -261,7 +261,13 @@ impl AutomationStore {
             return Ok(run);
         }
         let plan = plan.ok_or(AutomationError::NotFound)?;
-        if plan.status == AutomationStatus::Paused && artifact_binding(&plan).is_some() {
+        if plan.status == AutomationStatus::Paused
+            && (artifact_binding(&plan).is_some()
+                || matches!(
+                    plan.definition.condition,
+                    Some(ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. })
+                ))
+        {
             return Err(AutomationError::Invalid(
                 "artifact Autopilot is paused".into(),
             ));
@@ -365,6 +371,26 @@ impl AutomationStore {
             row.get::<_, String>(0)
         })?;
         records.map(|record| decode_run(&record?)).collect()
+    }
+
+    /// Limits repair turns even after older runs leave the visible history page. A new
+    /// head resets the no-progress budget. Duplicate evidence never claims a second event.
+    pub fn agent_merge_repair_budget_exhausted(
+        &self,
+        id: &str,
+        revision: u64,
+        head: &str,
+    ) -> Result<bool, AutomationError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationError::LockPoisoned)?;
+        let revision = i64::try_from(revision)
+            .map_err(|_| AutomationError::Invalid("revision out of range".into()))?;
+        Ok(connection.query_row(
+            "SELECT COUNT(*) >= 20 OR COUNT(CASE WHEN json_extract(json_extract(record,'$.event.context'),'$.headCommit')=?3 THEN 1 END) >= 6
+             FROM automation_runs WHERE automation_id=?1 AND json_extract(record,'$.revision')=?2 AND json_type(record,'$.event')='object'",
+            params![id, revision, head], |row| row.get(0))?)
     }
 
     pub fn active_runs(&self) -> Result<Vec<AutomationRun>, AutomationError> {
@@ -502,7 +528,7 @@ fn artifact_binding_for_condition(
         Some(ash_protocol::AutomationCondition::GitHubChecks { artifact_id, .. }) => {
             artifact_id.as_deref()
         }
-        None => None,
+        _ => None,
     }
 }
 

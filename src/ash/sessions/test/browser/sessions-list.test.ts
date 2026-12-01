@@ -988,7 +988,25 @@ test('SessionsList updates passive status without changing row identity or selec
 	dom.window.close();
 });
 
-test('The keyboard menu sets a workspace only for an unbound Session and targets the original nested Thread', async () => {
+test('resetting Code list preferences preserves Chat grouping and intervening edits on undo', () => {
+	const dom = new JSDOM('', { url: 'https://ash.test' });
+	using lifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'reset', flushInterval: 0 });
+	const model = new SessionsListModelService(storage);
+	model.setSortMode('chat', 'name');
+	model.setSortMode('code', 'created');
+	model.setShowComparisonGroups(false);
+	const undo = model.resetFilters('code')!;
+	assert.equal(model.getSort('chat').field, 'name');
+	assert.equal(model.getSort('code').field, 'updated');
+	assert.equal(model.showComparisonGroups, true);
+	model.setSortMode('code', 'name');
+	undo();
+	assert.equal(model.getSort('code').field, 'name');
+	assert.equal(model.showComparisonGroups, false);
+});
+
+test('The keyboard menu changes a bound workspace, binds an empty Session and targets the original nested Thread', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using aria = setARIAContainer(dom.window.document.body);
@@ -1041,9 +1059,9 @@ test('The keyboard menu sets a workspace only for an unbound Session and targets
 	const target = [...list.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => button.textContent === 'target')!;
 	target.focus();
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.changeDirectory' || action.id === 'agentSession.clearDirectory'), false);
+	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.changeDirectory')?.label, '更改工作区…');
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
-	assert.deepEqual(workspaceChanges, []);
+	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]]);
 	destination = { ...destination, workspace: null };
 	busy = true;
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));

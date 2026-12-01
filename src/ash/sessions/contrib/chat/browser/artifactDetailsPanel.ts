@@ -22,18 +22,19 @@ export class ArtifactDetailsPanel extends Disposable {
 		const element = this.element = h(document, 'section', { className: 'ash-session-artifact-details' });
 		const title = this.title = h(document, 'h2');
 		title.id = createUuid();
-		title.textContent = localize('sessions.github.artifactActionPicker', 'Merge actions for {0}', binding.artifact.label);
+		title.textContent = binding.details?.title ?? binding.artifact.label;
 		title.tabIndex = -1;
 		element.setAttribute('role', 'dialog');
 		element.setAttribute('aria-labelledby', title.id);
 		const body = h(document, 'div', { className: 'ash-session-artifact-details-body' });
 		element.append(title, body);
+		if (binding.details?.description) body.append(h(document, 'p', {}, binding.details.description));
 		const consent = h(document, 'p');
 		if (binding.actions.length) {
 			consent.textContent = localize('sessions.github.artifactActionConsent', 'Select an action to authorize its described effect');
 		} else {
 			consent.setAttribute('role', 'status');
-			consent.textContent = localize('sessions.github.artifactNoActions', 'No merge actions are currently available for this pull request.');
+			consent.textContent = localize('sessions.artifact.noActions', 'No actions are available for this artifact.');
 		}
 		body.append(consent);
 		if (binding.unavailableReason) {

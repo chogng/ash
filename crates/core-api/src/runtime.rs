@@ -244,8 +244,8 @@ pub trait AgentRuntime {
         session_id: &SessionId,
         root: Option<&std::path::Path>,
         command_id: CommandId,
-        prepare: impl FnOnce(&ThreadId, Option<&SessionExecutionTarget>) -> Result<(), CoreError>,
-        activate: impl FnOnce(&ThreadId) -> Result<(), CoreError>,
+        prepare: impl FnMut(&ThreadId, Option<&SessionExecutionTarget>) -> Result<(), CoreError>,
+        activate: impl FnMut(&ThreadId, u64) -> Result<(), CoreError>,
     ) -> Result<ThreadView, CoreError>;
     fn fork_comparison(
         &self,

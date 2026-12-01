@@ -696,3 +696,13 @@
 		outline-color: Highlight;
 	}
 }
+
+.ash-sessions-list-notice {
+	padding-inline: var(--ash-spacing-size120);
+}
+
+.ash-sessions-list-notice > div {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40);
+}

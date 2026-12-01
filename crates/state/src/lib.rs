@@ -27,8 +27,9 @@ pub use ash_sqlite::open_in_memory_database;
 pub use ash_sqlite::open_sqlite_database;
 pub use dir_index::{ClearOutcome, DirIndexKind, DirIndexLease, StateRuntime};
 pub use sqlite::{
-    HistoryImport, SqliteEnvironmentStore, SqliteMemoryStore, SqliteProjectStore, SqliteTeamStore,
-    SqliteThreadStore, SqliteTurnChangeStore, ThreadCompletion, TurnChangeCommandOutcome,
+    ArtifactActionRecord, ArtifactActionRequest, HistoryImport, SqliteEnvironmentStore,
+    SqliteMemoryStore, SqliteProjectStore, SqliteTeamStore, SqliteThreadStore,
+    SqliteTurnChangeStore, ThreadCompletion, TurnChangeCommandOutcome,
 };
 
 #[cfg(test)]

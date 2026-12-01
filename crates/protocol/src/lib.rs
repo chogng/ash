@@ -56,6 +56,7 @@ pub use automation::AutomationSchedule;
 pub use automation::AutomationSession;
 pub use automation::AutomationStatus;
 pub use automation::UnixMillis;
+pub use automation::{AgentMergeBehavior, AgentMergePolicy};
 pub use config::ApprovalMode;
 pub use config::Patch;
 pub use config::Personality;

@@ -7674,6 +7674,7 @@ test('IDE item organization retains the background composer and never submits it
 	await nextTask();
 	const actionsDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionActionsService)![1];
 	f.commandServices.registerSingleton(ISessionsListModelService, () => f.commandServices.createInstance(SessionsListModelService));
+	f.commandServices.registerSingleton(ISessionGroupsService, () => f.commandServices.createInstance(SessionGroupsService));
 	f.commandServices.registerSingleton(IAgentSessionActionsService, () => f.commandServices.createInstance(actionsDescriptor));
 	const navDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
 	f.commandServices.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);

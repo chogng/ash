@@ -40,10 +40,13 @@ test('session groups persist moves, validate complete ordering and retain tasks 
 			await restored.setGroupAppearance('missing', 'icon', 'chat');
 		}
 		assert.equal(appearanceChanges, 0);
-		await restored.delete(first.sectionId);
+		const undo = await restored.delete(first.sectionId);
 		assert.equal(groups.groups.length, 1);
 		await restored.move('session-1', null);
 		assert.deepEqual(groups.groups[0].sessionIds, []);
+		await restored.move('session-2', second.sectionId);
+		await undo();
+		assert.deepEqual(groups.groups.map(group => [group.sectionId, group.sessionIds]), [[first.sectionId, []], [second.sectionId, ['session-2']]]);
 		await assert.rejects(groups.move('session-1', 'unknown'));
 		await assert.rejects(groups.create(' '));
 	} finally { dom.window.close(); }

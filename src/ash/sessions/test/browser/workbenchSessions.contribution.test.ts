@@ -1,3 +1,4 @@
+import { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
 import { SessionsChatService } from '../../browser/agentHost/sessionsChatService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
@@ -79,6 +80,7 @@ function createReviewServices(profileId: string): InstantiationService {
 	}));
 	services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
+	services.registerInstance(ISessionGroupsService, { groups: [] } as unknown as ISessionGroupsService);
 	services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, undefined));
 	return services;
 }

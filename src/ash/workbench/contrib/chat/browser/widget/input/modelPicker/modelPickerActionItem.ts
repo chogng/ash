@@ -52,9 +52,9 @@ export class ModelPickerActionItem extends ActionViewItem {
 		this.pickerWidget.setCompact(compact);
 	}
 
-	public openModelPicker(): void {
+	public openModelPicker(anchor?: HTMLElement): void {
 		this.focus();
-		this.pickerWidget.show();
+		this.pickerWidget.show(anchor);
 	}
 
 	public hide(): void { this.pickerWidget.hide(); }

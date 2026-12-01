@@ -38,6 +38,7 @@ impl SqliteThreadStore {
         let mut connection = open(&path).map_err(ThreadStoreError::Storage)?;
         super::thread_history::create_schema(&mut connection)?;
         super::thread_completions::migrate(&mut connection)?;
+        super::thread_pull_requests::migrate_actions(&mut connection)?;
         super::voice_history::migrate(&mut connection)?;
         let catalog_connection = open(&path).map_err(ThreadStoreError::Storage)?;
         Ok(Self {
@@ -827,6 +828,37 @@ impl ThreadStore for SqliteThreadStore {
         self.append_batch_conditionally(batch, None)
     }
 
+    fn bind_session_directory(
+        &self,
+        session: &SessionId,
+        batches: &[&ThreadEventBatch],
+    ) -> Result<(), ThreadStoreError> {
+        let mut connection = self.connection()?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let members = query_catalog(
+            &tx,
+            "WHERE catalog.session_id = ?1",
+            &[&session.as_str() as &dyn ToSql],
+        )?;
+        ash_thread_store::validate_session_directory_binding(session, &members, batches)?;
+        let imported: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM remote_history_bindings JOIN thread_catalog USING(thread_id) WHERE session_id = ?1)",
+            [session.as_str()], |row| row.get(0),
+        ).map_err(storage_error)?;
+        if imported {
+            return Err(ThreadStoreError::InvalidBatch(
+                "Imported Threads retain their execution authority".into(),
+            ));
+        }
+        for batch in batches {
+            Self::write_batch(&tx, batch, true)?;
+        }
+        write_session_catalog(&tx, session)?;
+        tx.commit().map_err(storage_error)
+    }
+
     fn append_batch_with_precondition(
         &self,
         batch: &ThreadEventBatch,
@@ -849,6 +881,16 @@ impl SqliteThreadStore {
         if let Some(precondition) = precondition {
             super::thread_pull_requests::validate_admission(&transaction, batch, precondition)?;
         }
+        let result = Self::write_batch(&transaction, batch, false)?;
+        transaction.commit().map_err(storage_error)?;
+        Ok(result)
+    }
+
+    fn write_batch(
+        transaction: &rusqlite::Transaction<'_>,
+        batch: &ThreadEventBatch,
+        session_binding: bool,
+    ) -> Result<AppendBatchResult, ThreadStoreError> {
         transaction
             .execute(
                 "INSERT OR IGNORE INTO thread_streams (thread_id, current_sequence)
@@ -865,12 +907,22 @@ impl SqliteThreadStore {
             .map_err(storage_error)
             .and_then(|value| from_sql_integer(value).map_err(ThreadStoreError::Storage))?;
         let result = validate_append_batch(batch, actual)?;
-        if batch.events.iter().any(|stored| {
-            matches!(
-                stored.event,
-                ash_protocol::ThreadEvent::ThreadDirectoryChanged { .. }
-            )
-        }) {
+        if actual == 0 && batch.thread_id.as_str() != batch.catalog.session_id.as_str() {
+            let root = query_catalog(
+                transaction,
+                "WHERE catalog.thread_id = ?1",
+                &[&batch.catalog.session_id.as_str() as &dyn ToSql],
+            )?;
+            ash_thread_store::validate_new_thread_directory(root.first(), &batch.catalog)?;
+        }
+        if !session_binding
+            && batch.events.iter().any(|stored| {
+                matches!(
+                    stored.event,
+                    ash_protocol::ThreadEvent::ThreadDirectoryChanged { .. }
+                )
+            })
+        {
             let admissible: bool = transaction
                 .query_row(
                     "SELECT COUNT(*) = 1
@@ -888,7 +940,7 @@ impl SqliteThreadStore {
             }
         }
         for prefix in &batch.history_prefixes {
-            super::history::write_prefix(&transaction, prefix)?;
+            super::history::write_prefix(transaction, prefix)?;
         }
         let duplicate_batch = transaction
             .query_row(
@@ -934,8 +986,8 @@ impl SqliteThreadStore {
             )
             .map_err(storage_error)?;
         for event in &batch.events {
-            let record_digest = super::history::write_record(&transaction, event)?;
-            super::history::bind_prefix(&transaction, event)?;
+            let record_digest = super::history::write_record(transaction, event)?;
+            super::history::bind_prefix(transaction, event)?;
             transaction
                 .execute(
                     "INSERT INTO thread_events
@@ -985,12 +1037,12 @@ impl SqliteThreadStore {
                 )
                 .map_err(storage_error)?;
             let target = query_catalog(
-                &transaction,
+                transaction,
                 "WHERE catalog.session_id = ?1 AND catalog.thread_id = ?1",
                 &[&destination.as_str() as &dyn ToSql],
             )?;
             let source_threads = query_catalog(
-                &transaction,
+                transaction,
                 // The moving Thread's stream sequence has advanced. Its replacement
                 // catalog record is written below; only its peers are needed here.
                 "WHERE catalog.session_id = ?1 AND catalog.thread_id != ?2",
@@ -1028,9 +1080,9 @@ impl SqliteThreadStore {
                 ));
             }
         }
-        let session_changed = session_list_changed(&transaction, &batch.catalog)?;
+        let session_changed = session_list_changed(transaction, &batch.catalog)?;
         if let Some(index) = &batch.history_index {
-            super::thread_history::write(&transaction, index, batch.expected_sequence)?;
+            super::thread_history::write(transaction, index, batch.expected_sequence)?;
             for event in &batch.events {
                 if let ash_protocol::ThreadEvent::TurnCompleted { turn_id, .. } = &event.event
                     && let Some(entry) = index
@@ -1039,7 +1091,7 @@ impl SqliteThreadStore {
                         .find(|entry| &entry.turn.turn_id == turn_id)
                 {
                     super::thread_completions::stage(
-                        &transaction,
+                        transaction,
                         &batch.catalog.session_id,
                         &batch.thread_id,
                         event.sequence,
@@ -1048,16 +1100,16 @@ impl SqliteThreadStore {
                 }
             }
         }
-        write_catalog(&transaction, &batch.catalog)?;
+        write_catalog(transaction, &batch.catalog)?;
         if let Some((source, _)) = moved_from {
-            super::graph::move_binding(&transaction, &batch.catalog.binding, source)?;
-            write_session_catalog(&transaction, source)?;
+            super::graph::move_binding(transaction, &batch.catalog.binding, source)?;
+            write_session_catalog(transaction, source)?;
         }
-        if session_changed {
-            write_session_catalog(&transaction, &batch.catalog.session_id)?;
+        if session_changed && !session_binding {
+            write_session_catalog(transaction, &batch.catalog.session_id)?;
         }
         if moved_from.is_none() {
-            super::graph::write_binding(&transaction, &batch.catalog)?;
+            super::graph::write_binding(transaction, &batch.catalog)?;
         }
         if batch.expected_sequence == 0
             && let Some(source) = batch.catalog.binding.source_thread_id()
@@ -1073,7 +1125,6 @@ impl SqliteThreadStore {
                 )
                 .map_err(storage_error)?;
         }
-        transaction.commit().map_err(storage_error)?;
         Ok(result)
     }
 }

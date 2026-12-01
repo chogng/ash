@@ -218,9 +218,14 @@ impl AppServer {
             });
         }
         let processor = self.github_processor().cloned();
+        let store = self.thread_pull_requests.clone();
         Box::pin(async move {
             Some(match processor {
-                Ok(processor) => processor.request(method, &params, &token).await,
+                Ok(processor) => {
+                    processor
+                        .request_with_artifact(store.as_deref(), method, &params, &token)
+                        .await
+                }
                 Err(error) => Err(error),
             })
         })

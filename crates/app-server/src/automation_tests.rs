@@ -609,6 +609,8 @@ impl github::GitHubAccountManager for FollowUpAccounts {
 
 #[derive(Default)]
 struct FollowUpApi {
+    green: std::sync::atomic::AtomicBool,
+    merges: std::sync::atomic::AtomicUsize,
     head: std::sync::atomic::AtomicUsize,
     before_checks: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -630,9 +632,61 @@ impl github::GitHubProvider for FollowUpApi {
                 .repeat(40);
                 Ok(github::GitHubResponse::PullRequest(serde_json::from_value(json!({
                     "number":7,"node_id":"node","title":"PR","body":null,"html_url":"https://github.com/team/repo/pull/7",
-                    "state":"open","draft":false,"merged_at":null,"mergeable":true,
-                    "head":{"sha":head,"ref":"topic","repo":null}, "base":{"sha":"base","ref":"main","repo":null}
+                    "state":"open","draft":false,"merged_at":null,"mergeable":true,"mergeable_state":"clean",
+                    "head":{"sha":head,"ref":"topic","repo":{"full_name":"team/repo"}}, "base":{"sha":"base","ref":"main","repo":{"full_name":"team/repo"}}
                 })).unwrap()))
+            }
+            github::GitHubRequest::PullRequestChecks { .. } => Ok(
+                github::GitHubResponse::PullRequestChecks(github::PullRequestChecks {
+                    status: if self.green.load(std::sync::atomic::Ordering::SeqCst) {
+                        github::PullRequestChecksStatus::Success
+                    } else {
+                        github::PullRequestChecksStatus::Failure
+                    },
+                    unreported_required_checks: vec![],
+                    latest_check_at_unix_ms: None,
+                }),
+            ),
+            github::GitHubRequest::ReviewThreads { .. } => {
+                Ok(github::GitHubResponse::ReviewThreads(
+                    serde_json::from_value(
+                        json!({"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}),
+                    )
+                    .unwrap(),
+                ))
+            }
+            github::GitHubRequest::PullRequestReviews { .. } => {
+                Ok(github::GitHubResponse::PullRequestReviews(github::Page {
+                    items: vec![],
+                    next_page: None,
+                }))
+            }
+            github::GitHubRequest::MergeOptions { .. } => {
+                Ok(github::GitHubResponse::MergeOptions(github::MergeOptions {
+                    allow_merge_commit: true,
+                    allow_squash_merge: true,
+                    allow_rebase_merge: true,
+                    allow_auto_merge: false,
+                }))
+            }
+            github::GitHubRequest::MergePullRequest {
+                commit,
+                method,
+                number,
+                ..
+            } => {
+                assert_eq!(number, 7);
+                assert_eq!(method, github::MergeMethod::Squash);
+                assert_eq!(commit, "a".repeat(40));
+                self.merges
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(github::GitHubResponse::MergePullRequest(
+                    github::MergeResult {
+                        sha: commit,
+                        merged: true,
+                        message: "merged".into(),
+                    },
+                ))
             }
             github::GitHubRequest::Checks { .. } => {
                 if let Some(callback) = self.before_checks.lock().unwrap().take() {
@@ -715,6 +769,17 @@ fn artifact_follow_up_plan(
     id: &str,
     prompt: &str,
 ) -> AutomationRun {
+    artifact_follow_up_plan_with_policy(server, store, directory, id, prompt, None)
+}
+
+fn artifact_follow_up_plan_with_policy(
+    server: &crate::AppServer,
+    store: &AutomationStore,
+    directory: &std::path::Path,
+    id: &str,
+    prompt: &str,
+    behavior: Option<&str>,
+) -> AutomationRun {
     let mut connection = server.connection();
     let initialized = call(
         server,
@@ -723,7 +788,15 @@ fn artifact_follow_up_plan(
         "method":"initialize", "params":{"clientInfo":{"name":"test","version":"1"}}}),
     );
     assert!(initialized.get("error").is_none(), "{initialized}");
-    let created = super::create_session(server, &mut connection, 2, id);
+    let created = if behavior.is_some() {
+        call(
+            server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":id,"title":"Agent Merge","kind":"code","executionTarget":{"type":"local","root":directory}}}),
+        )
+    } else {
+        super::create_session(server, &mut connection, 2, id)
+    };
     let session = created["result"]["session"]["sessionId"].as_str().unwrap();
     let reference = json!({"repository":{"host":"github.com","owner":"team","name":"repo"},"number":7,"isArtifact":true});
     let attached = call(
@@ -742,6 +815,16 @@ fn artifact_follow_up_plan(
     let artifact = listed["result"]["references"][0]["artifactId"]
         .as_str()
         .unwrap();
+    let directory = if behavior.is_some() {
+        std::path::Path::new(
+            created["result"]["session"]["executionTarget"]["root"]
+                .as_str()
+                .unwrap(),
+        )
+    } else {
+        directory
+    };
+    let policy = behavior.map(|behavior| json!({"headRepository":"team/repo","headBranch":"topic","baseBranch":"main","approvedHead":"a".repeat(40),"mergePullRequest":behavior}));
     let authorized = call(
         server,
         &mut connection,
@@ -751,12 +834,212 @@ fn artifact_follow_up_plan(
             "session":{"type":"continue","sessionId":session,"threadId":session},
             "schedule":{"type":"interval","anchor":0,"minutes":1},
             "condition":{"type":"gitHubChecks","host":"github.com","owner":"team","repository":"repo","number":7,
-                "accountId":"account","credentialRevision":"1","artifactId":artifact}}}}),
+                "accountId":"account","credentialRevision":"1","artifactId":artifact,"agentMerge":policy}}}}),
     );
     assert_eq!(authorized["result"]["status"], "enabled", "{authorized}");
     store
         .run_now(id, &format!("check-{id}"), ash_automation::now().unwrap())
         .unwrap()
+}
+
+#[test]
+fn agent_merge_resumes_after_restart_and_only_merges_an_authorized_head() {
+    use std::sync::atomic::Ordering::SeqCst;
+    for (behavior, changed, expect_merge) in [
+        ("never", false, false),
+        ("ifUnchanged", true, false),
+        ("ifUnchanged", false, true),
+        ("always", false, true),
+    ] {
+        let profile = tempfile::tempdir().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let api = Arc::new(FollowUpApi::default());
+        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+        let run = artifact_follow_up_plan_with_policy(
+            &server,
+            &store,
+            directory.path(),
+            "monitor",
+            "Fix reported failures",
+            Some(behavior),
+        );
+        drop(server);
+        drop(store);
+        api.green.store(true, SeqCst);
+        api.head.store(usize::from(changed), SeqCst);
+        let (server, store) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+        let now = ash_automation::now().unwrap();
+        let observed = server.advance_automation_run(&run, now).unwrap();
+        store.observe(&observed).unwrap();
+        assert_eq!(
+            api.merges.load(SeqCst),
+            usize::from(expect_merge),
+            "{behavior} {observed:?}"
+        );
+        assert!(observed.turn_id.is_none());
+        let plan = store.get("monitor").unwrap().unwrap();
+        if changed {
+            assert!(matches!(
+                plan.definition.condition,
+                Some(ash_protocol::AutomationCondition::GitHubChecks {
+                    agent_merge: Some(ash_protocol::AgentMergePolicy {
+                        merge_pull_request: ash_protocol::AgentMergeBehavior::Never,
+                        ..
+                    }),
+                    ..
+                })
+            ));
+        }
+        if expect_merge {
+            assert_eq!(observed.status, AutomationRunStatus::Completed);
+            assert_eq!(plan.status, ash_protocol::AutomationStatus::Paused);
+            server.advance_automation_run(&run, now).unwrap();
+            assert_eq!(api.merges.load(SeqCst), 1);
+        }
+    }
+}
+
+#[test]
+fn agent_merge_repairs_failed_checks_on_its_thread_once() {
+    let profile = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let (server, store) = open_follow_up_server(
+        profile.path(),
+        directory.path(),
+        Arc::new(FollowUpApi::default()),
+    );
+    let run = artifact_follow_up_plan_with_policy(
+        &server,
+        &store,
+        directory.path(),
+        "repair",
+        "Fix reported failures",
+        Some("never"),
+    );
+    let AutomationSession::Continue { thread_id, .. } = &run.definition.session else {
+        unreachable!()
+    };
+    let now = ash_automation::now().unwrap();
+    let observed = server.advance_automation_run(&run, now).unwrap();
+    assert_eq!(observed.thread_id.as_ref(), Some(thread_id));
+    assert!(observed.turn_id.is_some(), "{observed:?}");
+    assert!(
+        observed
+            .event
+            .as_ref()
+            .unwrap()
+            .context
+            .contains("Compiler diagnostics")
+    );
+    store.observe(&observed).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !store.get_run(&run.id).unwrap().status.is_finished() {
+        assert!(Instant::now() < deadline);
+        store
+            .observe(&server.advance_automation_run(&run, now).unwrap())
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let again = store.run_now("repair", "second-poll", now).unwrap();
+    let observed = server.advance_automation_run(&again, now).unwrap();
+    assert_eq!(observed.status, AutomationRunStatus::Skipped);
+    assert_eq!(
+        server.threads().read_thread(thread_id).unwrap().turns.len(),
+        1
+    );
+}
+
+#[test]
+fn agent_merge_creation_binds_only_the_submitted_turns_recorded_artifact() {
+    for same_turn in [false, true] {
+        let profile = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (server, store) =
+            open_follow_up_server(profile.path(), dir.path(), Arc::new(FollowUpApi::default()));
+        let mut connection = server.connection();
+        let initialized = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"form","version":"1"}}}),
+        );
+        assert!(
+            initialized["result"]["capabilities"]["contracts"]["agentMerge"].is_object(),
+            "{initialized}"
+        );
+        let created = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":2,"method":"session/create","params":{"commandId":"create","title":"PR form","kind":"code","executionTarget":{"type":"local","root":dir.path()}}}),
+        );
+        let session = created["result"]["session"]["sessionId"].as_str().unwrap();
+        let thread = ash_protocol::ThreadId::new(session).unwrap();
+        let now = ash_automation::now().unwrap();
+        let plan = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":3,"method":"automation/write","params":{
+            "commandId":"authorize-form","id":"form","expectedRevision":0,"status":"enabled",
+            "definition":{"title":"Agent Merge","prompt":"Repair this PR","directory":created["result"]["session"]["executionTarget"]["root"],"session":{"type":"continue","sessionId":session,"threadId":session},
+            "schedule":{"type":"interval","anchor":now,"minutes":1},"condition":{"type":"gitHubPullRequestCreation","host":"github.com","owner":"team","repository":"repo","accountId":"account","credentialRevision":"1","commandId":"form-turn",
+            "agentMerge":{"headRepository":"team/repo","headBranch":"topic","baseBranch":"main","approvedHead":"a".repeat(40),"mergePullRequest":"never"}}}}}),
+        );
+        assert!(plan["result"].is_object(), "{plan}");
+        // A pending queue item can outlive the form. Polling before admission creates no Turn.
+        let early = store.run_now("form", "early", now).unwrap();
+        let skipped = server.advance_automation_run(&early, now).unwrap();
+        assert_eq!(skipped.status, AutomationRunStatus::Skipped);
+        assert!(
+            server
+                .threads()
+                .read_thread(&thread)
+                .unwrap()
+                .turns
+                .is_empty()
+        );
+        store.observe(&skipped).unwrap();
+        let result = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":4,"method":"session/request","params":{"commandId":"form-turn","sessionId":session,
+        "request":{"type":"startTurn","expectedSequence":server.threads().read_thread(&thread).unwrap().sequence,"threadId":session,"input":[{"type":"text","text":"Prepare a PR"}]}}}),
+        );
+        assert!(result["result"].is_object(), "{result}");
+        let turn = ash_protocol::TurnId::new(result["result"]["value"]["turnId"].as_str().unwrap())
+            .unwrap();
+        super::wait_for_latest_turn(&server, session, ash_protocol::TurnStatus::Completed);
+        let history =
+            ash_state::SqliteThreadStore::open(profile.path().join("state.sqlite3")).unwrap();
+        let repo =
+            github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+        let source = if same_turn {
+            turn
+        } else {
+            ash_protocol::TurnId::new("other-turn").unwrap()
+        };
+        history
+            .record_agent_pull_request(&thread, &repo, 7, &thread, &source)
+            .unwrap();
+        let run = store.run_now("form", "bind", now).unwrap();
+        store
+            .observe(&server.advance_automation_run(&run, now).unwrap())
+            .unwrap();
+        let plan = store.get("form").unwrap().unwrap();
+        if same_turn {
+            assert_eq!(plan.status, ash_protocol::AutomationStatus::Enabled);
+            assert!(matches!(
+                plan.definition.condition,
+                Some(ash_protocol::AutomationCondition::GitHubChecks {
+                    number: 7,
+                    artifact_id: Some(_),
+                    agent_merge: Some(_),
+                    ..
+                })
+            ));
+        } else {
+            assert_eq!(plan.status, ash_protocol::AutomationStatus::Paused);
+            assert!(store.run_now("form", "blocked", now).is_err());
+        }
+    }
 }
 
 /// Model selection runs after the dispatcher's artifact check and before Core admission.

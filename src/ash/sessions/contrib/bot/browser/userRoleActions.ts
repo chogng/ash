@@ -1,4 +1,5 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
@@ -101,12 +102,12 @@ class UserBotManagement {
 }
 
 export const createUserBotAction = registerBotItemAction({
-	id: 'sessions.bots.create', label: createUserBotLabel, group: '1_bot', order: 1,
+	id: 'sessions.bots.create', label: createUserBotLabel, icon: Lxicon.add, group: '1_bot', order: 1,
 	appliesTo: bot => bot.id === 'user' || !!bot.agent?.userDefined,
 	run: (services, context) => services.get(IInstantiationService).createInstance(UserBotManagement).save(context),
 });
 registerBotItemAction({
-	id: 'sessions.bots.edit', label: editUserBotLabel, group: '2_appearance', order: 2,
+	id: 'sessions.bots.edit', label: editUserBotLabel, icon: Lxicon.edit, group: '2_appearance', order: 2,
 	appliesTo: bot => !!bot.agent?.userDefined,
 	run: (services, context) => {
 		const management = services.get(IInstantiationService).createInstance(UserBotManagement);
@@ -114,7 +115,7 @@ registerBotItemAction({
 	},
 });
 registerBotItemAction({
-	id: 'sessions.bots.delete', label: localize('sessions.bots.deleteUserBot', 'Delete Bot'), group: '3_remove', order: 1, destructive: true,
+	id: 'sessions.bots.delete', label: localize('sessions.bots.deleteUserBot', 'Delete Bot'), icon: Lxicon.trash, group: '3_remove', order: 1, destructive: true,
 	appliesTo: bot => !!bot.agent?.userDefined,
 	run: (services, context) => {
 		const management = services.get(IInstantiationService).createInstance(UserBotManagement);

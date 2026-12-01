@@ -1,3 +1,4 @@
+import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsService } from '../../../../projects/browser/projectsService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
@@ -168,7 +169,7 @@ class Transport implements AppServerTransport {
             case 'initialize': {
                 const result = createTestInitializeResult();
                 this.reply(request, { ...result, capabilities: { ...result.capabilities,
-                    contracts: { ...result.capabilities.contracts, automationConditions: { version: 1 } } } });
+                    contracts: { ...result.capabilities.contracts, automationConditions: { version: 1 }, agentMerge: { version: 1 } } } });
                 break;
             }
 			case 'github/account/list': this.reply(request, { accounts: this.signedIn ? [{ id: 'account', host: 'github.com', login: 'User', status: 'ready', credentialRevision: '1' }] : [] }); break;
@@ -290,6 +291,7 @@ input.setAttribute('aria-label', 'Fixture composer');
 main.append(input);
 const toolbarServices = resources.add(new InstantiationService());
 toolbarServices.registerInstance(ISessionsService, sessions);
+toolbarServices.registerInstance(IQuickInputService, quickInput);
 toolbarServices.registerInstance(ISessionProviderScopeService, scopes);
 toolbarServices.registerInstance(ICustomViewService, listCustomViews);
 toolbarServices.registerInstance(ISessionGitHubService, github);
@@ -317,6 +319,7 @@ if (new URL(location.href).searchParams.has('checks')) {
 	transport.failingChecks = true;
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(ISessionsService, sessions);
+	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(ISessionProviderScopeService, scopes);
 	services.registerInstance(ICustomViewService, listCustomViews);
 	services.registerInstance(ISessionGitHubService, github);

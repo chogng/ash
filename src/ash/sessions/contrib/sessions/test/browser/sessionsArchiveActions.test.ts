@@ -117,24 +117,26 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	});
 	const quickInput = resources.add(new TestQuickInputService({ container: dom.window.document.body, instantiationService: services }));
 	services.registerInstance(IQuickInputService, quickInput);
+	const errors: string[] = [];
+	const notices: import('../../../../../platform/notification/common/notification.js').INotification[] = [];
+	services.registerInstance(INotificationService, { notify(notice: typeof notices[number]) { notices.push(notice); return { close() { } }; }, error(message: string) { errors.push(message); } } as unknown as INotificationService);
+	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	const commands = resources.add(new CommandService(services));
 	const actionsDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionActionsService)![1];
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerSingleton(IAgentSessionActionsService, () => catalog
 		? services.createInstance(SessionActionsService, catalog) : services.createInstance(actionsDescriptor));
-	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage });
+	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notices, errors });
 }
 
 async function historyFixture(wording: 'archive' | 'done', archived = true) {
 	const current = await fixture(wording, archived);
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
 	current.services.registerSingleton(IAgentSessionsService, () => current.services.createInstance(descriptor));
-	current.services.registerSingleton(ISessionGroupsService, () => current.services.createInstance(SessionGroupsService));
-	const errors: string[] = [];
+
 	current.services.registerInstance(ICommandService, current.commands);
 	current.services.registerInstance(IViewsService, { focusView: async () => true } as unknown as IViewsService);
-	current.services.registerInstance(INotificationService, { error: (message: string) => { errors.push(message); } } as unknown as INotificationService);
-	return Object.assign(current, { errors });
+	return current;
 }
 
 test('the existing New Chat action creates a draft without adding a peer to the selected Session', async () => {
@@ -289,6 +291,9 @@ test('Archive All continues after a provider failure and reports the localized r
 		const { provider, sessions, commands, services } = current;
 		services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
 		const archive = provider.archive.bind(provider);
+		const groups = services.get(ISessionGroupsService);
+		const group = await groups.create('Review');
+		await groups.move('second', group.sectionId);
 		const failure = new Error('Provider refused to archive first');
 		provider.archive = async value => {
 			if (value.sessionId === 'first') throw failure;
@@ -304,6 +309,10 @@ test('Archive All continues after a provider failure and reports the localized r
 			{ sessionId: 'first', status: 'active' },
 			{ sessionId: 'second', status: 'archived' },
 		]);
+		assert.equal(current.notices.at(-1)?.message, '已归档 1 个会话');
+		await current.notices.at(-1)!.actions!.primary![0]!.run();
+		assert.deepEqual(provider.restored, ['second']);
+		assert.deepEqual(groups.groups[0]!.sessionIds, ['second']);
 	} finally {
 		resetNlsResolver();
 	}
@@ -481,7 +490,7 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	using current = await fixture('archive');
 	SessionsWorkspaceModeContext.bindTo(current.services.get(IContextKeyService)).set('code');
 	const added: unknown[] = [];
-	const moved: unknown[] = [];
+
 	const projectScopes: (string | undefined)[] = [];
 	const project: Project = { id: 'project', name: 'Test project', revision: 9, archived: false, description: '', materials: [], sessionIds: [], createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 };
 	current.services.registerInstance(IProjectService, {
@@ -495,12 +504,8 @@ test('sidebar destination commands act on the captured chat and reread the proje
 		create: async () => { throw new Error('Unexpected project creation'); }, update: async () => { throw new Error('Unexpected project edit'); },
 		archive: async () => { throw new Error('Unexpected project archive'); }, restore: async () => { throw new Error('Unexpected project restore'); }, remove: async () => { throw new Error('Unexpected project deletion'); },
 	});
-	current.services.registerInstance(ISessionGroupsService, {
-		groups: [{ sectionId: 'group', name: 'Test group', sessionIds: [] }], onDidChange: Event.None,
-		move: async (id, group) => { moved.push([id, group]); },
-		setGroupAppearance: async () => { throw new Error('Unexpected group appearance update'); },
-		create: async () => { throw new Error('Unexpected group creation'); }, rename: async () => { }, delete: async () => { }, reorder: async () => { },
-	});
+	const groups = current.services.get(ISessionGroupsService);
+	await groups.create('Test group');
 	const projectAction = current.commands.executeCommand('agentSession.addToProject', 'second', 'chat');
 	const projectPicker = await pickerFor(current.quickInput);
 	projectPicker.activeItems = [projectPicker.items[0] as IQuickPickItem];
@@ -513,11 +518,11 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	groupPicker.activeItems = [groupPicker.items[2] as IQuickPickItem];
 	groupPicker.accept();
 	await groupAction;
-	assert.deepEqual(moved, [['second', 'group']]);
+	assert.deepEqual(groups.groups[0]!.sessionIds, ['second']);
 	const cancelled = current.commands.executeCommand('agentSession.moveToGroup', 'first');
 	(await pickerFor(current.quickInput)).hide();
 	await cancelled;
-	assert.deepEqual(moved, [['second', 'group']]);
+	assert.deepEqual(groups.groups[0]!.sessionIds, ['second']);
 });
 
 
@@ -542,13 +547,8 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 			create: async () => { throw new Error('Unexpected project creation'); }, update: async () => { throw new Error('Unexpected project edit'); },
 			archive: async () => { throw new Error('Unexpected project archive'); }, restore: async () => { throw new Error('Unexpected project restore'); }, remove: async () => { throw new Error('Unexpected project deletion'); },
 		});
-		const moved: string[] = [];
-		services.registerInstance(ISessionGroupsService, {
-			groups: [{ sectionId: 'group', name: 'Group', sessionIds: [] }], onDidChange: Event.None,
-			move: async id => { moved.push(id); }, create: async () => { throw new Error('Unexpected group creation'); },
-			setGroupAppearance: async () => { throw new Error('Unexpected group appearance update'); },
-			rename: async () => { }, delete: async () => { }, reorder: async () => { },
-		});
+		const groups = services.get(ISessionGroupsService);
+		await groups.create('Group');
 		const target = { untitledSessionId: draft.untitledSessionId };
 		const operation = commands.executeCommand(action, target);
 		if (action === 'agentSession.addToProject' || action === 'agentSession.moveToGroup') {
@@ -573,7 +573,7 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 			await commands.executeCommand('agentSession.restore', 'created-0');
 			assert.deepEqual(readNewChatDraftState(storage, 'created-0-root'), text);
 		} else if (action === 'agentSession.addToProject') assert.deepEqual(linked, ['created-0']);
-		else assert.deepEqual(moved, ['created-0']);
+		else assert.deepEqual(groups.groups[0]!.sessionIds, ['created-0']);
 	});
 }
 
@@ -585,7 +585,6 @@ test('cancelling unsent-item organization leaves its identity and draft untouche
 	current.services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
 	await current.commands.executeCommand('agentSession.rename', target);
 	await current.commands.executeCommand('agentSession.archive', target);
-	current.services.registerInstance(ISessionGroupsService, { groups: [] } as unknown as ISessionGroupsService);
 	const grouping = current.commands.executeCommand('agentSession.moveToGroup', target);
 	(await pickerFor(current.quickInput)).hide();
 	await grouping;

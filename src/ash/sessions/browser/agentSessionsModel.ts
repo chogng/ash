@@ -66,12 +66,12 @@ registerSidebarSessionActions(Menus.SidebarCodeSessionContext);
 export function getSessionWorkspaceMenuState(sessionId: string, threadId: string, sessions: ISessionsManagementService) {
 	if (threadId !== sessionId) return undefined;
 	const session = sessions.sessions.find(session => session.sessionId === sessionId);
-	if (!session || session.workspace) return undefined;
+	if (!session) return undefined;
 	const enabled = sessions.canChangeDirectory?.(sessionId) === true;
 	if (!enabled && !sessions.canChangeDirectory?.(sessionId, { ignoreActivity: true })) return undefined;
 	return {
 		enabled,
-		label: localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+		label: session.workspace ? localize('sessions.directory.change', 'Change Workspace…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
 		busyBadge: enabled ? undefined : localize({ bundle: 'ash.sessions', key: 'sessions.directory.wait' }, 'Available when idle'),
 	};
 }

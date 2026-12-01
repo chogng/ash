@@ -388,10 +388,11 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 }
                 if matches!(
                     definition.condition,
-                    Some(ash_protocol::AutomationCondition::GitHubChecks {
-                        artifact_id: Some(_),
-                        ..
-                    })
+                    Some(ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. })
+                        | Some(ash_protocol::AutomationCondition::GitHubChecks {
+                            artifact_id: Some(_),
+                            ..
+                        })
                 ) {
                     return Err(CoreError::Execution(
                         "PR artifact Autopilot requires explicit user authorization".into(),

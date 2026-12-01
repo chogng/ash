@@ -122,6 +122,20 @@ export const SessionsConfiguration = Object.freeze({
 			get options() { return getSessionsActivityBarLocationOptions(); },
 		},
 	}),
+	storageCleanupSuggestion: configurationRegistry.registerConfiguration<boolean>({
+		key: 'chat.agentSessions.sessionStorageCleanupSuggestion.enabled',
+		defaultValue: true,
+		schema: { type: 'boolean' },
+		parse(value: unknown): boolean {
+			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.storage.suggestionBoolean', 'Choose whether to show archived worktree cleanup suggestions.'));
+			return value;
+		},
+		setting: {
+			valueType: 'boolean',
+			get title() { return localize('sessions.storage.suggestionTitle', 'Worktree cleanup suggestions'); },
+			get description() { return localize('sessions.storage.suggestionDescription', 'Suggest cleaning up archived session worktrees when they use substantial disk space.'); },
+		},
+	}),
 	showSessionActivityBar: configurationRegistry.registerConfiguration<boolean>({
 		key: 'sessions.showSessionActivityBar',
 		defaultValue: false,

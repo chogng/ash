@@ -2981,8 +2981,6 @@ use ash_protocol::AudioMediaType;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::Automation;
 #[cfg(any(test, feature = "export"))]
-use ash_protocol::AutomationCondition;
-#[cfg(any(test, feature = "export"))]
 use ash_protocol::AutomationDefinition;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::AutomationEvent;
@@ -3368,6 +3366,8 @@ use ash_protocol::VoiceTranscript;
 use ash_protocol::VoiceTranscriptSpeaker;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::WorkspaceCheckpoint;
+#[cfg(any(test, feature = "export"))]
+use ash_protocol::{AgentMergeBehavior, AgentMergePolicy, AutomationCondition};
 #[cfg(any(test, feature = "export"))]
 use ash_utils_path_uri::PathUri;
 #[cfg(any(test, feature = "export"))]
@@ -6827,6 +6827,8 @@ typescript_bindings! {
     crate::protocol::github::GitHubManagedSettingsRefresh,
     crate::protocol::github::GitHubManagedSettingsResult,
     crate::protocol::github::GitHubPullRequestArtifactOrigin,
+    crate::protocol::github::GitHubArtifactActionContext,
+    crate::protocol::github::GitHubArtifactActionRecord,
     crate::protocol::github::GitHubPullRequestReference,
     crate::protocol::github::GitHubSessionPullRequestsParams,
     crate::protocol::github::GitHubIssueReference,
@@ -7888,6 +7890,8 @@ typescript_bindings! {
     SymphonyMessages,
     Automation,
     AutomationDefinition,
+    AgentMergeBehavior,
+    AgentMergePolicy,
     AutomationCondition,
     AutomationEvent,
     AutomationSchedule,

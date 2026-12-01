@@ -29,7 +29,10 @@ for (const active of [false, true]) test(`PR agent request ${active ? 'queues be
 	await services.createInstance(CreatePullRequestChatRequest).send(session, options, creation, chat);
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0]!.action, active ? 'queue' : 'start');
-	assert.deepEqual({ ...calls[0]!.request, text: undefined }, { sessionId: 'origin', threadId: 'origin-thread', expectedSequence: 17, text: undefined });
+	const { contexts, ...request } = calls[0]!.request;
+	assert.deepEqual(JSON.parse(contexts![0]!.content), { version: 1, ...options.expectedContext, draft: false, title: options.title, description: options.description, autoMergeMethod: 'SQUASH' });
+	assert.match(request.text, /record_pull_request_artifact/u);
+	assert.deepEqual({ ...request, text: undefined }, { sessionId: 'origin', threadId: 'origin-thread', expectedSequence: 17, text: undefined });
 	assert.match(calls[0]!.request.text, /github.com\/team\/repo.*\/origin.*feature.*main/u);
 	assert.match(calls[0]!.request.text, /Title: Reviewed title\nDescription:\nReviewed description/u);
 	assert.match(calls[0]!.request.text, /SQUASH/u);
@@ -66,4 +69,23 @@ test('a lost agent submission reply is explicitly uncertain and is never replaye
 		return true;
 	});
 	assert.equal(submissions, 1);
+});
+
+for (const active of [false, true]) test(`Agent Merge binds the form to the exact ${active ? 'queued' : 'immediate'} command`, async () => {
+	using services = new InstantiationService();
+	let consent: string | undefined;
+	let submission: StartTurnOptions | undefined;
+	services.registerInstance(IChatService, {
+		readThread: async () => thread(active),
+		[active ? 'queueTurn' : 'startTurn']: async (request: StartTurnOptions) => { submission = request; },
+	} as unknown as IChatService);
+	const creation: ISessionPullRequestCreation = {
+		prepare: () => assert.fail(), create: () => assert.fail(),
+		prepareChatRequest: async (text, parameters, command) => { consent = command; assert.equal(parameters.agentMerge, 'never'); return text; },
+	};
+	await services.createInstance(CreatePullRequestChatRequest).send(session, { ...options, autoMergeMethod: undefined, agentMerge: 'never' }, creation, chat);
+	assert.ok(consent);
+	assert.equal(submission?.commandId, consent);
+	assert.equal(JSON.parse(submission.contexts![0]!.content).agentMerge, 'never');
+	assert.match(submission.text, /Do not merge/u);
 });

@@ -12,7 +12,8 @@ export class ArtifactExecutionService extends Disposable {
 		bindingId: string,
 		prepare: (token: CancellationToken) => Promise<IArtifactIntegrationBinding>,
 		select: (binding: IArtifactIntegrationBinding, token: CancellationToken) => Promise<ArtifactAction | undefined>,
-		token: CancellationToken = CancellationToken.None,
+		token: CancellationToken,
+		submitPrompt: (text: string, token: CancellationToken) => Promise<void>,
 	): Promise<void> {
 		if (this.isDisposed || token.isCancellationRequested) throw new CancellationError();
 		if (this.pending.has(bindingId)) {
@@ -26,6 +27,12 @@ export class ArtifactExecutionService extends Disposable {
 			const action = await raceCancellationError(select(binding, source.token), source.token);
 			if (source.token.isCancellationRequested) throw new CancellationError();
 			if (!action || !binding.actions.includes(action)) return;
+			if ('preparePrompt' in action) {
+				const text = await raceCancellationError(action.preparePrompt(source.token), source.token);
+				if (source.token.isCancellationRequested) throw new CancellationError();
+				await submitPrompt(text, source.token);
+				return;
+			}
 			const execution = await raceCancellationError(action.prepare(source.token), source.token);
 			if (source.token.isCancellationRequested) throw new CancellationError();
 			await execution();

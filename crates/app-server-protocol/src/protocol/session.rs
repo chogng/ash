@@ -340,6 +340,10 @@ pub enum SessionRequest {
     },
     ChangeDirectory {
         root: std::path::PathBuf,
+        /// Directory shown when the user opened the picker. Older callers omit it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        expected_root: Option<std::path::PathBuf>,
     },
     /// Binds a directory only if the Session still has no execution target.
     BindDirectory {

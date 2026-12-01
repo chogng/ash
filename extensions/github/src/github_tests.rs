@@ -161,6 +161,7 @@ pub(super) fn pull_request() -> PullRequest {
         state: "open".into(),
         draft: false,
         merged_at: None,
+        mergeable_state: None,
         mergeable: None,
         auto_merge: None,
         head: PullRequestBranch {

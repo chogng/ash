@@ -34,7 +34,99 @@ type GitHubReference = (
     Option<ArtifactOrigin>,
 );
 
+pub(super) fn migrate_actions(
+    connection: &mut rusqlite::Connection,
+) -> Result<(), ThreadStoreError> {
+    ash_sqlite::Migrator::new(
+        "github-artifact-actions",
+        &[ash_sqlite::Migration::sql(
+            1,
+            include_str!("../../migrations/github-artifact-actions/0001_manual_actions.sql"),
+        )],
+    )
+    .run(connection)
+    .map_err(storage)
+}
+
+pub struct ArtifactActionRequest<'a> {
+    pub operation_id: &'a str,
+    pub thread: &'a ThreadId,
+    pub artifact: &'a str,
+    pub repository: &'a Repository,
+    pub number: u64,
+    pub action: &'a str,
+    pub method: &'a str,
+    pub head: &'a str,
+}
+
+pub struct ArtifactActionRecord {
+    pub action: String,
+    pub method: String,
+    pub head: String,
+    pub state: String,
+}
+
 impl SqliteThreadStore {
+    /// Only a currently attached artifact generation may initiate an external write.
+    /// Insert before contacting GitHub so loss of a response cannot erase the attempt.
+    pub fn begin_artifact_action(
+        &self,
+        request: ArtifactActionRequest<'_>,
+    ) -> Result<(), ThreadStoreError> {
+        let repository = normalized(request.repository, request.number)?;
+        let number = super::connection::to_sql_integer(request.number).map_err(storage)?;
+        let changed = self.connection()?.execute(
+            "INSERT INTO github_artifact_actions(operation_id,thread_id,host,owner,repository,number,artifact_id,action,method,head,state)
+             SELECT ?1,thread_id,host,owner,repository,number,artifact_id,?8,?9,?10,'unconfirmed' FROM thread_pull_requests
+             WHERE thread_id=?2 AND host=?3 AND owner=?4 AND repository=?5 AND number=?6 AND artifact_id=?7 AND is_artifact=1
+               AND NOT EXISTS (SELECT 1 FROM github_artifact_actions WHERE thread_id=?2 AND artifact_id=?7
+                 AND action=?8 AND head=?10 AND (state='unconfirmed' OR (action='merge' AND state='accepted')))",
+            params![request.operation_id, request.thread.as_str(), repository.host, repository.owner, repository.name,
+                    number, request.artifact, request.action, request.method, request.head]).map_err(storage)?;
+        if changed != 1 {
+            return Err(ThreadStoreError::InvalidBatch(
+                "Pull request artifact changed or its action was already submitted".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn finish_artifact_action(
+        &self,
+        operation: &str,
+        accepted: bool,
+    ) -> Result<(), ThreadStoreError> {
+        self.connection()?.execute("UPDATE github_artifact_actions SET state=?2 WHERE operation_id=?1 AND state='unconfirmed'",
+            params![operation, if accepted { "accepted" } else { "rejected" }]).map_err(storage)?;
+        Ok(())
+    }
+
+    pub fn latest_artifact_actions(
+        &self,
+        thread: &ThreadId,
+    ) -> Result<std::collections::BTreeMap<String, ArtifactActionRecord>, ThreadStoreError> {
+        let connection = self.connection()?;
+        let mut query = connection.prepare(
+            "SELECT artifact_id,action,method,head,state FROM github_artifact_actions WHERE rowid IN
+            (SELECT max(rowid) FROM github_artifact_actions WHERE thread_id=?1 GROUP BY artifact_id)"
+        ).map_err(storage)?;
+        query
+            .query_map([thread.as_str()], |row| {
+                Ok((
+                    row.get(0)?,
+                    ArtifactActionRecord {
+                        action: row.get(1)?,
+                        method: row.get(2)?,
+                        head: row.get(3)?,
+                        state: row.get(4)?,
+                    },
+                ))
+            })
+            .map_err(storage)?
+            .collect::<Result<_, _>>()
+            .map_err(storage)
+    }
+
     pub fn list_pull_requests(
         &self,
         thread_id: &ThreadId,

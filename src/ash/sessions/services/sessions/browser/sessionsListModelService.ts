@@ -1,3 +1,4 @@
+import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { getLxiconDefinition } from '../../../../base/common/lxiconsUtil.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -27,13 +28,23 @@ export interface ISessionsListTreeNode {
 	readonly children?: readonly ISessionsListTreeNode[];
 }
 
+export interface ISessionsListNotice {
+	readonly mode?: SessionsListMode;
+	readonly message: string;
+	readonly actions: readonly { readonly label: string; run(): void | Promise<void>; }[];
+	dismiss(): void;
+}
+
 export interface ISessionsListModelService {
+	readonly notices: IObservable<readonly ISessionsListNotice[]>;
+	showNotice(notice: ISessionsListNotice): IDisposable;
 	readonly onDidChange: Event<void>;
 	getSort(mode: SessionsListMode): { readonly field: SessionSortMode; readonly direction: SessionSortDirection; };
 	setSortMode(mode: SessionsListMode, field: SessionSortMode): void;
 	setSortDirection(mode: SessionsListMode, direction: SessionSortDirection): void;
 	getGrouping(mode: SessionsListMode): SessionGrouping;
 	setGrouping(mode: SessionsListMode, grouping: SessionGrouping): void;
+	resetFilters(mode: SessionsListMode): (() => void) | undefined;
 	getProjectTypeFilter(): SidebarProjectTypeFilter;
 	setProjectTypeFilter(filter: SidebarProjectTypeFilter): void;
 	readonly showAttentionGroup: boolean;
@@ -80,6 +91,16 @@ const catalogRowIconPrefix = 'sessions.chatgpt.icon:';
 /** Owns profile-local list filters, pins, and manual row order. */
 export class SessionsListModelService implements ISessionsListModelService {
 	readonly onDidChange: Event<void>;
+	private readonly activeNotices = observableValue<readonly ISessionsListNotice[]>(this, []);
+	readonly notices = this.activeNotices;
+
+	showNotice(notice: ISessionsListNotice): IDisposable {
+		this.activeNotices.set([notice, ...this.activeNotices.get()]);
+		return toDisposable(() => {
+			this.activeNotices.set(this.activeNotices.get().filter(value => value !== notice));
+		});
+	}
+
 	private readonly trees = new Map<SessionsListMode, () => readonly ISessionsListTreeNode[]>();
 
 	registerTree(mode: SessionsListMode, read: () => readonly ISessionsListTreeNode[]): IDisposable {
@@ -163,6 +184,30 @@ export class SessionsListModelService implements ISessionsListModelService {
 
 	setGrouping(mode: SessionsListMode, grouping: SessionGrouping): void {
 		this.storage.store(`${groupingKey}.${mode}`, grouping, StorageScope.PROFILE, StorageTarget.USER);
+	}
+
+	resetFilters(mode: SessionsListMode): (() => void) | undefined {
+		const keys = [`${groupingKey}.${mode}`, `${sortModeKey}.${mode}`, `${sortDirectionKey}.${mode}`,
+			automationVisibilityKey, automationFilterKey, attentionGroupKey];
+		keys.push(mode === 'chat' ? projectTypeFilterKey : comparisonGroupsKey);
+		const previous = new Map<string, string>();
+		for (const key of keys) {
+			const value = this.storage.get(key, StorageScope.PROFILE);
+			if (value !== undefined) {
+				previous.set(key, value);
+				this.storage.remove(key, StorageScope.PROFILE);
+			}
+		}
+		if (!previous.size) return undefined;
+		return () => {
+			for (const [key, value] of previous) {
+				// Another view may have changed one preference since this reset.
+				if (this.storage.get(key, StorageScope.PROFILE) === undefined) {
+					this.storage.store(key, value, StorageScope.PROFILE, StorageTarget.USER);
+				}
+			}
+			previous.clear();
+		};
 	}
 
 	getProjectTypeFilter(): SidebarProjectTypeFilter {

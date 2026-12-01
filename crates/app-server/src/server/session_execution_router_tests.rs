@@ -135,7 +135,7 @@ fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
             Some(&std::env::temp_dir()),
             CommandId::new("enable-workspace").unwrap(),
             |_, _| Ok(()),
-            |_| Ok(()),
+            |_, _| Ok(()),
         )
         .unwrap();
     assert!(router.allows_workspace(&chat.session_id).unwrap());
@@ -145,7 +145,7 @@ fn explicit_directory_binding_enables_and_clears_workspace_for_a_chat() {
             None,
             CommandId::new("disable-workspace").unwrap(),
             |_, _| Ok(()),
-            |_| Ok(()),
+            |_, _| Ok(()),
         )
         .unwrap();
     assert!(!router.allows_workspace(&chat.session_id).unwrap());

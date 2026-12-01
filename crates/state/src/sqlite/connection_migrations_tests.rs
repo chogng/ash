@@ -186,6 +186,7 @@ fn team_and_event_stores_can_install_their_schemas_in_either_order() {
             versions,
             [
                 ("event-store".into(), 17),
+                ("github-artifact-actions".into(), 1),
                 ("teams".into(), 1),
                 ("thread-completions".into(), 1),
                 ("thread-history-index".into(), 2),

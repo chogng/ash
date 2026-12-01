@@ -797,9 +797,11 @@ pub(crate) fn reduce_thread_event_with_prefix(
             })?;
             if envelope.schema_version < 30
                 || (root.is_none() && envelope.schema_version < 32)
-                || snapshot.thread_id.as_str() != snapshot.session_id.as_str()
+                || (envelope.schema_version < 40
+                    && snapshot.thread_id.as_str() != snapshot.session_id.as_str())
+                || (snapshot.thread_id.as_str() == snapshot.session_id.as_str()
+                    && !snapshot.origin.is_root())
                 || snapshot.status != ThreadStatus::Active
-                || !snapshot.origin.is_root()
                 || root.as_ref().is_some_and(|root| !root.is_absolute())
                 || matches!(
                     snapshot.execution_target,

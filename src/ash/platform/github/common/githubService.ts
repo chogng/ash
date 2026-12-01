@@ -46,6 +46,7 @@ export interface GitHubPullRequestReference {
 	/** True when the session produced the PR. Older associations are references. */
 	readonly isArtifact?: boolean;
 	readonly artifactId?: string;
+	readonly lastAction?: { readonly action: string; readonly method: string; readonly head: string; readonly state: string; };
 	readonly artifactOrigin?: ArtifactOrigin & { readonly turnId: string; };
 	readonly repository: { readonly host: string; readonly owner: string; readonly name: string; };
 	readonly number: number;
@@ -176,7 +177,11 @@ export interface GitHubReviewThread {
 export interface GitHubReviewThreads { readonly threads: readonly GitHubReviewThread[]; readonly nextCursor: string | null; }
 export interface GitHubReviewDiff { readonly baseCommit: string; readonly files: GitHubPullRequestFiles; }
 /** The commit identifies the head the caller actually reviewed; GitHub enforces it during submission. */
-export interface GitHubMerge { readonly commit: string; readonly method: GitHubMergeMethod; }
+export interface GitHubMerge {
+	readonly commit: string;
+	readonly method: GitHubMergeMethod;
+	readonly artifact?: { readonly sessionId: string; readonly artifactId: string; };
+}
 export interface GitHubMergeResult { readonly commit: string; readonly merged: boolean; readonly message: string; }
 export interface GitHubCommitStatus { readonly context: string; readonly state: string; readonly description: string | null; readonly targetUrl: string | null; }
 export interface GitHubCommit {

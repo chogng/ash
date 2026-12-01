@@ -160,6 +160,7 @@ export class BotsEditor extends EditorPane {
 				...options, panelId: 'ash-bots-chat', onDidChangeInfo: () => { },
 				input: {
 					...options.input, initialUntitledId: active && botDraftId(entry.id),
+					layout: 'compact-without-footer',
 					additionalActions: [...(options.input?.additionalActions ?? []), ...promptActions],
 				},
 				messagePresentation: {

@@ -169,10 +169,10 @@ export interface IAgentSessionService {
 	invokeRuntime?(providerId: string, request: Agent.SessionRuntimeRequest, signal: AbortSignal): Promise<Agent.SessionRuntimeResult>;
 	canObserveRuntimeEngineAvailability?(): boolean;
 	create(params: Agent.SessionCreateParams): Promise<Agent.SessionResult>;
-	canChangeDirectory?(): boolean;
+	canChangeDirectory?(options?: { readonly replace: boolean; readonly multiple: boolean; }): boolean;
 	canClearDirectory?(): boolean;
 	/** Binds an unbound Session to a directory, or clears its current binding. */
-	changeDirectory?(params: Agent.SessionMutationParams & { readonly root: string | null; }): Promise<void>;
+	changeDirectory?(params: Agent.SessionMutationParams & { readonly root: string | null; readonly expectedRoot?: string; }): Promise<void>;
 	addWorkspaceFolder?(sessionId: string, path: string): Promise<void>;
 	saveEnvironmentProfile?(environmentId: string, variables: Readonly<Record<string, string>>): Promise<void>;
 	readEnvironmentProfile?(environmentId: string): Promise<Readonly<Record<string, string>> | undefined>;

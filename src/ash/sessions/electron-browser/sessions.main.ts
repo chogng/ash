@@ -359,6 +359,7 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'sessions.contrib.automationsCustomView',
 					'sessions.contrib.titleBarWidget',
 					'sessions.contrib.titleBarShare',
+					'sessions.contrib.firstWorkspaceNotice',
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',
 					'sessions.contrib.codeReview.replies',

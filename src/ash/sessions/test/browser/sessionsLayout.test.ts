@@ -356,7 +356,7 @@ suite('sessions browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`updates the New activity button and tooltip when switching modes (${locale})`, async () => {
+		test(`shares the New activity icon and updates the label when switching modes (${locale})`, async () => {
 			const { page } = browserTests;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?catalog&locale=${locale}`);
@@ -364,6 +364,7 @@ suite('sessions browser component', () => {
 			const button = page.locator('[data-action-id="sessions.newSession"] > button');
 			const modes = page.locator('.ash-window-mode-control');
 			const checkLabel = async (label: string) => {
+				await expect(button.locator('[data-ash-icon-id="new-chat-session"]')).toBeVisible();
 				await expect(button).toHaveAccessibleName(label);
 				await expect(button).toHaveText(label);
 				await button.hover();

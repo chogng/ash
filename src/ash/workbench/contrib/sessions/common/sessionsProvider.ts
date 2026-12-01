@@ -70,9 +70,10 @@ export interface ISessionsProvider extends IDisposable {
 	create(title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent, creationId?: string, options?: ISessionCreateOptions): Promise<IActiveSessionThread>;
 	forkChat?(sessionId: SessionId, threadId: ThreadId, title: string, creationId: string): Promise<IActiveSessionThread>;
 	canMoveChat?(): boolean;
-	canChangeDirectory?(): boolean;
+	pickDirectory?(session: ISession): Promise<string | undefined>;
+	canChangeDirectory?(options?: { readonly replace: boolean; readonly multiple: boolean; }): boolean;
 	canClearDirectory?(): boolean;
-	changeDirectory?(sessionId: SessionId, root: string | null, commandId: string, signal?: AbortSignal): Promise<void>;
+	changeDirectory?(sessionId: SessionId, root: string | null, commandId: string, signal?: AbortSignal, expectedRoot?: string): Promise<void>;
 	moveChat?(sessionId: SessionId, threadId: ThreadId, destination: SessionId, commandId: string): Promise<void>;
 	setModel(model: ModelRef): Promise<void>;
 	archive(session: ISession): Promise<ISession>;

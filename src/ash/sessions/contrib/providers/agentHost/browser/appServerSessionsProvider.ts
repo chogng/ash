@@ -347,21 +347,25 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		return this.containers.checkWorkspaceConfiguration(devContainerSourcePath(workspaceUri), token);
 	}
 
-	canChangeDirectory(): boolean {
-		return this.sessionApi.canChangeDirectory?.() === true;
+	canChangeDirectory(options?: { readonly replace: boolean; readonly multiple: boolean; }): boolean {
+		return this.sessionApi.canChangeDirectory?.(options) === true;
 	}
 
 	canClearDirectory(): boolean {
 		return this.sessionApi.canClearDirectory?.() === true;
 	}
 
-	async changeDirectory(sessionId: SessionId, root: string | null, commandId: string, signal?: AbortSignal): Promise<void> {
+	async changeDirectory(sessionId: SessionId, root: string | null, commandId: string, signal?: AbortSignal, expectedRoot?: string): Promise<void> {
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		if (root !== null && !await this.authorizeWorkspace({ type: 'local', root }, signal ?? new AbortController().signal)) throw canceled();
+		if (root !== null) {
+			const current = this.host.workspace();
+			const target: SessionExecutionTarget = current.type === 'ssh' || current.type === 'remote' ? { ...current, root } : { type: 'local', root };
+			if (!await this.authorizeWorkspace(target, signal ?? new AbortController().signal)) throw canceled();
+		}
 		if (signal?.aborted) throw canceled();
 		this.assertCurrentConnection(generation, epoch);
-		await this.sessionApi.changeDirectory!({ sessionId, root, commandId });
+		await this.sessionApi.changeDirectory!({ sessionId, root, commandId, expectedRoot });
 		this.assertCurrentConnection(generation, epoch);
 	}
 

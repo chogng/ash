@@ -963,8 +963,8 @@ impl AgentRuntime for Runtime<'_> {
         session_id: &SessionId,
         root: Option<&std::path::Path>,
         command_id: CommandId,
-        prepare: impl FnOnce(&ThreadId, Option<&SessionExecutionTarget>) -> Result<(), CoreError>,
-        activate: impl FnOnce(&ThreadId) -> Result<(), CoreError>,
+        prepare: impl FnMut(&ThreadId, Option<&SessionExecutionTarget>) -> Result<(), CoreError>,
+        activate: impl FnMut(&ThreadId, u64) -> Result<(), CoreError>,
     ) -> Result<ThreadView, CoreError> {
         self.threads
             .change_session_directory(session_id, root, command_id, prepare, activate)

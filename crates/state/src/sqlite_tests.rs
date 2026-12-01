@@ -109,6 +109,63 @@ fn manual_pull_requests_survive_reopen_and_follow_session_deletion() {
 }
 
 #[test]
+fn manual_artifact_action_is_durable_and_scoped_to_its_attachment() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.sqlite3");
+    let session = SessionId::new("session").unwrap();
+    let root = ThreadId::new("session").unwrap();
+    let repository =
+        github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    let store = SqliteThreadStore::open(&path).unwrap();
+    append_created_thread(&store, &session, &root, 1);
+    store.record_pull_request(&root, &repository, 7).unwrap();
+    let artifact = store
+        .pull_request_artifact_id(&root, &repository, 7)
+        .unwrap()
+        .unwrap();
+    let head = "a".repeat(40);
+    let request = |operation_id| crate::ArtifactActionRequest {
+        operation_id,
+        thread: &root,
+        artifact: &artifact,
+        repository: &repository,
+        number: 7,
+        action: "merge",
+        method: "squash",
+        head: &head,
+    };
+    store.begin_artifact_action(request("first")).unwrap();
+    drop(store);
+    let store = SqliteThreadStore::open(&path).unwrap();
+    assert!(store.begin_artifact_action(request("first")).is_err());
+    assert!(
+        store
+            .begin_artifact_action(request("independent-monitor"))
+            .is_err()
+    );
+    assert_eq!(
+        store.latest_artifact_actions(&root).unwrap()[&artifact].state,
+        "unconfirmed"
+    );
+    store.finish_artifact_action("first", false).unwrap();
+    assert_eq!(
+        store.latest_artifact_actions(&root).unwrap()[&artifact].state,
+        "rejected"
+    );
+    store.begin_artifact_action(request("second")).unwrap();
+    store.finish_artifact_action("second", true).unwrap();
+    store.finish_artifact_action("second", false).unwrap();
+    assert_eq!(
+        store.latest_artifact_actions(&root).unwrap()[&artifact].state,
+        "accepted"
+    );
+    store.detach_pull_request(&root, &repository, 7).unwrap();
+    store.record_pull_request(&root, &repository, 7).unwrap();
+    assert!(store.begin_artifact_action(request("third")).is_err());
+    assert!(store.latest_artifact_actions(&root).unwrap().is_empty());
+}
+
+#[test]
 fn manual_issues_survive_reopen_and_follow_session_deletion() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("state.sqlite3");
@@ -1254,7 +1311,7 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
                         "destination unavailable".into(),
                     ))
                 },
-                |_| unreachable!()
+                |_, _| unreachable!()
             )
             .is_err()
     );
@@ -1265,7 +1322,7 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
             Some(&destination),
             command.clone(),
             |_, _| Ok(()),
-            |_| Ok(()),
+            |_, _| Ok(()),
         )
         .unwrap();
     let retried = threads
@@ -1274,7 +1331,7 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
             Some(&destination),
             command,
             |_, _| unreachable!(),
-            |_| Ok(()),
+            |_, _| Ok(()),
         )
         .unwrap();
     assert_eq!(changed.sequence, retried.sequence);
@@ -1327,7 +1384,7 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
             None,
             ash_protocol::CommandId::new("clear-directory").unwrap(),
             |_, _| Ok(()),
-            |_| Ok(()),
+            |_, _| Ok(()),
         )
         .unwrap();
     drop(threads);
@@ -1346,6 +1403,75 @@ fn sqlite_replays_a_saved_session_directory_change_and_preserves_history() {
         &store.load(&thread_id).unwrap()[..original.len()],
         original.as_slice()
     );
+}
+
+#[test]
+fn sqlite_session_directory_checks_all_members_before_commit() {
+    let profile = tempfile::tempdir().unwrap();
+    let store = Arc::new(SqliteThreadStore::open(&profile.path().join("members.sqlite")).unwrap());
+    let controller = ThreadController::with_store(store.clone());
+    let session = SessionId::new("first").unwrap();
+    let make = |name: &str| {
+        controller.create_thread(CreateThreadRequest {
+            session_id: session.clone(),
+            thread_id: ThreadId::new(name).unwrap(),
+            agent_id: ash_protocol::AgentId::new(format!("agent-{name}")).unwrap(),
+            origin: Default::default(),
+            agent: None,
+            title: name.into(),
+            execution_target: None,
+        })
+    };
+    let root = make("first").unwrap();
+    let peer = make("second").unwrap();
+    let command = ash_protocol::CommandId::new("bind-members").unwrap();
+    let change = |prepare: &mut dyn FnMut(
+        &ThreadId,
+        Option<&ash_protocol::SessionExecutionTarget>,
+    ) -> Result<(), core_api::CoreError>| {
+        controller.change_session_directory(
+            &session,
+            Some(profile.path()),
+            command.clone(),
+            prepare,
+            |_, _| Ok(()),
+        )
+    };
+    assert!(
+        change(&mut |thread, _| if thread == &peer.thread_id {
+            Err(core_api::CoreError::InvalidInput(
+                "workspace unavailable".into(),
+            ))
+        } else {
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(controller.read_thread(&root.thread_id).unwrap(), root);
+    assert_eq!(controller.read_thread(&peer.thread_id).unwrap(), peer);
+    assert!(
+        change(&mut |thread, _| {
+            if thread == &peer.thread_id {
+                make("third")?;
+            }
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(controller.read_thread(&root.thread_id).unwrap(), root);
+    assert_eq!(controller.read_thread(&peer.thread_id).unwrap(), peer);
+    let switched = change(&mut |_, _| Ok(())).unwrap();
+    assert_eq!(change(&mut |_, _| unreachable!()).unwrap(), switched);
+    assert!(make("stale-unbound").is_err());
+    for id in ["first", "second", "third"] {
+        assert_eq!(
+            controller
+                .read_thread(&ThreadId::new(id).unwrap())
+                .unwrap()
+                .execution_target,
+            switched.execution_target
+        );
+    }
 }
 
 #[test]

@@ -81,9 +81,14 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 			})))
 		},
 	};
+	const reviews: { sessionId: string; threadId: string; text: string; }[] = [];
+	const chat = {
+		readThread: async (_sessionId: string, threadId: string) => ({ thread: { threadId, sequence: 3, status: 'active', turns: [] } }),
+		startTurn: async (submission: typeof reviews[number]) => { reviews.push(submission); },
+	};
 	const addHost = (providerId: string, api: IWorkbenchHost): ISessionProviderScope => {
 		const scope: ISessionProviderScope = {
-			providerId, services: { host: api } as unknown as SessionProviderServices, thread: api.thread,
+			providerId, services: { host: api, chat } as unknown as SessionProviderServices, thread: api.thread,
 			identity: value => sessionIdentity(providerId, value, 'primary'),
 			backendIdentity: value => { const parsed = parseSessionIdentity(value, 'primary'); if (parsed.providerId !== providerId) throw new CancellationError(); return parsed.backendSessionId; },
 			assertCurrent: () => { if (hostScopes.get(providerId) !== scope) throw new CancellationError(); },
@@ -109,7 +114,7 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 		const listener = resources.add(service.onDidChange(() => { listener.dispose(); resolve(); }));
 	});
 	return {
-		[Symbol.dispose]: () => resources.dispose(), service, status, host, catalog, addHost,
+		[Symbol.dispose]: () => resources.dispose(), service, status, host, catalog, addHost, reviews,
 		removeHost: (id: string) => { hostScopes.delete(id); scopeChanges.fire(); }, statusChanged, accountChanged, nextChange,
 		select: (value: SessionsViewSelection | undefined) => { selection = value; selectionChanged.fire(); },
 		load: async () => {
@@ -525,9 +530,14 @@ suite('Session GitHub associations', () => {
 		const [request] = await context.load();
 		await context.service.invokePullRequestArtifact('session', request, async binding => {
 			assert.match(binding.unavailableReason!, /required checks to report: gate/);
-			assert.deepEqual(binding.actions.map(action => action.id), ['autoMerge:merge']);
+			assert.deepEqual(binding.actions.map(action => action.id), ['autoMerge:merge', 'review']);
 			return undefined;
 		});
+		await context.service.invokePullRequestArtifact('session', request, async binding => binding.actions.find(action => action.id === 'review'));
+		assert.equal(context.reviews.length, 1);
+		assert.equal(context.reviews[0].threadId, 'thread');
+		assert.match(context.reviews[0].text, /team\/repo\/pull\/7/);
+
 		waiting = false;
 		await assert.rejects(context.service.invokePullRequestArtifact('session', request, async binding => {
 			assert.equal(binding.unavailableReason, undefined);
@@ -896,6 +906,29 @@ suite('sessionGitHub browser component', () => {
 			.map(request => request.params.status))).toEqual(['paused']);
 	});
 
+	test('Agent Merge records the selected head and stops from the same artifact after reload', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessionGitHub.html?checks&locale=zh-CN');
+		await page.evaluate(() => sessionStorage.setItem('test-backend-pr-references', JSON.stringify([
+			{ repository: { host: 'github.com', owner: 'team', name: 'one' }, number: 7, isArtifact: true, artifactId: 'a'.repeat(32) },
+		])));
+		await page.reload();
+		const start = page.getByRole('button', { name: '启动 Agent Merge…' });
+		await start.focus();
+		await page.keyboard.press('Enter');
+		await expect(page.getByText('仅修复', { exact: true })).toBeVisible();
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('Enter');
+		const stop = page.getByRole('button', { name: '停止 Agent Merge' });
+		await expect(stop).toBeVisible();
+		expect(await page.evaluate(() => window.ashSessionGitHub.requests.filter(request => request.method === 'automation/write')
+			.map(request => (request.params.definition as { condition: { agentMerge: unknown; }; }).condition.agentMerge)))
+			.toEqual([{ headRepository: 'team/one', headBranch: 'feature', baseBranch: 'main', approvedHead: '7'.repeat(40), mergePullRequest: 'ifUnchanged' }]);
+		await page.reload();
+		await stop.click();
+		await expect(start).toBeVisible();
+	});
+
 	test('a PR artifact can be merged through the toolbar and refreshes its state', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessionGitHub.html?noWorkspace');
@@ -1044,7 +1077,7 @@ suite('sessionGitHub browser component', () => {
 			const { page } = browserTests;
 			const zh = locale === 'zh-CN';
 			const triggerFor = (pr: string) => page.getByRole('button', { name: zh ? `${pr} 的拉取请求操作` : `Pull request actions for ${pr}`, exact: true });
-			const panelFor = (pr: string) => page.getByRole('dialog', { name: zh ? `${pr} 的合并操作` : `Merge actions for ${pr}` });
+			const panelFor = (pr: string) => page.getByRole('dialog', { name: pr, exact: true });
 			const autopilotLabel = zh ? '自动跟进' : 'Autopilot';
 			const activitiesLabel = zh ? '活动' : 'Activities';
 			await page.goto(`/sessionGitHub.html?artifactDetails&locale=${locale}`);
@@ -1103,8 +1136,8 @@ suite('sessionGitHub browser component', () => {
 		await page.setViewportSize({ width: 380, height: 250 });
 		await page.goto('/sessionGitHub.html?artifactDetails');
 		const trigger = page.getByRole('button', { name: 'Pull request actions for team/one #7', exact: true });
-		const panel = page.getByRole('dialog', { name: 'Merge actions for team/one #7' });
-		const title = panel.getByRole('heading', { name: 'Merge actions for team/one #7' });
+		const panel = page.getByRole('dialog', { name: 'team/one #7' });
+		const title = panel.getByRole('heading', { name: 'team/one #7' });
 		const consent = panel.getByText('Select an action to authorize its described effect');
 		const close = panel.getByRole('button', { name: 'Close artifact details' });
 		await trigger.press('Enter');
@@ -1116,14 +1149,14 @@ suite('sessionGitHub browser component', () => {
 		await autopilot.press('Enter');
 		await expect(autopilot).toHaveAttribute('aria-expanded', 'true');
 		await consent.hover();
-		await page.mouse.wheel(0, 500);
+		await page.mouse.wheel(0, 1500);
 		await expect(close).toBeInViewport({ ratio: 1 });
 		await expect(title).toBeInViewport({ ratio: 1 });
 		await expect(consent).not.toBeInViewport();
 
 		await page.mouse.wheel(0, -500);
 		await expect(close).not.toBeInViewport();
-		await panel.getByRole('button', { name: 'Enable GitHub auto-merge (Squash and merge)', exact: true }).press('Tab');
+		await panel.getByRole('button', { name: 'Ask agent to review', exact: true }).press('Tab');
 		await expect(close).toBeFocused();
 		await expect(close).toBeInViewport({ ratio: 1 });
 		await expect(title).toBeInViewport({ ratio: 1 });

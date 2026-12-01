@@ -244,6 +244,7 @@ impl AppServer {
                 return Ok(observed);
             }
             match self.prepare_automation_event(run, now)? {
+                Some(prepared) if prepared.status.is_finished() => return Ok(prepared),
                 Some(prepared) => observed.event = prepared.event,
                 None => {
                     let latest = self
@@ -399,6 +400,35 @@ impl AppServer {
             TurnStatus::Interrupted => AutomationRunStatus::Stopped,
         };
         if observed.status.is_finished() {
+            // Local edits may precede a push. Once a repair changes files, a pinned
+            // authorization also requires the user to review the next commit.
+            if matches!(
+                &run.definition.condition,
+                Some(ash_protocol::AutomationCondition::GitHubChecks {
+                    agent_merge: Some(ash_protocol::AgentMergePolicy {
+                        merge_pull_request: ash_protocol::AgentMergeBehavior::IfUnchanged,
+                        ..
+                    }),
+                    ..
+                })
+            ) && run.event.is_some()
+            {
+                let changed = self
+                    .git_turn_changes
+                    .as_ref()
+                    .and_then(|runtime| {
+                        runtime.list(&snapshot.session_id, &snapshot.thread_id).ok()
+                    })
+                    .is_none_or(|changes| {
+                        changes.iter().any(|change| {
+                            change.turn_id == turn_id
+                                && (!change.files.is_empty() || change.attribution_incomplete)
+                        })
+                    });
+                if changed {
+                    self.demote_agent_merge(run, now)?;
+                }
+            }
             observed.message = turn.failure.as_ref().map(|error| error.message.clone());
             observed.finished_at =
                 Some(UnixMillis::new(turn.status_changed_at_unix_ms).map_err(str::to_owned)?);
@@ -493,6 +523,31 @@ impl AppServer {
         &self,
         definition: &ash_protocol::AutomationDefinition,
     ) -> Result<bool, String> {
+        if matches!(
+            definition.condition,
+            Some(
+                ash_protocol::AutomationCondition::GitHubChecks {
+                    agent_merge: Some(_),
+                    ..
+                } | ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. }
+            )
+        ) {
+            let AutomationSession::Continue { thread_id, .. } = &definition.session else {
+                return Ok(false);
+            };
+            // A hydrated Thread exposes its isolated checkout. An unhydrated conversation
+            // exposes the source root until its first Turn allocates a worktree.
+            let mut source_matches = false;
+            self.threads.with_execution_target(thread_id, |target| {
+                source_matches = matches!(target, Some(ash_protocol::SessionExecutionTarget::Local { root }) if root == std::path::Path::new(&definition.directory))
+            }).map_err(|error| error.to_string())?;
+            if !source_matches
+                && !matches!(self.thread_directory(thread_id).map_err(|error| format!("{:?}",error.message))?,
+                Some(ash_protocol::SessionExecutionTarget::Local { root }) if root == std::path::Path::new(&definition.directory))
+            {
+                return Ok(false);
+            }
+        }
         let Some(ash_protocol::AutomationCondition::GitHubChecks {
             host,
             owner,
@@ -563,12 +618,19 @@ impl AppServer {
         &self,
         condition: &ash_protocol::AutomationCondition,
     ) -> Result<(), String> {
-        let ash_protocol::AutomationCondition::GitHubChecks {
+        use ash_protocol::AutomationCondition::*;
+        let (GitHubChecks {
             host,
             account_id,
             credential_revision,
             ..
-        } = condition;
+        }
+        | GitHubPullRequestCreation {
+            host,
+            account_id,
+            credential_revision,
+            ..
+        }) = condition;
         let accounts = self
             .github_accounts
             .as_ref()
@@ -589,18 +651,303 @@ impl AppServer {
         Ok(())
     }
 
+    /// The authenticated tool call records its producing Thread and Turn. A URL in model
+    /// output or an unrelated PR on the same branch cannot satisfy a pending form request.
+    fn bind_created_pull_request(
+        &self,
+        run: &AutomationRun,
+        condition: &ash_protocol::AutomationCondition,
+        now: UnixMillis,
+    ) -> Result<(), String> {
+        let ash_protocol::AutomationCondition::GitHubPullRequestCreation {
+            host,
+            owner,
+            repository,
+            account_id,
+            credential_revision,
+            command_id: submitted,
+            agent_merge,
+        } = condition
+        else {
+            return Ok(());
+        };
+        let AutomationSession::Continue {
+            session_id,
+            thread_id,
+        } = &run.definition.session
+        else {
+            return Err("Missing Agent Merge source conversation".into());
+        };
+        self.validate_follow_up_account(condition)?;
+        let Some(turn) = self
+            .agent_runtime()
+            .accepted_turn(thread_id, submitted)
+            .map_err(|e| e.to_string())?
+        else {
+            // Recover a queued submission across restarts. A form that closed before sending
+            // never grants a different Turn permission to use its pending plan.
+            if let ash_protocol::AutomationSchedule::Interval { anchor, .. } =
+                &run.definition.schedule
+                && now.get().saturating_sub(anchor.get()) > 600_000
+            {
+                let queued = self
+                    .queue
+                    .as_ref()
+                    .map(|q| q.list(session_id, thread_id))
+                    .transpose()
+                    .map_err(|e| e.to_string())?
+                    .is_some_and(|items| {
+                        items.iter().any(|item| {
+                            &item.request.command_id == submitted
+                                && matches!(
+                                    item.status,
+                                    queue::QueueStatus::Pending
+                                        | queue::QueueStatus::Paused
+                                        | queue::QueueStatus::Delivering
+                                )
+                        })
+                    });
+                if !queued {
+                    self.pause_follow_up(run, now)?;
+                }
+            }
+            return Ok(());
+        };
+        let root = ThreadId::new(session_id.as_str()).map_err(|e| e.to_string())?;
+        let artifacts = self
+            .thread_pull_requests
+            .as_ref()
+            .ok_or("PR artifact store unavailable")?
+            .list_pull_requests(&root)
+            .map_err(|e| e.to_string())?;
+        let mut created =
+            artifacts
+                .into_iter()
+                .filter_map(|(repo, number, recorded, artifact, origin)| {
+                    (recorded
+                        && repo.host.eq_ignore_ascii_case(host)
+                        && repo.owner.eq_ignore_ascii_case(owner)
+                        && repo.name.eq_ignore_ascii_case(repository)
+                        && origin.as_ref().is_some_and(|(thread, source)| {
+                            thread == thread_id.as_str() && source == turn.as_str()
+                        }))
+                    .then_some((number, artifact?))
+                });
+        let Some((number, artifact_id)) = created.next() else {
+            self.pause_follow_up(run, now)?;
+            return Ok(());
+        };
+        if created.next().is_some() {
+            self.pause_follow_up(run, now)?;
+            return Ok(());
+        }
+        let mut definition = run.definition.clone();
+        definition.condition = Some(ash_protocol::AutomationCondition::GitHubChecks {
+            host: host.clone(),
+            owner: owner.clone(),
+            repository: repository.clone(),
+            number,
+            account_id: account_id.clone(),
+            credential_revision: credential_revision.clone(),
+            artifact_id: Some(artifact_id),
+            agent_merge: Some(agent_merge.clone()),
+        });
+        let store = self
+            .automation_processor
+            .store()
+            .ok_or("Automation store unavailable")?;
+        match store.write(
+            &ash_automation::AutomationWrite {
+                id: run.automation_id.clone(),
+                expected_revision: run.revision,
+                command_id: command_id("bind-created-pr", &run.id)?.to_string(),
+                definition,
+                status: ash_protocol::AutomationStatus::Enabled,
+            },
+            now,
+        ) {
+            Ok(_) => self.updates.publish_automation_changed(),
+            Err(
+                ash_automation::AutomationError::Conflict
+                | ash_automation::AutomationError::NotFound,
+            ) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        Ok(())
+    }
+
+    /// Keep the displayed policy in sync with the authority that remains after a repair.
+    fn demote_agent_merge(&self, run: &AutomationRun, now: UnixMillis) -> Result<(), String> {
+        let store = self
+            .automation_processor
+            .store()
+            .ok_or("Automation store unavailable")?;
+        let mut definition = run.definition.clone();
+        if let Some(ash_protocol::AutomationCondition::GitHubChecks {
+            agent_merge: Some(policy),
+            ..
+        }) = &mut definition.condition
+        {
+            policy.merge_pull_request = ash_protocol::AgentMergeBehavior::Never;
+        }
+        match store.write(
+            &ash_automation::AutomationWrite {
+                id: run.automation_id.clone(),
+                expected_revision: run.revision,
+                command_id: command_id("merge-demote", &run.id)?.to_string(),
+                definition,
+                status: ash_protocol::AutomationStatus::Enabled,
+            },
+            now,
+        ) {
+            Ok(_) => self.updates.publish_automation_changed(),
+            Err(
+                ash_automation::AutomationError::Conflict
+                | ash_automation::AutomationError::NotFound,
+            ) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        Ok(())
+    }
+
+    /// Admit the exact commit under the plan and artifact guards, then reconcile the
+    /// GitHub response against its durable receipt without holding a database lock.
+    fn merge_ready_pull_request(
+        &self,
+        run: &AutomationRun,
+        now: UnixMillis,
+        client: &github::GitHub,
+        repository: &github::Repository,
+        head: &str,
+        method: github::MergeMethod,
+    ) -> Result<Option<AutomationRun>, String> {
+        let Some(ash_protocol::AutomationCondition::GitHubChecks {
+            number,
+            artifact_id,
+            ..
+        }) = &run.definition.condition
+        else {
+            return Err("Agent Merge requires a pull request".into());
+        };
+        let store = self
+            .automation_processor
+            .store()
+            .ok_or("Automation store unavailable")?;
+        let ash_protocol::AutomationSession::Continue { session_id, .. } = &run.definition.session
+        else {
+            return Err("Agent Merge requires an existing Session".into());
+        };
+        let thread = ThreadId::new(session_id.as_str()).map_err(|error| error.to_string())?;
+        let artifact = artifact_id
+            .as_ref()
+            .ok_or("Agent Merge requires a recorded PR")?;
+        let actions = self
+            .thread_pull_requests
+            .as_ref()
+            .ok_or("PR action journal unavailable")?;
+        let operation = command_id(
+            "agent-merge",
+            &format!("{}:{}:{artifact}:{head}", run.automation_id, run.revision),
+        )?
+        .to_string();
+        // Stop and detach serialize with this durable admission. Networking runs outside
+        // both stores' locks. Losing the write response never admits a second merge.
+        let admission = store
+            .dispatch_if_current(&run.id, || {
+                if !self.artifact_binding_is_current(&run.definition)? {
+                    return Err("The Agent Merge worktree or artifact changed".to_owned());
+                }
+                actions
+                    .begin_artifact_action(ash_state::ArtifactActionRequest {
+                        operation_id: &operation,
+                        thread: &thread,
+                        artifact,
+                        repository,
+                        number: *number,
+                        action: "merge",
+                        head,
+                        method: match method {
+                            github::MergeMethod::Squash => "squash",
+                            github::MergeMethod::Merge => "merge",
+                            github::MergeMethod::Rebase => "rebase",
+                        },
+                    })
+                    .map_err(|error| error.to_string())
+            })
+            .map_err(|error| error.to_string())?;
+        let Some(admission) = admission else {
+            return Ok(None);
+        };
+        let mut outcome = run.clone();
+        outcome.finished_at = Some(now);
+        outcome.status = AutomationRunStatus::Failed;
+        outcome.message = Some(match admission {
+            Err(error) => format!("Agent Merge could not admit this commit: {error}"),
+            Ok(()) => {
+                let result = super::request_dispatch::runtime()
+                    .map_err(|e| e.to_string())?
+                    .block_on(async {
+                        tokio::time::timeout(
+                            std::time::Duration::from_secs(30),
+                            client.merge_pull_request(repository, *number, head, method),
+                        )
+                        .await
+                    });
+                match result {
+                    Ok(Ok(result)) => {
+                        actions
+                            .finish_artifact_action(&operation, result.merged)
+                            .map_err(|error| error.to_string())?;
+                        if result.merged {
+                            outcome.status = AutomationRunStatus::Completed;
+                        }
+                        result.message
+                    }
+                    Ok(Err(error)) => {
+                        if matches!(
+                            error,
+                            github::Error::InvalidInput(_)
+                                | github::Error::AuthenticationRequired
+                                | github::Error::PermissionDenied
+                                | github::Error::RateLimited
+                                | github::Error::NotFound
+                                | github::Error::Conflict(_)
+                        ) {
+                            actions
+                                .finish_artifact_action(&operation, false)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        format!("GitHub merge response: {error}")
+                    }
+                    Err(_) => "GitHub merge response was not confirmed".into(),
+                }
+            }
+        });
+        self.pause_follow_up(run, now)?;
+        Ok(Some(outcome))
+    }
+
     /// Conditions consume optional domain Providers; the automation store owns dispatch and receipts.
     fn prepare_automation_event(
         &self,
         run: &AutomationRun,
         now: UnixMillis,
     ) -> Result<Option<AutomationRun>, String> {
+        if let Some(
+            condition @ ash_protocol::AutomationCondition::GitHubPullRequestCreation { .. },
+        ) = &run.definition.condition
+        {
+            self.bind_created_pull_request(run, condition, now)?;
+            return Ok(None);
+        }
         let Some(ash_protocol::AutomationCondition::GitHubChecks {
             host,
             owner,
             repository,
             number,
             account_id,
+            agent_merge,
+            artifact_id,
             ..
         }) = &run.definition.condition
         else {
@@ -624,10 +971,22 @@ impl AppServer {
         let observation = super::request_dispatch::runtime()
             .map_err(|error| error.to_string())?
             .block_on(async {
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(30),
-                    client.pull_request_follow_up(&repository, *number),
-                )
+                tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                    match agent_merge {
+                        Some(policy) => {
+                            client
+                                .agent_merge_follow_up(
+                                    &repository,
+                                    *number,
+                                    &policy.head_repository,
+                                    &policy.head_branch,
+                                    &policy.base_branch,
+                                )
+                                .await
+                        }
+                        None => client.pull_request_follow_up(&repository, *number).await,
+                    }
+                })
                 .await
             })
             .map_err(|_| "PR follow-up observation timed out".to_owned())?
@@ -642,37 +1001,62 @@ impl AppServer {
             .automation_processor
             .store()
             .ok_or("Automation store unavailable")?;
+        // Once a changed head is observed, a pinned authorization becomes repair-only
+        // and cannot be revived by a force push back to the originally approved commit.
+        let head = match &observation {
+            github::PullRequestFollowUp::MergeReady { head, .. }
+            | github::PullRequestFollowUp::WaitingFor { head, .. }
+            | github::PullRequestFollowUp::Failed { head, .. } => Some(head),
+            _ => None,
+        };
+        if let Some(policy) = agent_merge
+            && policy.merge_pull_request == ash_protocol::AgentMergeBehavior::IfUnchanged
+            && head.is_some_and(|head| head != &policy.approved_head)
+        {
+            self.demote_agent_merge(run, now)?;
+            return Ok(None);
+        }
         match observation {
             github::PullRequestFollowUp::Closed => {
-                if let Some(plan) = store
-                    .list()
-                    .map_err(|error| error.to_string())?
-                    .into_iter()
-                    .find(|plan| {
-                        plan.id == run.automation_id
-                            && plan.revision == run.revision
-                            && plan.status == ash_protocol::AutomationStatus::Enabled
-                    })
-                {
-                    store
-                        .write(
-                            &ash_automation::AutomationWrite {
-                                command_id: command_id("closed", &run.id)?.to_string(),
-                                id: plan.id,
-                                expected_revision: plan.revision,
-                                definition: plan.definition,
-                                status: ash_protocol::AutomationStatus::Paused,
-                            },
-                            now,
-                        )
-                        .map_err(|error| error.to_string())?;
-                }
+                self.pause_follow_up(run, now)?;
                 Ok(None)
+            }
+            github::PullRequestFollowUp::MergeReady { head, method } => {
+                if agent_merge.as_ref().is_none_or(|policy| {
+                    policy.merge_pull_request == ash_protocol::AgentMergeBehavior::Never
+                }) {
+                    return Ok(None);
+                }
+                self.merge_ready_pull_request(run, now, &client, &repository, &head, method)
+            }
+            github::PullRequestFollowUp::WaitingFor { reason, .. } => {
+                let mut observed = run.clone();
+                observed.status = AutomationRunStatus::Skipped;
+                observed.finished_at = Some(now);
+                observed.message = Some(reason);
+                Ok(Some(observed))
             }
             github::PullRequestFollowUp::Waiting => Ok(None),
             github::PullRequestFollowUp::Failed { head, context } => {
-                let key = serde_json::to_string(&(host, owner, &repository.name, number, head))
-                    .map_err(|error| error.to_string())?;
+                let key = if agent_merge.is_some() {
+                    if run.event.is_none()
+                        && store
+                            .agent_merge_repair_budget_exhausted(
+                                &run.automation_id,
+                                run.revision,
+                                &head,
+                            )
+                            .map_err(|error| error.to_string())?
+                    {
+                        self.pause_follow_up(run, now)?;
+                        return Ok(None);
+                    }
+                    let evidence = ContentDigest::sha256(context.as_bytes());
+                    serde_json::to_string(&("agentMergeRepair", artifact_id, head, evidence))
+                } else {
+                    serde_json::to_string(&(host, owner, &repository.name, number, head))
+                }
+                .map_err(|error| error.to_string())?;
                 if run.event.as_ref().is_some_and(|event| event.key != key) {
                     return Ok(None);
                 }

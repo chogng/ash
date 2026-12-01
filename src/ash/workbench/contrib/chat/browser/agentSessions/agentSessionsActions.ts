@@ -2,6 +2,7 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { IProgressService, ProgressLocation } from '../../../../../platform/progress/common/progress.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IAgentSessionActionsService, getAgentSessionId } from './agentSessionsService.js';
@@ -179,6 +180,35 @@ function prepareChatResize(accessor: ServicesAccessor): (view: IChatViewPane, or
 /** Shared command and prompt ownership for the IDE and Agents hosts. */
 export const RestoreAgentSessionActionId = 'agentSession.restore';
 
+function notifyArchived(notifications: INotificationService, undos: (() => Promise<void>)[], wording: ChatSessionArchiveActionWording): void {
+	if (!undos.length) return;
+	let restoring = false;
+	const notice = notifications.notify({
+		severity: Severity.Info,
+		message: wording === ChatSessionArchiveActionWording.MarkAsDone
+			? localize('chatSession.doneCount', 'Marked done: {0}', undos.length)
+			: localize('chatSession.archivedCount', 'Archived: {0}', undos.length),
+		actions: {
+			primary: [{
+				id: 'agentSession.undoArchive', label: localize('chatSession.undoArchive', 'Undo'), tooltip: '', enabled: true, keepOpen: true,
+				run: async () => {
+					if (restoring) return;
+					restoring = true;
+					try {
+						while (undos.length) {
+							await undos[undos.length - 1]!();
+							undos.pop();
+						}
+						notice.close();
+					} finally {
+						restoring = false;
+					}
+				},
+			}]
+		},
+	});
+}
+
 export function registerAgentSessionActions(): void {
 	const archiveId = 'agentSession.archive';
 	const archiveAllId = 'workbench.action.chat.archiveAllAgentSessions';
@@ -196,6 +226,8 @@ export function registerAgentSessionActions(): void {
 			const configuration = accessor.get(IConfigurationService);
 			const dialogs = accessor.get(IDialogService);
 			const progressService = accessor.get(IProgressService);
+			const notifications = accessor.get(INotificationService);
+			const undos: (() => Promise<void>)[] = [];
 			let target: { readonly title: string; archive(): Promise<boolean>; };
 			let detail: string | undefined;
 			if (isRecord(argument) && 'catalogId' in argument) {
@@ -209,7 +241,7 @@ export function registerAgentSessionActions(): void {
 				target = {
 					title: session.title,
 					archive: async () => {
-						await sessions.archiveSession((await session.resolve()).sessionId);
+						undos.push(await sessions.archiveSession((await session.resolve()).sessionId));
 						return true;
 					},
 				};
@@ -223,13 +255,15 @@ export function registerAgentSessionActions(): void {
 				primaryButton: action.title.value,
 			});
 			if (!result.confirmed) return false;
-			return progressService.withProgress({
+			const archived = await progressService.withProgress({
 				location: ProgressLocation.Notification,
 				title: wording === ChatSessionArchiveActionWording.MarkAsDone
 					? localize('chatSession.markAsDone.progress', 'Marking {0} as done…', target.title)
 					: localize('chatSession.archive.progress', 'Archiving {0}…', target.title),
 				delay: 300,
 			}, () => target.archive());
+			notifyArchived(notifications, undos, wording);
+			return archived;
 		}
 	});
 
@@ -241,10 +275,12 @@ export function registerAgentSessionActions(): void {
 			const configuration = accessor.get(IConfigurationService);
 			const dialogs = accessor.get(IDialogService);
 			const progressService = accessor.get(IProgressService);
+			const notifications = accessor.get(INotificationService);
 			await sessions.initialize();
 			const targets = sessions.sessions.filter(session => session.status === 'active').map(session => session.sessionId);
 			if (!targets.length) throw new Error(localize('chatSession.active.none', 'No active sessions are available.'));
-			const action = getChatSessionArchiveActionPresentation(getChatSessionArchiveActionWording(configuration)).archiveAll;
+			const wording = getChatSessionArchiveActionWording(configuration);
+			const action = getChatSessionArchiveActionPresentation(wording).archiveAll;
 			const result = await dialogs.confirm({
 				message: localize('chatSession.archiveAll.confirm', '{0} ({1} sessions)?', action.title.value, targets.length),
 				detail: localize('chatSession.archiveAll.detail', 'Running work in these sessions will be interrupted. Unsent drafts are kept.'),
@@ -253,6 +289,7 @@ export function registerAgentSessionActions(): void {
 			if (result.confirmed) {
 				const pending = targets.values();
 				const failures: unknown[] = [];
+				const undos: (() => Promise<void>)[] = [];
 				await progressService.withProgress({
 					location: ProgressLocation.Notification,
 					title: localize('chatSession.archiveAll.progress', 'Archiving sessions…'),
@@ -261,7 +298,7 @@ export function registerAgentSessionActions(): void {
 					await Promise.all(Array.from({ length: Math.min(3, targets.length) }, async () => {
 						for (const id of pending) {
 							try {
-								await sessions.archiveSession(id);
+								undos.push(await sessions.archiveSession(id));
 							} catch (error) {
 								failures.push(error);
 							} finally {
@@ -270,6 +307,7 @@ export function registerAgentSessionActions(): void {
 						}
 					}));
 				});
+				notifyArchived(notifications, undos, wording);
 				if (failures.length) {
 					throw new AggregateError(failures, localize('chatSession.archiveAll.failed', 'Archived {0} of {1} sessions.', targets.length - failures.length, targets.length));
 				}

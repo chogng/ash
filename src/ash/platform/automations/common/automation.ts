@@ -5,6 +5,14 @@ export type AutomationSession = { readonly type: 'new'; } | { readonly type: 'ne
 export type AutomationStatus = 'enabled' | 'paused';
 export type AutomationRunStatus = 'pending' | 'running' | 'needsInput' | 'stopping' | 'completed' | 'failed' | 'stopped' | 'skipped';
 
+export interface AgentMergePolicy {
+	readonly headRepository: string;
+	readonly headBranch: string;
+	readonly baseBranch: string;
+	readonly approvedHead: string;
+	readonly mergePullRequest: 'never' | 'ifUnchanged' | 'always';
+}
+
 export interface PullRequestChecksCondition {
 	readonly type: 'gitHubChecks';
 	readonly host: string;
@@ -14,6 +22,18 @@ export interface PullRequestChecksCondition {
 	readonly accountId: string;
 	readonly credentialRevision: string;
 	readonly artifactId?: string;
+	readonly agentMerge?: AgentMergePolicy;
+}
+
+export interface PullRequestCreationCondition {
+	readonly type: 'gitHubPullRequestCreation';
+	readonly host: string;
+	readonly owner: string;
+	readonly repository: string;
+	readonly accountId: string;
+	readonly credentialRevision: string;
+	readonly commandId: string;
+	readonly agentMerge: AgentMergePolicy;
 }
 
 export interface AutomationDefinition {
@@ -22,7 +42,7 @@ export interface AutomationDefinition {
 	readonly directory: string;
 	readonly session: AutomationSession;
 	readonly schedule: AutomationSchedule;
-	readonly condition?: PullRequestChecksCondition;
+	readonly condition?: PullRequestChecksCondition | PullRequestCreationCondition;
 }
 
 export interface Automation {
@@ -60,6 +80,7 @@ export interface AutomationRunResult {
 export interface IAutomationBackendService {
 	readonly supportsChatSchedules?: boolean;
 	readonly supportsPullRequestFollowUp?: boolean;
+	readonly supportsAgentMerge?: boolean;
 	readonly onDidChange: Event<void>;
 	list(): Promise<readonly Automation[]>;
 	save(id: string, revision: number, definition: AutomationDefinition, status: AutomationStatus): Promise<Automation>;

@@ -1,3 +1,4 @@
+import { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { QuickInputType, QuickInputHideReason, type IQuickInput, type IQuickInputHideEvent, type IQuickPickDidAcceptEvent } from '../../../platform/quickinput/common/quickInput.js';
@@ -42,10 +43,11 @@ test('shared Guardian command reports an unavailable capability without resolvin
 });
 
 function registerSessionActions(services: InstantiationService, workspace: IWorkspaceContextService = { getWorkspace: () => ({ id: 'empty', folders: [] }) } as unknown as IWorkspaceContextService): void {
-	services.registerInstance(IStorageService, {} as IStorageService);
+	services.registerInstance(IStorageService, { get: () => undefined, onDidChangeValue: Event.None } as unknown as IStorageService);
 	services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
+	services.registerInstance(ISessionGroupsService, { groups: [] } as unknown as ISessionGroupsService);
 	services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, undefined));
 }
 
@@ -56,10 +58,10 @@ test('permission command uses stable IDs and keeps bypass confirmation on the re
 	services.registerInstance(ICommandService, commands);
 	const choices: string[] = [];
 	const model = { inputState: { aiDisabled: false }, composerGeneration: 1, selectApprovalMode: (mode: string) => choices.push(mode) } as unknown as IChatWidgetModel;
-	await commands.executeCommand('chat.permission', model, 'auto');
-	await assert.rejects(commands.executeCommand('chat.permission', model, '1'), /Use \/permission/);
 	let confirmed = false;
 	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed }) } as unknown as IDialogService);
+	await commands.executeCommand('chat.permission', model, 'auto');
+	await assert.rejects(commands.executeCommand('chat.permission', model, '1'), /Use \/permission/);
 	await commands.executeCommand('chat.permission', model, 'bypassPermissions');
 	assert.deepEqual(choices, ['auto']);
 	confirmed = true;

@@ -185,12 +185,12 @@ export class ModelPickerWidget extends Disposable {
 		if (!this.enabled || this.visible) { return; }
 		if (this.delegate.chatModelSlider) {
 			this.sliderPicker ??= this._register(this.instantiationService.createInstance(ChatModelSliderWidget, this.delegate, this.selection));
-			const width = this.reserveSliderWidth();
+			const width = this.nameButton && this.reserveSliderWidth();
 			// Lay out the fixed trigger label before the popup reads its anchor bounds.
-			this.updateButtons(true);
+			if (width) this.updateButtons(true);
 			this.sliderPicker.show(anchor, () => {
-				width.dispose();
-				if (!this.isDisposed) { this.updateButtons(); }
+				width?.dispose();
+				if (width && !this.isDisposed) { this.updateButtons(); }
 			}, focusModelOnOpen);
 		} else {
 			this.picker ??= this._register(this.instantiationService.createInstance(TabbedModelPicker, this.delegate, this.selection));

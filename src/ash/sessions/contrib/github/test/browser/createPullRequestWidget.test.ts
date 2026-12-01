@@ -60,6 +60,24 @@ suite('Changes Create PR form', () => {
 		assert.deepEqual(JSON.parse(services.get(IStorageService).get('sessions.createPullRequest.preferences', StorageScope.PROFILE)!), { draft: true, mergeMode: 'manual', primaryAction: 'create' });
 	});
 
+	test('Agent Merge is a separate explicit choice when GitHub native auto-merge is disabled', async () => {
+		using services = new InstantiationService();
+		const calls: ISessionPullRequestOptions[] = [];
+		using widget = create(services, {
+			creation: { prepare: async () => ({ ...details, autoMergeAllowed: false, supportsAgentMerge: true }), create: async options => { calls.push(options); return 'Created'; } },
+			onCancel: () => undefined, onCreated: () => undefined, onDetachedError: error => { throw error; },
+		});
+		await widget.ready;
+		const select = widget.domNode.querySelector<HTMLSelectElement>('select[aria-label="Merge mode"]')!;
+		assert.deepEqual([...select.options].map(option => option.value), ['', 'never', 'ifUnchanged', 'always']);
+		assert.equal(select.value, '');
+		select.value = 'never';
+		widget.domNode.dispatchEvent(new document.defaultView!.Event('submit', { cancelable: true }));
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(calls[0]?.agentMerge, 'never');
+		assert.equal(calls[0]?.autoMergeMethod, undefined);
+	});
+
 	test('late defaults preserve edits and one submission survives closing its form', async () => {
 		using services = new InstantiationService();
 		const prepared = new DeferredPromise<ISessionPullRequestDetails>();

@@ -2155,10 +2155,15 @@ fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
             unreachable!("model selection failed before dispatch")
         }
     }
-    struct UnavailableLease;
-    impl core_api::WriterLease<ThreadId> for UnavailableLease {
+    struct Guard;
+    impl core_api::LeaseGuard for Guard {}
+    struct RecoveryLease(AtomicBool);
+    impl core_api::WriterLease<ThreadId> for RecoveryLease {
         fn acquire(&self, _: &ThreadId) -> Result<Box<dyn core_api::LeaseGuard>, CoreError> {
-            Err(CoreError::Journal("writer unavailable".into()))
+            if self.0.load(Ordering::Relaxed) {
+                return Err(CoreError::Journal("writer unavailable".into()));
+            }
+            Ok(Box::new(Guard))
         }
     }
     let store = Arc::new(InMemoryThreadStore::default());
@@ -2176,11 +2181,13 @@ fn failed_recovery_dispatch_propagates_failure_to_persist_the_terminal_state() {
             },
         )
         .unwrap();
+    let lease = Arc::new(RecoveryLease(AtomicBool::new(false)));
     let threads = Arc::new(ThreadController::with_store_and_lease(
         store.clone(),
-        Arc::new(UnavailableLease),
+        lease.clone(),
     ));
-    threads.read_thread(&thread_id).unwrap();
+    threads.recover_thread(&thread_id).unwrap();
+    lease.0.store(true, Ordering::Relaxed);
     let updates = Arc::new(RecordingUpdates::default());
     let executor = TurnExecutor::without_tools(threads.clone(), Arc::new(UnavailableModel))
         .with_thread_updates(updates.clone());

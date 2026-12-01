@@ -3037,6 +3037,14 @@ impl AppServer {
         let Ok(thread) = ash_protocol::ThreadId::new(session_id.as_str()) else {
             return;
         };
+        let members = match self.threads.read_session_catalog(session_id) {
+            Ok(Some(session)) => session.threads,
+            Ok(None) => return,
+            Err(error) => {
+                log::warn!("Cannot read previous Session directory: {error}");
+                return;
+            }
+        };
         if let Err(error) = self.threads.with_execution_target(&thread, |target| {
             if matches!(target, Some(ash_protocol::SessionExecutionTarget::Local { root })
                 if self.dir_services.as_ref().is_some_and(|dirs| &dirs.root == root))
@@ -3044,7 +3052,9 @@ impl AppServer {
                 return;
             }
             if let Some(runtime) = &self.git_turn_changes {
-                runtime.release_switched_directory(&thread);
+                for member in members {
+                    runtime.release_switched_directory(&member.thread_id);
+                }
             }
             self.release_session_directory_resources(session_id);
         }) {
@@ -3812,6 +3822,7 @@ impl AppServer {
                 | ClientMethod::GitHubAssigneesList),
             ) => github_processor::GitHubRequestProcessor::request_blocking(
                 self.github_processor.as_deref(),
+                self.thread_pull_requests.as_deref(),
                 method,
                 &request.params,
                 cancellation,

@@ -76,6 +76,9 @@ import { IEditorService } from '../../../workbench/services/editor/common/editor
 import { IFileService } from '../../../platform/files/common/files.js';
 import { IProfileStorageService, type ProfileStorageOverview } from '../../../platform/storage/common/profileStorageService.js';
 import { Severity, type INotification, type INotificationService } from '../../../platform/notification/common/notification.js';
+import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
+import { SessionsConfiguration } from '../../common/configuration.js';
+import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
 import { registerWorktreeStorageSuggestion } from '../../contrib/preferences/browser/sessionsStorageContent.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';
@@ -108,15 +111,29 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 		readOverview: async () => overview,
 		cleanWorktree: async () => assert.fail('Cleanup needs confirmation'),
 	};
-	using empty = registerWorktreeStorageSuggestion(sessions, { ...storage, readOverview: async () => ({ ...overview, worktrees: [] }) }, notifications, openStorage);
-	using eligible = registerWorktreeStorageSuggestion(sessions, storage, notifications, openStorage);
+	const dom = new JSDOM('', { url: 'https://ash.test' });
+	using lifetime = toDisposable(() => dom.window.close());
+	using profile = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'suggestions', flushInterval: 0 });
+	const list = new SessionsListModelService(profile);
+	using configuration = new SuggestionConfiguration();
+	using empty = registerWorktreeStorageSuggestion(sessions, { ...storage, readOverview: async () => ({ ...overview, worktrees: [] }) }, notifications, list, configuration, openStorage);
+	using eligible = registerWorktreeStorageSuggestion(sessions, storage, notifications, list, configuration, openStorage);
 	assert.equal(notices.length, 0);
 	mock.timers.tick(5000);
 	await Promise.resolve();
 	assert.equal(notices.length, 1);
 	assert.equal(notices[0]!.severity, Severity.Warning);
-	await notices[0]!.actions!.primary![0]!.run();
+	const notice = list.notices.get()[0]!;
+	assert.equal(notice.actions.length, 3);
+	await notice.actions[2]!.run();
+	assert.equal(configuration.getValue(SessionsConfiguration.storageCleanupSuggestion), false);
+	assert.equal(list.notices.get()[0], undefined);
+	await configuration.updateValue(SessionsConfiguration.storageCleanupSuggestion, true);
+	mock.timers.tick(5000);
+	await Promise.resolve();
+	await list.notices.get()[0]!.actions[0]!.run();
 	assert.equal(opened, 1);
+	assert.equal(list.notices.get()[0], undefined);
 });
 
 test('Sessions modified filtering excludes window defaults, fixed values and language-only overrides', async () => {

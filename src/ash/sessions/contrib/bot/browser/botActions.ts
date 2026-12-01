@@ -1,4 +1,6 @@
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
+import type { Icon } from '../../../../base/common/icon.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -25,6 +27,7 @@ export interface IBotItemActionContext {
 export interface IBotItemAction {
 	readonly id: string;
 	readonly label: string;
+	readonly icon: Icon;
 	readonly group: string;
 	readonly order: number;
 	readonly destructive?: boolean;
@@ -40,7 +43,7 @@ export function registerBotItemAction(action: IBotItemAction): IBotItemAction {
 	registerAction2(class extends Action2 {
 		constructor() {
 			super({
-				id: action.id, title: action.label, destructive: action.destructive,
+				id: action.id, title: action.label, icon: action.icon, destructive: action.destructive,
 				precondition: ContextKeyExpr.has(action.id + '.enabled'),
 				menu: { id: Menus.SidebarBotContext, group: action.group, order: action.order, when: ContextKeyExpr.has(action.id + '.visible') },
 			});
@@ -77,13 +80,13 @@ export function showBotItemMenu(services: ServicesAccessor, contextKeys: IContex
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.openItem', label: localize('sessions.bots.openItem', 'Open Bot'),
+	id: 'sessions.bots.openItem', label: localize('sessions.bots.openItem', 'Open Bot'), icon: Lxicon.bot,
 	group: 'navigation', order: 0, requiresAI: false, appliesTo: () => true,
 	run: (_services, context) => context.openBot(),
 });
 
 registerBotItemAction({
-	id: 'sessions.bots.changeAvatar', label: changeAvatarLabel, group: '2_appearance', order: 1,
+	id: 'sessions.bots.changeAvatar', label: changeAvatarLabel, icon: Lxicon.imageSimple, group: '2_appearance', order: 1,
 	requiresAI: false, appliesTo: bot => !bot.collection,
 	run: async (services, { bot, parent, token, isCurrent, restoreFocus }) => {
 		const bots = services.get(IBotsViewState);

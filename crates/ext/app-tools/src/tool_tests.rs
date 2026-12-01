@@ -91,7 +91,7 @@ fn section_reordering_keeps_uniqueness_at_the_boundary_without_an_unsupported_st
 }
 
 #[test]
-fn automation_modes_use_the_complete_shared_contract() {
+fn automation_modes_only_advertise_model_callable_conditions() {
     let operation = AppToolService::operation(&call("automation_update", json!({"mode":"save","id":"automation-1","expected_revision":0,"status":"paused","definition":{"title":"Review","prompt":"Review changes","directory":"/repo","session":{"type":"new"},"schedule":{"type":"interval","anchor":0,"minutes":60}}}))).unwrap();
     assert!(matches!(
         operation,
@@ -112,6 +112,15 @@ fn automation_modes_use_the_complete_shared_contract() {
         .unwrap();
     assert_eq!(definition.parameters["type"], "object");
     assert!(definition.parameters["properties"]["definition"]["anyOf"][0]["properties"]["session"]["anyOf"].is_array());
+    let condition =
+        definition.parameters["properties"]["definition"]["anyOf"][0]["properties"]["condition"]
+            .to_string();
+    assert!(condition.contains("gitHubChecks"));
+    assert!(
+        !condition.contains("agentMerge")
+            && !condition.contains("artifactId")
+            && !condition.contains("gitHubPullRequestCreation")
+    );
     assert!(!definition.parameters.to_string().contains("$ref"));
 }
 #[test]

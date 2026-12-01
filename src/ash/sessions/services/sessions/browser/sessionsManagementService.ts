@@ -682,17 +682,27 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return active;
 	}
 
+	getDirectoryPicker(sessionId: SessionId): (() => Promise<string | undefined>) | undefined {
+		const provider = this.owner(sessionId);
+		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
+		if (!session || !provider.pickDirectory) return undefined;
+		return async () => {
+			const path = await provider.pickDirectory!(backendSession(session, this.defaultProviderId));
+			this.assertCurrentProvider(provider);
+			return path;
+		};
+	}
 
 	canChangeDirectory(sessionId: SessionId, options?: { readonly ignoreActivity?: true; }): boolean {
 		const session = this._sessions.find(candidate => candidate.sessionId === sessionId);
-		const chat = session?.chats[0];
-		if (!session || session.source || session.status !== 'active' || session.chats.length !== 1 || chat?.threadId !== sessionId
-			|| chat.origin.type !== 'root' || chat.status !== 'active'
-			|| session.workspace && (session.workspace.authorityId !== 'local' || session.workspace.runtime)) return false;
-		if (!options?.ignoreActivity && (chat.executionStatus === 'queued' || chat.executionStatus === 'running' || chat.executionStatus === 'waiting'
-			|| chat.management?.status === 'working' || chat.management?.status === 'needsInput')) return false;
+		const root = session?.chats.find(chat => chat.threadId === sessionId);
 		const provider = this.providers.getProvider(parseSessionIdentity(sessionId, this.defaultProviderId).providerId);
-		return !!provider?.changeDirectory && provider.canChangeDirectory?.() === true;
+		if (!session || session.source || session.status !== 'active' || !root || root.origin.type !== 'root'
+			|| session.chats.some(chat => chat.status !== 'active')
+			|| session.workspace && (session.workspace.authorityId !== 'local' || session.workspace.runtime) && !provider?.pickDirectory) return false;
+		if (!options?.ignoreActivity && session.chats.some(chat => chat.executionStatus === 'queued' || chat.executionStatus === 'running' || chat.executionStatus === 'waiting'
+			|| chat.management?.status === 'working' || chat.management?.status === 'needsInput')) return false;
+		return !!provider?.changeDirectory && provider.canChangeDirectory?.({ replace: !!session.workspace, multiple: session.chats.length > 1 }) === true;
 	}
 
 	canClearDirectory(sessionId: SessionId): boolean {
@@ -705,7 +715,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.directory.changeUnavailable' }, 'This session cannot change directories right now.'));
 		}
 		const provider = this.owner(sessionId);
-		await provider.changeDirectory!(parseSessionIdentity(sessionId, this.defaultProviderId).backendSessionId, root, createUuid(), signal);
+		const expectedRoot = this._sessions.find(session => session.sessionId === sessionId)?.workspace?.root;
+		await provider.changeDirectory!(parseSessionIdentity(sessionId, this.defaultProviderId).backendSessionId, root, createUuid(), signal, expectedRoot);
 		this.assertCurrentProvider(provider);
 		await this.refresh();
 	}

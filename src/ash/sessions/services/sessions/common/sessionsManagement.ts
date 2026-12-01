@@ -82,6 +82,8 @@ export interface ISessionsManagementService {
 	renameSession(sessionId: SessionId, title: string): Promise<void>;
 	getChatMoveDestinations?(sessionId: SessionId, threadId: ThreadId): readonly ISession[];
 	/** Ignore temporary activity when deciding whether to offer a disabled menu action. */
+	/** A host-owned directory picker, when the Session uses a provider filesystem. */
+	getDirectoryPicker?(sessionId: SessionId): (() => Promise<string | undefined>) | undefined;
 	canChangeDirectory?(sessionId: SessionId, options?: { readonly ignoreActivity?: true; }): boolean;
 	canClearDirectory?(sessionId: SessionId): boolean;
 	changeDirectory?(sessionId: SessionId, root: string | null, signal?: AbortSignal): Promise<void>;
