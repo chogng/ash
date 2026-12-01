@@ -143,6 +143,7 @@ impl DiffRow {
         self.new.as_ref().map(DiffLine::text)
     }
 
+    /// Changes are in source order and their byte ranges do not overlap on either side.
     pub fn inline_changes(&self) -> &[InlineChange] {
         &self.inline_changes
     }

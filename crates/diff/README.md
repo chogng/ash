@@ -28,8 +28,7 @@
 DiffEngine::compute[_bytes][_cancellable]
 ├─ input bytes / UTF-8 / NUL / byte-limit validation
 ├─ split_lines → exact LineEnding
-├─ comparison_keys
-│  └─ whitespace / case / line-ending policy
+├─ exact source lines or comparison_keys for non-default matching policies
 ├─ myers::edits
 │  └─ cancellation + edit-distance + trace-memory checkpoints
 ├─ map_rows
@@ -84,4 +83,8 @@ source text/ending 不丢失；修改 Myers trace 必须保留取消和 memory b
 这些能力出现第二个真实消费者和独立 contract 后再扩展；不能让 Native/TUI presentation
 反向决定共享 diff 语义。
 
-默认精确匹配及去除行首尾空白的比较键借用原文切片；只有需要归一化时分配字符串。显示行仍持有自己的文本。Myers 回溯只保留当前编辑距离内可达的对角线，`max_trace_cells` 按实际保存的单元数计费；输入 frontier、编辑距离及取消边界仍有原有上限。
+默认精确匹配直接比较原始行及其换行符。去除行首尾空白时，比较键借用原文切片。显示行持有自己的文本。Git 的按行暂存依赖重复行的对齐位置。例如，将 `A A` 两行改成 `B A` 时，第一行旧 `A` 对齐第二行新 `A`。只暂存插入的 `B`，索引中仍有两行 `A`。
+
+选型对照中，`imara-diff 0.2.0` 的 `MyersMinimal` 和 `similar 3.2.1` 的 `RawMyers` 都在上述例子中保留第二行旧 `A`。另一个例子把两行 `A A` 改为五行 `B B B A B`，最短路径删除 1 行、新增 4 行，实测该版本的 `MyersMinimal` 删除 2 行、新增 5 行。
+
+行映射和增删统计共用最短编辑距离搜索。两者沿用相同的输入规模、编辑距离和回溯单元预算。行映射保存重建路径所需的各层对角线，统计只保存当前搜索边界。搜索经过与输入长度成比例的对角线仍未发现匹配时，对较短一侧建立集合。两侧没有相同的比较键时，距离等于两侧长度之和，可直接计算整段替换。集合扫描同样响应取消。

@@ -15,6 +15,7 @@ use ash_diff::DiffLimits;
 use ash_diff::DiffOptions;
 use ash_diff::DiffRow;
 use ash_diff::DiffRowKind;
+use ash_diff::InlineChange;
 use serde_json::Value;
 use std::ops::Range;
 
@@ -66,28 +67,19 @@ fn project(document: DiffDocument, line_index: &dyn Fn(usize) -> usize) -> DiffC
 }
 
 fn project_row(row: &DiffRow, line_index: &dyn Fn(usize) -> usize) -> DiffComputeRowDto {
-    let original_ranges = row
-        .inline_changes()
-        .iter()
-        .filter_map(|change| {
-            let range = change.old_range();
-            (range.start < range.end).then_some(range)
-        })
-        .collect();
-    let modified_ranges = row
-        .inline_changes()
-        .iter()
-        .filter_map(|change| {
-            let range = change.new_range();
-            (range.start < range.end).then_some(range)
-        })
-        .collect();
+    let changes = row.inline_changes();
     DiffComputeRowDto {
         kind: project_row_kind(row.kind()),
         original_line_index: row.old_line().map(line_index),
         modified_line_index: row.new_line_number().map(line_index),
-        original_changes: project_ranges(row.old_text(), original_ranges),
-        modified_changes: project_ranges(row.new_text(), modified_ranges),
+        original_changes: project_ranges(
+            row.old_text(),
+            changes.iter().map(InlineChange::old_range),
+        ),
+        modified_changes: project_ranges(
+            row.new_text(),
+            changes.iter().map(InlineChange::new_range),
+        ),
     }
 }
 
@@ -100,25 +92,30 @@ fn project_row_kind(kind: DiffRowKind) -> DiffRowKindDto {
     }
 }
 
-fn project_ranges(text: Option<&str>, ranges: Vec<Range<usize>>) -> Vec<DiffRangeDto> {
+fn project_ranges(
+    text: Option<&str>,
+    ranges: impl Iterator<Item = Range<usize>>,
+) -> Vec<DiffRangeDto> {
     let Some(text) = text else {
         return Vec::new();
     };
-    if ranges.is_empty() {
-        return Vec::new();
-    }
-    let mut offsets = ranges
-        .iter()
-        .flat_map(|range| [range.start, range.end])
-        .collect::<Vec<_>>();
-    offsets.sort_unstable();
-    offsets.dedup();
-    let columns = utf16_columns(text, &offsets);
+    // Inline ranges are ordered on each side. Count only the text between
+    // successive boundaries; the suffix after the last change needs no columns.
+    let mut previous_byte = 0;
+    let mut column = 0;
+    let mut column_at = |byte| {
+        column += text[previous_byte..byte]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>();
+        previous_byte = byte;
+        column
+    };
     ranges
-        .into_iter()
+        .filter(|range| !range.is_empty())
         .map(|range| DiffRangeDto {
-            start_column: lookup_utf16_column(&offsets, &columns, range.start),
-            end_column: lookup_utf16_column(&offsets, &columns, range.end),
+            start_column: column_at(range.start),
+            end_column: column_at(range.end),
         })
         .collect()
 }
@@ -136,36 +133,6 @@ fn project_hunk(hunk: DiffHunk, line_index: &dyn Fn(usize) -> usize) -> DiffHunk
 
 fn zero_based_line_index(line_number: usize) -> usize {
     line_number.saturating_sub(1)
-}
-
-fn utf16_columns(text: &str, offsets: &[usize]) -> Vec<usize> {
-    let mut columns = Vec::with_capacity(offsets.len());
-    let mut offset_index = 0;
-    let mut column = 0;
-    for (byte_offset, character) in text.char_indices() {
-        while offsets.get(offset_index) == Some(&byte_offset) {
-            columns.push(column);
-            offset_index += 1;
-        }
-        column += character.len_utf16();
-    }
-    while offsets.get(offset_index) == Some(&text.len()) {
-        columns.push(column);
-        offset_index += 1;
-    }
-    assert_eq!(
-        offset_index,
-        offsets.len(),
-        "diff range is not a UTF-8 boundary"
-    );
-    columns
-}
-
-fn lookup_utf16_column(offsets: &[usize], columns: &[usize], byte_offset: usize) -> usize {
-    let index = offsets
-        .binary_search(&byte_offset)
-        .expect("diff range boundary was not indexed");
-    columns[index]
 }
 
 fn diff_error(error: DiffError) -> AppServerError {

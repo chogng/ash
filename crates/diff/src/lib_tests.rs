@@ -51,6 +51,47 @@ fn preserves_exact_line_endings_and_detects_missing_final_newline() {
 }
 
 #[test]
+fn line_scan_preserves_crlf_and_utf8_across_chunk_boundaries() {
+    // CR ends the first 4 KiB chunk and the emoji spans the second boundary.
+    let first = "x".repeat(4095);
+    let second = format!("{}😀", "y".repeat(4092));
+    let input = format!("{first}\r\n{second}\r\r終\nlast");
+    let diff = DiffDocument::from_text(&input, &input).unwrap();
+    let expected = [
+        (first.as_str(), LineEnding::CrLf),
+        (second.as_str(), LineEnding::Cr),
+        ("", LineEnding::Cr),
+        ("終", LineEnding::Lf),
+        ("last", LineEnding::None),
+    ];
+    let lines = diff.rows().iter().map(|row| {
+        let line = row.new_line().unwrap();
+        (line.text(), line.ending())
+    });
+    assert!(lines.eq(expected));
+}
+
+#[test]
+fn reports_the_full_line_count_after_the_limit_on_either_side() {
+    let engine = DiffEngine::new(
+        DiffOptions::default().with_limits(DiffLimits::default().with_max_lines_per_side(2)),
+    );
+    let many = "\r\n\n\rX".repeat(2048);
+    for (original, modified, side) in [
+        (many.as_str(), many.as_str(), DiffSide::Original),
+        ("ok", many.as_str(), DiffSide::Modified),
+    ] {
+        let error = DiffError::TooManyLines {
+            side,
+            actual: 6145,
+            limit: 2,
+        };
+        assert_eq!(engine.compute(original, modified).unwrap_err(), error);
+        assert_eq!(engine.statistics(original, modified).unwrap_err(), error);
+    }
+}
+
+#[test]
 fn comparison_policy_can_ignore_whitespace_and_case_without_losing_source_text() {
     let exact = DiffDocument::from_text("  Hello   World  ", "hello world").unwrap();
     assert_eq!(exact.rows()[0].kind(), DiffRowKind::Modified);
@@ -122,6 +163,18 @@ fn git_style_hunks_match_the_checked_in_zero_context_fixture() {
         (5, 1, 5, 1)
     );
     assert_eq!(diff.rows_for_hunk(first).len(), 1);
+}
+
+#[test]
+fn full_file_context_includes_distant_changes_and_trailing_lines() {
+    let original = "one\ntwo\nthree\nfour\nfive\nsix\n";
+    let modified = "one\nTWO\nthree\nfour\nFIVE\nsix\n";
+    let full =
+        DiffDocument::with_options(original, modified, DiffOptions::new(usize::MAX)).unwrap();
+    let bounded = DiffDocument::with_options(original, modified, DiffOptions::new(6)).unwrap();
+    assert_eq!(full, bounded);
+    assert_eq!(full.hunks().len(), 1);
+    assert_eq!(full.rows_for_hunk(full.hunks()[0]), full.rows());
 }
 
 #[test]

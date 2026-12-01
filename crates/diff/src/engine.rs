@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::hash::Hash;
 
 use crate::inline;
 use crate::model::{
@@ -6,8 +7,8 @@ use crate::model::{
 };
 use crate::myers::{self, Edit};
 use crate::{
-    CaseSensitivity, DiffError, DiffOptions, DiffSide, InlineDiffMode, LineEndingPolicy,
-    WhitespacePolicy,
+    CaseSensitivity, DiffError, DiffLimits, DiffOptions, DiffSide, InlineDiffMode,
+    LineEndingPolicy, WhitespacePolicy,
 };
 
 /// Cancellation probe observed throughout line and inline Myers searches.
@@ -51,16 +52,8 @@ impl DiffEngine {
     pub fn statistics(&self, original: &str, modified: &str) -> Result<DiffStatistics, DiffError> {
         validate_text(original, DiffSide::Original, self.options)?;
         validate_text(modified, DiffSide::Modified, self.options)?;
-        let (_, _, edits) = match_lines(original, modified, self.options, &NeverCancel)?;
-        let mut statistics = DiffStatistics::default();
-        for edit in edits {
-            match edit {
-                Edit::Insert { .. } => statistics.additions += 1,
-                Edit::Delete { .. } => statistics.deletions += 1,
-                Edit::Equal { .. } => {}
-            }
-        }
-        Ok(statistics)
+        let (_, _, counts) = match_lines(original, modified, self.options, &NeverCancel)?;
+        Ok(counts)
     }
 
     pub fn compute_cancellable(
@@ -100,13 +93,13 @@ impl DiffEngine {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct SourceLine<'a> {
     text: &'a str,
     ending: LineEnding,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct ComparisonKey<'a> {
     text: Cow<'a, str>,
     ending: Option<LineEnding>,
@@ -129,24 +122,68 @@ fn compute_valid_text(
     ))
 }
 
-fn match_lines<'a>(
+/// Both results compare the same keys under the same budget. Statistics need
+/// only the distance; display rows also need the exact alignment.
+trait LineComparison: Sized {
+    fn compare<T: Eq + Hash>(
+        old: &[T],
+        new: &[T],
+        limits: DiffLimits,
+        cancellation: &dyn DiffCancellation,
+    ) -> Result<Self, DiffError>;
+}
+
+impl LineComparison for DiffStatistics {
+    fn compare<T: Eq + Hash>(
+        old: &[T],
+        new: &[T],
+        limits: DiffLimits,
+        cancellation: &dyn DiffCancellation,
+    ) -> Result<Self, DiffError> {
+        let distance = myers::distance(old, new, limits, cancellation)?;
+        let equal = (old.len() + new.len() - distance) / 2;
+        Ok(Self {
+            additions: new.len() - equal,
+            deletions: old.len() - equal,
+        })
+    }
+}
+
+impl LineComparison for Vec<Edit> {
+    fn compare<T: Eq + Hash>(
+        old: &[T],
+        new: &[T],
+        limits: DiffLimits,
+        cancellation: &dyn DiffCancellation,
+    ) -> Result<Self, DiffError> {
+        myers::edits(old, new, limits, cancellation)
+    }
+}
+
+fn match_lines<'a, R: LineComparison>(
     original: &'a str,
     modified: &'a str,
     options: DiffOptions,
     cancellation: &dyn DiffCancellation,
-) -> Result<(Vec<SourceLine<'a>>, Vec<SourceLine<'a>>, Vec<Edit>), DiffError> {
+) -> Result<(Vec<SourceLine<'a>>, Vec<SourceLine<'a>>, R), DiffError> {
     if cancellation.is_cancelled() {
         return Err(DiffError::Cancelled);
     }
-    let old_lines = split_lines(original, cancellation)?;
-    let new_lines = split_lines(modified, cancellation)?;
-    validate_line_count(old_lines.len(), DiffSide::Original, options)?;
-    validate_line_count(new_lines.len(), DiffSide::Modified, options)?;
+    let limit = options.limits().max_lines_per_side();
+    let old_lines = split_lines(original, DiffSide::Original, limit, cancellation)?;
+    let new_lines = split_lines(modified, DiffSide::Modified, limit, cancellation)?;
 
-    let old_keys = comparison_keys(&old_lines, options, cancellation)?;
-    let new_keys = comparison_keys(&new_lines, options, cancellation)?;
-    let edits = myers::edits(&old_keys, &new_keys, options.limits(), cancellation)?;
-    Ok((old_lines, new_lines, edits))
+    let result = if options.whitespace() == WhitespacePolicy::Exact
+        && options.case_sensitivity() == CaseSensitivity::Sensitive
+        && options.line_endings() == LineEndingPolicy::Sensitive
+    {
+        R::compare(&old_lines, &new_lines, options.limits(), cancellation)?
+    } else {
+        let old_keys = comparison_keys(&old_lines, options, cancellation)?;
+        let new_keys = comparison_keys(&new_lines, options, cancellation)?;
+        R::compare(&old_keys, &new_keys, options.limits(), cancellation)?
+    };
+    Ok((old_lines, new_lines, result))
 }
 
 fn validate_text(text: &str, side: DiffSide, options: DiffOptions) -> Result<(), DiffError> {
@@ -162,68 +199,67 @@ fn validate_bytes(bytes: &[u8], side: DiffSide, options: DiffOptions) -> Result<
             limit,
         });
     }
-    if bytes.contains(&0) {
+    if memchr::memchr(0, bytes).is_some() {
         return Err(DiffError::BinaryInput { side });
-    }
-    Ok(())
-}
-
-fn validate_line_count(
-    actual: usize,
-    side: DiffSide,
-    options: DiffOptions,
-) -> Result<(), DiffError> {
-    let limit = options.limits().max_lines_per_side();
-    if actual > limit {
-        return Err(DiffError::TooManyLines {
-            side,
-            actual,
-            limit,
-        });
     }
     Ok(())
 }
 
 fn split_lines<'a>(
     text: &'a str,
+    side: DiffSide,
+    limit: usize,
     cancellation: &dyn DiffCancellation,
 ) -> Result<Vec<SourceLine<'a>>, DiffError> {
+    const CHUNK_BYTES: usize = 4096;
     let bytes = text.as_bytes();
     let mut lines = Vec::new();
+    // Count through EOF for the diagnostic, retaining at most the accepted lines.
+    let mut actual = 0;
+    let mut push_line = |text, ending| {
+        actual += 1;
+        if actual <= limit {
+            lines.push(SourceLine { text, ending });
+        }
+    };
     let mut start = 0;
-    let mut index = 0;
-    while index < bytes.len() {
-        if index & 4095 == 0 && cancellation.is_cancelled() {
+    for (chunk_index, chunk) in bytes.chunks(CHUNK_BYTES).enumerate() {
+        if cancellation.is_cancelled() {
             return Err(DiffError::Cancelled);
         }
-        match bytes[index] {
-            b'\n' => {
-                let (text_end, ending) = if index > start && bytes[index - 1] == b'\r' {
-                    (index - 1, LineEnding::CrLf)
-                } else {
-                    (index, LineEnding::Lf)
-                };
-                lines.push(SourceLine {
-                    text: &text[start..text_end],
-                    ending,
-                });
-                start = index + 1;
-            }
-            b'\r' if bytes.get(index + 1) != Some(&b'\n') => {
-                lines.push(SourceLine {
-                    text: &text[start..index],
-                    ending: LineEnding::Cr,
-                });
-                start = index + 1;
-            }
-            _ => {}
+        let base = chunk_index * CHUNK_BYTES;
+        let chunk_end = base + chunk.len();
+        // A CR at the preceding chunk's end may already have consumed this chunk's first LF.
+        let mut cursor = start.max(base);
+        while cursor < chunk_end {
+            // Empty lines need no search. Consume CRLF together to skip its second delimiter.
+            let end = if matches!(bytes[cursor], b'\r' | b'\n') {
+                cursor
+            } else if let Some(offset) = memchr::memchr2(b'\r', b'\n', &bytes[cursor..chunk_end]) {
+                cursor + offset
+            } else {
+                break;
+            };
+            let (ending, width) = if bytes[end] == b'\n' {
+                (LineEnding::Lf, 1)
+            } else if bytes.get(end + 1) == Some(&b'\n') {
+                (LineEnding::CrLf, 2)
+            } else {
+                (LineEnding::Cr, 1)
+            };
+            push_line(&text[start..end], ending);
+            start = end + width;
+            cursor = start;
         }
-        index += 1;
     }
     if start < text.len() {
-        lines.push(SourceLine {
-            text: &text[start..],
-            ending: LineEnding::None,
+        push_line(&text[start..], LineEnding::None);
+    }
+    if actual > limit {
+        return Err(DiffError::TooManyLines {
+            side,
+            actual,
+            limit,
         });
     }
     Ok(lines)
@@ -354,33 +390,27 @@ fn diff_line(index: usize, source: &SourceLine<'_>) -> DiffLine {
 }
 
 fn group_hunks(rows: &[DiffRow], context_lines: usize) -> Vec<DiffHunk> {
-    let changes = rows
+    let mut changes = rows
         .iter()
         .enumerate()
-        .filter_map(|(index, row)| (row.kind() != DiffRowKind::Context).then_some(index))
-        .collect::<Vec<_>>();
-    let Some(&first_change) = changes.first() else {
+        .filter_map(|(index, row)| (row.kind() != DiffRowKind::Context).then_some(index));
+    let Some(first_change) = changes.next() else {
         return Vec::new();
     };
-    let mut ranges = Vec::new();
+    let mut hunks = Vec::new();
+    let context_end = |change: usize| (change + 1).saturating_add(context_lines).min(rows.len());
     let mut start = first_change.saturating_sub(context_lines);
-    let mut end = (first_change + context_lines + 1).min(rows.len());
-    for &change in changes.iter().skip(1) {
+    let mut end = context_end(first_change);
+    for change in changes {
         let next_start = change.saturating_sub(context_lines);
-        let next_end = (change + context_lines + 1).min(rows.len());
-        if next_start <= end {
-            end = end.max(next_end);
-        } else {
-            ranges.push((start, end));
+        if next_start > end {
+            hunks.push(hunk(rows, start, end));
             start = next_start;
-            end = next_end;
         }
+        end = context_end(change);
     }
-    ranges.push((start, end));
-    ranges
-        .into_iter()
-        .map(|(start, end)| hunk(rows, start, end))
-        .collect()
+    hunks.push(hunk(rows, start, end));
+    hunks
 }
 
 fn hunk(rows: &[DiffRow], start: usize, end: usize) -> DiffHunk {

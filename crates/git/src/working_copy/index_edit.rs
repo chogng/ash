@@ -1,3 +1,4 @@
+use crate::GitChangeFile;
 use crate::GitChangeFileComparison;
 use crate::GitClient;
 use crate::GitError;
@@ -44,6 +45,27 @@ impl GitClient {
         path: &Path,
         comparison: GitChangeFileComparison,
     ) -> GitResult<GitIndexDiff> {
+        let file = self.index_edit_file(repository, path, comparison).await?;
+        let original = text(file.original())?;
+        let modified = text(file.modified())?;
+        let document = DiffDocument::from_text(
+            original.as_deref().unwrap_or(""),
+            modified.as_deref().unwrap_or(""),
+        )
+        .map_err(|_| invalid("diff exceeds partial staging limits"))?;
+        Ok(GitIndexDiff {
+            original,
+            modified,
+            document,
+        })
+    }
+
+    async fn index_edit_file(
+        &self,
+        repository: &GitRepository,
+        path: &Path,
+        comparison: GitChangeFileComparison,
+    ) -> GitResult<GitChangeFile> {
         let snapshot = self.snapshot(repository).await?;
         let change = snapshot
             .changes()
@@ -58,21 +80,8 @@ impl GitClient {
                 "partial staging requires an ordinary non-conflicted file",
             ));
         }
-        let file = self
-            .change_file(repository, change, comparison, MAXIMUM_BYTES)
-            .await?;
-        let original = text(file.original())?;
-        let modified = text(file.modified())?;
-        let document = DiffDocument::from_text(
-            original.as_deref().unwrap_or(""),
-            modified.as_deref().unwrap_or(""),
-        )
-        .map_err(|_| invalid("diff exceeds partial staging limits"))?;
-        Ok(GitIndexDiff {
-            original,
-            modified,
-            document,
-        })
+        self.change_file(repository, change, comparison, MAXIMUM_BYTES)
+            .await
     }
 
     /// Own Git's real index lock while reviewing and replacing the index. Other Git processes
@@ -111,25 +120,25 @@ impl GitClient {
         let mut result = String::new();
         let mut changes = 0;
         let mut retained_changes = 0;
+        let last_line = reviewed.document.new_line_count().max(1);
+        let mut previous_line = 0;
         for (row_index, row) in rows.iter().enumerate() {
-            // Deleted rows are anchored to the next modified-side line, or the EOF line.
-            let anchor = row.new_line_number().unwrap_or_else(|| {
-                rows[row_index..]
-                    .iter()
-                    .find_map(|row| row.new_line_number())
-                    .unwrap_or_else(|| {
-                        rows[..row_index]
-                            .iter()
-                            .rev()
-                            .find_map(|row| row.new_line_number())
-                            .unwrap_or(1)
-                    })
-            });
             let selected = match request.selection {
                 GitIndexSelection::Hunk { .. } => {
                     hunk.is_some_and(|hunk| (hunk.row_start()..hunk.row_end()).contains(&row_index))
                 }
-                GitIndexSelection::Lines { start, end } => (start..=end).contains(&anchor),
+                GitIndexSelection::Lines { start, end } => {
+                    // New-side numbers are consecutive. All deletions in a run share
+                    // the next line, the last line at EOF, or line 1 for an empty side.
+                    let anchor = match row.new_line_number() {
+                        Some(line) => {
+                            previous_line = line;
+                            line
+                        }
+                        None => (previous_line + 1).min(last_line),
+                    };
+                    (start..=end).contains(&anchor)
+                }
             };
             let changed = row.kind() != DiffRowKind::Context;
             if selected && changed {
@@ -218,10 +227,14 @@ impl GitClient {
         self.run_mutation_with_index(repository.worktree_root(), arguments, &temporary)
             .await?
             .require_success()?;
+        // The reviewed rows already describe these exact bytes. Recheck both file
+        // versions and eligibility under the lock before publishing the prepared index.
         let current = self
-            .index_diff(repository, &request.path, request.comparison)
+            .index_edit_file(repository, &request.path, request.comparison)
             .await?;
-        if current.original != reviewed.original || current.modified != reviewed.modified {
+        if current.original() != reviewed.original.as_deref().map(str::as_bytes)
+            || current.modified() != reviewed.modified.as_deref().map(str::as_bytes)
+        {
             return Err(GitError::IndexChanged);
         }
         std::fs::copy(&temporary, &lock.path).map_err(|_| invalid("cannot write index lock"))?;

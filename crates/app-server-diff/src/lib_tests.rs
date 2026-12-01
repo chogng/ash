@@ -18,6 +18,31 @@ fn projects_rust_rows_and_utf16_inline_ranges_for_the_frontend() {
 }
 
 #[test]
+fn projects_mixed_insertions_deletions_and_graphemes_on_each_side() {
+    let result = super::compute(&serde_json::json!({
+        "original": "前删😀e\u{301}|👩‍💻尾",
+        "modified": "前😀e\u{301}中|👩‍🔧尾!",
+    }))
+    .unwrap();
+    let row = &result["rows"][0];
+    assert_eq!(
+        row["originalChanges"],
+        serde_json::json!([
+            {"startColumn": 1, "endColumn": 2},
+            {"startColumn": 7, "endColumn": 12},
+        ])
+    );
+    assert_eq!(
+        row["modifiedChanges"],
+        serde_json::json!([
+            {"startColumn": 5, "endColumn": 6},
+            {"startColumn": 7, "endColumn": 12},
+            {"startColumn": 13, "endColumn": 14},
+        ])
+    );
+}
+
+#[test]
 fn request_boundary_rejects_invalid_params_and_binary_inputs() {
     for params in [
         serde_json::json!(null),
