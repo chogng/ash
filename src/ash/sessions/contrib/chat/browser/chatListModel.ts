@@ -43,6 +43,7 @@ import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { projectMaterialFile, projectMaterialId, resolveProjectFileReference } from '../../projects/browser/projectMaterialFiles.js';
 import { IProjectMaterialFileService } from '../../projects/browser/projectMaterialFileService.js';
+import type { IPdfEditorInput } from '../../pdf/browser/pdfDocumentModel.js';
 
 export interface ChatListForkReference {
 	readonly id: string;
@@ -880,21 +881,40 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		using copies = this.projectMaterialFiles.copies(key);
 		if (!copies) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
 		const download = file.read;
+		const target = copies.resource(file);
+		if (extname(target.path).toLowerCase() === '.pdf') {
+			signal.throwIfAborted();
+			this.checkCatalogProject(key);
+			await this.openSidebarFile(target, true, options, async loadSignal => {
+				// The tab owns this download. The sidebar operation ends as soon as the tab opens.
+				loadSignal.throwIfAborted();
+				using source = this.projectMaterialFiles.copies(key);
+				if (source?.resource(file).toString() !== target.toString()) throw new CancellationError();
+				await raceCancellationError(source.ensure(file, download), loadSignal);
+				this.checkCatalogProject(key);
+			});
+			return;
+		}
 		const resource = await copies.ensure(file, download && (request => download(AbortSignal.any([signal, request]))));
 		signal.throwIfAborted();
-		if (!this.catalog.sources.some(source => source.snapshot.get().projects?.some(project => project.details?.key === key))) throw new CancellationError();
+		this.checkCatalogProject(key);
 		await this.openSidebarFile(resource, true, options);
 	}
 
-	private openSidebarFile(resource: URI, readOnly: boolean, options: ISessionsSidebarFileOpenOptions): Promise<void> {
+	private checkCatalogProject(key: string): void {
+		if (!this.catalog.sources.some(source => source.snapshot.get().projects?.some(project => project.details?.key === key))) throw new CancellationError();
+	}
+
+	private openSidebarFile(resource: URI, readOnly: boolean, options: ISessionsSidebarFileOpenOptions, prepareSource?: (signal: AbortSignal) => Promise<void>): Promise<void> {
 		const pdf = extname(resource.path).toLowerCase() === '.pdf';
-		if (options.sidebarContainerId !== undefined) {
-			return this.entries.openSidebarFile({ resource, showBreadcrumbs: false, readOnly: readOnly && !pdf }, options);
-		}
-		const image = getMediaOrTextMime(resource.path)?.startsWith('image/');
-		return this.entries.openSidebarFile({
-			resource, showBreadcrumbs: pdf || readOnly || image ? false : undefined, readOnly: !pdf && (readOnly || image === true),
-		}, options);
+		const projectView = options.sidebarContainerId !== undefined;
+		const image = !projectView && getMediaOrTextMime(resource.path)?.startsWith('image/') === true;
+		const input: IPdfEditorInput = {
+			resource, showBreadcrumbs: projectView || pdf || readOnly || image ? false : undefined,
+			readOnly: !pdf && (readOnly || image),
+			...(pdf && { backgroundLoad: { prepareSource } }),
+		};
+		return this.entries.openSidebarFile(input, options);
 	}
 
 	private openConversation(open: (signal: AbortSignal) => Promise<void>): void {

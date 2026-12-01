@@ -21,6 +21,8 @@ declare global {
 		advance(): void; readonly sends: number; readonly cancelledEntityDetails: number; readonly pendingInitializations: number; readonly cancelledInitializations: number; releaseInitialization(): void; setOffline(value: boolean): void; setRecentHistoryRateLimited(value: boolean): void; setClockOffset(milliseconds: number): void; readonly recentHistoryRequests: number; holdUploads(value: boolean): void; readonly heldUploads: number; readonly uploadedFiles: Record<string, string>;
 		seedProjectMemory(versions: readonly string[]): void;
 		holdProjectDetails(value: boolean): void;
+		holdProjectFileDownload(value: boolean): void;
+		readonly projectFileDownloads: number;
 		readonly projectSummaryReads: number;
 		readonly projectDetailsReads: number;
 		releaseNextUpload(): void;
@@ -71,6 +73,8 @@ async function installService(application: ElectronApplication, holdInitializati
 		let projectSummaryReads = 0;
 		let projectDetailsReads = 0;
 		let projectDetailsGate: { readonly promise: Promise<void>; readonly resolve: () => void; } | undefined;
+		let projectFileDownloadGate: typeof projectDetailsGate;
+		let projectFileDownloads = 0;
 		let createdProject: { id: string; display: { name: string; }; instructions: string; memory_scope: string; } | undefined;
 		const now = Date.now;
 		const uploadedFiles: Record<string, string> = {};
@@ -121,6 +125,14 @@ async function installService(application: ElectronApplication, holdInitializati
 			},
 			get projectSummaryReads() { return projectSummaryReads; },
 			get projectDetailsReads() { return projectDetailsReads; },
+			holdProjectFileDownload(value) {
+				if (value) projectFileDownloadGate ??= Promise.withResolvers<void>();
+				else {
+					projectFileDownloadGate?.resolve();
+					projectFileDownloadGate = undefined;
+				}
+			},
+			get projectFileDownloads() { return projectFileDownloads; },
 			get uploadedFiles() { return uploadedFiles; },
 			seedProjectMemory(versions) {
 				for (const [index, body] of versions.entries()) {
@@ -366,6 +378,8 @@ async function installService(application: ElectronApplication, holdInitializati
 					});
 				}
 				if (projectFiles && url.pathname.startsWith('/backend-api/files/download/file-fixture-')) {
+					projectFileDownloads++;
+					await projectFileDownloadGate?.promise;
 					return new Response(url.pathname.endsWith('-notes') ? projectFile?.body ?? 'Saved project material fixture' : 'Second project file');
 				}
 				if (projectFiles && url.pathname.startsWith('/backend-api/files/download/')) {
@@ -2615,6 +2629,34 @@ test.describe('Ash project file copies', () => {
 		expect(await application.evaluate(() => ashNativeFixture.sends)).toBe(0);
 	});
 
+	test('sidebar PDF shows a closeable tab while its project download is pending', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, testWorkspace }) => {
+		const application = browser as ElectronApplication;
+		const name = 'project-fixture.pdf';
+		await installService(application, false, '', false, true, false, { name, body: await readFile(testWorkspace.pdfFile, 'utf8') });
+		const page = await workbench.openAgentsWindow('electron');
+		const sidebar = page.locator('.ash-chat-navigation-list');
+		await sidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
+		const row = sidebar.getByRole('button', { name, exact: true });
+		const tab = page.getByRole('tab', { name, exact: true });
+		const viewer = page.locator('.ash-sessions-pdf-preview:visible');
+		await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(true));
+		try {
+			await row.click();
+			await expect.poll(() => application.evaluate(() => ashNativeFixture.projectFileDownloads)).toBe(1);
+			await expect(tab).toHaveAttribute('aria-selected', 'true');
+			await expect(viewer.getByRole('status')).toHaveText('正在加载 PDF…');
+			await expect(viewer.getByRole('status')).toHaveCSS('clip-path', 'none');
+			await expect(viewer.locator('.ash-sessions-pdf-stage img')).toHaveCount(0);
+			await tab.locator('..').locator('.ash-tab-close-action button').click();
+			await expect(tab).toHaveCount(0);
+		} finally {
+			await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(false));
+		}
+		await row.press('Enter');
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await expect(viewer.locator('.ash-sessions-pdf-stage img:visible').first()).toBeVisible();
+	});
+
 	test('project PDF opens alone and restores its own conversation when Chat is shown beside it', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, testWorkspace }, testInfo) => {
 		const application = browser as ElectronApplication;
 		await installService(application, false, '', false, true, false, { name: 'project-fixture.pdf', body: await readFile(testWorkspace.pdfFile, 'utf8') });
@@ -2627,6 +2669,10 @@ test.describe('Ash project file copies', () => {
 		await editor.waitForEditorFocus();
 		await editor.waitForTypeInEditor('Keep unrelated unsent text');
 		const pdfRow = sidebar.getByRole('button', { name: 'project-fixture.pdf', exact: true });
+		await expect(pdfRow.locator('.ash-sessions-list-label')).toHaveText('project-fixture');
+		await expect(pdfRow).toHaveAttribute('title', 'project-fixture.pdf');
+		const textRow = sidebar.getByRole('button', { name: 'other-fixture.txt', exact: true });
+		await expect(textRow.locator('.ash-sessions-list-label')).toHaveText('other-fixture');
 		const showChat = async () => {
 			await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 			await page.getByRole('toolbar', { name: '侧面板', exact: true }).getByRole('button', { name: '还原侧面板大小', exact: true }).click();

@@ -11,7 +11,7 @@ import { Action } from '../../../../../base/common/actions.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Delayer, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
+import { MouseWheelClassifier, ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
@@ -37,9 +37,8 @@ import { IThemeService } from '../../../../../platform/theme/common/themeService
 import { EditorPane } from '../../../../../workbench/browser/parts/editor/editorPane.js';
 import { CopyActionViewItem } from '../../../../../workbench/contrib/chat/browser/widget/copyActionViewItem.js';
 import type { IEditorPaneWithViewState } from '../../../../../workbench/browser/parts/editor/editorWithViewState.js';
-import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import { registerResourceEditorAccessibility } from '../../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
-import { PdfDocumentModel } from '../pdfDocumentModel.js';
+import { PdfDocumentModel, type IPdfEditorInput } from '../pdfDocumentModel.js';
 import { IPdfWorkingCopyService } from '../pdfWorkingCopyService.js';
 import { PdfPageView } from '../pdfPageView.js';
 import { PdfAnnotations, isReviewAnnotation } from '../annotations/pdfAnnotations.js';
@@ -63,6 +62,7 @@ const initialRasterDimension = 1600;
 const maximumRasterDimension = 2048;
 const rasterRefreshInterval = 64;
 const zoomRasterRefreshInterval = 24;
+const wheelGestureInterval = 50;
 const fastScrollPixelsPerMillisecond = 2.5;
 
 /** aspdf's Agent Window reader. Native PDF state is a derived snapshot of its working copy. */
@@ -274,29 +274,51 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.wheelZoomFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => this.flushWheelZoom()));
 		this.rasterRefinementFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => this.refineRaster()));
 		const modifierKeys = ModifierKeyEmitter.getInstance(getWindow(this.readingArea));
+		const wheelClassifier = new MouseWheelClassifier();
+		let wheelGesture: { readonly zoom: boolean; time: number; } | undefined;
 		// Consume modified input before the shared scroll owner or Chromium handles it.
 		this._register(addDisposableListener(this.readingArea, 'wheel', event => {
-			if (!event.ctrlKey && !event.metaKey) {
-				this.flushWheelZoom();
-				this.continuous?.commitWheelZoom();
-				this.wheelScrollPosition = undefined;
-				this.handlePageWheel(event);
-				return;
-			}
-			this.wheelNavigation = undefined;
 			const viewport = this.continuous?.viewport ?? this.pageScroll.scrollableElement;
 			const wheel = new StandardWheelEvent(event, event.deltaMode === WheelEvent.DOM_DELTA_PAGE
 				? { pageWidth: viewport.clientWidth, pageHeight: viewport.clientHeight } : undefined);
+			const modified = event.ctrlKey || event.metaKey;
+			// Chromium encodes a touchpad pinch as Ctrl+pixel-wheel, independently of the physical key.
+			const pinch = isChrome && event.isTrusted && event.ctrlKey && !event.metaKey && !modifierKeys.keyStatus.ctrlKey
+				&& event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
+			let continuous = false;
+			let zoom = modified;
+			if (event.isTrusted && !pinch && (wheel.deltaX !== 0 || wheel.deltaY !== 0)) {
+				wheelClassifier.acceptStandardWheelEvent(wheel);
+				continuous = !wheelClassifier.isPhysicalMouseWheel();
+				if (!continuous) {
+					wheelGesture = undefined;
+				} else {
+					// A modifier pressed during scroll momentum does not turn it into zoom.
+					if (wheelGesture && event.timeStamp - wheelGesture.time <= wheelGestureInterval) {
+						zoom = wheelGesture.zoom;
+						wheelGesture.time = event.timeStamp;
+					} else {
+						wheelGesture = { zoom, time: event.timeStamp };
+					}
+				}
+			} else if (pinch) {
+				wheelGesture = undefined;
+			}
+			if (!zoom && !modified) {
+				this.flushWheelZoom();
+				this.continuous?.commitWheelZoom();
+				this.wheelScrollPosition = undefined;
+				this.handlePageWheel(wheel);
+				return;
+			}
+			this.wheelNavigation = undefined;
 			wheel.stop();
-			if (!this.busy && !this.stroke && wheel.deltaY !== 0) {
-				// Chromium encodes a touchpad pinch as a Ctrl+pixel-wheel event
-				// whose delta is -100 times the logarithm of the scale change.
-				const pinch = isChrome && event.isTrusted && event.ctrlKey && !event.metaKey && !modifierKeys.keyStatus.ctrlKey
-					&& event.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
-				this.queueWheelZoom(wheel, pinch);
+			if (zoom && !this.busy && !this.stroke && wheel.deltaY !== 0) {
+				this.queueWheelZoom(wheel, pinch ? 'pinch' : continuous ? 'continuous' : 'wheel');
 			}
 		}, { capture: true, passive: false }));
 		this._register(addDisposableListener(this.readingArea, 'pointerdown', () => {
+			wheelGesture = undefined;
 			this.flushWheelZoom();
 			this.continuous?.commitWheelZoom();
 			this.wheelScrollPosition = undefined;
@@ -371,7 +393,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.viewCreated = true;
 	}
 
-	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
+	public override async setInput(input: IPdfEditorInput, signal: AbortSignal): Promise<void> {
+		signal.throwIfAborted();
 		this.clearInput();
 		this.pendingViewState = true;
 		this.element.setAttribute('aria-label', localize('sessions.pdfPreview.reader', 'PDF — {0}', input.label ?? basename(input.resource)));
@@ -392,18 +415,30 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		signal.addEventListener('abort', abort, { once: true });
 		store.add(toDisposable(() => signal.removeEventListener('abort', abort)));
 		this.progress.textContent = localize('sessions.pdfPreview.loading', 'Loading PDF…');
+		this.readingArea.setAttribute('aria-busy', 'true');
+		const ready = this.loadInput(lease.ready, store, signal);
+		if (input.backgroundLoad) {
+			void ready.catch(error => { if (!signal.aborted && this.inputLifetime.value === store) { this.showError(error); } });
+		} else {
+			await ready;
+		}
+	}
+
+	private async loadInput(ready: Promise<void>, store: DisposableStore, signal: AbortSignal): Promise<void> {
 		try {
+			await ready;
 			signal.throwIfAborted();
-			await lease.ready;
-			if (this.model !== model) { return; }
+			if (this.inputLifetime.value !== store) { return; }
 			await this.showPage(this.savedPage);
-			this.restorePendingViewState();
+			if (this.inputLifetime.value === store) { this.restorePendingViewState(); }
 		} catch (error) {
 			signal.throwIfAborted();
 			if (this.inputLifetime.value === store) {
 				this.progress.textContent = '';
 				if (!isCancellationError(error)) { this.showError(error); }
 			}
+		} finally {
+			if (this.inputLifetime.value === store) { this.readingArea.removeAttribute('aria-busy'); }
 		}
 	}
 
@@ -906,11 +941,11 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		return true;
 	}
 
-	private handlePageWheel(event: WheelEvent): void {
+	private handlePageWheel(wheel: StandardWheelEvent): void {
 		if (this.continuous) { return; }
+		const event = wheel.browserEvent;
 		const target = event.target as HTMLElement;
 		if (event.shiftKey || event.altKey || target.closest('input, textarea, [contenteditable="true"]')) { return; }
-		const wheel = new StandardWheelEvent(event, { pageWidth: this.pageScroll.state.width, pageHeight: this.pageScroll.state.height });
 		if (Math.abs(wheel.deltaY) <= Math.abs(wheel.deltaX)) { return; }
 		const direction = Math.sign(wheel.deltaY);
 		let gesture = this.wheelNavigation;
@@ -1034,13 +1069,16 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		};
 	}
 
-	private queueWheelZoom(wheel: StandardWheelEvent, pinch: boolean): void {
+	private queueWheelZoom(wheel: StandardWheelEvent, input: 'pinch' | 'continuous' | 'wheel'): void {
 		const page = this.displayedPage;
 		if (!page) { return; }
 		const current = this.continuousWheelZoom?.scale ?? this.wheelZoom?.scale ?? (typeof this.zoom === 'number' ? this.zoom : this.currentScale(wheel.browserEvent.clientY));
 		if (current <= 0) { return; }
 		const delta = clamp(wheel.deltaY, -240, 240);
-		const scale = clamp(current * Math.exp(-delta * (pinch ? 0.01 : 0.002)), 0.1, 8);
+		// Unconfirmed continuous devices can emit large deltas. Bound their single-event change
+		// without clipping scale changes explicitly encoded by Chromium's pinch events.
+		const factor = Math.exp(-delta * (input === 'wheel' ? 0.002 : 0.01));
+		const scale = clamp(current * (input === 'continuous' ? clamp(factor, 0.75, 1.25) : factor), 0.1, 8);
 		if (delta < 0 ? scale <= current : scale >= current) { return; }
 		const direction = scale > current ? 'in' : 'out';
 		if (this.continuous) {
@@ -1409,6 +1447,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pagedView?.clear(); this.annotations.clear();
 		this.pageScroll?.scrollTo(0, 0);
 		this.progress.textContent = '';
+		this.readingArea.removeAttribute('aria-busy');
 		this.pageInput.value = '1';
 		this.pageCount.textContent = '/–';
 		this.editorLayout.setSideVisible('right', false);

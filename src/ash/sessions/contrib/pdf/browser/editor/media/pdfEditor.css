@@ -1,4 +1,5 @@
 .ash-sessions-pdf-preview {
+	position: relative;
 	display: grid;
 	grid-template-rows: minmax(0, 1fr);
 	block-size: 100%;
@@ -80,6 +81,17 @@
 	block-size: 1px;
 	clip-path: inset(50%);
 	overflow: hidden;
+}
+
+.ash-sessions-pdf-preview:has(.ash-sessions-pdf-reading-area[aria-busy="true"])
+	> .ash-sessions-pdf-status {
+	inset: 0;
+	inline-size: auto;
+	block-size: auto;
+	clip-path: none;
+	display: grid;
+	place-content: center;
+	pointer-events: none;
 }
 
 .ash-sessions-pdf-page-number,

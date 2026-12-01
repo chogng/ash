@@ -109,7 +109,7 @@ export class ScrollableElement extends Disposable {
 	private readonly scrollActivityTimeout = this._register(new MutableDisposable<IDisposable>());
 	private readonly smoothScroll = this._register(new MutableDisposable<IDisposable>());
 	private smoothScrolling: SmoothScrollingOperation | undefined;
-	private readonly wheelClassifier = new WheelInputClassifier();
+	private readonly wheelClassifier = new MouseWheelClassifier();
 
 	constructor(container: HTMLElement, options: ScrollableElementOptions = {}) {
 		super();
@@ -376,7 +376,10 @@ export class ScrollableElement extends Disposable {
 			pageWidth: this._state.width,
 			pageHeight: this._state.height,
 		});
-		const smooth = this.options.mouseWheelSmoothScroll && !this.wheelClassifier.isContinuousWheel(wheel) && !isReducedMotion(this.element);
+		if (this.options.mouseWheelSmoothScroll) {
+			this.wheelClassifier.acceptStandardWheelEvent(wheel);
+		}
+		const smooth = this.options.mouseWheelSmoothScroll && this.wheelClassifier.isPhysicalMouseWheel() && !isReducedMotion(this.element);
 		let deltaX = wheel.deltaX;
 		let deltaY = wheel.deltaY;
 		if (
@@ -655,8 +658,9 @@ function ownerWindow(element: HTMLElement): Window {
 	return targetWindow;
 }
 
-/** Device evidence is shared by viewport-owned and caller-owned scroll containers. */
-class WheelInputClassifier {
+/** Classifies discrete wheel ticks and continuous motion in one input stream. */
+export class MouseWheelClassifier {
+	private physicalMouseWheel = false;
 	private wheelInput: {
 		magnitude: number;
 		horizontal: boolean;
@@ -665,15 +669,23 @@ class WheelInputClassifier {
 		continuousTime: number;
 	} | undefined;
 
-	isContinuousWheel(event: IMouseWheelEvent): boolean {
+	public isPhysicalMouseWheel(): boolean {
+		return this.physicalMouseWheel;
+	}
+
+	public acceptStandardWheelEvent(event: IMouseWheelEvent): void {
 		if (event.browserEvent.deltaMode !== 0) {
 			this.wheelInput = undefined;
-			return false;
+			this.physicalMouseWheel = true;
+			return;
 		}
 		// Classify before sensitivity and axis mapping. Keep CSS pixels for
 		// scrolling; only the device evidence uses conventional 40px steps.
 		const magnitude = Math.max(Math.abs(event.deltaX), Math.abs(event.deltaY)) / 40;
-		if (magnitude === 0) return false;
+		if (magnitude === 0) {
+			this.physicalMouseWheel = true;
+			return;
+		}
 		const horizontal = event.deltaX !== 0;
 		const previous = this.wheelInput;
 		const repeated = previous !== undefined && previous.horizontal === horizontal
@@ -694,7 +706,7 @@ class WheelInputClassifier {
 			discreteCount,
 			continuousTime: continuous ? now : continuousTime,
 		};
-		return continuous;
+		this.physicalMouseWheel = !continuous;
 	}
 }
 
@@ -719,7 +731,7 @@ export class SmoothScrollableElement extends Disposable {
 	private readonly inertia = this._register(new MutableDisposable<IDisposable>());
 	private applyingInertia = false;
 	private readonly wheelEvents = new WeakSet<WheelEvent>();
-	private readonly wheelClassifier = new WheelInputClassifier();
+	private readonly wheelClassifier = new MouseWheelClassifier();
 	private options: ScrollableElementCreationOptions;
 
 	constructor(element: HTMLElement, options: ScrollableElementCreationOptions, private readonly scrollable: Scrollable) {
@@ -864,7 +876,8 @@ export class SmoothScrollableElement extends Disposable {
 		}
 		this.wheelEvents.add(event.browserEvent);
 		this.inertia.clear();
-		const continuous = this.wheelClassifier.isContinuousWheel(event);
+		this.wheelClassifier.acceptStandardWheelEvent(event);
+		const continuous = !this.wheelClassifier.isPhysicalMouseWheel();
 		let { deltaX, deltaY } = event;
 		if (event.shiftKey && deltaX === 0) {
 			deltaX = deltaY;

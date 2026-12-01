@@ -20,6 +20,7 @@ import { localize } from '../../../../../nls.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { isValidBasename } from '../../../../../base/common/extpath.js';
+import { extname } from '../../../../../base/common/path.js';
 import { Event } from '../../../../../base/common/event.js';
 import { AbstractDisposable, Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
@@ -2105,7 +2106,9 @@ class SessionListItem extends AbstractDisposable {
 	}
 
 	private updateRow(title: string, selected: boolean, open: () => void, description: string | undefined): void {
-		this.row.setTitle(title);
+		const extension = this.kind === 'file' ? extname(title) : '';
+		const label = extension && title.endsWith(extension) ? title.slice(0, -extension.length) : title;
+		this.row.setTitle(title, label);
 		this.leadingIcon?.setTitle(title);
 		this.managementDescription = description;
 		this.updateDescription();
@@ -2149,6 +2152,7 @@ class SessionListRowRenderer extends Disposable {
 	readonly element: HTMLElement;
 	readonly button: HTMLButtonElement;
 	private readonly label: SessionListTitle;
+	private fullTitle = '';
 
 	constructor(document: Document, leading?: HTMLElement) {
 		super();
@@ -2170,11 +2174,12 @@ class SessionListRowRenderer extends Disposable {
 	}
 
 	get title(): string {
-		return this.label.title;
+		return this.fullTitle;
 	}
 
-	setTitle(title: string): void {
-		this.label.setTitle(title);
+	setTitle(title: string, label: string): void {
+		this.fullTitle = title;
+		this.label.setTitle(label);
 	}
 
 	observeActions(actions: HTMLElement): void {

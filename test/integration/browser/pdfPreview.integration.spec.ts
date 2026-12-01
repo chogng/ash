@@ -1624,6 +1624,34 @@ test('PDF follows the scale and anchor of a Chromium touchpad pinch', async ({ p
 	}
 });
 
+test('PDF zooms with small continuous wheel deltas when the modifier starts the gesture', async ({ page }) => {
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	const reader = page.locator('.ash-sessions-pdf-page');
+	const stage = reader.locator('.ash-sessions-pdf-stage');
+	await reader.press('Control+0');
+	const before = (await stage.boundingBox())!;
+	const anchor = { x: before.x + before.width / 2, y: before.y + 100 };
+	const cdp = await page.context().newCDPSession(page);
+	const start = Date.now() / 1000;
+	const wheel = (milliseconds: number, modifiers: number) => cdp.send('Input.dispatchMouseEvent', {
+		type: 'mouseWheel', ...anchor, deltaX: 0, deltaY: -5, timestamp: start + milliseconds / 1000, modifiers,
+	});
+	try {
+		await wheel(0, 0);
+		await page.keyboard.down('Control');
+		await wheel(10, 2);
+		await reader.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+		expect((await stage.boundingBox())!.width).toBeCloseTo(before.width, 1);
+		await wheel(100, 2);
+		await expect.poll(async () => (await stage.boundingBox())!.width / before.width).toBeCloseTo(Math.exp(0.05), 3);
+	} finally {
+		await page.keyboard.up('Control');
+		await cdp.detach();
+	}
+});
+
 for (const input of ['pinch', 'Control+wheel']) {
 	test(`PDF requests the next ${input} raster while the previous raster decodes`, async ({ page }) => {
 		let regions = 0;
@@ -1661,8 +1689,8 @@ for (const input of ['pinch', 'Control+wheel']) {
 			await page.mouse.move(anchor.x, anchor.y);
 			await page.keyboard.down('Control');
 			try {
-				for (let index = 0; index < 6; index++) {
-					await page.mouse.wheel(0, -92);
+				for (let index = 0; index < 5; index++) {
+					await page.mouse.wheel(0, -120);
 				}
 			} finally {
 				await page.keyboard.up('Control');
@@ -1674,7 +1702,8 @@ for (const input of ['pinch', 'Control+wheel']) {
 				expect(stage).toHaveAttribute('data-test-decode-paused', ''),
 				expect.poll(() => regions).toBeGreaterThanOrEqual(2),
 			]);
-			await expect.poll(async () => (await stage.boundingBox())!.width / before.width).toBeCloseTo(3, 1);
+			const expectedScale = input === 'pinch' ? 3 : Math.exp(5 * 120 * 0.002);
+			await expect.poll(async () => (await stage.boundingBox())!.width / before.width).toBeCloseTo(expectedScale, 1);
 		} finally {
 			await stage.dispatchEvent('test-resume-decode');
 			await cdp?.detach();

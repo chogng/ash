@@ -14,6 +14,11 @@ import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/c
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { localize } from '../../../../nls.js';
 
+export interface IPdfEditorInput extends IResourceEditorInput {
+	/** Present the reader while its source and first page load. */
+	readonly backgroundLoad?: { readonly prepareSource?: (signal: AbortSignal) => Promise<void>; };
+}
+
 interface PdfEdit { readonly page: number; readonly edit: PdfAnnotationEdit; }
 interface PdfCheckpoint { readonly source: Uint8Array; readonly editCount: number; }
 interface PdfRebuild { readonly document: IPdfDocument; readonly page: PdfPage; readonly checkpoint: PdfCheckpoint | undefined; }
@@ -57,7 +62,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public hasExternalChange = false;
 
 	constructor(
-		private readonly input: IResourceEditorInput,
+		private readonly input: IPdfEditorInput,
 		@IFileService private readonly files: IFileService,
 		@IPdfService private readonly pdf: IPdfService,
 		@IFileDialogService private readonly dialogs: Pick<IFileDialogService, 'showSaveDialog'>,
@@ -82,6 +87,11 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			const signal = this.lifetime.signal;
 			try {
 				if (!this.input.initialBytes) {
+					const prepareSource = this.input.backgroundLoad?.prepareSource;
+					if (prepareSource) {
+						await prepareSource(signal);
+						signal.throwIfAborted();
+					}
 					const stat = await this.files.stat(this.resource);
 					if (stat.sizeBytes > maxPdfBytes) { throw new Error(localize('sessions.pdfPreview.tooLarge', 'PDFs larger than 64 MiB cannot be opened.')); }
 					this.sourceFileReadOnly = stat.readonly;
