@@ -31,10 +31,10 @@ test('app window screenshot captures a separate synthetic application and preser
 		await input.focus(); await page.keyboard.insertText('Keep the app screenshot draft');
 		const pickWindow = async () => {
 			await workbench.quickaccess.runCommand('workbench.action.chat.pickAppWindowScreenshot');
-			const picker = page.getByRole('combobox', { name: 'Select an app window to capture', exact: true });
-			await expect(picker).toBeVisible();
+			const dialog = page.getByRole('dialog', { name: 'Quick Pick', exact: true });
+			const picker = dialog.getByRole('combobox');
 			await picker.fill('Ash app window capture fixture');
-			await picker.press('Enter');
+			await dialog.getByRole('option', { name: 'Ash app window capture fixture', exact: true }).click();
 			const overlay = page;
 			await expect(overlay.getByRole('dialog', { name: 'Screen Capture', exact: true })).toBeVisible();
 			return overlay;
@@ -201,7 +201,7 @@ test('pasted images show the app screenshot hint once across Desktop and Agents'
 			const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'synthetic-hint.png', { type: 'image/png' }));
 			element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
 		});
-		await expect(page.getByRole('region', { name: 'Chat message', exact: true }).getByRole('button', { name: 'Preview synthetic-hint.png', exact: true })).toBeVisible();
+		await expect(page.getByRole('region', { name: 'Chat message', exact: true }).getByRole('button', { name: 'Preview synthetic-hint.png', exact: true }).and(page.locator(':enabled'))).toBeVisible();
 	};
 	await paste(workbench.page);
 	const hint = workbench.page.locator('.ash-app-window-screenshot-hint');

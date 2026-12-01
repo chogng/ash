@@ -190,16 +190,19 @@ for (const locale of ['en', 'zh-CN']) {
 		const desktop = application;
 		const page = workbench.page;
 		await workbench.quickaccess.runCommand('workbench.action.chat.open');
-		const input = page.locator('.ash-chat-input-editor').getByRole('textbox').last();
+		const composer = page.locator('.ash-chat-input-editor:visible').last();
+		const input = composer.getByRole('textbox');
 		await input.focus();
-		await page.keyboard.insertText('Screenshot draft');
+		await expect(input).toBeFocused();
+		await page.keyboard.type('Screenshot draft');
+		await expect(composer).toContainText('Screenshot draft');
 		const covers = await coverDisplays(desktop);
 		try {
 			await input.press(screenshotShortcut);
 			let overlay = await screenOverlay(desktop, chinese);
 			await overlay.keyboard.press('Escape').catch(error => { if (!overlay.isClosed()) throw error; });
 			await expect.poll(() => desktop.windows().filter(page => page.url().includes('/screenshot/screenshot.html')).length).toBe(0);
-			await expect(page.locator('.ash-chat-input-editor').last()).toContainText('Screenshot draft');
+			await expect(composer).toContainText('Screenshot draft');
 			await input.press(screenshotShortcut);
 			overlay = await screenOverlay(desktop, chinese);
 			const image = (await overlay.locator('canvas').boundingBox())!;
@@ -209,7 +212,8 @@ for (const locale of ['en', 'zh-CN']) {
 			await overlay.mouse.up();
 			const toolbar = overlay.getByRole('group', { name: chinese ? '截图工具' : 'Screenshot tools' });
 			await expect(toolbar).toBeVisible();
-			expect(await toolbar.getByRole('button').allTextContents()).toEqual(Array(14).fill(''));
+			await expect(toolbar.getByRole('button')).toHaveCount(15);
+			expect((await toolbar.getByRole('button').allTextContents()).filter(Boolean)).toEqual([chinese ? '贴图' : 'Pin']);
 			// Native image views inherit their host CSP; a browser fixture alone cannot catch blocked inline fonts.
 			await expect.poll(() => toolbar.evaluate(element => {
 				return [...element.ownerDocument.fonts].some(font => font.family.includes('Ash Snapshot Icons') && font.status === 'loaded');
