@@ -1018,7 +1018,7 @@
     "sessions.inbox.markDone": "将会话标记为完成",
     "sessions.list.header": "会话",
     "sessions.list.inlineSearch": "在侧栏中搜索会话",
-    "sessions.list.inlineSearchHelp": "焦点位于会话侧栏时，按 Control+F 或 Command+F 搜索。按向下箭头或 Enter 将焦点移到第一条结果。按 Escape 关闭搜索并恢复之前的侧栏视图。",
+    "sessions.list.inlineSearchHelp": "焦点位于会话侧栏时，按 Control+F 或 Command+F 搜索。在 Code 中，可输入关联的拉取请求编号，例如 #42 或 42。按向下箭头或 Enter 将焦点移到第一条结果。按 Escape 关闭搜索并恢复之前的侧栏视图。",
     "sessions.list.moveChat": "将对话移到会话…",
     "sessions.list.moveChatHelp": "在会话侧栏聚焦一条对话后，按 Shift+F10 打开菜单。如果“将对话移到会话”可用，选择它，再选目标会话并按 Enter。按 Escape 取消选择。",
     "sessions.list.moveChatUnavailable": "无法将此对话移到该会话。",

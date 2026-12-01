@@ -407,6 +407,85 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 	assert.equal(new SessionsListModelService(storage).showAttentionGroup, false);
 });
 
+test('Code sidebar searches exact linked pull request numbers and refreshes the results in place', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'pull-request-search', flushInterval: 0 });
+	using requestsChanged = new Emitter<void>();
+	const session = (sessionId: string, title: string, providerLabel?: string): ISession => ({
+		sessionId, kind: 'code', title, providerLabel, status: 'active', nextApprovalMode: 'manual',
+		chats: [{ threadId: sessionId, title, status: 'active', origin: { type: 'root' } }],
+	});
+	const sessions = [
+		session('first', 'Polish docs'), session('second', 'Review tests'),
+		session('nearby', 'Update build'), session('unlinked', 'Plan milestone 77', 'Fixture provider'),
+	];
+	const pullRequest = (repo: string, number: number, title: string): IResolvedSessionPullRequest => ({
+		uri: URI.parse(`https://github.com/ash-fixture/${repo}/pull/${number}`), owner: 'ash-fixture', repo, number, title,
+		state: 'open', status: {}, icon: computePullRequestIcon('open', {}),
+	});
+	const branch = pullRequest('docs', 42, 'Fix release notes');
+	const attachment = pullRequest('docs', 73, 'Update examples');
+	const peer = pullRequest('tests', 42, 'Test release');
+	const requests = new Map<string, readonly IResolvedSessionPullRequest[]>([
+		['first', [branch, { ...attachment, recordedReference: { repository: { host: 'github.com', owner: attachment.owner, name: attachment.repo }, number: attachment.number } }]],
+		['second', [peer]],
+		['nearby', [pullRequest('build', 420, 'Related to #42 and #999')]],
+	]);
+	const github = { onDidChange: requestsChanged.event, getSessionPullRequests: (id: string) => requests.get(id) ?? [] } as unknown as IGitHubService;
+	const management = { sessions, pendingArchives: noPendingArchives, untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { onDidChange: Event.None, getSelection: () => ({ visibleSelections: [] }) } as unknown as ISessionsService;
+	const groups = { onDidChange: Event.None, groups: [{ sectionId: 'approvals', name: 'Change approvals', sessionIds: ['first'] }] } as unknown as ISessionGroupsService;
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view, github, groups, storage, emptyProjects, listCommands,
+		listContextMenus, listCustomViews, listMenus, listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
+	const rowSelector = '[data-item^="session:"]';
+	const ids = () => [...list.domNode.querySelectorAll<HTMLElement>(rowSelector)].map(row => row.dataset.item!.slice('session:'.length)).sort();
+	const button = (id: string) => list.domNode.querySelector<HTMLButtonElement>(`[data-item="session:${id}"] .ash-sessions-list-item`)!;
+	const press = (target: HTMLElement, key: string, ctrlKey = false) => target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }));
+	const original = button('unlinked');
+	original.focus();
+	press(original, 'f', true);
+	const search = list.domNode.querySelector<HTMLInputElement>('input[type=search]')!;
+	const query = (value: string, expected: string[]) => {
+		search.value = value;
+		search.dispatchEvent(new dom.window.Event('input'));
+		assert.deepEqual(ids(), expected, value);
+	};
+	assert.equal(dom.window.document.activeElement, search);
+	query('#42', ['first', 'second']);
+	assert.equal(button('first').textContent, 'Polish docs');
+	assert.equal(button('first').querySelector('mark, .highlight'), null);
+	press(search, 'ArrowDown');
+	assert.equal(dom.window.document.activeElement?.closest(rowSelector)?.getAttribute('data-item'), 'session:first');
+	search.focus();
+	query(' 42 ', ['first', 'second']);
+	query('#73', ['first']);
+	query('420', ['nearby']);
+	query('#999', []);
+	assert.equal(list.domNode.querySelector('.ash-sessions-empty')?.textContent, 'No matching sessions.');
+	query('milestone', ['unlinked']);
+	query('77', ['unlinked']);
+	query('fixture provider', ['unlinked']);
+	query('change approvals', ['first']);
+	query('fix release notes', ['first']);
+	query('#42', ['first', 'second']);
+	requests.set('first', [attachment]);
+	requestsChanged.fire();
+	assert.deepEqual(ids(), ['second']);
+	requests.delete('second');
+	requestsChanged.fire();
+	assert.deepEqual(ids(), []);
+	requests.set('second', [peer]);
+	requestsChanged.fire();
+	assert.deepEqual(ids(), ['second']);
+	assert.equal(search.value, '#42');
+	assert.equal(dom.window.document.activeElement, search);
+	query('', ['first', 'nearby', 'second', 'unlinked']);
+	press(search, 'Escape');
+	assert.equal(list.domNode.querySelector('input[type=search]'), null);
+	assert.equal(dom.window.document.activeElement, original);
+});
+
 test('Chat sidebar reuses the session preview and updates it when the catalog changes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());

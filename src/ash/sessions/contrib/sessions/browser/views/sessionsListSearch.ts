@@ -32,6 +32,12 @@ export class SessionsListSearch extends Disposable {
 	get query(): string | undefined { return this.input?.value; }
 	get focused(): boolean { return this.input !== undefined && this.input === getActiveElement(this.listRoot.ownerDocument); }
 
+	get pullRequestNumber(): number | undefined {
+		const query = this.words.length === 1 ? this.words[0] : undefined;
+		const digits = query && /^#?(\d+)$/.exec(query)?.[1];
+		return digits ? Number(digits) : undefined;
+	}
+
 	matches(...fields: readonly (string | undefined)[]): boolean {
 		if (!this.hasQuery) return true;
 		const values = fields.map(field => field?.toLocaleLowerCase() ?? '');

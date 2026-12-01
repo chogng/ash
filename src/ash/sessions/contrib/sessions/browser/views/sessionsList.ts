@@ -1615,6 +1615,7 @@ export class SessionsList extends DomWidget {
 			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined);
 		const groupNames = new Map(this.groups.groups.flatMap(group => group.sessionIds.map(id => [id, group.name] as const)));
 		const projectNames = new Map(this.projects.flatMap(project => project.sessionIds.map(id => [id, project.name] as const)));
+		const pullRequestNumber = this.search?.pullRequestNumber;
 		for (const session of catalog) {
 			const isPinned = this.listModel.isSessionPinned(session);
 			const alert = isPinned ? undefined : alerts.get(session.sessionId);
@@ -1627,9 +1628,12 @@ export class SessionsList extends DomWidget {
 			const projectName = projectNames.get(session.sessionId)
 				?? (workspace ? basename(sessionWorkspaceUri(workspace)) || workspace.root : undefined);
 			const requests = this.github.getSessionPullRequests(session.sessionId);
-			const fields = [session.title, session.providerLabel, session.workspace?.root, groupNames.get(session.sessionId), projectNames.get(session.sessionId), alert && attentionLabel,
-			...requests.map(getPullRequestLabel)];
-			const matchesSession = this.search?.matches(thread.title, ...fields) !== false;
+			const requestLabels = requests.map(getPullRequestLabel);
+			const fields = [session.title, session.providerLabel, workspace?.root, groupNames.get(session.sessionId), projectNames.get(session.sessionId), alert && attentionLabel];
+			// A number query must not match a substring of a PR label or a number in its title.
+			if (pullRequestNumber === undefined) fields.push(...requestLabels);
+			const matchesSession = requests.some(request => request.number === pullRequestNumber)
+				|| this.search?.matches(thread.title, ...fields) !== false;
 			const nested = activeChats.filter(chat => chat !== thread && chat.origin.type !== 'agentSpawn'
 				&& (matchesSession || this.search?.matches(chat.title, chat.workspace?.root, ...fields) !== false));
 			if (!matchesSession && !nested.length && !nestedDrafts.has(session.sessionId)) continue;
@@ -1643,7 +1647,7 @@ export class SessionsList extends DomWidget {
 				|| this.search?.hasQuery === true && !nested.some(chat => chat.threadId === current.threadId));
 			item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected, open, management);
 			item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
-			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requests.map(getPullRequestLabel).join('\n'));
+			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
 			this.updateSessionPreview(item, session, thread, projectName);
 			const children = nested.map(chat => {
 				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation', restingIcon ?? Lxicon.chatSession);
