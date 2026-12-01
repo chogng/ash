@@ -180,6 +180,27 @@ suite('Split button rendering', () => {
 		await expect(browser.page.locator('body')).toHaveAttribute('data-ready', 'true');
 	});
 
+	test('uses the compact radius only for square 24px actions in an opted-in host', async () => {
+		const toolbar = browser.page.locator('#labelled-toolbar');
+		const icon = toolbar.getByRole('button', { name: 'Close', exact: true });
+		const label = toolbar.getByRole('button', { name: 'Show Chat', exact: true });
+		await expect(icon).toHaveCSS('width', '22px');
+		await expect(icon).toHaveCSS('border-radius', '4px');
+		await toolbar.evaluate(element => element.style.setProperty('--ash-toolbar-actionSize', '24px'));
+		await expect(icon).toHaveCSS('width', '24px');
+		await expect(icon).toHaveCSS('border-radius', '4px');
+
+		await toolbar.evaluate(element => {
+			element.style.setProperty('--ash-button-border-radius', '8px');
+			element.style.setProperty('--ash-button-compact-icon-border-radius', '6px');
+		});
+		await expect(icon).toHaveCSS('border-radius', '6px');
+		await expect(label).toHaveCSS('border-radius', '8px');
+		await toolbar.evaluate(element => element.style.setProperty('--ash-toolbar-actionSize', '28px'));
+		await expect(icon).toHaveCSS('width', '28px');
+		await expect(icon).toHaveCSS('border-radius', '8px');
+	});
+
 	for (const theme of ['light', 'dark', 'hcDark', 'hcLight']) {
 		test(`keeps joined geometry, keyboard focus and menu semantics in ${theme}`, async () => {
 			const { page } = browser;

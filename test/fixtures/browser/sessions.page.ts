@@ -12,6 +12,7 @@ import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench
 import { WorkspaceFolderCountContext } from '../../../src/ash/workbench/common/contextkeys.js';
 import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
 import { EditorParts } from '../../../src/ash/sessions/browser/parts/editorParts.js';
+import { TerminalEditorInput } from '../../../src/ash/workbench/contrib/terminal/browser/terminalEditorInput.js';
 import type { IAgentWorkbenchLayoutService } from '../../../src/ash/sessions/browser/workbench.js';
 import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
 import { ExtensionIdentifier } from '../../../src/ash/platform/extensions/common/extensions.js';
@@ -50,6 +51,7 @@ if (new URL(location.href).searchParams.has('artifactExamples')) {
 	await import('../../../src/ash/sessions/test/browser/fixtures/artifactExamples.contribution.js');
 }
 let showEmptyEditorArea: ((conversationVisible?: boolean) => void) | undefined;
+let openTerminalTab: (() => Promise<void>) | undefined;
 if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier('test.emptyEditorArea'),
@@ -58,6 +60,10 @@ if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 			const layout = container.get(ILayoutService) as IAgentWorkbenchLayoutService;
 			const editor = container.get(IEditorPart);
 			if (!(editor instanceof EditorParts)) throw new Error('The fixture requires the Sessions editor area');
+			openTerminalTab = async () => {
+				// Restored terminal tabs have a label before a shell process is available.
+				await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1#Fixture%20Terminal')), { pinned: true });
+			};
 			return showEmptyEditorArea = (conversationVisible?: boolean) => {
 				if (conversationVisible !== undefined) layout.setPartAvailable('sessions', conversationVisible);
 				for (const group of editor.groups) editor.setGroupVisible(group.id, false);
@@ -559,6 +565,7 @@ declare global {
 			remountAfterDirectDispose(): Promise<void>;
 			openChat(): Promise<void>;
 			showEmptyEditorArea?(conversationVisible?: boolean): void;
+			openTerminalTab?(): Promise<void>;
 			setTheme(id: string): Promise<void>;
 			setWorkspaceFolderCount(count: number): void;
 			updateConfiguration(key: string, value: unknown): Promise<void>;
@@ -583,6 +590,7 @@ window.ashSessionsIntegration = {
 	},
 	openChat: () => workbench.acceptHandoff({}),
 	showEmptyEditorArea,
+	openTerminalTab,
 	takeErrors: () => { errorDetails.splice(0); return errors.splice(0); },
 	disposeAndCheckErrorHandler: async () => {
 		await workbench.shutdown('windowClose');

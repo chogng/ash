@@ -30,7 +30,6 @@
 	place-items: center;
 	padding: 0;
 	border: 0;
-	border-radius: var(--ash-cornerRadius-medium);
 	color: var(--ash-sessions-activityBar-foreground);
 	background: transparent;
 	--ash-popup-trigger-background: var(
@@ -38,11 +37,23 @@
 	);
 }
 
+.ash-sessions-activity-item:not(
+	:where(.ash-sessions-activity-content.horizontal *)
+) {
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sessions-activity-content.horizontal
+	.ash-sessions-navigation
+	> .ash-action-view-item {
+	--ash-button-icon-size: var(--ash-spacing-size240);
+}
+
 .ash-sessions-activity-content.horizontal .ash-sessions-activity-item {
-	width: var(--ash-spacing-size240);
-	min-width: var(--ash-spacing-size240);
-	height: var(--ash-spacing-size240);
-	min-height: var(--ash-spacing-size240);
+	width: var(--ash-button-icon-size);
+	min-width: var(--ash-button-icon-size);
+	height: var(--ash-button-icon-size);
+	min-height: var(--ash-button-icon-size);
 	padding: 0;
 }
 

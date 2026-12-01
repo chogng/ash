@@ -2389,6 +2389,10 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await row.hover();
 			await expect(more).toHaveCSS('width', '32px');
 			await expect(row).toHaveCSS('height', '36px');
+			await window.evaluate(element => element.style.setProperty('--ash-toolbar-actionSize', '24px'));
+			await icon.hover();
+			expect(await icon.boundingBox()).toMatchObject({ width: 24, height: 24 });
+			await expect(icon).toHaveCSS('border-radius', '6px');
 			await window.evaluate(element => (element as HTMLElement).style.removeProperty('--ash-toolbar-actionSize'));
 			for (const forcedColors of ['none', 'active'] as const) {
 				await page.emulateMedia({ forcedColors });

@@ -10,7 +10,6 @@
 
 .ash-sessions-list-more {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
-	--ash-button-border-radius: var(--ash-cornerRadius-medium);
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	flex: 0 0 auto;
 }
@@ -583,7 +582,6 @@
 }
 
 .ash-sessions-list-actions {
-	--ash-button-border-radius: var(--ash-cornerRadius-medium);
 	position: absolute;
 	inset-block-start: 50%;
 	inset-inline-end: var(--sessions-row-action-inset, 0px);

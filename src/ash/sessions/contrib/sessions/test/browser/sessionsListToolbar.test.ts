@@ -40,6 +40,20 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
+				if (mode === 'code') {
+					test('renders the hovered project row add button at 24px with 6px corners', async () => {
+						const { page } = browser;
+						const row = page.locator('.ash-sessions-list[data-mode="code"]').locator('[data-project-id="search-project"]');
+						await row.hover();
+						const add = row.getByRole('button', { name: chinese ? '在此项目中新建对话' : 'New conversation in this project', exact: true });
+						await expect(add).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+						await add.hover();
+						await expect(add).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+						expect(await add.boundingBox()).toMatchObject({ width: 24, height: 24 });
+						await expect(add).toHaveCSS('border-radius', '6px');
+					});
+				}
+
 				test('keeps actions beside the Projects heading after collapsing it', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
@@ -82,9 +96,12 @@ suite('Sessions list toolbar', () => {
 					expect(headingBounds.y + headingBounds.height / 2).toBeCloseTo(actionBounds.y + actionBounds.height / 2, 0);
 					expect(sectionBounds.x + sectionBounds.width - (createBounds.x + createBounds.width)).toBeGreaterThanOrEqual(4);
 					await heading.hover();
-					await more.hover();
-					await expect(more).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-					await expect(more).toHaveCSS('border-width', '0px');
+					for (const action of [more, create]) {
+						await action.hover();
+						await expect(action).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+						await expect(action).toHaveCSS('border-width', '0px');
+						await expect(action).toHaveCSS('border-radius', '6px');
+					}
 				});
 
 				test('keeps Projects actions available when search finds no project', async () => {

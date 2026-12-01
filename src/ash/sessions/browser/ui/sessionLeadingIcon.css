@@ -5,12 +5,16 @@
 	place-items: center;
 }
 
-.ash-session-leading-icon .ash-action-label {
-	--ash-button-border-radius: var(--ash-cornerRadius-medium);
+.ash-session-leading-icon > .ash-action-bar > .ash-action-view-item {
+	--ash-button-icon-size: var(--ash-toolbar-actionSize);
+}
+
+.ash-session-leading-icon .ash-action-view-item > .ash-button {
 	box-sizing: border-box;
-	width: var(--ash-toolbar-actionSize);
-	height: var(--ash-toolbar-actionSize);
-	min-height: 0;
+	width: var(--ash-button-icon-size);
+	min-width: var(--ash-button-icon-size);
+	height: var(--ash-button-icon-size);
+	min-height: var(--ash-button-icon-size);
 	padding: 0;
 }
 

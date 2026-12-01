@@ -65,11 +65,13 @@
 		var(--ash-menu-item-padding-inline, var(--ash-spacing-size80))
 	);
 	border: 0;
-	border-radius: var(--ash-cornerRadius-small);
 	background: transparent;
 	text-align: left;
 	justify-content: flex-start;
 	cursor: default;
+}
+.ash-menu .ash-button:not(:where(.ash-menu-row-actions .ash-button)) {
+	border-radius: var(--ash-cornerRadius-small);
 }
 /* Menu rows use their themed highlight instead of the generic button focus ring. */
 .ash-menu > .ash-action-view-item > .ash-button:focus-visible {

@@ -148,13 +148,10 @@
 	)
 	.ash-tab-list-inset {
 	--ash-tab-height: var(--ash-toolbar-actionSize);
+	--ash-tabList-closeActionSize: var(--ash-spacing-size240);
 	--ash-tabList-activeBackground: var(--ash-sessions-selectionBackground);
 	--ash-tab-list-inactive-background: transparent;
 	--ash-actionBar-gap: var(--ash-spacing-size40);
-
-	& .ash-tab-close-action {
-		--ash-toolbar-actionSize: var(--ash-spacing-size240);
-	}
 
 	& .ash-tab-list-scroll-content > .ash-action-bar {
 		padding-inline-start: 0;

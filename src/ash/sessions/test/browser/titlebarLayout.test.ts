@@ -5,6 +5,26 @@ import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
+	test('renders the hovered terminal tab close button at 24px with 6px corners', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?emptyEditorArea');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(async () => {
+			await window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', 'flat');
+			await window.ashSessionsIntegration.openTerminalTab!();
+		});
+		const titlebar = page.locator('[data-part="titlebar"]');
+		await titlebar.getByRole('tab', { name: 'Fixture Terminal', exact: true }).hover();
+		const close = titlebar.getByRole('button', { name: 'Close Fixture Terminal', exact: true });
+		await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await close.hover();
+		await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		expect(await close.boundingBox()).toMatchObject({ width: 24, height: 24 });
+		await expect(close).toHaveCSS('border-radius', '6px');
+	});
+
 	test('Chat reserves the editor side of the titlebar without moving conversation content across its divider', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });

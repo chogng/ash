@@ -636,7 +636,13 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await page.evaluate(() => window.ashChatGPTIntegration.showFind());
 		await page.getByRole('textbox', { name: 'Find in conversation' }).fill('Detail 1.');
 		await expect(first).toBeInViewport();
-		await page.getByRole('button', { name: 'Close Find' }).click();
+		const closeFind = page.getByRole('button', { name: 'Close Find' });
+		for (const button of [closeFind, page.getByRole('button', { name: 'Match case' })]) {
+			await button.hover();
+			expect(await button.boundingBox()).toMatchObject({ width: 24, height: 24 });
+			await expect(button).toHaveCSS('border-radius', '6px');
+		}
+		await closeFind.click();
 		await page.evaluate(() => window.ashChatGPTIntegration.setConfiguration('editor.accessibilitySupport', 'on'));
 		await expect(articles).toHaveCount(count);
 		await expect(first).toBeInViewport();
@@ -659,7 +665,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 
 	test('ChatGPT response actions are icon-only and address the selected reply', async () => {
 		const { page } = browserTests;
-		await mockChatGPTRequests(page, 'memory:fixture\n\n[Local file](file:///workspace/private.ts)\n\n[Web source](https://example.test/source)');
+		await mockChatGPTRequests(page, 'memory:fixture\n\n[Local file](file:///workspace/private.ts)\n\n[Web source](https://example.test/source)\n\n```js\nconst sample = 1;\n```');
 		await page.addInitScript(() => {
 			window.Audio = function () { return document.createElement('audio'); } as unknown as typeof Audio;
 			HTMLMediaElement.prototype.play = async function () { document.body.dataset.audioPlaying = 'true'; };
@@ -713,6 +719,12 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await expect(toolbar.getByRole('button')).toHaveCount(5);
 		await expect(toolbar.getByRole('button', { name: '在 ChatGPT 中打开对话' })).toHaveCount(0);
 		await expect(toolbar).toHaveText('', { useInnerText: true });
+		const copyCode = reply.locator('.ash-chat-code-block-toolbar').getByRole('button', { name: '复制', exact: true });
+		for (const button of [copyCode, copy, readAloud, shareResponse, fork, more]) {
+			await button.hover();
+			expect(await button.boundingBox()).toMatchObject({ width: 24, height: 24 });
+			await expect(button).toHaveCSS('border-radius', '6px');
+		}
 		await copy.focus();
 		await page.keyboard.press('ArrowRight');
 		await expect(readAloud).toBeFocused();

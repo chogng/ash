@@ -39,6 +39,7 @@
 	color: var(--ash-description-foreground);
 }
 .ash-browser-download-actions {
+	--ash-button-icon-size: var(--ash-spacing-size240);
 	display: flex;
 	flex: none;
 	visibility: hidden;
@@ -47,10 +48,10 @@
 .ash-browser-download-row:focus-within .ash-browser-download-actions {
 	visibility: visible;
 }
-.ash-browser-downloads .ash-browser-download-actions .ash-button {
-	width: var(--ash-spacing-size240);
-	height: var(--ash-spacing-size240);
-	min-height: var(--ash-spacing-size240);
-	min-width: var(--ash-spacing-size240);
+.ash-browser-downloads .ash-browser-download-actions > .ash-button {
+	width: var(--ash-button-icon-size);
+	height: var(--ash-button-icon-size);
+	min-height: var(--ash-button-icon-size);
+	min-width: var(--ash-button-icon-size);
 	padding: 0;
 }

@@ -1,7 +1,7 @@
 import './sessionLeadingIcon.css';
 import { h } from '../../../base/browser/dom.js';
 import { ActionBar } from '../../../base/browser/ui/actionbar/actionbar.js';
-import { LabelActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ButtonActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Icon } from '../../../base/common/icon.js';
 import { Disposable, MutableDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
@@ -53,13 +53,13 @@ export class SessionLeadingIcon extends Disposable {
 					enabled: true,
 					run: () => this.navigation ? this.navigation.run?.() : this.onPick && this.pickIcon(this.onPick),
 				}],
-				actionViewItemProvider: action => new class extends LabelActionViewItem {
+				actionViewItemProvider: action => new class extends ButtonActionViewItem {
 					override render(container: HTMLElement): void {
 						super.render(container);
-						const button = container.querySelector('button')!;
-						button.prepend(graphic);
+						this.button.label = '';
+						this.button.domNode.prepend(graphic);
 					}
-				}(action, { label: '', ariaLabel: label }),
+				}(action, { iconOnly: true }),
 			});
 			this.button = bar.domNode.querySelector('button')!;
 		}

@@ -152,6 +152,7 @@
 }
 
 .ash-sessions-window {
+	--ash-button-compact-icon-border-radius: var(--ash-cornerRadius-medium);
 	--ash-button-small-font-size: var(--ash-fontSize-label1);
 	--ash-keybindingLabel-background: transparent;
 	--ash-keybindingLabel-foreground: var(--ash-description-foreground);
@@ -285,7 +286,10 @@
 
 .ash-sessions-window
 	.ash-menu
-	:is(.ash-button, .ash-sessions-navigation-menu-row) {
+	:is(
+		.ash-button:not(:where(.ash-menu-row-actions .ash-button)),
+		.ash-sessions-navigation-menu-row
+	) {
 	border-radius: var(--ash-cornerRadius-large);
 }
 
@@ -296,12 +300,18 @@
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-sessions-window .ash-menu .ash-menu-row-actions .ash-button {
-	width: var(--ash-toolbar-actionSize);
-	min-width: var(--ash-toolbar-actionSize);
-	height: var(--ash-toolbar-actionSize);
-	min-height: var(--ash-toolbar-actionSize);
-	border-radius: var(--ash-cornerRadius-medium);
+.ash-sessions-window .ash-menu-row-actions > .ash-action-view-item {
+	--ash-button-icon-size: var(--ash-toolbar-actionSize);
+}
+
+.ash-sessions-window
+	.ash-menu-row-actions
+	> .ash-action-view-item
+	> .ash-button {
+	width: var(--ash-button-icon-size);
+	min-width: var(--ash-button-icon-size);
+	height: var(--ash-button-icon-size);
+	min-height: var(--ash-button-icon-size);
 }
 
 .ash-sessions-window .ash-keybinding-label-keycap kbd {
@@ -355,16 +365,26 @@
 		.ash-simple-find-row
 	) {
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);
-	--ash-button-border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sessions-window
+	:is(
+		.ash-chat-message-actions,
+		.ash-simple-find-actions,
+		.ash-simple-find-options
+	) {
+	--ash-button-icon-size: var(--ash-toolbar-actionSize);
 }
 
 .ash-sessions-window .ash-chat-message-actions > .ash-button.icon-only,
-.ash-sessions-window .ash-simple-find-row .ash-button.icon-only {
+.ash-sessions-window
+	:is(.ash-simple-find-actions, .ash-simple-find-options)
+	> .ash-button.icon-only {
 	box-sizing: border-box;
-	inline-size: var(--ash-toolbar-actionSize);
-	min-inline-size: var(--ash-toolbar-actionSize);
-	block-size: var(--ash-toolbar-actionSize);
-	min-block-size: var(--ash-toolbar-actionSize);
+	inline-size: var(--ash-button-icon-size);
+	min-inline-size: var(--ash-button-icon-size);
+	block-size: var(--ash-button-icon-size);
+	min-block-size: var(--ash-button-icon-size);
 	padding: 0;
 }
 
@@ -376,7 +396,6 @@
 			.ash-simple-find-row
 		) {
 		--ash-toolbar-actionSize: 44px;
-		--ash-button-border-radius: var(--ash-cornerRadius-large);
 	}
 }
 

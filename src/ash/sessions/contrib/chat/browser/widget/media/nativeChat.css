@@ -202,23 +202,6 @@
 	white-space: nowrap;
 }
 
-.ash-native-chat-input-attachment-remove {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 24px;
-	height: 24px;
-	padding: 0;
-	color: inherit;
-	background: transparent;
-	border: 0;
-	border-radius: var(--ash-cornerRadius-large);
-}
-
-.ash-native-chat-input-attachment-remove:hover {
-	background: var(--ash-toolbar-hoverBackground);
-}
-
 .ash-native-chat-textarea-input {
 	box-sizing: border-box;
 	width: 100%;

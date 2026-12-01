@@ -1,4 +1,11 @@
+@property --ash-button-icon-size {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
 .ash-button {
+	--ash-button-icon-size: inherit;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -18,6 +25,15 @@
 	font: inherit;
 	cursor: pointer;
 }
+
+/* The slot's size applies only to its own button, including in nested toolbars. */
+@container style(--ash-button-icon-size: var(--ash-spacing-size240)) and
+	style(--ash-button-compact-icon-border-radius) {
+	.ash-button {
+		border-radius: var(--ash-button-compact-icon-border-radius);
+	}
+}
+
 .ash-button > .ash-button-content {
 	gap: 6px;
 }

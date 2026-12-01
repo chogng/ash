@@ -12,6 +12,7 @@ import { setNlsMessages } from '../../../../../../../nls.js';
 import { IBrowserViewService, BrowserViewStorageScope, type IBrowserViewInfo, type BrowserViewEvent } from '../../../../../../../platform/browserView/common/browserView.js';
 import { IMenuService, MenuId } from '../../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../../platform/actions/common/menuService.js';
+import { IActionViewItemService } from '../../../../../../../platform/actions/browser/actionViewItemService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService, ConfigurationTarget } from '../../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -20,6 +21,8 @@ import { BrowserContextMenuService } from '../../../../../../../platform/context
 import { BrowserContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
 import { IDialogService } from '../../../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../../../platform/instantiation/common/instantiationService.js';
+import { getSingletonServiceDescriptors } from '../../../../../../../platform/instantiation/common/extensions.js';
+import { ServiceCollection } from '../../../../../../../platform/instantiation/common/serviceCollection.js';
 import { IKeybindingService } from '../../../../../../../platform/keybinding/common/keybinding.js';
 import { ILogService, NullLoggerService } from '../../../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../../../platform/notification/common/notification.js';
@@ -78,7 +81,8 @@ if (locale) {
 	setNlsMessages(catalog.locale, catalog.bundles);
 }
 const resources = new DisposableStore();
-const services = resources.add(new InstantiationService());
+const actionViews = getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)!;
+const services = resources.add(new InstantiationService(new ServiceCollection(actionViews)));
 services.registerInstance(ILogService, new NullLoggerService());
 const calls: string[] = [];
 const contexts = resources.add(new ContextKeyService());

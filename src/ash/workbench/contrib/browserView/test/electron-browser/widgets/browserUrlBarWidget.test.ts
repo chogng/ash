@@ -333,6 +333,16 @@ suite('Browser downloads panel', () => {
 		await expect(removeFile).toBeVisible();
 		const bounds = (await removeFile.boundingBox())!;
 		expect(bounds.width).toBe(24); expect(bounds.height).toBe(24);
+		await expect(removeFile).toHaveCSS('border-radius', '4px');
+		await page.locator('body').evaluate(element => {
+			element.style.setProperty('--ash-button-border-radius', 'var(--ash-cornerRadius-large)');
+			element.style.setProperty('--ash-button-compact-icon-border-radius', 'var(--ash-cornerRadius-medium)');
+		});
+		for (const action of await row.getByRole('button').all()) {
+			await action.hover();
+			expect(await action.boundingBox()).toMatchObject({ width: 24, height: 24 });
+			await expect(action).toHaveCSS('border-radius', '6px');
+		}
 		await row.click({ button: 'right' });
 		await expect(page.getByRole('menuitem', { name: 'Open file', exact: true })).toBeVisible();
 		await page.getByRole('menuitem', { name: 'Copy download link', exact: true }).click();

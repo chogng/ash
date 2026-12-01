@@ -111,10 +111,14 @@ suite('sessions browser component', () => {
 		const icons = navigation.locator('.ash-sessions-activity-item > .ash-button-content > .ash-icon-label-icon > .ash-icon');
 		const itemWidth = horizontal ? 24 : 36;
 		const itemHeight = horizontal ? 24 : 32;
-		for (const item of await navigation.locator('.ash-composite-bar-navigation-item > .ash-sessions-activity-item').all()) {
+		for (const item of await navigation.locator('.ash-sessions-navigation > .ash-action-view-item > .ash-sessions-activity-item').all()) {
 			if (labeled) { expect((await item.boundingBox())!.width).toBeGreaterThan(itemWidth); }
 			else { await expect(item).toHaveCSS('width', `${itemWidth}px`); }
 			await expect(item).toHaveCSS('height', `${itemHeight}px`);
+			if (horizontal) {
+				await item.hover();
+				await expect(item).toHaveCSS('border-radius', '6px');
+			}
 		}
 		await expect(icons).toHaveCount(6);
 		const accounts = navigation.page().getByRole('button', { name: 'Accounts', exact: true });

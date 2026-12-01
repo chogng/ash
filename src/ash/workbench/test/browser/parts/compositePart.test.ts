@@ -1498,7 +1498,10 @@ suite('composite browser component', () => {
 		});
 		expect(colors.tab).toBe(colors.editor);
 		await expect(ordinary).toHaveCSS('border-bottom-width', '0px');
-		const closeGeometry = await ordinary.locator('.ash-tab-close-action button').evaluate(button => {
+		const close = ordinary.locator('.ash-tab-close-action button');
+		await close.hover();
+		await expect(close).toHaveCSS('border-radius', '4px');
+		const closeGeometry = await close.evaluate(button => {
 			const rect = button.getBoundingClientRect();
 			const icon = button.querySelector('.ash-icon')!.getBoundingClientRect();
 			return { width: rect.width, height: rect.height, iconWidth: icon.width, iconHeight: icon.height, left: icon.left - rect.left, right: rect.right - icon.right };
