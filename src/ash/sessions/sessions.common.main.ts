@@ -136,12 +136,12 @@ import { WebWorkerService } from '../platform/webWorker/browser/webWorkerService
 registerSingleton(IWebWorkerService, WebWorkerService, InstantiationType.Delayed);
 registerSingleton(IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService, InstantiationType.Delayed);
 
-for (const [title, when, toggled] of [
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code'), ChatNavigationSelectedContext.isEqualTo(true)],
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), SessionsWorkspaceModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
+for (const [title, icon, when, toggled] of [
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), Lxicon.newChatSession, ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code'), ChatNavigationSelectedContext.isEqualTo(true)],
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), Lxicon.add, SessionsWorkspaceModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled },
+		command: { id: 'sessions.newSession', title, icon, toggled },
 		group: 'navigation', order: 10, when,
 	});
 }

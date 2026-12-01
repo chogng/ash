@@ -257,7 +257,7 @@ const ashIconsByWebName = new Map<string, Icon>(([
 	[Lxicon.map, ['maps', 'maps-address', 'maps-directions']],
 	[Lxicon.menu, ['hamburger']],
 	[Lxicon.mute, ['sound-off-speaker']],
-	[Lxicon.newChatSession, ['chat-compose']],
+	[Lxicon.newChat, ['chat-compose']],
 	[Lxicon.newFile, ['file-upload']],
 	[Lxicon.paintbrush, ['cleanup']],
 	[Lxicon.pass, ['check-circle']],
