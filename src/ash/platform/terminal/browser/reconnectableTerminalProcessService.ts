@@ -10,7 +10,7 @@ import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { AppServerConnectionState } from '../../agentHost/common/appServerApi.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import type {
-	IAgentCommandTerminal, IAgentCommandTerminalTarget,
+	IAgentCommandTerminal, IAgentCommandTerminalTarget, IBackgroundShellSnapshot,
 	ITerminalProcessCloseOptions, ITerminalProcessCreateOptions, ITerminalProcessCreation,
 	ITerminalProcessInfo,
 	ITerminalProcessInvalidationEvent,
@@ -53,6 +53,8 @@ interface TerminalRecord {
 /** Retains PTY leases across connection and backend replacement while the execution host remains alive. */
 export class ReconnectableTerminalProcessService extends Disposable implements ITerminalProcessService {
 	readonly commandSession?: (target: IAgentCommandTerminalTarget) => IAgentCommandTerminal;
+	readonly backgroundShells?: ITerminalProcessService['backgroundShells'];
+	readonly stopBackgroundShell?: ITerminalProcessService['stopBackgroundShell'];
 	private readonly now: () => number;
 	private readonly wait: (milliseconds: number) => Promise<void>;
 	private readonly reportError: (message: string, error: unknown) => void;
@@ -66,7 +68,19 @@ export class ReconnectableTerminalProcessService extends Disposable implements I
 
 	constructor(private readonly supervisor: AppServerProtocolClient, private readonly options: ReconnectableTerminalProcessServiceOptions = {}) {
 		super();
-		if (options.lifetimeToken) this.commandSession = target => this.bindCommandSession(target);
+		if (options.lifetimeToken) {
+			this.commandSession = target => this.bindCommandSession(target);
+			this.backgroundShells = async (source, commandSessionId, signal): Promise<IBackgroundShellSnapshot> => {
+				const { commands, output } = await this.supervisor.request(
+					APP_SERVER_METHODS['terminal/backgroundShells'], { ...source, commandSessionId }, { signal, timeoutBehavior: 'rejectRequest' },
+				);
+				return { commands, output: output ? { ...output, exitCode: output.exitCode ?? undefined } : undefined };
+			};
+			this.stopBackgroundShell = async (source, commandSessionId) => {
+				const result = await this.supervisor.request(APP_SERVER_METHODS['terminal/backgroundShell/stop'], { ...source, commandSessionId });
+				return result.stopped;
+			};
+		}
 		this.now = options.now ?? (() => performance.now());
 		this.wait = options.wait ?? timeout;
 		this.reportError = options.reportError ?? defaultReportError;

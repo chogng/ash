@@ -283,7 +283,6 @@ Git 首次发现已由 watcher 或首个 Git 查询接手。使用同一 Electro
 | 可检索 PDF 与系统打印 | 现有 PDF 为页面图像；需要可检索文本或真实打印时，先确定字体、文字与页面映射、输出限制和系统宿主契约，再验证固定版本输出、取消与资源释放。                                                                            |
 | 长文档布局性能        | 可见区域虚拟化与增量重排尚未实现。先测量长文档首部插入、字体／图片变化和密集表格的重排范围、交互延迟及内存，再按数据选择优化；保留组合输入节点、跨页选区与唯一正文。                                                 |
 
-## Chat accessibility · 缺失宿主入口
+## Chat · 独立后台 Shell
 
-- [ ] **后台 Shell** · Ash 的 `shell-session` 支持通过终端面板读取已附加的 PTY；Chat 缺少按会话枚举后台命令和读取输出的契约，以及对应的输出界面。宿主就绪后接入 `chatBackgroundShellOutputAccessibleView.ts`，验证命令、状态、输出和关闭后的焦点。
-- [ ] **宠物游戏** · Ash Desktop 缺少 Chat 宠物游戏宿主。游戏上线后接入 `chatPetJumpGameAccessibleView.ts`，验证打开帮助或视图时暂停、关闭时恢复游戏与焦点、释放时结束订阅。
+- [ ] VS Code 的 Detached Shell 可独立于 Agent 运行。Ash 的 `shell-session` 由原 Turn 和目录授权管理，现有后台列表覆盖这些命令。支持独立运行前，需定义跨 Turn 的授权、停止和回收契约，并验证权限撤销及连接断开。

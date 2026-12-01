@@ -1,0 +1,75 @@
+.ash-chat-background-shells {
+	display: flex;
+	flex: 0 0 auto;
+	padding: var(--ash-spacing-size40) var(--ash-chat-content-inset);
+}
+
+.ash-chat-background-shells[hidden] {
+	display: none;
+}
+
+.ash-chat-background-shell-picker {
+	display: grid;
+	grid-template-columns: minmax(0, 18rem);
+	max-inline-size: calc(100vw - var(--ash-spacing-size240));
+	color: var(--ash-menu-foreground);
+}
+
+.ash-chat-background-shell-picker.has-details {
+	grid-template-columns: minmax(0, 18rem) minmax(0, 25rem);
+}
+
+.ash-chat-background-shell-list {
+	display: grid;
+	align-content: start;
+	overflow: auto;
+	max-block-size: 35vh;
+	min-width: 0;
+	padding: var(--ash-spacing-size40);
+}
+
+.ash-chat-background-shell-row {
+	display: flex;
+	justify-content: space-between;
+	min-width: 0;
+}
+
+.ash-chat-background-shell-row[aria-expanded="true"] {
+	background: var(--ash-menu-selectionBackground);
+	color: var(--ash-menu-selectionForeground);
+	border-color: var(--ash-menu-selectionBorder);
+}
+
+.ash-chat-background-shell-row > .ash-button-content {
+	overflow: hidden;
+	min-width: 0;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-chat-background-shell-elapsed {
+	flex-shrink: 0;
+	margin-inline-start: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+}
+
+.ash-chat-background-shell-details {
+	display: grid;
+	min-width: 0;
+	border-inline-start: 1px solid var(--ash-border);
+}
+
+.ash-chat-background-shell-details[hidden] {
+	display: none;
+}
+
+@media (max-width: 760px) {
+	.ash-chat-background-shell-picker.has-details {
+		grid-template-columns: minmax(0, 24rem);
+	}
+
+	.ash-chat-background-shell-details {
+		border-inline-start: 0;
+		border-block-start: 1px solid var(--ash-border);
+	}
+}

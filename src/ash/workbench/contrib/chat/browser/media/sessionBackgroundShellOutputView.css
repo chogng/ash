@@ -1,0 +1,54 @@
+.ash-chat-background-shell-output {
+	display: grid;
+	min-width: 0;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size80);
+}
+
+.ash-chat-background-shell-heading {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	min-width: 0;
+}
+
+.ash-chat-background-shell-heading > code {
+	flex-basis: 100%;
+	max-block-size: 5rem;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.ash-chat-background-shell-region {
+	position: relative;
+	overflow: hidden;
+	height: clamp(6rem, 23vh, 12rem);
+	background-color: var(
+		--ash-terminal-background,
+		var(--ash-editor-background)
+	);
+	color: var(--ash-terminal-foreground, var(--ash-editor-foreground));
+}
+
+.ash-chat-background-shell-region:focus-visible {
+	outline: 1px solid var(--ash-focusBorder);
+	outline-offset: 1px;
+}
+
+.ash-chat-background-shell-message {
+	position: absolute;
+	z-index: 1;
+	inset: 0;
+	overflow: auto;
+	padding: var(--ash-spacing-size80);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	pointer-events: none;
+}
+
+.ash-chat-background-shell-screen {
+	position: absolute;
+	inset: 0;
+}

@@ -64,6 +64,71 @@ pub enum TerminalCommandSessionResult {
     },
 }
 
+/// Reads the owner's live command catalog and optionally one retained output snapshot.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerminalBackgroundShellsParams {
+    pub session_id: SessionId,
+    pub thread_id: ThreadId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub command_session_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalBackgroundShellsResult {
+    pub commands: Vec<TerminalBackgroundShell>,
+    pub output: Option<TerminalBackgroundShellOutput>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalBackgroundShell {
+    pub command_session_id: String,
+    pub command: String,
+    #[ts(type = "number")]
+    pub elapsed_millis: u64,
+}
+
+/// Stops an active command in the specified session and thread.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TerminalBackgroundShellStopParams {
+    pub session_id: SessionId,
+    pub thread_id: ThreadId,
+    pub command_session_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+pub struct TerminalBackgroundShellStopResult {
+    pub stopped: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalBackgroundShellOutput {
+    pub command_session_id: String,
+    pub status: TerminalBackgroundShellStatus,
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub stdout_gap: bool,
+    pub stderr_gap: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TerminalBackgroundShellStatus {
+    Running,
+    Exited,
+    SandboxDenied,
+    Cancelled,
+    TimedOut,
+    Terminated,
+    Failed,
+}
+
 /// Literal argv, or a pre-escaped Windows command-line tail.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(untagged)]

@@ -283,8 +283,35 @@ export interface IAgentCommandTerminal {
 	resize(rows: number, cols: number): Promise<void>;
 }
 
+export interface IBackgroundShellSource {
+	readonly sessionId: string;
+	readonly threadId: string;
+}
+
+export interface IBackgroundShell {
+	readonly commandSessionId: string;
+	readonly command: string;
+	readonly elapsedMillis: number;
+}
+
+export interface IBackgroundShellSnapshot {
+	readonly commands: readonly IBackgroundShell[];
+	readonly output?: {
+		readonly commandSessionId: string;
+		readonly status: 'running' | 'exited' | 'sandboxDenied' | 'cancelled' | 'timedOut' | 'terminated' | 'failed';
+		readonly exitCode?: number;
+		readonly stdout: string;
+		readonly stderr: string;
+		readonly stdoutGap: boolean;
+		readonly stderrGap: boolean;
+	};
+}
+
 /** Platform contract for creating and communicating with terminal processes. */
 export interface ITerminalProcessService {
+	/** Reads bounded snapshots without acquiring input, attaching a PTY, or retaining the process. */
+	backgroundShells?(source: IBackgroundShellSource, commandSessionId: string | undefined, signal: AbortSignal): Promise<IBackgroundShellSnapshot>;
+	stopBackgroundShell?(source: IBackgroundShellSource, commandSessionId: string): Promise<boolean>;
 	/** Binds a view to one live connection and an already running Agent PTY. */
 	commandSession?(target: IAgentCommandTerminalTarget): IAgentCommandTerminal;
 	/** A process lease was permanently retired, independently of host connection readiness. */

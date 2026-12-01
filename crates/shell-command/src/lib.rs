@@ -206,6 +206,14 @@ impl<P: ApprovalPolicy, B: SandboxBackend> ShellCommandTool<P, B> {
         self.executor.command_terminal_reader(owner, id)
     }
 
+    pub fn command_session_is_running(
+        &self,
+        owner: &CommandSessionOwner,
+        id: &CommandSessionId,
+    ) -> Result<bool, ExecutionError> {
+        self.executor.command_session_is_running(owner, id)
+    }
+
     /// Observes completion of an existing command without rerunning it or returning progress.
     pub async fn wait_session(
         &self,

@@ -403,6 +403,89 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
         })
     }
 
+    pub(super) fn terminal_background_shells(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        if connection.authority != super::ConnectionAuthority::ProductHost || connection.is_closed()
+        {
+            return Err(terminal_error(
+                exec_server::terminal::TerminalError::AttachRejected,
+            ));
+        }
+        let params: wire::TerminalBackgroundShellsParams = decode(params)?;
+        let selected = params
+            .command_session_id
+            .map(ash_shell_command::CommandSessionId::new)
+            .transpose()
+            .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+        let snapshot = self
+            .context
+            .command_terminals()
+            .ok_or_else(|| terminal_error(exec_server::terminal::TerminalError::NotFound))?
+            .background_shells(&params.session_id, &params.thread_id, selected.as_ref());
+        result(&wire::TerminalBackgroundShellsResult {
+            commands: snapshot
+                .commands
+                .into_iter()
+                .map(|(id, command, elapsed)| wire::TerminalBackgroundShell {
+                    command_session_id: id.as_str().into(),
+                    command,
+                    elapsed_millis: elapsed.as_millis().min(u64::MAX as u128) as u64,
+                })
+                .collect(),
+            output: snapshot.output.map(|output| {
+                use ash_shell_command::CommandSessionStatus as Status;
+                use wire::TerminalBackgroundShellStatus as DisplayStatus;
+                let (status, exit_code) = match output.status {
+                    Status::Running => (DisplayStatus::Running, None),
+                    Status::Exited(ash_protocol::ProcessExitStatus::Code(code)) => {
+                        (DisplayStatus::Exited, Some(code))
+                    }
+                    Status::Exited(ash_protocol::ProcessExitStatus::Terminated)
+                    | Status::Terminated => (DisplayStatus::Terminated, None),
+                    Status::SandboxDenied => (DisplayStatus::SandboxDenied, None),
+                    Status::Cancelled => (DisplayStatus::Cancelled, None),
+                    Status::TimedOut => (DisplayStatus::TimedOut, None),
+                    Status::Failed(_) => (DisplayStatus::Failed, None),
+                };
+                wire::TerminalBackgroundShellOutput {
+                    command_session_id: output.session_id.as_str().into(),
+                    status,
+                    exit_code,
+                    stdout: output.stdout.text,
+                    stderr: output.stderr.text,
+                    stdout_gap: output.stdout.gap,
+                    stderr_gap: output.stderr.gap,
+                }
+            }),
+        })
+    }
+
+    pub(super) fn terminal_background_shell_stop(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        if connection.authority != super::ConnectionAuthority::ProductHost || connection.is_closed()
+        {
+            return Err(terminal_error(
+                exec_server::terminal::TerminalError::AttachRejected,
+            ));
+        }
+        let params: wire::TerminalBackgroundShellStopParams = decode(params)?;
+        let id = ash_shell_command::CommandSessionId::new(params.command_session_id)
+            .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
+        let stopped = self
+            .context
+            .command_terminals()
+            .ok_or_else(|| terminal_error(exec_server::terminal::TerminalError::NotFound))?
+            .stop_background_shell(&params.session_id, &params.thread_id, &id)
+            .map_err(super::core_error)?;
+        result(&wire::TerminalBackgroundShellStopResult { stopped })
+    }
+
     pub(super) fn terminal_resize(
         &self,
         connection: &ConnectionState,

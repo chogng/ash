@@ -1,0 +1,48 @@
+.ash-chat-pet-jump-game {
+	display: grid;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-chat-pet-jump-board {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-chat-pet-jump-board > div {
+	position: relative;
+	display: grid;
+	place-items: center;
+	min-block-size: var(--ash-spacing-size360);
+	border-block-end: var(--ash-spacing-size20) solid
+		var(--ash-charts-foreground);
+}
+
+.ash-chat-pet-jump-board > [data-terrain="finish"] {
+	border-block-end-style: double;
+	border-block-end-color: var(--ash-charts-green);
+}
+
+.ash-chat-pet-jump-board > [data-terrain="gap"] {
+	border-block-end-style: dashed;
+}
+
+.ash-chat-pet-jump-pet {
+	display: grid;
+	place-items: center;
+	inline-size: var(--ash-spacing-size240);
+	block-size: var(--ash-spacing-size200);
+	border-radius: var(--ash-cornerRadius-medium);
+	background-color: var(--ash-badge-background);
+	color: var(--ash-badge-foreground);
+}
+
+.ash-chat-pet-jump-pet::before {
+	content: "••";
+}
+
+.ash-chat-pet-jump-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+}

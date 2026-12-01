@@ -111,7 +111,21 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: {
 		valueType: 'boolean',
 		get title() { return localize('terminalChatOutput.verbosityTitle', 'Chat terminal output accessibility help'); },
-		get description() { return localize('terminalChatOutput.verbosityDescription', 'Announce how to open accessibility help when terminal tool output in Chat receives focus.'); },
+		get description() { return localize('terminalChatOutput.verbosityDescription', 'Announce how to open accessibility help when terminal tool or background shell output in Chat receives focus.'); },
+	},
+});
+
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: AccessibilityVerbositySettingId.ChatPetJumpGame,
+	defaultValue: true,
+	parse(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError(localize('chat.petJump.verbosityInvalid', 'Mossball Jump accessibility verbosity must be boolean.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize('chat.petJump.verbosityTitle', 'Mossball Jump accessibility help'); },
+		get description() { return localize('chat.petJump.verbosityDescription', 'Announce how to open accessibility help when Mossball Jump receives focus.'); },
 	},
 });
 

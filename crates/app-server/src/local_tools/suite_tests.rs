@@ -982,6 +982,24 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
     let start: serde_json::Value = serde_json::from_str(&start).unwrap();
     assert_eq!(start["status"], "running");
     let command_id = start["session_id"].as_str().unwrap();
+    let id = CommandSessionId::new(command_id).unwrap();
+    let snapshot = suite.background_shells(&session_id, &thread_id, Some(&id));
+    assert_eq!(snapshot.commands.len(), 1);
+    assert_eq!(snapshot.commands[0].0, id);
+    assert!(snapshot.commands[0].1.starts_with(&program));
+    assert_eq!(
+        snapshot.output.unwrap().status,
+        CommandSessionStatus::Running
+    );
+    let foreign_thread = ThreadId::new("unrelated-thread").unwrap();
+    let foreign = suite.background_shells(&session_id, &foreign_thread, Some(&id));
+    assert!(foreign.commands.is_empty());
+    assert!(foreign.output.is_none());
+    assert!(
+        !suite
+            .stop_background_shell(&session_id, &foreign_thread, &id)
+            .unwrap()
+    );
     suite
         .shell_session(
             &tool_call(
@@ -1031,6 +1049,19 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
         }
     }
     assert_eq!(stdout, "got:hello");
+    let completed = suite.background_shells(&session_id, &thread_id, Some(&id));
+    assert!(completed.commands.is_empty());
+    let output = completed.output.unwrap();
+    assert_eq!(
+        output.status,
+        CommandSessionStatus::Exited(ash_protocol::ProcessExitStatus::Code(0))
+    );
+    assert_eq!(output.stdout.text, "got:hello");
+    assert!(
+        !suite
+            .stop_background_shell(&session_id, &thread_id, &id)
+            .unwrap()
+    );
 }
 
 // Keep the turn token alive throughout these tests: revocation must stop the
@@ -1136,6 +1167,22 @@ fn shell_session_revocation_stops_process_without_ending_turn() {
     let affected = start_input_session(&suite, &session, extra.path(), &turn.token());
     let unaffected = start_input_session(&suite, &other_session, cwd.path(), &turn.token());
     suite.dir_grants.remove_dir(&session, extra.path());
+    let snapshot = suite.background_shells(
+        &session,
+        &ThreadId::new("revocation-thread").unwrap(),
+        Some(&affected),
+    );
+    assert!(snapshot.commands.is_empty());
+    assert!(snapshot.output.is_none());
+    assert!(
+        suite
+            .stop_background_shell(
+                &session,
+                &ThreadId::new("revocation-thread").unwrap(),
+                &affected
+            )
+            .is_err()
+    );
     assert_session_revoked(&suite, &session, &affected, extra.path(), &turn.token());
 
     suite
@@ -1164,6 +1211,36 @@ fn shell_session_revocation_stops_process_without_ending_turn() {
         fs::read_to_string(cwd.path().join("accepted.txt")).unwrap(),
         "allowed"
     );
+}
+
+#[test]
+#[cfg(unix)]
+fn shell_session_stopping_removes_only_the_selected_background_command() {
+    let cwd = tempfile::tempdir().unwrap();
+    let suite = text_edit_suite(cwd.path());
+    let session = SessionId::new("background-shell-stop").unwrap();
+    let thread = ThreadId::new("revocation-thread").unwrap();
+    let turn = ash_async_utils::CancellationSource::new();
+    let stopped = start_input_session(&suite, &session, cwd.path(), &turn.token());
+    let remaining = start_input_session(&suite, &session, cwd.path(), &turn.token());
+    assert!(
+        suite
+            .stop_background_shell(&session, &thread, &stopped)
+            .unwrap()
+    );
+    let output = pollster::block_on(suite.shell.shell.wait_session(
+        &command_session_owner(&session, &thread),
+        &stopped,
+        CommandSessionCursor::default(),
+        Duration::from_secs(5),
+        &turn.token(),
+    ))
+    .unwrap();
+    assert_eq!(output.status, CommandSessionStatus::Terminated);
+    let list = suite.background_shells(&session, &thread, None);
+    assert_eq!(list.commands.len(), 1);
+    assert_eq!(list.commands[0].0, remaining);
+    assert!(turn.token().check().is_ok());
 }
 
 #[test]

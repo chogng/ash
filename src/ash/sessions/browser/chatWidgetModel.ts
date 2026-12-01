@@ -33,6 +33,7 @@ import type { AgentModelDefaults, ModelExecutionAvailability, ModelSelectionAvai
 import { observableValue } from '../../base/common/observable.js';
 import type { IChatSessionHistoryStatus } from '../../platform/chat/common/chatSessionHistory.js';
 import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
+import type { IBackgroundShellSource } from '../../platform/terminal/common/terminal.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import type { ThreadHistoryBoundary, ThreadRead, ThreadSnapshotHistory } from '../../workbench/services/chat/common/chatService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
@@ -517,12 +518,23 @@ export class ChatWidgetModel extends Disposable {
 		return this._thread?.turns.at(-1)?.reasoningEffort ?? undefined;
 	}
 
+	private get supportsCommandTerminals(): boolean {
+		const provider = this.selection.kind === 'session' ? this.selection.active.session.providerId : this.selection.session.providerId;
+		return isNative && (!provider || provider === LOCAL_AGENT_HOST_PROVIDER_ID);
+	}
+
+	get backgroundShellSource(): IBackgroundShellSource | undefined {
+		const thread = this._thread;
+		return this.supportsCommandTerminals && thread && thread.status !== 'archived'
+			? { sessionId: thread.sessionId, threadId: thread.threadId }
+			: undefined;
+	}
+
 	get items(): readonly IChatListItem[] {
 		const thread = this._thread;
 		const latestTurnId = thread?.turns.at(-1)?.turnId;
-		const provider = this.selection.kind === 'session' ? this.selection.active.session.providerId : this.selection.session.providerId;
 		const source = thread && {
-			sessionId: thread.sessionId, threadId: thread.threadId, commandTerminals: isNative && (!provider || provider === LOCAL_AGENT_HOST_PROVIDER_ID),
+			sessionId: thread.sessionId, threadId: thread.threadId, commandTerminals: this.supportsCommandTerminals,
 			directoryForTurn: (turn: Turn) => agentHostTurnDirectory(thread.sessionId, turn.directory),
 		};
 		let transcript = withSessionSubagentActivities(chatTranscriptListItems(this.transcriptEntries, latestTurnId, thread?.turns, source, {

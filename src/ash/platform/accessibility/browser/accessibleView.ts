@@ -99,6 +99,8 @@ export const enum AccessibleViewProviderId {
 	Terminal = 'terminal',
 	TerminalHelp = 'terminal-help',
 	ChatTerminalOutput = 'chatTerminalOutput',
+	ChatBackgroundShellOutput = 'chatBackgroundShellOutput',
+	ChatPetJumpGame = 'chatPetJumpGame',
 }
 
 export const enum AccessibleViewType {
@@ -194,6 +196,7 @@ export const enum AccessibilityVerbositySettingId {
 	Output = 'accessibility.verbosity.output',
 	Terminal = 'accessibility.verbosity.terminal',
 	TerminalChatOutput = 'accessibility.verbosity.terminalChatOutput',
+	ChatPetJumpGame = 'accessibility.verbosity.chatPetJumpGame',
 }
 
 export interface IAccessibleViewOptions {

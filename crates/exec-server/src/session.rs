@@ -471,6 +471,21 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
         Ok(CommandTerminalReader(Arc::clone(&record.data)))
     }
 
+    /// Checks a process's liveness without copying its retained output.
+    pub fn command_session_is_running(
+        &self,
+        owner: &ProcessSessionOwner,
+        id: &CommandSessionId,
+    ) -> Result<bool, ExecutionError> {
+        let record = self.record(owner, id)?;
+        let state = record
+            .data
+            .0
+            .lock()
+            .map_err(|_| session_error("command session output is unavailable"))?;
+        Ok(state.final_state.is_none())
+    }
+
     /// Waits for process completion without returning for intermediate output.
     /// Cancellation/expiry ends this observation, not the owner-bound process.
     pub async fn wait_session(

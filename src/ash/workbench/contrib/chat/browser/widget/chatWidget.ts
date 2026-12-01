@@ -28,6 +28,7 @@ import type { IContextKey } from '../../../../../platform/contextkey/common/cont
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import type { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import { ITerminalProcessService, type IBackgroundShellSource } from '../../../../../platform/terminal/common/terminal.js';
 import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelRef, SessionId, ThreadGoal, ThreadId } from '../../../../services/chat/common/chatService.js';
 import type { ChatInputDelegate } from './input/chatInput.js';
 import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
@@ -45,6 +46,7 @@ import { resolveChatContextAttachment, type ResolvedChatContext } from '../../..
 import { addDisposableListener, getActiveWindow, h } from '../../../../../base/browser/dom.js';
 import { RestoreAgentSessionActionId } from '../agentSessions/agentSessionsActions.js';
 import { ChatReadOnlyBanner } from './chatReadOnlyBanner.js';
+import { SessionBackgroundShellsControl } from '../sessionBackgroundShellsControl.js';
 import { ChatWindowBlurListener } from './chatWindowBlurListener.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { AgentsVoiceWidget } from '../../../agentsVoice/browser/agentsVoiceWidget.js';
@@ -86,6 +88,7 @@ export interface IChatWidgetModel extends IDisposable {
 	readonly composerGeneration: number;
 	readonly sessionId: SessionId | undefined;
 	readonly threadId: ThreadId | undefined;
+	readonly backgroundShellSource?: IBackgroundShellSource;
 	readonly untitledSessionId: string | undefined;
 	readonly goal: ThreadGoal | undefined;
 	readonly items: readonly IChatListItem[];
@@ -145,6 +148,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	public readonly input: IChatInputPart;
 	private readonly goalBanner: ChatGoalBannerWidget;
 	private readonly readOnlyBanner: ChatReadOnlyBanner;
+	private readonly backgroundShells: SessionBackgroundShellsControl | undefined;
 	private readonly olderHistoryElement: HTMLDivElement;
 	private readonly olderHistoryButton: Button;
 	private readonly olderHistoryMessage: HTMLSpanElement;
@@ -467,6 +471,12 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			this.updateConversationState();
 		}));
 		this.element.append(this.goalBanner.domNode, this.olderHistoryElement, this.welcome.element, this.listWidget.element, this.historyStatusElement, voiceContainer, this.readOnlyBanner.domNode, this.input.element);
+		if (scopedInstantiation.getOptional(ITerminalProcessService)?.backgroundShells) {
+			this.backgroundShells = this._register(scopedInstantiation.createInstance(
+				SessionBackgroundShellsControl, ownerDocument, contextViewService, () => { if (this.visible) this.focusInput(); },
+			));
+			this.element.insertBefore(this.backgroundShells.element, this.input.element);
+		}
 		this.listWidget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element);
 		this._register(listWidgets.onDidChange(widget => {
 			const previous = this.listWidget;
@@ -564,6 +574,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		// Capture the transcript's reading position while its viewport can still be measured.
 		if (!visible) this.listWidget.setVisible(false);
 		this.element.hidden = !visible;
+		this.updateBackgroundShells();
 		if (!visible && this.findController.value?.visible) this.findController.value.hide();
 		if (wasVisible !== visible) { this.visibilityChanged.fire(); }
 		if (wasVisible && !visible) this.hidden.fire();
@@ -750,6 +761,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 
 	private render(): void {
 		this.syncRecapPresence();
+		this.updateBackgroundShells();
 		const conversationId = this.model.threadId ?? this.model.inputState.draftIdentity?.id;
 		if (this.displayedConversationId !== conversationId) {
 			this.displayedConversationId = conversationId;
@@ -795,6 +807,13 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			toolInvocation: items.find(item => item.toolInvocation?.call.itemId === inputState.interaction?.itemId)?.toolInvocation,
 			conversation: this.model.sessionId && this.model.threadId ? { sessionId: this.model.sessionId, threadId: this.model.threadId } : undefined,
 		});
+	}
+
+	private updateBackgroundShells(): void {
+		if (!this.backgroundShells) return;
+		const { inputState } = this.model;
+		const source = this.visible && !inputState.aiDisabled ? this.model.backgroundShellSource : undefined;
+		this.backgroundShells.setSource(source, !!source && inputState.canInterrupt);
 	}
 
 	private get responseWorking(): boolean {

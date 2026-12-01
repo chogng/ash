@@ -2639,6 +2639,20 @@ use crate::protocol::terminal::TerminalAttachResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::terminal::TerminalAutoReply;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShell;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShellOutput;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShellStatus;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShellStopParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShellStopResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShellsParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::terminal::TerminalBackgroundShellsResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::terminal::TerminalCloseParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::terminal::TerminalCommandSessionAction;
@@ -6212,6 +6226,16 @@ client_methods! {
         response: TerminalCommandSessionResult,
         serialization: None,
     },
+    TerminalBackgroundShells => "terminal/backgroundShells" {
+        params: TerminalBackgroundShellsParams,
+        response: TerminalBackgroundShellsResult,
+        serialization: None,
+    },
+    TerminalBackgroundShellStop => "terminal/backgroundShell/stop" {
+        params: TerminalBackgroundShellStopParams,
+        response: TerminalBackgroundShellStopResult,
+        serialization: None,
+    },
     TerminalWrite => "terminal/write" {
         params: TerminalWriteParams,
         response: (),
@@ -8494,6 +8518,13 @@ typescript_bindings! {
     TerminalCommandSessionParams,
     TerminalCommandSessionAction,
     TerminalCommandSessionResult,
+    TerminalBackgroundShell,
+    TerminalBackgroundShellOutput,
+    TerminalBackgroundShellStatus,
+    TerminalBackgroundShellStopParams,
+    TerminalBackgroundShellStopResult,
+    TerminalBackgroundShellsParams,
+    TerminalBackgroundShellsResult,
     TerminalWriteParams,
     TerminalWriteBinaryParams,
     TerminalProcessReady,

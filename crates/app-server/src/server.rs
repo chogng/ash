@@ -5212,6 +5212,12 @@ impl AppServer {
             Some(ClientMethod::TerminalCommandSession) => self
                 .terminal_processor()
                 .terminal_command_session(connection, &request.params),
+            Some(ClientMethod::TerminalBackgroundShells) => self
+                .terminal_processor()
+                .terminal_background_shells(connection, &request.params),
+            Some(ClientMethod::TerminalBackgroundShellStop) => self
+                .terminal_processor()
+                .terminal_background_shell_stop(connection, &request.params),
             Some(ClientMethod::TerminalWrite) => self
                 .terminal_processor()
                 .terminal_write(connection, &request.params),

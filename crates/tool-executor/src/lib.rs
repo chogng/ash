@@ -219,6 +219,17 @@ impl<P: ApprovalPolicy, B: SandboxBackend> CommandExecutor<P, B> {
             .command_terminal_reader(&owner.process_owner(), id)
             .map_err(Into::into)
     }
+
+    pub fn command_session_is_running(
+        &self,
+        owner: &CommandSessionOwner,
+        id: &CommandSessionId,
+    ) -> Result<bool, ExecutionError> {
+        self.execution
+            .command_session_is_running(&owner.process_owner(), id)
+            .map_err(Into::into)
+    }
+
     pub async fn wait_session(
         &self,
         owner: &CommandSessionOwner,

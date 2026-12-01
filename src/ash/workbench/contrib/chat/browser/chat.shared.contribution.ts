@@ -14,6 +14,9 @@ import { IChatSlashCommandService, ChatSlashCommandService } from '../common/par
 import { ChatQueuePickerRendering } from './widget/input/chatQueuePickerActionItem.js';
 import { PanelChatAccessibilityHelp } from './actions/chatAccessibilityHelp.js';
 import { ChatTerminalOutputAccessibleView } from './accessibility/chatTerminalOutputAccessibleView.js';
+import { ChatBackgroundShellOutputAccessibleView } from './accessibility/chatBackgroundShellOutputAccessibleView.js';
+import { ChatPetJumpGameAccessibleView } from './accessibility/chatPetJumpGameAccessibleView.js';
+import { registerChatDialogActions } from './actions/chatDialogActions.js';
 import { registerChatExportActions } from './actions/chatImportExport.js';
 import './chatShareLink.contribution.js';
 import { registerChatSpeechToTextActions } from './actions/chatSpeechToTextActions.js';
@@ -220,8 +223,13 @@ registerWorkbenchContribution('workbench.contrib.chatInputSessionLinks', Workben
 registerChatQueueActions();
 registerWorkbenchContribution(ChatQueuePickerRendering.ID, WorkbenchPhase.BlockRestore, accessor => accessor.get(IInstantiationService).createInstance(ChatQueuePickerRendering));
 registerChatAccessibilityActions();
+registerChatDialogActions();
 AccessibleViewRegistry.register(new ChatTerminalOutputAccessibleView());
 AccessibleViewRegistry.register(new ChatTerminalOutputAccessibleView(AccessibleViewType.Help));
+AccessibleViewRegistry.register(new ChatBackgroundShellOutputAccessibleView());
+AccessibleViewRegistry.register(new ChatBackgroundShellOutputAccessibleView(AccessibleViewType.Help));
+AccessibleViewRegistry.register(new ChatPetJumpGameAccessibleView(AccessibleViewType.View));
+AccessibleViewRegistry.register(new ChatPetJumpGameAccessibleView(AccessibleViewType.Help));
 AccessibleViewRegistry.register(new ChatFindAccessibilityHelp());
 AccessibleViewRegistry.register(new PanelChatAccessibilityHelp());
 

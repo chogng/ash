@@ -63,6 +63,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
+use std::time::Instant;
 
 const READ_DESCRIPTION: &str = r#"Reads a file from an authorized directory and returns its content with line numbers.
 
@@ -164,6 +165,8 @@ struct CommandAccess {
     owner: CommandSessionOwner,
     authorization: Arc<CommandAuthorization>,
     call_id: ToolCallId,
+    command: String,
+    started_at: Instant,
     terminal: bool,
     controller: Option<u64>,
     readers: std::collections::HashMap<u64, CommandTerminalReader>,
@@ -186,8 +189,27 @@ pub(crate) struct CommandTerminalTarget {
     pub(crate) id: CommandSessionId,
 }
 
-/// Presents an existing Agent PTY without creating or owning another process.
+pub(crate) struct BackgroundShells {
+    pub(crate) commands: Vec<(CommandSessionId, String, Duration)>,
+    pub(crate) output: Option<ash_shell_command::CommandSessionUpdate>,
+}
+
+/// Observes owner-scoped Agent commands and presents existing PTYs.
 pub(crate) trait CommandTerminalService: Send + Sync {
+    fn background_shells(
+        &self,
+        session: &SessionId,
+        thread: &ThreadId,
+        selected: Option<&CommandSessionId>,
+    ) -> BackgroundShells;
+
+    fn stop_background_shell(
+        &self,
+        session: &SessionId,
+        thread: &ThreadId,
+        id: &CommandSessionId,
+    ) -> Result<bool, CoreError>;
+
     fn command_terminal(
         &self,
         target: CommandTerminalTarget,
@@ -1315,6 +1337,13 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             "start" => {
                 let program = required_nullable_string(&call.arguments, "program")?;
                 let arguments = required_nullable_strings(&call.arguments, "arguments")?;
+                let command = format!("{program} {}", json!(arguments));
+                // Bound the catalog independently of the terminal output buffer.
+                let mut chars = command.chars();
+                let mut command: String = chars.by_ref().take(1024).collect();
+                if chars.next().is_some() {
+                    command.push('…');
+                }
                 let working_directory =
                     required_nullable_string(&call.arguments, "working_directory")?;
                 let wait = duration_arg(&call.arguments, "wait_ms")?;
@@ -1360,13 +1389,8 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                             || self
                                 .shell
                                 .shell
-                                .read_session(
-                                    &access.owner,
-                                    id,
-                                    CommandSessionCursor::default(),
-                                    Duration::ZERO,
-                                )
-                                .is_ok_and(|update| update.status == CommandSessionStatus::Running)
+                                .command_session_is_running(&access.owner, id)
+                                .unwrap_or(false)
                     });
                 let authority = super::local_command_authority(
                     authorization,
@@ -1374,6 +1398,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                     Some(&scope),
                 )?;
                 let terminal = terminal_size(&call.arguments)?;
+                let started_at = Instant::now();
                 let started = self
                     .shell
                     .shell
@@ -1406,6 +1431,8 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                                     owner: owner.clone(),
                                     authorization: command_authorization,
                                     call_id: call.id.clone(),
+                                    command,
+                                    started_at,
                                     terminal: terminal.is_some(),
                                     controller: None,
                                     readers: Default::default(),
@@ -1599,6 +1626,87 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
 }
 
 impl<B: ash_sandboxing::SandboxBackend> CommandTerminalService for LocalToolSuite<B> {
+    fn background_shells(
+        &self,
+        session: &SessionId,
+        thread: &ThreadId,
+        selected: Option<&CommandSessionId>,
+    ) -> BackgroundShells {
+        let owner = command_session_owner(session, thread);
+        let commands = self
+            .command_authorizations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut snapshot = BackgroundShells {
+            commands: Vec::new(),
+            output: None,
+        };
+        for (id, access) in commands.iter().filter(|(_, access)| access.owner == owner) {
+            let _ = self
+                .dir_grants
+                .read_command_output(&access.authorization, || {
+                    if Some(id) == selected {
+                        snapshot.output = self
+                            .shell
+                            .shell
+                            .read_session(
+                                &owner,
+                                id,
+                                CommandSessionCursor::default(),
+                                Duration::ZERO,
+                            )
+                            .ok();
+                    }
+                    if self
+                        .shell
+                        .shell
+                        .command_session_is_running(&owner, id)
+                        .unwrap_or(false)
+                    {
+                        snapshot.commands.push((
+                            id.clone(),
+                            access.command.clone(),
+                            access.started_at.elapsed(),
+                        ));
+                    }
+                    Ok(())
+                });
+        }
+        snapshot
+            .commands
+            .sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.as_str().cmp(b.0.as_str())));
+        snapshot
+    }
+
+    fn stop_background_shell(
+        &self,
+        session: &SessionId,
+        thread: &ThreadId,
+        id: &CommandSessionId,
+    ) -> Result<bool, CoreError> {
+        let owner = command_session_owner(session, thread);
+        let commands = self
+            .command_authorizations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(access) = commands.get(id).filter(|access| access.owner == owner) else {
+            return Ok(false);
+        };
+        self.dir_grants.execute_command(&access.authorization, || {
+            let shell = &self.shell.shell;
+            if !shell
+                .command_session_is_running(&owner, id)
+                .unwrap_or(false)
+            {
+                return Ok(false);
+            }
+            shell
+                .terminate_session(&owner, id)
+                .map_err(|error| CoreError::Execution(super::execution_error(error)))?;
+            Ok(true)
+        })
+    }
+
     fn command_terminal(
         &self,
         target: CommandTerminalTarget,
