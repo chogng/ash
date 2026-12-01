@@ -16,7 +16,7 @@ import { ChatGPTOutbox, type PendingChatGPTCreation } from './chatGPTOutbox.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
-import { observableValue, type IObservable } from '../../../../base/common/observable.js';
+import { observableValue, transaction, type IObservable } from '../../../../base/common/observable.js';
 import { equals } from '../../../../base/common/objects.js';
 import { isMacintosh, isNative } from '../../../../base/common/platform.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -236,7 +236,7 @@ export interface ChatGPTState {
 	readonly pendingCreation?: 'queued' | 'submitted';
 	readonly busy: boolean;
 	/** Distinguishes content reads from sending, uploads and voice operations. */
-	readonly loading?: { readonly kind: 'history'; } | { readonly kind: 'conversation'; readonly id: string; };
+	readonly loading?: { readonly kind: 'history'; readonly silent?: true; } | { readonly kind: 'conversation'; readonly id: string; };
 	readonly sending: boolean;
 	readonly sendingDraft?: boolean;
 	readonly conversations: readonly ChatGPTConversation[];
@@ -1935,7 +1935,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		return hidden;
 	}
 
-	private restoreCatalog(scope: string): void {
+	private restoreCatalog(scope: string, startup = false): void {
 		this.historyValidations.clear();
 		this.cacheScope = scope;
 		this.documentAccount.set(scope, undefined);
@@ -1946,17 +1946,11 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		this.remoteTimeline = new ChatTimelineStorage(this.storage, `chatgpt-web:${scope}`);
 		this.outbox = new ChatGPTOutbox(this.storage, scope);
 		this.projectDetailsCheckedAt.clear();
-		this.projectDetails.set(new Map());
-		this.update({
-			conversations: this.withLocalConversations([]), projects: [], projectHistory: new Map(), historyListFailed: false,
-			attachments: this.readDraft(this.draftKey())?.attachments ?? [],
-		});
 		const raw = this.storage.get(`${catalogKey}:${scope}`, StorageScope.PROFILE);
-		if (!raw) { return; }
-		let value: unknown;
-		try { value = JSON.parse(raw); }
-		catch { return; }
-		if (!isRecord(value)) { return; }
+		let cached: unknown;
+		try { if (raw) cached = JSON.parse(raw); }
+		catch { /* An unreadable snapshot leaves the live listing as the first load. */ }
+		const value = isRecord(cached) ? cached : {};
 		const conversations = Array.isArray(value.conversations) ? value.conversations.flatMap(item => {
 			if (!isRecord(item) || typeof item.id !== 'string' || item.id.startsWith('local:') || typeof item.title !== 'string') { return []; }
 			return [{
@@ -2011,8 +2005,17 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			}
 		}
 		this.pinsFetchedAt = freshAt(value.pinsFetchedAt);
-		this.projectDetails.set(details);
-		this.update({ conversations: this.withLocalConversations(conversations), projects, projectHistory, ...(restoredRecent ? { hasMore: restoredRecent.hasMore } : {}) });
+		const cachedCatalog = Array.isArray(value.conversations) && Array.isArray(value.projects);
+		transaction(tx => {
+			// Consumers should see file details and rows for the new account together.
+			this.update({
+				conversations: this.withLocalConversations(conversations), projects, projectHistory,
+				hasMore: restoredRecent?.hasMore ?? false, historyListFailed: false,
+				attachments: this.readDraft(this.draftKey())?.attachments ?? [],
+				...(startup ? { loading: cachedCatalog ? { kind: 'history', silent: true } : { kind: 'history' } } : {}),
+			});
+			this.projectDetails.set(details, tx);
+		});
 	}
 
 	private updateCatalog(change: Partial<ChatGPTState>): void {
@@ -2234,18 +2237,24 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 	}
 
 	private async loadCatalog(background?: AbortController, forceReload = false): Promise<void> {
-		if (this.isDisposed || this.model.get().sending || this.model.get().managing) { return; }
+		const initial = this.model.get();
+		if (this.isDisposed || initial.sending || initial.managing) { return; }
+		const startup = !background && !forceReload;
 		const retainedLocal = this.retainedConversation();
 		if (!background && retainedLocal?.startsWith('local:') && selectedChatConversationId(this.model.get()) !== retainedLocal) this.restoreLocalConversation(retainedLocal);
 		const { signal, generation } = background
 			? { signal: AbortSignal.any([background.signal, AbortSignal.timeout(30_000)]), generation: this.generation }
 			: this.beginOperation();
-		if (!background) { this.update({ busy: true, loading: { kind: 'history' }, error: '' }); }
+		if (!background) {
+			// Check the account's cache before showing a first-load indicator.
+			const silent = startup && (!this.cacheScope || initial.conversations.length > 0 || initial.projects.length > 0);
+			this.update({ busy: true, loading: silent ? { kind: 'history', silent: true } : { kind: 'history' }, error: '' });
+		}
 		try {
 			const scope = await this.transport.getCacheScope().catch(() => undefined);
 			if (generation !== this.generation || background?.signal.aborted) { return; }
 			if (scope && this.cacheScope !== scope) {
-				this.restoreCatalog(scope);
+				this.restoreCatalog(scope, startup);
 				const retained = this.retainedConversation();
 				if (retained?.startsWith('pending:')) {
 					const entry = this.outbox?.creation(retained.slice('pending:'.length));
@@ -2258,6 +2267,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 				if (!background) { this.update({ busy: false, loading: undefined }); }
 				return;
 			}
+			if (startup && !scope && !this.cacheScope) this.update({ loading: { kind: 'history' } });
 			const now = Date.now();
 			const isFresh = (fetchedAt: number | undefined, maxAge: number) =>
 				!forceReload && fetchedAt !== undefined && now >= fetchedAt && now - fetchedAt < maxAge;

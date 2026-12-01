@@ -22,9 +22,16 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		const time = new Date('2026-11-08T12:00:00Z');
 		let updatedAt = time.toISOString();
 		let catalogReads = 0;
+		let recentReads = 0;
+		let recentTitle = 'Recent chat 0';
 		let heldSummary: Promise<void> | undefined;
 		await page.clock.install({ time });
 		await mockChatGPTRequests(page);
+		await page.route('**/service/backend-api/conversations?*', route => {
+			recentReads++;
+			const items = Array.from({ length: 20 }, (_, index) => ({ id: `recent-${index}`, title: index ? `Recent chat ${index}` : recentTitle }));
+			return route.fulfill({ json: { items, total: items.length } });
+		});
 		await page.route('**/service/backend-api/gizmos/snorlax/sidebar?*', async route => {
 			catalogReads++;
 			await heldSummary;
@@ -57,9 +64,12 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await page.route(`**/service/backend-api/gizmos/${otherId}/conversations?*`, route => route.fulfill({ json: { items: [], cursor: null } }));
 		await page.goto('/chatgptNavigation.html?projectMaterials&locale=zh-CN');
 		const list = page.locator('.ash-chat-navigation-list');
+		const viewport = page.locator('.ash-chat-navigation-scrollable > .ash-scrollbar-viewport');
 		const project = list.getByRole('button', { name, exact: true });
 		const file = list.getByRole('button', { name: initialFile.name, exact: true });
 		const chat = list.getByRole('button', { name: 'Project chat', exact: true });
+		const recentChat = list.locator('[data-item="chatgpt:recent-0"] .ash-chat-navigation-item');
+		const recentMore = list.locator('[data-item="chatgpt:recent-0"] [data-action-id="sessions.list.more"] button');
 		const otherFile = list.getByRole('button', { name: 'Unchanged.pdf', exact: true });
 		await project.click();
 		await expect(file).toBeVisible();
@@ -68,26 +78,35 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await list.getByRole('button', { name: otherName, exact: true }).click();
 		await expect(otherFile).toBeVisible();
 
-		const next = new Date(time.getTime() + 10_000);
+		const next = new Date(time.getTime() + 6 * 60_000);
 		await page.clock.setFixedTime(next);
 		let releaseSummary!: () => void;
 		heldSummary = new Promise(resolve => { releaseSummary = resolve; });
 		let cachedRow;
+		let scrollTop: number;
 		try {
 			await page.reload();
-			await expect.poll(() => catalogReads).toBe(2);
+			await expect.poll(() => [catalogReads, recentReads]).toEqual([2, 2]);
+			await expect(list).toHaveAttribute('aria-busy', 'false');
 			await expect(project).toHaveAttribute('aria-expanded', 'true');
 			await expect(project).toHaveAttribute('aria-busy', 'false');
 			await expect(chat).toBeVisible();
+			await expect(recentChat).toHaveAccessibleName(recentTitle);
 			await expect(file).toBeVisible();
 			await expect(otherFile).toBeVisible();
 			cachedRow = (await file.elementHandle())!;
 			await file.focus();
+			await viewport.evaluate(element => { element.scrollTop = 64; });
+			await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(64);
+			scrollTop = await viewport.evaluate(element => element.scrollTop);
 		} finally {
 			releaseSummary();
 		}
+		await expect(recentMore).toBeEnabled();
 		await expect(list).toHaveAttribute('aria-busy', 'false');
 		await expect(file).toBeFocused();
+		await expect(project).toHaveAttribute('aria-expanded', 'true');
+		expect(await viewport.evaluate(element => element.scrollTop)).toBe(scrollTop);
 		expect(await file.evaluate((element, original) => element === original, cachedRow)).toBe(true);
 		await cachedRow.dispose();
 		expect([catalogReads, detailsReads, otherDetailsReads]).toEqual([2, 1, 1]);
@@ -97,7 +116,8 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await page.keyboard.press('Escape');
 
 		updatedAt = next.toISOString();
-		await page.clock.setFixedTime(new Date(next.getTime() + 10_000));
+		recentTitle = 'Renamed recent chat';
+		await page.clock.setFixedTime(new Date(next.getTime() + 6 * 60_000));
 		let release!: () => void;
 		held = new Promise(resolve => { release = resolve; });
 		let originalRow;
@@ -115,6 +135,8 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			release();
 		}
 		await expect(list.getByRole('button', { name: 'New.pdf', exact: true })).toBeVisible();
+		await expect(recentChat).toHaveAccessibleName(recentTitle);
+		await expect(recentChat.locator('xpath=ancestor::*[@role="treeitem"]')).toHaveAttribute('aria-label', recentTitle);
 		await expect(otherFile).toBeVisible();
 		expect(otherDetailsReads).toBe(1);
 		await expect(file).toBeFocused();

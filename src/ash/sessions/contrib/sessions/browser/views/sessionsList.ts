@@ -1746,10 +1746,11 @@ export class SessionsList extends DomWidget {
 		}
 		const showEmpty = orderedRecent.length === 0 && pinned.length === 0 && attentionRows.length === 0 && chatGroups.length === 0 && !hasProjectConversations;
 		const loading = this.sessionService.state === 'loading' || external?.loading;
-		this.tree.element.setAttribute('aria-busy', String(loading || this.projectsLoading));
+		const busy = String(loading || this.projectsLoading);
+		if (this.tree.element.getAttribute('aria-busy') !== busy) this.tree.element.setAttribute('aria-busy', busy);
 		const emptyStatus = loading ? localize('sessions.list.loading', 'Loading sessions…') : this.sessionService.error
 			?? (this.search?.hasQuery ? localize({ bundle: 'ash.sessions', key: 'sessions.list.searchEmpty' }, 'No matching sessions.') : undefined);
-		if (showEmpty && emptyStatus) { this.empty.textContent = emptyStatus; }
+		if (showEmpty && emptyStatus && this.empty.textContent !== emptyStatus) this.empty.textContent = emptyStatus;
 		const ordered: HTMLElement[] = [];
 		let toolbarSection: HTMLElement | undefined;
 		if (this.projectsOnly) {
@@ -1821,7 +1822,8 @@ export class SessionsList extends DomWidget {
 			for (const key of this.items.keys()) if (!present.has(key)) this.items.deleteAndDispose(key);
 			for (const key of this.sections.keys()) if (!activeSections.has(key)) this.sections.deleteAndDispose(key);
 		}
-		this.tree.setChildren(branches);
+		if (this.catalog) this.tree.updateCatalogChildren(branches);
+		else this.tree.setChildren(branches);
 		if (toolbarSection && toolbarSectionChanged && focused && toolbar?.contains(focused)) {
 			this.tree.reveal(SessionsListTree.id(toolbarSection));
 		}
@@ -2030,9 +2032,10 @@ class SessionListItem extends AbstractDisposable {
 	}
 
 	setDisabled(disabled: boolean, actionsDisabled: boolean): void {
-		this.button.disabled = disabled;
+		if (this.button.disabled !== disabled) this.button.disabled = disabled;
+		const disableActions = disabled || actionsDisabled;
 		for (const button of this.domNode.querySelectorAll('button')) {
-			if (button !== this.button) button.disabled = disabled || actionsDisabled;
+			if (button !== this.button && button.disabled !== disableActions) button.disabled = disableActions;
 		}
 	}
 
@@ -2041,17 +2044,15 @@ class SessionListItem extends AbstractDisposable {
 		const hadForks = !!this.toggleForks;
 		this.catalogRow = entry;
 		this.toggleForks = toggleForks;
-		this.update(entry.title, selected, open);
-		this.domNode.classList.add('ash-chat-navigation-row');
-		this.button.classList.add('ash-chat-navigation-item');
+		this.updateRow(entry.title, selected, open, entry.status?.label);
+		if (!previous) {
+			this.domNode.classList.add('ash-chat-navigation-row');
+			this.button.classList.add('ash-chat-navigation-item');
+		}
 		const icon = entry.iconId && getRegisteredIcon(entry.iconId, this.domNode.ownerDocument);
 		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon || entry.defaultIcon);
 		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
 		this.leadingIcon?.setStatus(entry.status);
-		if (entry.status) {
-			this.managementDescription = entry.status.label;
-			this.updateDescription();
-		}
 		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {
 			const actions: IAction[] = [];
 			if (toggleForks) {
@@ -2094,18 +2095,23 @@ class SessionListItem extends AbstractDisposable {
 	}
 
 	update(title: string, selected: boolean, open: () => void, management?: SessionManagementInfo): void {
-		this.row.setTitle(title);
-		this.leadingIcon?.setTitle(title);
 		const state = sessionManagementLabel(management);
+		this.updateRow(title, selected, open, [state, management?.activity?.text, management?.summary].filter(Boolean).join('. '));
 		const icon = management && this.statusIcons[management.status];
 		this.leadingIcon?.setStatus(state && icon ? {
 			label: state, kind: management?.status === 'working' ? 'inProgress' : 'static', icon,
 		} : undefined);
 		if (this.statusAnnouncement.textContent !== (state ?? '')) this.statusAnnouncement.textContent = state ?? '';
-		this.managementDescription = [state, management?.activity?.text, management?.summary].filter(Boolean).join('. ');
+	}
+
+	private updateRow(title: string, selected: boolean, open: () => void, description: string | undefined): void {
+		this.row.setTitle(title);
+		this.leadingIcon?.setTitle(title);
+		this.managementDescription = description;
 		this.updateDescription();
 		this.domNode.classList.toggle('selected', selected);
-		this.button.setAttribute('aria-current', selected ? 'page' : 'false');
+		const current = selected ? 'page' : 'false';
+		if (this.button.getAttribute('aria-current') !== current) this.button.setAttribute('aria-current', current);
 		this.open = open;
 	}
 
@@ -2122,8 +2128,11 @@ class SessionListItem extends AbstractDisposable {
 
 	private updateDescription(): void {
 		const parts = [this.row.title, this.managementDescription, this.pullRequestDescription].filter(Boolean);
-		if (!this.preview.registered) this.button.title = parts.join('\n');
-		this.button.setAttribute('aria-label', parts.join('. '));
+		if (!this.preview.registered) {
+			const title = parts.join('\n');
+			if (this.button.title !== title) this.button.title = title;
+		}
+		setAriaAttribute(this.button, 'label', parts.join('. '));
 	}
 
 	protected override disposeCore(): void {
@@ -2179,6 +2188,9 @@ class SessionListRowRenderer extends Disposable {
 
 /** Shared tree renderer for the retained controls supplied by each session sidebar. */
 class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
+	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
+	private readonly catalogRowMetadata = new WeakMap<HTMLElement, { readonly label: string; readonly draggable: boolean; }>();
+
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, highlightRows: boolean, scrolling: 'external' | 'managed', dragOptions?: SessionsListDragOptions) {
 		const dnd = dragOptions && new SessionsListDragAndDrop(container.ownerDocument, dragOptions);
 		super(container, {
@@ -2197,10 +2209,7 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 				listInactiveSelectionBackground: 'transparent',
 			},
 			accessibilityProvider: {
-				getAriaLabel: element => {
-					const title = element.querySelector('h3, .ash-sessions-list-item');
-					return title?.getAttribute('aria-label') ?? title?.textContent ?? element.textContent ?? '';
-				},
+				getAriaLabel: SessionsListTree.getRowLabel,
 			},
 			scrolling,
 			dnd,
@@ -2217,6 +2226,7 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 				collapseRenderers.get(element)?.renderCollapse(!state.expanded, state.collapsible);
 			},
 		});
+		this.dragAndDrop = dnd;
 		if (dnd) this._register(dnd);
 		this.element.classList.add('ash-sessions-list-tree');
 		this.element.tabIndex = -1;
@@ -2249,6 +2259,38 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 
 	static id(element: HTMLElement): string {
 		return element.dataset.section === undefined ? element.dataset.item ?? element.className : `section:${element.dataset.section}`;
+	}
+
+	private static getRowLabel(element: HTMLElement): string {
+		const title = element.querySelector('h3, .ash-sessions-list-item');
+		return title?.getAttribute('aria-label') ?? title?.textContent ?? element.textContent ?? '';
+	}
+
+	updateCatalogChildren(branches: readonly ObjectTreeElement<HTMLElement>[]): void {
+		// The retained controls already have the latest callbacks. The tree only needs
+		// to reconcile changes to hierarchy, collapse state, or its own row metadata.
+		let changed = false;
+		const compare = (children: readonly ObjectTreeElement<HTMLElement>[], nodes: readonly ObjectTreeNode<HTMLElement>[]): void => {
+			if (children.length !== nodes.length) changed = true;
+			for (const [index, branch] of children.entries()) {
+				const { element } = branch;
+				const node = nodes[index];
+				if (node?.element !== element || node.collapsible !== branch.collapsible
+					|| node.collapsible && node.collapsed !== (branch.collapsed === ObjectTreeElementCollapseState.Collapsed)) {
+					changed = true;
+				}
+				const label = SessionsListTree.getRowLabel(element);
+				const draggable = this.dragAndDrop?.getDragURI(element) !== undefined;
+				const previous = this.catalogRowMetadata.get(element);
+				if (previous?.label !== label || previous.draggable !== draggable) {
+					changed = true;
+					this.catalogRowMetadata.set(element, { label, draggable });
+				}
+				compare(branch.children ?? [], node?.children ?? []);
+			}
+		};
+		compare(branches, this.model.rootNodes);
+		if (changed) this.setChildren(branches);
 	}
 
 	setSectionCollapsed(key: string, collapsed?: boolean): void {

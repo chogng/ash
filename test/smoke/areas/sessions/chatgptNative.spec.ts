@@ -2396,21 +2396,36 @@ test.describe('Ash project file copies', () => {
 
 		const restarted = await reloadWorkbench('quit');
 		const application = restarted.application as ElectronApplication;
-		await installService(application, false, '', false, true, false, remoteFile);
+		await installService(application, true, '', false, true, false, remoteFile);
 		await application.evaluate(() => ashNativeFixture.holdProjectDetails(true));
 		const detailReads = () => application.evaluate(() => ashNativeFixture.projectDetailsReads);
 		const page = await restarted.workbench.openAgentsWindow('electron');
+		const recent = sidebar(page).getByRole('button', { name: 'First native history', exact: true });
+		const more = recent.locator('..').locator('[data-action-id="sessions.list.more"] button');
 		try {
+			await expect.poll(() => application.evaluate(() => ashNativeFixture.pendingInitializations)).toBe(1);
 			await expect(project(page)).toHaveAttribute('aria-expanded', 'true');
 			await expect(project(page)).toHaveAttribute('aria-busy', 'false');
 			await expect(file(page)).toBeVisible();
+			await expect(recent).toBeVisible();
 			await expect.poll(() => application.evaluate(() => ashNativeFixture.projectSummaryReads)).toBe(1);
 			await expect(sidebar(page).getByRole('tree')).toHaveAttribute('aria-busy', 'false');
 			await testInfo.attach('project-restored-from-cache', { body: await sidebar(page).screenshot(), contentType: 'image/png' });
+			await file(page).focus();
+			const cachedRow = (await file(page).elementHandle())!;
+			try {
+				await application.evaluate(() => ashNativeFixture.releaseInitialization());
+				await expect(more).toBeEnabled();
+				await expect(file(page)).toBeFocused();
+				expect(await file(page).evaluate((element, cached) => element === cached, cachedRow)).toBe(true);
+			} finally {
+				await cachedRow.dispose();
+			}
 			expect(await detailReads()).toBe(0);
 			await file(page).press('Shift+F10');
 			await expect.poll(detailReads).toBe(1);
 		} finally {
+			await application.evaluate(() => ashNativeFixture.releaseInitialization());
 			await application.evaluate(() => ashNativeFixture.holdProjectDetails(false));
 		}
 		await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toBeVisible();
@@ -3088,8 +3103,8 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			const help = page.locator('.ash-accessible-view-content');
 			await newButton.press('Alt+F1');
 			await expect(help).toHaveValue(locale === 'en'
-				? /New opens a draft in the selected Chat or Code mode and focuses the message input/u
-				: /“新建”会在当前选中的 Chat 或 Code 模式打开草稿，并聚焦消息输入框/u);
+				? /New Chat in Chat and New Session in Code open a draft and focus the message input/u
+				: /Chat 中的“新建聊天”和 Code 中的“新建会话”会打开草稿，并聚焦消息输入框/u);
 			await expect(help).not.toHaveValue(/ChatGPT|Codex/u);
 			await page.keyboard.press('Escape');
 			await expect(newButton).toBeFocused();

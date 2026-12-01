@@ -267,7 +267,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 							} : undefined,
 					};
 				}),
-				loading: state.loading?.kind === 'history',
+				loading: state.loading?.kind === 'history' && !state.loading.silent,
 			};
 		});
 	}
