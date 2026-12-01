@@ -1,4 +1,4 @@
-import { addDisposableListener, getWindow, h, runWhenWindowIdle, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -9,6 +9,10 @@ import { PdfTextSelection } from './pdfTextSelection.js';
 
 export interface PdfThumbnail extends Pick<PdfPage, 'widthPoints' | 'heightPoints'> {
 	readonly image: HTMLImageElement;
+}
+
+export interface PdfPagePreview extends Pick<PdfPage, 'widthPoints' | 'heightPoints'> {
+	readonly canvas: HTMLCanvasElement;
 }
 
 type DecodedRaster = IDisposable & {
@@ -51,7 +55,7 @@ export class PdfPageView extends Disposable {
 	private textLayer: HTMLElement | undefined;
 	private textSelection: PdfTextSelection | undefined;
 	private snapshot: PdfPage | undefined;
-	private preview: { canvas: HTMLCanvasElement; widthPoints: number; heightPoints: number; } | undefined;
+	private preview: PdfPagePreview | undefined;
 	private generation = 0;
 	public dimension = 1600;
 	public get page(): PdfPage | undefined { return this.snapshot; }
@@ -97,19 +101,51 @@ export class PdfPageView extends Disposable {
 
 	/** Copy the decoded pixels while the sidebar owns the image. Its virtual row can disappear at any time. */
 	public showThumbnail(thumbnail: PdfThumbnail): void {
-		this.clearThumbnail();
+		const preview = this.copyPreview(thumbnail);
+		if (preview) { this.showPreview(preview); }
+	}
+
+	public async renderPreview(thumbnail: Pick<PdfPage, 'widthPoints' | 'heightPoints'> & { bytes: Uint8Array; }, signal: AbortSignal): Promise<void> {
+		const { image, resource } = this.createRaster(thumbnail.bytes);
+		try {
+			await raceCancellationError(image.decode(), signal);
+			signal.throwIfAborted();
+			if (!this.snapshot && !this.isDisposed) { this.showThumbnail({ ...thumbnail, image }); }
+		} finally { resource.dispose(); }
+	}
+
+	/** Transfers a detached preview to the cache before the full page and its blob URL are released. */
+	public capturePreview(): PdfPagePreview | undefined {
+		if (this.preview) {
+			const preview = this.preview;
+			this.clearThumbnail();
+			return preview;
+		}
+		const image = this.raster.value?.image;
+		const page = this.snapshot;
+		return image && page ? this.copyPreview({ image, widthPoints: page.widthPoints, heightPoints: page.heightPoints }) : undefined;
+	}
+
+	private copyPreview(thumbnail: PdfThumbnail): PdfPagePreview | undefined {
 		const { image } = thumbnail;
+		if (!image.naturalWidth || !image.naturalHeight) { return; }
+		const scale = Math.min(1, 320 / Math.max(image.naturalWidth, image.naturalHeight));
 		const canvas = h(this.domNode.ownerDocument, 'canvas', {
 			className: 'ash-sessions-pdf-page-thumbnail',
-			properties: { width: image.naturalWidth, height: image.naturalHeight },
+			properties: { width: Math.max(1, Math.round(image.naturalWidth * scale)), height: Math.max(1, Math.round(image.naturalHeight * scale)) },
 			attributes: { 'aria-hidden': 'true' },
 		});
 		const context = canvas.getContext('2d');
 		if (!context) { return; }
-		context.drawImage(image, 0, 0);
-		this.preview = { canvas, widthPoints: thumbnail.widthPoints, heightPoints: thumbnail.heightPoints };
+		context.drawImage(image, 0, 0, canvas.width, canvas.height);
+		return { canvas, widthPoints: thumbnail.widthPoints, heightPoints: thumbnail.heightPoints };
+	}
+
+	public showPreview(preview: PdfPagePreview): void {
+		this.clearThumbnail();
+		this.preview = preview;
 		this.domNode.classList.add('showing-thumbnail');
-		this.domNode.append(canvas);
+		this.domNode.append(preview.canvas);
 	}
 
 	public clearThumbnail(): void {
@@ -429,31 +465,30 @@ export class PdfPageView extends Disposable {
 		const highlight = h(document, 'div', { className: 'ash-sessions-pdf-selection', attributes: { 'aria-hidden': 'true' } });
 		content.style.width = `${page.width}px`;
 		content.style.height = `${page.height}px`;
-		content.inert = true;
 		text.append(highlight, content);
 		const pending = store.add(new MutableDisposable<IDisposable>());
 		const renderer = new PdfTextLayerRenderer(document, page);
-		const build = (idle: IdleDeadline): void => {
-			const stop = window.performance.now() + (idle.didTimeout ? 4 : Math.min(4, idle.timeRemaining()));
-			const batch = document.createDocumentFragment();
+		const build = (): void => {
+			// A visible page needs caret targets even when Chromium grants no idle time.
+			// Bound each frame's work and let the viewport cancel the next slice on a fling.
+			const stop = window.performance.now() + 2;
 			let nodes = 0;
 			do {
-				renderer.appendNext(batch);
+				renderer.appendNext(content);
 				nodes++;
 			} while (renderer.positions.length < page.characters.length && nodes < 256 && window.performance.now() < stop);
-			if (!this.textLayer) {
-				content.style.transform = `scale(${parseFloat(this.domNode.style.width) / page.width})`;
-				this.textLayer = content;
-				this.rasterLayer.after(text);
+			if (renderer.positions.length < page.characters.length) {
+				pending.value = scheduleAtNextAnimationFrame(window, build);
+				return;
 			}
-			content.append(batch);
-			if (renderer.positions.length < page.characters.length) { scheduleBuild(); return; }
 			pending.clear();
-			content.inert = false;
+			// Publish once: partially built glyphs cannot be selected and would trigger layout on every batch.
+			content.style.transform = `scale(${this.width / page.width})`;
+			this.textLayer = content;
+			this.rasterLayer.after(text);
 			this.textSelection = store.add(new PdfTextSelection(page, () => this.raster.value?.image, content, highlight, renderer.positions));
 			this.changed.fire();
 		};
-		const scheduleBuild = () => { pending.value = scheduleAtNextAnimationFrame(window, () => { pending.value = runWhenWindowIdle(window, build, 100); }); };
-		scheduleBuild();
+		pending.value = scheduleAtNextAnimationFrame(window, build);
 	}
 }

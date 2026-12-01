@@ -24,7 +24,7 @@ export class PdfTextLayerRenderer {
 		}
 	}
 
-	public appendNext(target: DocumentFragment): void {
+	public appendNext(target: HTMLElement): void {
 		const first = this.positions.length;
 		const characters = this.page.characters;
 		const { bounds, text } = characters[first];

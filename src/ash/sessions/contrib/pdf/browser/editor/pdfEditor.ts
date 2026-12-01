@@ -136,14 +136,14 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.scheduleRasterRefinement();
 	}, 90));
 	private wheelRasterFocus: (PdfPoint & { readonly direction: PdfZoomProjection['direction']; }) | undefined;
-	private readonly scrollRasterSettle = this._register(new RunOnceScheduler(() => {
-		this.rasterScroll = undefined;
-		this.scheduleRasterRefinement();
+	private readonly scrollSettle = this._register(new RunOnceScheduler(() => {
+		this.finishReadingScroll();
+		if (this.model?.maximumRegionDimension) { this.scheduleRasterRefinement(); }
 	}, 90));
 	private readonly rasterRefreshDelay = this._register(new RunOnceScheduler(() => this.rasterRefinementFrame.schedule(), rasterRefreshInterval));
 	private rasterRefinementFrame!: AnimationFrameScheduler;
 	private nextRasterRefresh = 0;
-	private rasterScroll: { readonly viewport: HTMLElement; readonly left: number; readonly top: number; readonly time: number; readonly fast: boolean; } | undefined;
+	private readingScroll: { readonly viewport: HTMLElement; readonly left: number; readonly top: number; readonly time: number; readonly fast: boolean; } | undefined;
 	private pendingDetails: PdfDetailRequest[] = [];
 	private detailRequest: PdfDetailOperation | undefined;
 	private detailPaint: { readonly operation: PdfDetailOperation; readonly ready: Promise<void>; } | undefined;
@@ -637,7 +637,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				const continuous = this.continuous = store.add(new PdfContinuousView(this.readingArea, page, {
 					createPage: () => this.createPageView(),
 					loadPage: (number, signal) => this.model!.render(number, undefined, { dimension: initialRasterDimension, signal }),
+					loadThumbnail: (number, signal) => this.model!.renderThumbnail(number, signal),
 					isActive: view => this.activeView === view,
+					isFastScrolling: () => this.readingScroll?.fast === true,
 					onDidChangePage: view => {
 						if (!this.busy && !this.isNavigating() && !this.stroke && !this.textLifetime.value) { this.activatePage(view); }
 					},
@@ -1213,7 +1215,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const painting = this.detailPaint?.operation;
 		const inProgress = [current, painting === current ? undefined : painting]
 			.filter((operation): operation is PdfDetailOperation => operation !== undefined && !operation.controller.signal.aborted);
-		if (!zoomAnchor && this.rasterScroll?.fast) {
+		if (!zoomAnchor && this.readingScroll?.fast) {
 			// A fling moves through tiles faster than they can be painted. Keep the
 			// ready pixels and spend the render budget when the viewport slows down.
 			this.pendingDetails = [];
@@ -1272,7 +1274,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		// Scrolling can expose new tiles while PDFium is still working. Preserve the
 		// request if its tile still intersects the viewport, and replace only queued work.
 		requests.sort((left, right) => left.distance - right.distance);
-		const limit = !zoomAnchor && this.scrollRasterSettle.isScheduled() ? 1 : requests.length;
+		const limit = !zoomAnchor && this.scrollSettle.isScheduled() ? 1 : requests.length;
 		this.pendingDetails = requests.slice(0, limit).map(entry => entry.request);
 		for (const operation of inProgress) { if (!keep.has(operation)) { operation.controller.abort(); } }
 		if (zoomAnchor && !current && !requests.length) { this.nextRasterRefresh = 0; }
@@ -1281,27 +1283,39 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 
 	private handleReadingScroll(): void {
 		this.flushWheelZoom();
-		if (this.model?.maximumRegionDimension) {
-			const viewport = this.continuous?.viewport ?? this.pageScroll.scrollableElement;
-			const { scrollLeft: left, scrollTop: top } = viewport;
-			const time = this.rasterRefinementFrame.targetWindow.performance.now();
-			const previous = this.rasterScroll;
-			const fast = previous?.viewport === viewport && Math.max(Math.abs(left - previous.left), Math.abs(top - previous.top))
-				> Math.max(16, time - previous.time) * fastScrollPixelsPerMillisecond;
-			this.rasterScroll = { viewport, left, top, time, fast };
-			this.scrollRasterSettle.schedule();
-			this.scheduleRasterRefinement();
-		}
+		if (!this.continuous && !this.model?.maximumRegionDimension) { return; }
+		const viewport = this.continuous?.viewport ?? this.pageScroll.scrollableElement;
+		const { scrollLeft: left, scrollTop: top } = viewport;
+		const time = this.rasterRefinementFrame.targetWindow.performance.now();
+		const previous = this.readingScroll;
+		const fast = previous?.viewport === viewport && Math.max(Math.abs(left - previous.left), Math.abs(top - previous.top))
+			> Math.max(16, time - previous.time) * fastScrollPixelsPerMillisecond;
+		this.readingScroll = { viewport, left, top, time, fast };
+		// Detail tiles and page previews share the document queue. A continuous fling
+		// can leave this page before the next scheduled tile refresh notices the move.
+		if (fast && !previous.fast && this.continuous && !this.wheelRasterFocus) { this.cancelPendingDetails(); }
+		this.scrollSettle.schedule();
+		if (this.model?.maximumRegionDimension) { this.scheduleRasterRefinement(); }
+	}
+
+	private finishReadingScroll(): void {
+		const wasFast = this.readingScroll?.fast;
+		this.readingScroll = undefined;
+		if (wasFast) { this.continuous?.scheduleViewportUpdate(); }
 	}
 
 	private cancelDetailRefinement(): void {
 		this.continuous?.commitWheelZoom();
 		this.wheelRasterSettle.cancel();
 		this.wheelRasterFocus = undefined;
-		this.scrollRasterSettle.cancel();
-		this.rasterScroll = undefined;
+		this.scrollSettle.cancel();
+		this.finishReadingScroll();
 		this.rasterRefinementFrame?.cancel();
 		this.rasterRefreshDelay.cancel();
+		this.cancelPendingDetails();
+	}
+
+	private cancelPendingDetails(): void {
 		this.pendingDetails = [];
 		this.detailRequest?.controller.abort();
 		this.detailPaint?.operation.controller.abort();

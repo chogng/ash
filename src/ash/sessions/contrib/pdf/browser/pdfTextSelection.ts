@@ -42,29 +42,52 @@ export class PdfTextSelection extends Disposable {
 		const { first, end } = this.characterRange(range);
 
 		const bands = document.createDocumentFragment();
-		this.lines ??= selectionLines(this.page);
-		for (const line of this.lines) {
-			if (line.end <= first) { continue; }
+		const lines = this.lines ??= selectionLines(this.page);
+		const firstLine = ~binarySearch2(lines.length, index => lines[index].end <= first ? -1 : 1);
+		let paddingAbove = 0;
+		for (let index = firstLine; index < lines.length; index++) {
+			const line = lines[index];
 			if (line.first >= end) { break; }
 			const horizontal = first <= line.first && end >= line.end
 				? line.bounds
 				: this.selectedBounds(Math.max(first, line.first), Math.min(end, line.end));
 			if (!horizontal) { continue; }
 
-			// Use the whole printed line for vertical alignment, even when only a short piece is selected.
-			if (!line.verticalBounds) {
-				if (this.raster === undefined) { this.raster = this.readRaster(); }
-				line.verticalBounds = this.raster ? alignToInk(line.bounds, this.raster) ?? line.bounds : line.bounds;
-			}
-			const vertical = line.verticalBounds;
+			const vertical = this.verticalBounds(line);
+			const next = lines[index + 1];
+			const paddingBelow = next && next.first < end ? this.interlinePadding(line, next) : 0;
 			const band = document.createElement('div');
 			band.style.left = `${horizontal.x * 100}%`;
 			band.style.width = `${horizontal.width * 100}%`;
-			band.style.top = `${vertical.y * 100}%`;
-			band.style.height = `${vertical.height * 100}%`;
+			band.style.top = `${(vertical.y - paddingAbove) * 100}%`;
+			band.style.height = `${(vertical.height + paddingAbove + paddingBelow) * 100}%`;
 			bands.append(band);
+			paddingAbove = paddingBelow;
 		}
 		this.highlight.replaceChildren(bands);
+	}
+
+	private verticalBounds(line: PdfSelectionLine): Pick<PdfRect, 'y' | 'height'> {
+		// A partial selection uses the same ink alignment as the whole printed line.
+		if (!line.verticalBounds) {
+			if (this.raster === undefined) { this.raster = this.readRaster(); }
+			line.verticalBounds = this.raster ? alignToInk(line.bounds, this.raster) ?? line.bounds : line.bounds;
+		}
+		return line.verticalBounds;
+	}
+
+	private interlinePadding(upper: PdfSelectionLine, lower: PdfSelectionLine): number {
+		// Use the printed lines to identify the column. The selected fragments can start at opposite ends.
+		const overlap = Math.min(upper.bounds.x + upper.bounds.width, lower.bounds.x + lower.bounds.width) - Math.max(upper.bounds.x, lower.bounds.x);
+		if (overlap < Math.min(upper.bounds.width, lower.bounds.width) / 2) { return 0; }
+
+		const top = this.verticalBounds(upper);
+		const bottom = this.verticalBounds(lower);
+		const gap = bottom.y - (top.y + top.height);
+		const height = Math.min(top.height, bottom.height);
+		// Share ordinary leading, leaving a fine seam. Wider paragraph spacing stays on the page.
+		if (gap <= 0 || gap > height * 0.6) { return 0; }
+		return Math.max(0, gap - height * 0.06) / 2;
 	}
 
 	public getBounds(range: Range): PdfRect | undefined {
