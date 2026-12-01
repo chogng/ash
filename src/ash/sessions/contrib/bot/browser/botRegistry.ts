@@ -22,7 +22,6 @@ export interface IBotNavigation extends IDisposable {
 
 export interface IBotEditorOptions {
 	readonly parent: HTMLElement;
-	readonly busy: IObservable<boolean>;
 	readonly navigation: IBotNavigation;
 	runAction<T>(
 		action: (isCurrent: () => boolean, token: CancellationToken) => Promise<T>,

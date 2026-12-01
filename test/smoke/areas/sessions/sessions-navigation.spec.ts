@@ -84,25 +84,34 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });
 
-test('Bots keeps the workspace mode control available', async ({ target, workbench }) => {
+test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
 	const chat = modeControl.getByRole('button', { name: 'Chat / Agents', exact: true });
 	await code.click();
 	const navigation = page.locator('.ash-sessions-activity-content');
-	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
 	const sidebarPart = page.locator('[data-part="sidebar"]');
+	const sessionsView = sidebarPart.locator('.ash-sessions-navigation-view:visible');
+	const botsButton = navigation.getByRole('button', { name: 'Bots', exact: true });
+	await expect(sessionsView).toBeVisible();
+	await botsButton.click();
 	const sidebar = sidebarPart.getByRole('region', { name: 'Bots', exact: true });
 	const back = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true });
 	const tree = sidebar.getByRole('tree');
-	const bot = tree.getByRole('treeitem', { name: 'Code Review', exact: true });
+	const bot = tree.getByRole('treeitem', { name: 'Reviewer', exact: true });
 	await expect(back).toBeEnabled();
 	await expect(sidebarPart.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
 	await expect(sidebarPart.locator('.ash-sidebar-title-label')).toHaveText('Bots');
 	await expect(sidebar.getByRole('heading', { name: 'Bots', exact: true })).toHaveCount(0);
-	await expect(page.locator('.ash-bots-page').getByRole('heading', { name: 'Code Review' })).toBeVisible();
-	await expect(navigation).toBeHidden();
+	const reviewer = page.locator('.ash-bots-page').getByRole('region', { name: 'Reviewer', exact: true });
+	await expect(reviewer.getByRole('textbox')).toBeVisible();
+	await expect(page.locator('.ash-bots-header:visible')).toHaveCount(0);
+	await expect(sessionsView).toHaveCount(0);
+	await expect(botsButton).toHaveAttribute('aria-current', 'page');
+	await expect(navigation.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+	const navigationBounds = (await navigation.boundingBox())!;
+	expect((await tree.boundingBox())!.y).toBeGreaterThanOrEqual(navigationBounds.y + navigationBounds.height);
 	await expect(page.getByRole('toolbar', { name: 'Workspace mode', exact: true })).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	const titlebar = page.locator('[data-part="titlebar"]');
@@ -122,7 +131,8 @@ test('Bots keeps the workspace mode control available', async ({ target, workben
 	await expect(tree).toBeFocused();
 	await back.click();
 	await expect(sidebar).toBeHidden();
-	await expect(navigation.getByRole('button', { name: 'Bots', exact: true })).toBeVisible();
+	await expect(sessionsView).toBeVisible();
+	await expect(botsButton).toBeVisible();
 	await expect(code).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();

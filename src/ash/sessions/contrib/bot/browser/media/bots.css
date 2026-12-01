@@ -1,13 +1,3 @@
-/* The dedicated left or right Activity Bar keeps its Code navigation. */
-.ash-workbench-sidebar:not([data-activity-bar-side]):has(
-		> .ash-workbench-part-content
-			> .ash-pane-composite:not([hidden])
-			.ash-bots-sidebar
-	)
-	.ash-sessions-activity-content {
-	display: none;
-}
-
 .ash-bots-sidebar {
 	display: flex;
 	flex-direction: column;

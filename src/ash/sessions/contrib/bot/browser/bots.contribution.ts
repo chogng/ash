@@ -32,9 +32,14 @@ import { ISessionsManagementService } from '../../../services/sessions/common/se
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import { BotRegistry, botsResource } from './botRegistry.js';
-import { BotsEditor, BotsNavigationView, BotsViewState, IBotsViewState, botsFocusContext, botsNavigationId } from './botsViews.js';
+import { BotView } from './botView.js';
+import { botsFocusContext } from './botWidgets.js';
+import { BotsEditor } from './botsEditor.js';
+import { BotsViewState, IBotsViewState } from './botsViewState.js';
+import './media/bots.css';
 
 const title = localize2('sessions.bots.title', 'Bots');
+const botsNavigationId = 'sessions.navigation.bots';
 const viewId = botsNavigationId + '.view';
 const botsEntry: ISessionsEntry = {
 	id: 'bots', workspaceMode: 'code', activityContext: BotsPageContext.key,
@@ -49,7 +54,7 @@ SessionsViewRegistry.registerViewContainer({
 	id: botsNavigationId, title: title.value, location: ViewContainerLocation.Sidebar, order: 6,
 });
 SessionsViewRegistry.registerViews(botsNavigationId, [{
-	id: viewId, title: title.value, ctorDescriptor: new SyncDescriptor(BotsNavigationView), canToggleVisibility: false,
+	id: viewId, title: title.value, ctorDescriptor: new SyncDescriptor(BotView), canToggleVisibility: false,
 }]);
 registerEditorPane({
 	id: BotsEditor.ID, name: title.value,
@@ -131,11 +136,11 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		getProvider: accessor => {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument);
 			const pane = accessor.get(IEditorPart).activePane;
-			const view = accessor.get(IViewsService).getActiveViewWithId<BotsNavigationView>(viewId);
+			const view = accessor.get(IViewsService).getActiveViewWithId<BotView>(viewId);
 			const sidebar = view?.hasFocus() ? view : undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Each bot row includes its latest message when available. Select Chat or Code in the window title bar to return to that workspace. Use Back to return to the previous page. When the Activity Bar is on the left or right, its Code navigation stays available. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In the sidebar title, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. {0} In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.', Array.from(BotRegistry.getBots(), bot => bot.help).join(' '));
+					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Each bot row includes its latest message when available. Select Chat or Code in the window title bar to return to that workspace. Use Back to return to the previous page. Use the Activity Bar to open another Code page. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In the sidebar title, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. {0} In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.', Array.from(BotRegistry.getBots(), bot => bot.help).join(' '));
 				}
 				return sidebar?.getAccessibleContent() ?? (pane instanceof BotsEditor ? pane.getAccessibleContent(focused) : '');
 			}, () => {

@@ -529,7 +529,7 @@ suite('sessions browser component', () => {
 			await modes.getByRole('button', { name: 'Code', exact: true }).click();
 			await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
 			await assertSurface('.ash-bots-page', theme);
-			await expect(editorArea.locator('.ash-bots-header')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(editorArea.locator('.ash-bots-conversation:visible')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			if (theme === 'ash-light') {
 				const titlebar = await page.locator('.ash-sessions-titlebar').evaluate(element =>
 					getComputedStyle(element).getPropertyValue('--ash-sessions-titlebar-background').trim());
@@ -1125,7 +1125,9 @@ suite('sessions browser component', () => {
 		await expect(preview).toHaveCSS('text-overflow', 'ellipsis');
 		await expect(tree.locator('time')).toHaveCount(0);
 		await expect(group).toHaveAccessibleName(`${chinese ? '审查员' : 'Reviewer'}, I reviewed the change.`);
-		await expect(page.locator('.ash-bots-header:visible [data-ash-icon-id="bot"]')).toBeVisible();
+		const reviewer = page.locator('.ash-bots-page').getByRole('region', { name: 'Follow-up chat', exact: true });
+		await expect(reviewer).toBeVisible();
+		expect((await reviewer.boundingBox())!.y).toBe((await page.locator('.ash-bots-page').boundingBox())!.y);
 		const thread = tree.getByRole('treeitem', { name: /^Follow-up chat/ });
 		await expect(thread).toHaveCSS('border-radius', '6px');
 		await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
@@ -1148,7 +1150,7 @@ suite('sessions browser component', () => {
 		await expect(tree).toHaveAttribute('aria-activedescendant', (await thread.getAttribute('id'))!);
 		await tree.press('Enter');
 		await expect(thread).toHaveAttribute('aria-selected', 'true');
-		await expect(page.locator('.ash-bots-page').getByRole('heading', { name: 'Follow-up chat' })).toBeVisible();
+		await expect(reviewer.getByRole('log')).toContainText('I reviewed the change.');
 		await tree.press('ArrowLeft');
 		await expect(tree).toHaveAttribute('aria-activedescendant', (await group.getAttribute('id'))!);
 		await tree.press('Enter');
@@ -1179,7 +1181,7 @@ suite('sessions browser component', () => {
 
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Bots', exact: true }).click();
 		const bots = page.locator('.ash-bots-page');
-		await expect(bots.getByRole('heading', { name: 'Follow-up chat' })).toBeVisible();
+		await expect(bots.getByRole('region', { name: 'Follow-up chat', exact: true })).toBeVisible();
 		await expect(bots.getByText('I reviewed the change.', { exact: true })).toBeVisible();
 		await expect(inbox).toHaveAccessibleName('Inbox, sessions needing attention: 2');
 

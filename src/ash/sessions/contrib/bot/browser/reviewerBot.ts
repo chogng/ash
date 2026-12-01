@@ -1,6 +1,5 @@
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -10,11 +9,7 @@ import { posix } from '../../../../base/common/path.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import type { ChatMessagePresentation } from '../../../../workbench/contrib/chat/browser/chat.js';
@@ -26,14 +21,13 @@ import { ISessionsManagementService } from '../../../services/sessions/common/se
 import { NewChatView } from '../../chat/browser/chatView.js';
 import { codeReviewRequestPrefix, ICodeReviewService, type CodeReviewTarget, type CodeReviewService } from '../../codeReview/browser/codeReviewService.js';
 import { BotRegistry, botsResource, type IBotEditorContent, type IBotEditorOptions, type IBotNavigation, type IBotThread } from './botRegistry.js';
-import { activeCodeThread, botUserName, createBotHeader, getBotTranscript } from './botWidgets.js';
+import { activeCodeThread, botUserName, getBotTranscript } from './botWidgets.js';
 import { ReviewComparisonEditor } from './reviewComparisonEditor.js';
 import { reviewComparisonResource } from './reviewComparisonInput.js';
 import './media/reviewerBot.css';
 
 const reviewerName = localize('sessions.bots.reviewer', 'Reviewer');
 const reviewerId = 'reviewer';
-const reviewFocusKey = 'sessions.bots.reviewFocus';
 
 function validateReviewerRequest({ contexts, skills }: Pick<IChatWidgetRequest, 'contexts' | 'skills'>, thread?: Thread): void {
 	if (contexts?.length || skills?.length) {
@@ -120,29 +114,12 @@ class ReviewerBotEditor extends Disposable implements IBotEditorContent {
 		private readonly options: IBotEditorOptions,
 		@ICodeReviewService private readonly reviews: CodeReviewService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
-		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IStorageService private readonly storage: IStorageService,
-		@IConfigurationService configuration: IConfigurationService,
 	) {
 		super();
-		const { parent, busy } = options;
+		const { parent } = options;
 		const document = parent.ownerDocument;
-		const { header, title, context } = createBotHeader(document, reviewerName);
-		const review = this._register(new Button(header, {
-			...defaultButtonStyles, label: localize('sessions.codeReview.reviewChanges', 'Review Changes'),
-			icon: Lxicon.codeReview, presentation: 'secondary',
-			onClick: () => {
-				const active = activeCodeThread(this.sessions);
-				if (!active) return;
-				void this.openComparison(reviewComparisonResource({ sessionId: active.session.sessionId, threadId: active.threadId }), review.domNode);
-			},
-		}));
-		const findIssues = this._register(new Button(header, {
-			...defaultButtonStyles, label: localize('sessions.bots.findIssues', 'Find Issues'), presentation: 'secondary',
-			onClick: () => this.options.runAction((isCurrent, token) => this.runReviewer(isCurrent, token)),
-		}));
-		this.conversation = h(document, 'div', { className: 'ash-bots-conversation ash-chat-content-layout' });
+		this.conversation = h(document, 'section', { className: 'ash-bots-conversation ash-chat-content-layout' });
 		const detailHeader = h(document, 'header', { className: 'ash-bots-detail-header' }, h(document, 'h2', localize('sessions.bots.comparison', 'Comparison')));
 		this.closeButton = this._register(new Button(detailHeader, {
 			...defaultButtonStyles, label: localize('sessions.bots.closeComparison', 'Close Comparison'),
@@ -157,7 +134,7 @@ class ReviewerBotEditor extends Disposable implements IBotEditorContent {
 			className: 'ash-bots-detail', properties: { hidden: true },
 			attributes: { 'aria-label': localize('sessions.bots.comparison', 'Comparison') },
 		}, detailHeader, this.comparisonError, this.comparisonHost);
-		parent.append(header, h(document, 'div', { className: 'ash-bots-body' }, this.conversation, this.detail));
+		parent.append(h(document, 'div', { className: 'ash-bots-body' }, this.conversation, this.detail));
 		this._register(addDisposableListener(this.detail, 'keydown', event => {
 			if (event.key === 'Escape' && !event.defaultPrevented) {
 				event.preventDefault();
@@ -166,22 +143,14 @@ class ReviewerBotEditor extends Disposable implements IBotEditorContent {
 			}
 		}));
 
-		const sessionsChanged = observableSignalFromEvent(this, this.sessions.onDidChange);
-		const configurationChanged = observableSignalFromEvent(this, configuration.onDidChangeConfiguration);
 		let reviewDraftSubmitting: IObservable<boolean> | undefined;
 		this._register(autorun(reader => {
 			if (!this.active.read(reader)) {
 				reviewDraftSubmitting = undefined;
 				return;
 			}
-			sessionsChanged.read(reader);
-			configurationChanged.read(reader);
-			const active = activeCodeThread(this.sessions);
 			const entry = options.navigation.selection.read(reader);
-			review.enabled = !!active;
-			findIssues.enabled = !!active && !busy.read(reader) && !configuration.getValue<boolean>(ChatAIDisabledSettingId);
-			title.textContent = entry?.label ?? reviewerName;
-			context.textContent = entry ? localize('sessions.bots.threadContext', 'Reviewer · {0}', entry.detail) : '';
+			this.conversation.setAttribute('aria-label', entry?.label ?? reviewerName);
 			const key = entry ? JSON.stringify([entry.session.sessionId, entry.threadId]) : '';
 			const submitting = reviewDraftSubmitting?.read(reader);
 			if (key === this.chatKey) return;
@@ -214,7 +183,10 @@ class ReviewerBotEditor extends Disposable implements IBotEditorContent {
 				},
 				requestHandler: usesReviewer ? this.reviewRequests : undefined,
 				input: usesReviewer ? { replyOnly: true, inputLabel: localize('sessions.bots.messageReviewer', 'Message Reviewer') } : undefined,
-				createNewSession: () => { if (review.enabled) review.domNode.click(); },
+				createNewSession: () => {
+					const active = activeCodeThread(this.sessions);
+					if (active) void this.openComparison(reviewComparisonResource({ sessionId: active.session.sessionId, threadId: active.threadId }));
+				},
 				onDidChangeInfo: () => { },
 				messagePresentation: this.messagePresentation(entry && { sessionId: entry.session.sessionId, threadId: entry.threadId }),
 			});
@@ -225,20 +197,6 @@ class ReviewerBotEditor extends Disposable implements IBotEditorContent {
 			}
 			view.setVisible(this.visible);
 		}));
-	}
-
-	private async runReviewer(isCurrent: () => boolean, token: CancellationToken): Promise<void> {
-		const active = activeCodeThread(this.sessions);
-		if (!active) return;
-		const focus = await this.quickInput.input({
-			title: localize('sessions.bots.reviewFocus', 'Review Focus'),
-			placeHolder: localize('sessions.bots.reviewFocusPlaceholder', 'Optional focus for this and future reviews'),
-			value: this.storage.get(reviewFocusKey, StorageScope.WORKSPACE, ''),
-		}, token);
-		if (focus === undefined || !isCurrent()) return;
-		const instructions = focus.trim();
-		this.storage.store(reviewFocusKey, instructions, StorageScope.WORKSPACE, StorageTarget.USER);
-		await this.reviews.runReview({ sessionId: active.session.sessionId, threadId: active.threadId }, undefined, { focus: instructions }, isCurrent);
 	}
 
 	private async sendReviewMessage(message: string, signal?: AbortSignal): Promise<{ readonly active: IActiveSessionThread; readonly firstRequestClientId: string; }> {
@@ -386,7 +344,7 @@ BotRegistry.register({
 	id: reviewerId,
 	title: reviewerName,
 	icon: Lxicon.codeReview,
-	help: localize('sessions.bots.reviewerHelp', 'In Reviewer, use the message input at the bottom to start or continue a conversation. Press Enter to send or Shift+Enter for a new line. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation.'),
+	help: localize('sessions.bots.reviewerHelp', 'In Reviewer, use the message input at the bottom to start or continue a conversation. Press Enter to send or Shift+Enter for a new line. Describe what to review in your message. To leave line comments, run Review Changes from the Command Palette. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation.'),
 	navigation: ReviewerBotNavigation,
 	editor: ReviewerBotEditor,
 });
