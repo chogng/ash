@@ -109,6 +109,7 @@ pub(crate) fn run(
         .map(|registry| registry.start_queue())
         .transpose()?;
     let active_connections = Arc::new(LocalConnections::new());
+    let web_stopping = tokio::sync::watch::Sender::new(false);
     let execution = Arc::new(execution::ExecutionRegistry::default());
     let mut connection_workers = ConnectionWorkers {
         connections: Arc::clone(&active_connections),
@@ -124,6 +125,7 @@ pub(crate) fn run(
             // endpoint rejects business admission after the stop flag is set.
             let _ = endpoint.poll_connection()?;
             if stopping_since.is_none() {
+                web_stopping.send_replace(true);
                 execution.stop()?;
             }
             drop(symphony.take());
@@ -152,6 +154,10 @@ pub(crate) fn run(
                 .register(connection.writer.shutdown_handle())
                 .map_err(|error| error.to_string())?;
             let web_registry = registry.clone();
+            let web = connection
+                .web
+                .take()
+                .map(|options| (options, web_stopping.subscribe()));
             let execution_registry = Arc::clone(&execution);
             let worker = thread::Builder::new()
                 .name("ash-local-app-server-connection".into())
@@ -176,7 +182,7 @@ pub(crate) fn run(
                         }
                         return;
                     }
-                    if connection.options.role() == ConnectionRole::Workbench && connection.web.is_none() {
+                    if connection.options.role() == ConnectionRole::Workbench && web.is_none() {
                         if let Err(error) = serve_workbench(&web_registry, connection)
                             && !is_peer_disconnect(&error)
                         {
@@ -201,8 +207,10 @@ pub(crate) fn run(
                         shutdown.close();
                         return;
                     }
-                    if let Some(options) = connection.web.take() {
-                        if let Err(error) = web::serve(server, web_registry, connection, options) {
+                    if let Some((options, stopping)) = web {
+                        if let Err(error) = web::serve(server, web_registry, connection, options, stopping)
+                            && !is_peer_disconnect(&error)
+                        {
                             eprintln!("Managed Web listener failed: {error}");
                         }
                         return;

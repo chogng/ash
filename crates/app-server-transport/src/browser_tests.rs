@@ -19,8 +19,10 @@ fn authenticates_browser_sessions_and_preserves_independent_connections() {
     runtime.block_on(async {
         let calls = Arc::new(AtomicUsize::new(0));
         let accepted = Arc::clone(&calls);
+        let draining = watch::Sender::new(false);
         let listener = start_browser_listener(
             BrowserOptions {
+                draining: draining.subscribe(),
                 session_directory: None,
                 workspace: None,
                 port: 0,
@@ -140,6 +142,11 @@ fn authenticates_browser_sessions_and_preserves_independent_connections() {
             "first"
         );
         first.close(None).await.unwrap();
+        // A retiring generation releases the port while an upgraded socket can
+        // still finish its work. An explicit lease close interrupts that socket.
+        draining.send_replace(true);
+        wait_for_listener_close(listener.address).await;
+        assert!(draining.receiver_count() > 0);
         second.send(Message::Text("second".into())).await.unwrap();
         assert_eq!(
             second.next().await.unwrap().unwrap().into_text().unwrap(),
@@ -155,11 +162,79 @@ fn authenticates_browser_sessions_and_preserves_independent_connections() {
             .unwrap();
         assert_eq!(echoed.unwrap().unwrap().into_text().unwrap(), large);
         listener.shutdown().await.unwrap();
+        assert_eq!(draining.receiver_count(), 0);
         let closed = tokio::time::timeout(Duration::from_secs(2), second.next())
             .await
             .unwrap();
         assert!(!matches!(closed, Some(Ok(Message::Text(_)))));
     });
+}
+
+async fn wait_for_listener_close(address: SocketAddr) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match tokio::net::TcpStream::connect(address).await {
+                Ok(_) => tokio::task::yield_now().await,
+                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => break,
+                // The listener can close while this probe is still connecting.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => panic!("checking listener: {error}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn draining_finishes_an_admitted_http_request_and_closes_keep_alive() {
+    let draining = watch::Sender::new(false);
+    let listener = start_browser_listener(
+        BrowserOptions {
+            draining: draining.subscribe(),
+            session_directory: None,
+            workspace: None,
+            port: 0,
+            assets: None,
+            origin: None,
+        },
+        |_, _| unreachable!(),
+        |token| token,
+    )
+    .await
+    .unwrap();
+    let address = listener.address;
+    let ticket = listener.ticket();
+    let socket = std::net::TcpStream::connect(address).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut socket = io::BufReader::new(socket);
+    write!(socket.get_mut(), "POST /ash/session HTTP/1.1\r\nHost: {address}\r\nOrigin: http://{address}\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n", ticket.len()).unwrap();
+    let mut line = String::new();
+    socket.read_line(&mut line).unwrap();
+    assert!(line.starts_with("HTTP/1.1 100"), "{line}");
+
+    draining.send_replace(true);
+    wait_for_listener_close(address).await;
+    socket.get_mut().write_all(ticket.as_bytes()).unwrap();
+    let mut response = String::new();
+    socket.read_to_string(&mut response).unwrap();
+    assert!(
+        response.trim_start().starts_with("HTTP/1.1 200"),
+        "{response}"
+    );
+    tokio::time::timeout(Duration::from_secs(2), draining.closed())
+        .await
+        .unwrap();
+    listener.shutdown().await.unwrap();
 }
 
 #[test]
@@ -170,8 +245,10 @@ fn workspace_control_requires_an_authenticated_same_origin_session() {
         .build()
         .unwrap();
     runtime.block_on(async {
+        let (_generation, draining) = watch::channel(false);
         let listener = start_browser_listener(
             BrowserOptions {
+                draining,
                 session_directory: None,
                 workspace: Some(BrowserWorkspaceOperations {
                     update: None,
@@ -264,8 +341,10 @@ fn static_assets_cannot_escape_the_launch_root_or_accept_another_host() {
     std::fs::write(root.join("main.js"), "export const ready = true;").unwrap();
     std::fs::write(directory.path().join("secret.txt"), "private").unwrap();
     runtime.block_on(async {
+        let (_generation, draining) = watch::channel(false);
         let listener = start_browser_listener(
             BrowserOptions {
+                draining,
                 session_directory: None,
                 workspace: None,
                 port: 0,
@@ -319,8 +398,10 @@ fn isolated_webview_hosts_receive_only_bootstrap_assets() {
     std::fs::write(assets.join("service-worker-test.js"), "worker").unwrap();
     std::fs::write(assets.join("main.js"), "product").unwrap();
     runtime.block_on(async {
+        let (_generation, draining) = watch::channel(false);
         let listener = start_browser_listener(
             BrowserOptions {
+                draining,
                 session_directory: None,
                 workspace: None,
                 port: 0,

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Mutex;
+use tokio::sync::watch;
 
 use ash_app_server_daemon::ConnectionOptions;
 use ash_app_server_daemon::GrantSource;
@@ -48,6 +49,7 @@ struct WebWorkspaces {
     launch: WebLaunchOptions,
     listeners: Mutex<Vec<(BrowserListener, Arc<AppServer>)>>,
     active: Arc<Mutex<bool>>,
+    draining: watch::Sender<bool>,
 }
 
 impl WebWorkspaces {
@@ -135,6 +137,7 @@ impl WebWorkspaces {
             });
             start_browser_listener(
                 BrowserOptions {
+                    draining: self.draining.subscribe(),
                     port,
                     assets: self.launch.assets.clone(),
                     origin: self.launch.origin.clone(),
@@ -535,6 +538,7 @@ pub(super) fn serve(
     registry: Arc<ProfileAppServerRegistry>,
     connection: ManagedConnection,
     options: WebLaunchOptions,
+    mut stopping: watch::Receiver<bool>,
 ) -> io::Result<()> {
     let workspace_root = connection.options.dir_root().ok_or_else(|| {
         io::Error::new(
@@ -552,13 +556,15 @@ pub(super) fn serve(
         .build()?;
     // AppServer owns domain runtimes. Keep this strong reference on the synchronous
     // stack, including listener setup errors, so its last drop cannot run inside Tokio.
-    runtime.block_on(async {
+    let lease = connection.writer.shutdown_handle();
+    let result = runtime.block_on(async {
         let workspaces = Arc::new(WebWorkspaces {
             registry,
             connection: connection.options.clone(),
             launch: options.clone(),
             listeners: Mutex::new(Vec::new()),
             active: Arc::new(Mutex::new(true)),
+            draining: watch::Sender::new(false),
         });
         let listener = workspaces
             .listen(Arc::clone(&server), workspace_root, options.port)
@@ -574,9 +580,20 @@ pub(super) fn serve(
         )?;
         writer.write_all(b"\n")?;
         writer.flush()?;
-        // A launcher is a lease, never a carrier for browser business messages.
+        // A release byte keeps the launcher's read half open for confirmation. EOF
+        // or a broken connection also ends the lease when the launcher disappears.
         let mut reader = connection.reader;
-        let release = tokio::task::spawn_blocking(move || reader.read(&mut [0_u8; 1])).await;
+        let release = tokio::select! {
+            result = tokio::task::spawn_blocking(move || reader.read(&mut [0_u8; 1])) => {
+                result.map_err(io::Error::other).and_then(|read| read).map(|_| ())
+            }
+            () = async {
+                let _ = stopping.wait_for(|stopping| *stopping).await;
+                workspaces.draining.send_replace(true);
+                // Listeners retain a receiver until their browser connections finish.
+                workspaces.draining.closed().await;
+            } => Ok(()),
+        };
         *workspaces
             .active
             .lock()
@@ -593,11 +610,12 @@ pub(super) fn serve(
             child.shutdown().await?;
         }
         listener.shutdown().await?;
-        // Closing the lease confirms that all its ports are free. A native
-        // workspace prompt may still be unwinding on the blocking thread pool.
-        writer.shutdown_handle().close();
-        release.map_err(io::Error::other)?.map(|_| ())
-    })
+        release
+    });
+    // Closing the lease confirms the ports are free before the runtime joins any
+    // blocking tasks. It also wakes the reader when the generation stops first.
+    lease.close();
+    result
 }
 
 #[cfg(test)]

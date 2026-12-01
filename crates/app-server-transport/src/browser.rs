@@ -53,6 +53,9 @@ pub struct BrowserOptions {
     pub origin: Option<String>,
     pub session_directory: Option<PathBuf>,
     pub workspace: Option<BrowserWorkspaceOperations>,
+    /// Stop accepting on true. The lease owner waits for all receivers to drop before
+    /// releasing the workspace, including connections upgraded to WebSockets.
+    pub draining: watch::Receiver<bool>,
 }
 
 pub type BrowserWorkspaceFuture = Pin<Box<dyn Future<Output = io::Result<String>> + Send>>;
@@ -241,6 +244,13 @@ where
     H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
     M: Fn(String) -> String + Send + Sync + 'static,
 {
+    let mut draining = options.draining;
+    if *draining.borrow() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "Web listener is draining",
+        ));
+    }
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, options.port)).await?;
     let address = listener.local_addr()?;
     let origin = options
@@ -267,28 +277,61 @@ where
     let task = tokio::spawn(async move {
         let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
         let mut connections = JoinSet::new();
-        loop {
-            tokio::select! {
-                _ = stopping.changed() => break,
-                accepted = listener.accept() => {
-                    let (stream, peer) = accepted?;
-                    if !peer.ip().is_loopback() { continue; }
-                    let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else { continue; };
-                    let boundary = Arc::clone(&boundary);
-                    let handler = Arc::clone(&handler);
-                    let metadata = Arc::clone(&metadata);
-                    let stopped = stopping.clone();
-                    connections.spawn(async move {
-                        let permit = Arc::new(permit);
-                        let service = service_fn(move |request| {
-                            handle(request, Arc::clone(&boundary), Arc::clone(&handler), Arc::clone(&metadata), stopped.clone(), Arc::clone(&permit))
-                        });
-                        let mut builder = http1::Builder::new();
-                        builder.timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(HANDSHAKE_TIMEOUT).max_buf_size(32 * 1024);
-                        let _ = builder.serve_connection(TokioIo::new(stream), service).with_upgrades().await;
-                    });
+        let drain_clients = loop {
+            let (stream, peer) = tokio::select! {
+                biased;
+                _ = stopping.changed() => break false,
+                _ = draining.wait_for(|stopping| *stopping) => break true,
+                Some(_) = connections.join_next(), if !connections.is_empty() => continue,
+                accepted = listener.accept() => accepted?,
+            };
+            if !peer.ip().is_loopback() {
+                continue;
+            }
+            let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+                continue;
+            };
+            let boundary = Arc::clone(&boundary);
+            let handler = Arc::clone(&handler);
+            let metadata = Arc::clone(&metadata);
+            let stopped = stopping.clone();
+            let mut draining = draining.clone();
+            connections.spawn(async move {
+                let permit = Arc::new(permit);
+                let service = service_fn(move |request| {
+                    handle(
+                        request,
+                        Arc::clone(&boundary),
+                        Arc::clone(&handler),
+                        Arc::clone(&metadata),
+                        stopped.clone(),
+                        Arc::clone(&permit),
+                    )
+                });
+                let mut builder = http1::Builder::new();
+                builder
+                    .timer(hyper_util::rt::TokioTimer::new())
+                    .header_read_timeout(HANDSHAKE_TIMEOUT)
+                    .max_buf_size(32 * 1024);
+                let http = builder
+                    .serve_connection(TokioIo::new(stream), service)
+                    .with_upgrades();
+                tokio::pin!(http);
+                tokio::select! {
+                    _ = &mut http => return,
+                    _ = draining.wait_for(|stopping| *stopping) => {}
                 }
-                Some(_) = connections.join_next(), if !connections.is_empty() => {}
+                http.as_mut().graceful_shutdown();
+                let _ = http.await;
+            });
+        };
+        drop(listener);
+        if drain_clients {
+            // Upgraded sockets retain their connection permit after leaving the HTTP
+            // task. A lease close still interrupts the wait for either kind of client.
+            tokio::select! {
+                _ = permits.acquire_many(MAX_CONNECTIONS as u32) => {}
+                _ = stopping.changed() => {}
             }
         }
         connections.abort_all();

@@ -285,16 +285,19 @@ pub(crate) fn launch_web(
     thread::Builder::new()
         .name("ash-web-lease-input".into())
         .spawn(move || {
-            let _ = io::stdin().lock().read(&mut [0_u8; 1]);
+            let _ = io::stdin().lock().read_exact(&mut [0_u8; 1]);
             let _ = input_events.send(LeaseEvent::InputClosed);
         })
         .map_err(io_error)?;
     let mut published = false;
+    let mut retry_delay = Duration::ZERO;
     let released = loop {
-        match receiver.recv_timeout(Duration::from_millis(250)) {
+        match receiver.recv_timeout(retry_delay) {
             Ok(LeaseEvent::InputClosed) | Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
             Ok(LeaseEvent::BackendClosed) | Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        // Start immediately after startup. Back off only while a generation is unavailable.
+        retry_delay = Duration::from_millis(250);
         // Attach to one managed generation while lifecycle commands hold off replacement.
         // Release before waiting on the lease so stop/restart can close its connection.
         let operation = endpoint.acquire_operation_lock()?;
@@ -374,6 +377,7 @@ pub(crate) fn launch_web(
         if stopping {
             break release;
         }
+        retry_delay = Duration::ZERO;
     };
     if published {
         match std::fs::remove_file(directory.join(format!("{}.session", web.port))) {
