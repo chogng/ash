@@ -12,7 +12,7 @@ import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench
 import { observableValue } from '../../../src/ash/base/common/observable.js';
 import { AgentHostAutomationStore } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/agentHostAutomationStore.js';
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';
-import { IChatService, type ThreadRead, type Thread, type StartTurnOptions, type ModelCatalogEntry } from '../../../src/ash/workbench/services/chat/common/chatService.js';
+import { IChatService, type ChatAgent, type ThreadRead, type Thread, type StartTurnOptions, type ModelCatalogEntry } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService, type IAgentSkill } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ISessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
@@ -64,6 +64,7 @@ export function installMultiHostSessionsFixture(): {
 	const background = params.has('backgroundActivities');
 	const comparisonPreview = params.has('comparisonPreview');
 	const botsInbox = params.has('botsInbox');
+	const addressableAgents = params.has('addressableAgents');
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier<object>('test.multiHostSessionsFixture'),
 		dependencies: [ISessionsProvidersService, ISessionsManagementService, ISessionsService],
@@ -85,17 +86,27 @@ export function installMultiHostSessionsFixture(): {
 					uri: URI.from({ scheme: 'internal', authority: 'skill', path: `/${skillName}/SKILL.md` }),
 				}] : [];
 				const usage: Thread['usage'] = { modelInvocations: 0, inputTokens: { reported: 0, complete: true }, outputTokens: { reported: 0, complete: true }, cachedInputTokens: { reported: 0, complete: true }, cacheWriteInputTokens: { reported: 0, complete: true }, reasoningTokens: { reported: 0, complete: true } };
+				let addressedChat: ISession | undefined;
+				let addressedReply = false;
 				const read = (sessionId: string, threadId: string): ThreadRead => ({
 					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: [] },
 					transcript: {
 						sessionId, threadId, durableSequence: 1, revision: 1,
-						entries: botsInbox && name === 'Host A' && threadId === 'side' ? [{
+						entries: sessionId === addressedChat?.sessionId && addressedReply ? [{
+							type: 'item', entryId: 'addressed-reply', turnId: 'agent-turn', transient: false,
+							item: { type: 'agentMessage', itemId: 'addressed-reply', turnId: 'agent-turn', text: `${replacementAgent.name} received the message on ${name}.` },
+						}] : botsInbox && name === 'Host A' && threadId === 'side' ? [{
 							type: 'item', entryId: 'review-reply', turnId: 'review-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'reply', turnId: 'review-turn', text: 'I reviewed the change.' },
 						}] : [],
 					},
 				});
-				const record = (method: string, sessionId: string, threadId: string): void => { if (sessionId !== 'same' || (threadId !== 'same' && !((sideThreads || nestedDraft) && threadId === 'side'))) throw new Error('A qualified identity reached a host'); calls.push({ host: name, method, sessionId, threadId }); };
+				const record = (method: string, sessionId: string, threadId: string): void => {
+					const addressed = sessionId === addressedChat?.sessionId && threadId === addressedChat.chats[0]?.threadId;
+					const original = sessionId === 'same' && (threadId === 'same' || (sideThreads || nestedDraft) && threadId === 'side');
+					if (!addressed && !original) throw new Error('A qualified identity reached a host');
+					calls.push({ host: name, method, sessionId, threadId });
+				};
 				const chat = {
 					onDidSubmitRequest: Event.None, onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None, onDidChangeInteractionOffer: Event.None,
 					getInteractionOffer: () => undefined, listSlashCommands: async () => [], readAdvisorDefault: async () => null,
@@ -109,6 +120,7 @@ export function installMultiHostSessionsFixture(): {
 						record('send', options.sessionId, options.threadId);
 						const { text, model, skills, contexts } = options;
 						submissions.push({ host: name, text, model, skills, contexts });
+						if (options.sessionId === addressedChat?.sessionId) addressedReply = true;
 					},
 					queueTurn: async (options: StartTurnOptions) => { record('queue', options.sessionId, options.threadId); },
 				} as unknown as IChatService;
@@ -247,18 +259,27 @@ export function installMultiHostSessionsFixture(): {
 				const provider = Object.assign(lifetime.add(new class extends Disposable { }()), {
 					automations,
 					id: name, label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
-					list: async () => [catalogSession()], listAgents: async () => nestedDraft ? [replacementAgent] : [],
+					list: async () => [catalogSession(), ...(addressedChat ? [addressedChat] : [])],
+					listAgents: async () => nestedDraft || addressableAgents ? [replacementAgent] : [],
 					currentWorkspace: (): SessionWorkspaceSelection => sideChatHostSwitch
 						? { type: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' }
 						: { type: 'current' },
-					readCatalog: async () => catalogSession(), subscribe: async () => session, unsubscribe: async () => { },
+					readCatalog: async (id: string) => id === addressedChat?.sessionId ? addressedChat : catalogSession(),
+					subscribe: async (value: ISession) => value.sessionId === addressedChat?.sessionId ? addressedChat : session, unsubscribe: async () => { },
 					renameSession: async (target: ISession, title: string) => {
 						record('rename', target.sessionId, 'same');
 						await pausedRename?.p;
 						session = { ...session, title };
 						return session;
 					},
-					create: async () => ({ session, threadId: 'same' }), setModel: async () => { },
+					create: async (title: string, workspace: SessionWorkspaceSelection, agent?: ChatAgent) => {
+						if (!addressableAgents) return { session, threadId: 'same' };
+						if (agent?.name !== replacementAgent.name || agent.sourceId !== replacementAgent.sourceId
+							|| workspace.type !== 'local' || workspace.root !== session.workspace?.root) throw new Error('The addressed Agent or workspace was lost');
+						const threadId = 'addressed-thread';
+						addressedChat = { ...session, sessionId: 'addressed', title, chats: [{ threadId, status: 'active', origin: { type: 'root' } }] };
+						return { session: addressedChat, threadId };
+					}, setModel: async () => { },
 					forkChat: nestedDraft ? async (sessionId: string, source: string, title: string) => {
 						record('fork', sessionId, source);
 						const origin = { type: 'fork' as const, parentThreadId: source, parentSequence: 1 };

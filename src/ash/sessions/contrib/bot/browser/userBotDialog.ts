@@ -9,7 +9,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { isReservedProjectBotHandle } from '../../../services/bot/common/projectBot.js';
+import { isReservedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
 
 export const createUserBotLabel = localize('sessions.bots.createUserBot', 'Create Bot');
 export const editUserBotLabel = localize('sessions.bots.editUserBot', 'Edit Bot');
@@ -77,7 +77,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 		event.preventDefault();
 		if (saving) return;
 		const handle = existing?.name ?? name.value.trim();
-		if (!existing && (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u.test(handle) || isReservedProjectBotHandle(handle))) {
+		if (!existing && (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u.test(handle) || isReservedAgentBotHandle(handle))) {
 			error.textContent = localize('sessions.bots.userBotInvalidName', 'Choose an available name that starts and ends with a lowercase letter or number.');
 			name.focus();
 			return;

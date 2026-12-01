@@ -23,19 +23,20 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { createTurnMultiDiffEditorInput } from '../../../browser/turnMultiDiffSource.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { codeReviewFilePath, codeReviewResource, codeReviewTarget, ISessionCodeReviewService, type CodeReviewComment, type CodeReviewTarget, type SessionCodeReviewService } from './sessionCodeReviewService.js';
-import { createReviewSnapshot, SessionCodeReviewWidget, type CodeReviewComparison } from './sessionCodeReviewWidget.js';
+import { ICodeReviewService, type CodeReviewComment, type CodeReviewTarget, type CodeReviewService } from '../../codeReview/browser/codeReviewService.js';
+import { readReviewComparisonTarget, reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';
+import { createReviewSnapshot, ReviewComparisonWidget, type ReviewComparison } from './reviewComparisonWidget.js';
 
 type ReviewScope = 'thread' | 'lastTurn';
 type ReviewViewMode = 'inline' | 'sideBySide';
 
-export const codeReviewFocusedContext = 'sessionsCodeReviewFocused';
+export const reviewComparisonFocusedContext = 'sessionsCodeReviewFocused';
 
-/** A review holds one comparison independently of the conversation's Changes tool. */
-export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWithViewState {
+/** Hosts line comments and saved comparisons in Reviewer and in a standalone editor tab. */
+export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWithViewState {
 	public static readonly ID = 'ash.sessions.codeReviewEditor';
-	public readonly id = SessionCodeReviewEditor.ID;
-	public readonly viewStateTypeId = SessionCodeReviewEditor.ID;
+	public readonly id = ReviewComparisonEditor.ID;
+	public readonly viewStateTypeId = ReviewComparisonEditor.ID;
 	private readonly comparison = this._register(new MutableDisposable<MultiDiffEditor>());
 	private readonly loading = this._register(new MutableDisposable());
 	private input: IResourceEditorInput | undefined;
@@ -55,7 +56,7 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 	private mode!: HTMLButtonElement;
 	private latest!: HTMLButtonElement;
 	private saved!: HTMLElement;
-	private review!: SessionCodeReviewWidget;
+	private review!: ReviewComparisonWidget;
 
 	constructor(
 		private readonly openComparison: ((resource: IResourceEditorInput['resource']) => Promise<void>) | undefined,
@@ -65,12 +66,12 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 		@IAccessibleViewService private readonly accessibleViews: IAccessibleViewService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@ISessionCodeReviewService private readonly reviews: SessionCodeReviewService,
+		@ICodeReviewService private readonly reviews: CodeReviewService,
 		@IEditorService private readonly editors: IEditorService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IThemeService themes: IThemeService,
 		@IStorageService storage: IStorageService,
-	) { super(SessionCodeReviewEditor.ID, themes, storage); }
+	) { super(ReviewComparisonEditor.ID, themes, storage); }
 
 	public override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
@@ -78,7 +79,7 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 		this.root.setAttribute('aria-label', localize('sessions.codeReview.title', 'Code Review'));
 		this.message = h(document, 'p', { className: 'ash-session-code-review-message', attributes: { role: 'status' } });
 		const notes = h(document, 'aside');
-		this.review = this._register(this.instantiation.createInstance(SessionCodeReviewWidget, notes,
+		this.review = this._register(this.instantiation.createInstance(ReviewComparisonWidget, notes,
 			(comment: CodeReviewComment) => this.reveal(comment), this.openComparison));
 		this.diffHost = h(document, 'div', { className: 'ash-session-code-review-diff' }, this.message);
 		this.workspace = h(document, 'div', { className: 'ash-session-code-review-workspace' }, notes,
@@ -87,11 +88,11 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 		parent.append(this.root);
 		super.create(this.root);
 		this._register(toDisposable(() => this.root.remove()));
-		this._register(this.contexts.createScoped(this.root)).createKey(codeReviewFocusedContext, true);
+		this._register(this.contexts.createScoped(this.root)).createKey(reviewComparisonFocusedContext, true);
 		this._register(observeElementSize(this.diffHost, () => this.layout(this.dimension)));
 		this._register(this.sessions.onDidChange(() => this.review.refresh()));
 		this._register(this.reviews.onDidChange(key => {
-			const target = this.input && codeReviewTarget(this.input.resource);
+			const target = this.input && readReviewComparisonTarget(this.input.resource);
 			if (target && this.reviews.affects(target, key)) this.updateSeen(target);
 		}));
 		const updateHint = () => {
@@ -143,9 +144,9 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 			this.files.value = '';
 		}));
 		this._register(addDisposableListener(this.latest, 'click', () => {
-			const target = this.input && codeReviewTarget(this.input.resource);
+			const target = this.input && readReviewComparisonTarget(this.input.resource);
 			if (target) {
-				const resource = codeReviewResource(target);
+				const resource = reviewComparisonResource(target);
 				const opening = this.openComparison?.(resource)
 					?? this.editors.openEditor({ resource }, { pinned: true, revealIfOpened: true, forceReload: true });
 				void opening.catch(error => this.notifications.error(error));
@@ -169,7 +170,7 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 		this.clearInput();
 		this.input = input;
 		this.inputSignal = signal;
-		const target = codeReviewTarget(input.resource);
+		const target = readReviewComparisonTarget(input.resource);
 		const history = new URLSearchParams(input.resource.query).get('review') ?? undefined;
 		this.workspace.classList.toggle('has-review', !!target);
 		this.scope.hidden = !target || !!history;
@@ -180,7 +181,7 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 			this.message.textContent = localize('sessions.codeReview.selectConversation', 'Open a conversation with code changes to start a review.');
 			return;
 		}
-		const state: CodeReviewComparison = {
+		const state: ReviewComparison = {
 			target, history,
 			isCurrent: () => {
 				const active = this.sessions.active;
@@ -221,7 +222,7 @@ export class SessionCodeReviewEditor extends EditorPane implements IEditorPaneWi
 			}
 			const files = comparison.items.map(item => {
 				const labelSide = (side: IResourceEditorInput) => ({
-					...side, preferredResource: side.resource.with({ path: `/${codeReviewFilePath(side.resource)}`, query: '', fragment: '' }),
+					...side, preferredResource: side.resource.with({ path: `/${reviewComparisonFilePath(side.resource)}`, query: '', fragment: '' }),
 				});
 				return { ...item, original: labelSide(item.original), modified: labelSide(item.modified) };
 			});

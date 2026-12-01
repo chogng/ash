@@ -5,7 +5,7 @@ import type { IActiveSessionThread, ISession, ModelRef, SessionExecutionTarget, 
 import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/common/chatService.js';
 import type { IAutomationStore } from '../../chat/common/automations/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-import type { SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
+import type { AgentRoleCatalog, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
 import type { GitWorktreeWatchEvent } from '../../../../platform/git/common/localGitService.js';
 
 export interface ISessionWorktree {
@@ -54,6 +54,7 @@ export interface ISessionsProvider extends IDisposable {
 	readonly onDidChangeSession: Event<{ sessionId: SessionId; detailChanged: boolean; }>;
 	list(): Promise<readonly ISession[]>;
 	listAgents(): Promise<readonly DirectoryChatAgent[]>;
+	readRoleCatalog?(): Promise<AgentRoleCatalog>;
 	readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined>;
 	/** Acquires one detail lease per Session; concurrent callers share the in-flight acquisition. */
 	subscribe(session: ISession): Promise<ISession>;

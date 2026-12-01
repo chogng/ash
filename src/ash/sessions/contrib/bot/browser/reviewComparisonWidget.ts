@@ -23,20 +23,21 @@ import type { MultiDiffEditor } from '../../../../workbench/contrib/multiDiffEdi
 import { createMultiDiffEditorInput, multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import {
-	ISessionCodeReviewService, codeReviewFilePath, codeReviewRepositoryId, codeReviewResource, type CodeReviewComment, type CodeReviewDraft, type CodeReviewTarget, type SessionCodeReviewService,
-} from './sessionCodeReviewService.js';
-import { compareReviewSymbols } from './sessionCodeReviewSymbols.js';
-import './media/sessionCodeReview.css';
+	ICodeReviewService, codeReviewRepositoryId, type CodeReviewComment, type CodeReviewDraft, type CodeReviewTarget, type CodeReviewService,
+} from '../../codeReview/browser/codeReviewService.js';
+import { reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';
+import { compareReviewSymbols } from './reviewComparisonSymbols.js';
+import './media/reviewComparison.css';
 
-export interface CodeReviewComparison {
+export interface ReviewComparison {
 	readonly target: CodeReviewTarget;
 	readonly history?: string;
 	readonly isCurrent: () => boolean;
 	readonly navigationRevision: () => number;
 }
 
-export class SessionCodeReviewWidget extends Disposable {
-	private readonly mounted = this._register(new DisposableMap<DiffEditorWidget, MountedCodeReview>());
+export class ReviewComparisonWidget extends Disposable {
+	private readonly mounted = this._register(new DisposableMap<DiffEditorWidget, MountedReviewComparison>());
 	// Diff editors can be recycled while this comparison is still open.
 	private readonly edits = new Map<string, { readonly start: number; readonly text: string; }>();
 	private activeThread: DiffCommentThreadWidget | undefined;
@@ -48,13 +49,13 @@ export class SessionCodeReviewWidget extends Disposable {
 	private readonly noteListeners = this._register(new DisposableStore());
 	private noteVersion = '';
 	private readonly status: HTMLElement;
-	private comparison: CodeReviewComparison | undefined;
+	private comparison: ReviewComparison | undefined;
 
 	constructor(
 		public readonly element: HTMLElement,
 		private readonly reveal: (comment: CodeReviewComment) => boolean,
 		private readonly openComparison: ((resource: URI) => Promise<void>) | undefined,
-		@ISessionCodeReviewService private readonly reviews: SessionCodeReviewService,
+		@ICodeReviewService private readonly reviews: CodeReviewService,
 		@IEditorService private readonly editors: IEditorService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -72,7 +73,7 @@ export class SessionCodeReviewWidget extends Disposable {
 		this.notes = h(document, 'div');
 		this.symbols = h(document, 'section', { className: 'ash-session-code-review-note-group ash-session-code-review-symbols', properties: { hidden: true } });
 		const notes = h(document, 'div', { className: 'ash-session-code-review-notes' }, this.symbols, this.notes);
-		this.sendButton = button(document, localize('sessions.bots.sendReview', 'Send to Code Review'), 'secondary');
+		this.sendButton = button(document, localize('sessions.codeReview.send', 'Send to Code Review'), 'secondary');
 		this.status = h(document, 'span', { className: 'ash-session-code-review-status', attributes: { role: 'status' } });
 		const footer = h(document, 'footer', { className: 'ash-session-code-review-footer' }, this.status, this.sendButton);
 		element.append(heading, notes, footer);
@@ -89,7 +90,7 @@ export class SessionCodeReviewWidget extends Disposable {
 		this.refresh();
 	}
 
-	public setComparison(comparison: CodeReviewComparison | undefined): void {
+	public setComparison(comparison: ReviewComparison | undefined): void {
 		this.closeComment();
 		this.clearSymbolChanges();
 		this.edits.clear();
@@ -121,7 +122,7 @@ export class SessionCodeReviewWidget extends Disposable {
 		resources.add(toDisposable(() => { if (this.symbolEditor === editor) this.clearSymbolChanges(); }));
 		if (editor.originalEditor.hasTextFocus() || editor.modifiedEditor.hasTextFocus()) updateSymbols();
 		const fileKey = multiDiffEditorItemKey(item);
-		const path = codeReviewFilePath(item.modified.resource);
+		const path = reviewComparisonFilePath(item.modified.resource);
 		const repositoryId = codeReviewRepositoryId(item.modified.resource, turnRepositories);
 		editor.updateOptions({ glyphMargin: true });
 		const createThread = (side: CodeReviewComment['side'], control: ICodeEditor, peer: ICodeEditor) => {
@@ -277,7 +278,7 @@ export class SessionCodeReviewWidget extends Disposable {
 		this.sendButton.disabled = sending || !comparison.isCurrent() || !count && !pending;
 		this.sendButton.textContent = pending && !sending
 			? localize('sessions.codeReview.retry', 'Confirm or Retry Send')
-			: localize('sessions.bots.sendReview', 'Send to Code Review');
+			: localize('sessions.codeReview.send', 'Send to Code Review');
 		this.status.textContent = sending ? localize('sessions.codeReview.sending', 'Sending review…')
 			: pending ? localize('sessions.codeReview.unconfirmed', 'Review submission unconfirmed')
 				: comparison.history ? localize('sessions.codeReview.snapshot', '{0} comments · Saved comparison', count)
@@ -286,7 +287,7 @@ export class SessionCodeReviewWidget extends Disposable {
 		for (const [, entry] of this.mounted) this.updateMarkers(entry);
 	}
 
-	private updateMarkers(entry: MountedCodeReview): void {
+	private updateMarkers(entry: MountedReviewComparison): void {
 		const comparison = this.comparison;
 		const comments = comparison ? [
 			...(this.snapshot(comparison)?.comments ?? []),
@@ -300,7 +301,7 @@ export class SessionCodeReviewWidget extends Disposable {
 		}
 	}
 
-	private renderNotes(comparison: CodeReviewComparison, snapshot: CodeReviewDraft | undefined): void {
+	private renderNotes(comparison: ReviewComparison, snapshot: CodeReviewDraft | undefined): void {
 		const draft = snapshot ? [{
 			snapshot, history: comparison.history, title: comparison.history && comparison.history !== 'draft'
 				? localize('sessions.codeReview.saved', 'Saved comments') : localize('sessions.codeReview.pendingNotes', 'Drafts')
@@ -347,14 +348,14 @@ export class SessionCodeReviewWidget extends Disposable {
 			.find(note => note.dataset.reviewNote === focused)?.focus({ preventScroll: true });
 	}
 
-	private async openNote(comparison: CodeReviewComparison, comment: CodeReviewComment, history?: string): Promise<void> {
+	private async openNote(comparison: ReviewComparison, comment: CodeReviewComment, history?: string): Promise<void> {
 		if (this.comparison !== comparison) return;
 		if (history === comparison.history && this.reveal(comment)) return;
-		const resource = codeReviewResource(comparison.target, history ?? 'draft').with({ fragment: comment.id });
+		const resource = reviewComparisonResource(comparison.target, history ?? 'draft').with({ fragment: comment.id });
 		await (this.openComparison?.(resource) ?? this.editors.openEditor({ resource }, { pinned: true }));
 	}
 
-	private renderComment(comparison: CodeReviewComparison, body: HTMLElement, listeners: DisposableStore, comment: CodeReviewComment | undefined,
+	private renderComment(comparison: ReviewComparison, body: HTMLElement, listeners: DisposableStore, comment: CodeReviewComment | undefined,
 		text: string, edit: (text: string) => void, clearEdit: () => void, save: (text: string) => void): HTMLElement | undefined {
 		const document = body.ownerDocument;
 		if (comparison.history && comparison.history !== 'draft') {
@@ -413,7 +414,7 @@ export class SessionCodeReviewWidget extends Disposable {
 	}
 }
 
-interface MountedCodeReview extends IDisposable {
+interface MountedReviewComparison extends IDisposable {
 	readonly fileKey: string;
 	readonly original: DiffCommentThreadWidget;
 	readonly modified: DiffCommentThreadWidget;

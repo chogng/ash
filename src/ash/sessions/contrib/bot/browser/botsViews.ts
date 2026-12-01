@@ -41,6 +41,7 @@ import { IChatService, type ChatAgent, type ThreadRead, type ThreadSnapshotHisto
 import type { IActiveSessionThread, ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { SessionLeadingIcon } from '../../../browser/ui/sessionLeadingIcon.js';
+import { BotAgentRole, chatAgentForRole, userBotConversationKey } from '../../../services/bot/common/agentBot.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { NewChatView } from '../../chat/browser/chatView.js';
@@ -66,7 +67,6 @@ const builtInBots: readonly { id: string; title: string; icon: Icon; navigation?
 	{ id: 'user', title: userBotsName, icon: Lxicon.account },
 ];
 const userBotId = (name: string): `user:${string}` => `user:${name}`;
-const userConversationKey = (name: string) => `sessions.bots.lastConversation.${name}`;
 
 export const IBotsViewState = createServiceIdentifier<BotsViewState>('botsViewState');
 
@@ -89,7 +89,7 @@ export class BotsViewState extends Disposable {
 	) {
 		super();
 		this.contributed = Array.from(BotRegistry.getBots(), descriptor => ({
-			...descriptor, navigation: instantiation.createInstance(descriptor.navigation),
+			...descriptor, navigation: this._register(instantiation.createInstance(descriptor.navigation)),
 		}));
 		this.groups = [...this.contributed, ...builtInBots];
 		this.defaultBot = this.groups[0]!.id;
@@ -120,10 +120,11 @@ function treeItemLabel(item: BotTreeItem): string {
 }
 
 function userBotConversation(sessions: readonly ISession[], storage: IStorageService, name: string): IActiveSessionThread | undefined {
-	const id = storage.get(userConversationKey(name), StorageScope.PROFILE);
+	const id = storage.get(userBotConversationKey(name), StorageScope.PROFILE);
 	if (!id) return undefined;
 	const session = sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
-	return session?.chats.some(chat => chat.threadId === id && chat.status === 'active') ? { session, threadId: id } : undefined;
+	const thread = session?.chats.find(chat => chat.origin.type === 'root' && chat.status === 'active');
+	return session && thread ? { session, threadId: thread.threadId } : undefined;
 }
 
 /** A visible row reads only the history needed for its latest durable message. */
@@ -446,7 +447,7 @@ export class BotsEditor extends EditorPane {
 		}));
 		const startIssue = this._register(new Button(header, {
 			...defaultButtonStyles, label: localize('sessions.bots.startIssue', 'Start Issue Task'), presentation: 'primary',
-			onClick: () => this.runAction('issue', isCurrent => this.openTask({ builtIn: true, name: 'issue', description: issueDescription }, isCurrent)),
+			onClick: () => this.runAction('issue', isCurrent => this.openTask(chatAgentForRole(BotAgentRole.Issue, issueDescription), isCurrent)),
 		}));
 		const chooseRole = this._register(new Button(header, {
 			...defaultButtonStyles, label: localize('sessions.bots.chooseRole', 'Choose Agent'), presentation: 'primary',
@@ -494,7 +495,7 @@ export class BotsEditor extends EditorPane {
 				const parent = h(document, 'div', { className: 'ash-bots-content', properties: { hidden: true, tabIndex: -1 } });
 				this.root.append(parent);
 				const options: IBotEditorOptions = {
-					parent, busy: this.busy,
+					parent, busy: this.busy, navigation: descriptor.navigation,
 					runAction: (action, submission) => this.runAction(bot, action, submission),
 				};
 				nextContent = this.instantiation.createInstance(descriptor.editor, options);
@@ -621,7 +622,7 @@ export class BotsEditor extends EditorPane {
 				}
 				throw error;
 			}
-			this.storage.remove(userConversationKey(role.name), StorageScope.PROFILE);
+			this.storage.remove(userBotConversationKey(role.name), StorageScope.PROFILE);
 			this.bots.removeUserBot(role.name);
 			removed = isCurrent();
 			if (removed) {
@@ -684,11 +685,11 @@ export class BotsEditor extends EditorPane {
 			const active = await this.sessions.startNewSession(agent.name, {
 				providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
 				workspace: target.providerId === LOCAL_AGENT_HOST_PROVIDER_ID && target.workspace.type === 'local' ? target.workspace : { type: 'current' },
-				agent: { userDefined: true, name: agent.name, description: agent.description },
+				agent: chatAgentForRole({ type: 'exact', name: agent.name, source: agent.source }, agent.description),
 				creation: { kind: 'code', token },
 			});
 			// The Session catalog owns the conversation. This key remembers which one the Bot page is showing.
-			this.storage.store(userConversationKey(agent.name), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);
+			this.storage.store(userBotConversationKey(agent.name), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);
 			if (isCurrent()) this.chat.value?.focus();
 		});
 	}

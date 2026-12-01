@@ -6,13 +6,13 @@ import { setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxico
 import { getIconDefinition } from '../../../../../../platform/theme/common/iconRegistry.js';
 import '../../../../../../editor/browser/widget/diffEditor/registrations.contribution.js';
 import '../../../../../../editor/contrib/diffEditorBreadcrumbs/browser/contribution.js';
-import '../../../../codeReview/browser/codeReview.contribution.js';
 import '../../../../../../workbench/contrib/comments/browser/comments.contribution.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, type CommentThreadStyle } from '../../../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import '../../../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
-import { SessionChangesEditor } from '../../../browser/sessionChangesEditor.js';
-import { codeReviewScheme } from '../../../../codeReview/browser/sessionCodeReviewService.js';
-import { SessionCodeReviewEditor } from '../../../../codeReview/browser/sessionCodeReviewEditor.js';
+import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../../browser/sessionChangesEditor.js';
+import type { ReviewComparisonEditor } from '../../../../bot/browser/reviewComparisonEditor.js';
+import { reviewComparisonScheme } from '../../../../bot/browser/reviewComparisonInput.js';
+import { CodeReviewService, ICodeReviewService } from '../../../../codeReview/browser/codeReviewService.js';
 import { EditorPanes } from '../../../../../../workbench/browser/editor.js';
 import { IDiffService } from '../../../../../../workbench/services/diff/common/diffService.js';
 import { DiffService } from '../../../../../../workbench/services/diff/browser/diffService.js';
@@ -21,7 +21,7 @@ import { TestQuickInputService } from '../../../../../../platform/quickinput/tes
 import { createTestEditorServices } from '../../../../../../workbench/test/common/testEditorServices.js';
 import { ChatResponseActionContext } from '../../../../../../workbench/contrib/chat/browser/chat.js';
 import { chatTranscriptListItems } from '../../../../../../workbench/contrib/chat/common/model/chatViewModel.js';
-import type { StartTurnOptions, ThreadTranscriptEntry, Turn } from '../../../../../../workbench/services/chat/common/chatService.js';
+import type { StartReviewOptions, StartTurnOptions, ThreadTranscriptEntry, Turn } from '../../../../../../workbench/services/chat/common/chatService.js';
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { ICodeEditorService } from '../../../../../../editor/browser/services/codeEditorService.js';
 import { registerCodeEditorServices } from '../../../../../../editor/test/browser/testCodeEditor.js';
@@ -36,6 +36,9 @@ import { ISessionChangesService } from '../../../common/sessionChangesService.js
 import { SessionChangesService } from '../../../browser/sessionChangesService.js';
 import { ISessionsManagementService } from '../../../../../services/sessions/common/sessionsManagement.js';
 import { IEditorGroupsService } from '../../../../../../workbench/services/editor/common/editorGroupsService.js';
+import { IEditorPart } from '../../../../../../workbench/browser/parts/editor/editorPart.js';
+import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../../../workbench/common/contextkeys.js';
+import { Menus } from '../../../../../browser/menus.js';
 import type { IResourceEditorInput } from '../../../../../../workbench/common/editor.js';
 import { SessionChangesEditorInput } from '../../../browser/sessionChangesEditorInput.js';
 import { IDecorationsService } from '../../../../../../workbench/services/decorations/common/decorations.js';
@@ -91,6 +94,7 @@ import { TestWorkspaceService } from '../../../../../../workbench/services/confi
 import { ISCMService } from '../../../../../../workbench/contrib/scm/common/scm.js';
 
 if (new URL(location.href).searchParams.get('locale') === 'zh-CN') { setNlsMessages('zh-CN', chineseCatalog.bundles); }
+await import('../../../../codeReview/browser/codeReview.contribution.js');
 
 const resources = new DisposableStore();
 const services = resources.add(new InstantiationService());
@@ -101,6 +105,7 @@ services.registerSingleton(ICustomViewService, () => services.createInstance(Cus
 services.registerSingleton(IDecorationsService, () => services.createInstance(DecorationsService, document));
 services.registerSingleton(IChangesViewService, () => resources.add(services.createInstance(ChangesViewService)));
 services.registerSingleton(ISessionChangesService, () => services.createInstance(SessionChangesService));
+services.registerSingleton(ICodeReviewService, () => services.createInstance(CodeReviewService));
 services.registerSingleton(IChecksOperationService, () => services.createInstance(ChecksOperationService));
 services.registerSingleton(ISessionGitActionsService, () => services.createInstance(SessionGitActionsService));
 services.registerInstance(ISessionsManagementService, {
@@ -161,6 +166,7 @@ for (const command of ['git.getRepositoryContexts', 'git.pull', 'git.push', 'git
 }
 services.registerInstance(ICommandService, {
 	executeCommand: async (command: string, ...args: unknown[]) => {
+		if (command === 'sessions.codeReview.run') return CommandsRegistry.getCommand(command)!(services, ...args);
 		if (command === 'git.getRepositoryContexts') { return [{ id: 'repository', label: 'Session repository', path: '/workspace', root: URI.file('/workspace').toString(), head: { type: 'branch', name: branch, objectId: 'commit', upstream: { name: 'origin/feature', ahead: 2, behind: 1 } }, uncommittedChanges: 3, remotes: [{ name: 'origin', identity: { provider: 'github', host: 'github.com', owner: 'team', repository: 'repo' } }] }]; }
 		gitCalls.push(`${command}:${String(args[0])}`);
 		return undefined;
@@ -202,6 +208,8 @@ let fileReadStarted = false;
 let holdNextLedger: { key: string; missingSecond: boolean; } | undefined;
 const heldLedgers = new Map<string, { resolve(): void; reject(error: Error): void; }>();
 const reviewForks: Parameters<IAgentThreadService['fork']>[0][] = [];
+const codeReviewRequests: StartReviewOptions[] = [];
+let openedReviewThread: { sessionId: string; threadId: string; } | undefined;
 const reviewThreadId = 'review-thread';
 let loseReviewAcknowledgement = false;
 let acceptedReview: StartTurnOptions | undefined;
@@ -213,6 +221,8 @@ services.registerInstance(IAgentThreadService, {
 } as IAgentThreadService);
 services.registerInstance(ISessionsService, {
 	onDidChange: changed.event,
+	navigationRevision: 0,
+	openThread: async (sessionId: string, threadId: string) => { openedReviewThread = { sessionId, threadId }; },
 	get activeSelection() { return { kind: 'session', active: { session: { sessionId, kind: 'code' as const, status: 'active', title: 'Test changes', chats: [{ threadId, status: 'active', origin: { type: 'root' } }], workspace: { authorityId: 'local', root: '/workspace' } }, threadId } }; },
 } as unknown as ISessionsService);
 services.registerInstance(IChatService, {
@@ -232,6 +242,7 @@ services.registerInstance(IChatService, {
 			throw new Error('Review acknowledgement lost');
 		}
 	},
+	startReview: async (request: StartReviewOptions) => { codeReviewRequests.push(request); },
 	queueTurn: async (request: unknown) => { agentRequests.push({ action: 'queue', request }); },
 	onDidUpdateThread: threadUpdates.event, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None,
 	commitTurnChange: async (sessionId: string, threadId: string, commitId: string) => {
@@ -288,15 +299,16 @@ let codeReviewMode = false;
 let reviewOriginal = 'Original\nBefore\nThird';
 let reviewCode = 'Original\nReviewed\nThird';
 let reviewRepositories: readonly TurnChangeDetails[] | undefined;
-const reviewPane = resources.add(new MutableDisposable<SessionCodeReviewEditor>());
+const reviewPane = resources.add(new MutableDisposable<ReviewComparisonEditor>());
 let reviewHost: HTMLElement | undefined;
 let reviewServices: InstantiationService | undefined;
 
 async function openCodeReviewInput(input: IResourceEditorInput): Promise<void> {
 	if (!reviewServices || !reviewHost) return;
 	reviewPane.clear();
+	const { ReviewComparisonEditor } = await import('../../../../bot/browser/reviewComparisonEditor.js');
 	const pane = await EditorPanes.getEditorPane(input)!.create({ instantiationService: reviewServices });
-	if (!(pane instanceof SessionCodeReviewEditor)) throw new Error('Expected the independent Code Review editor');
+	if (!(pane instanceof ReviewComparisonEditor)) throw new Error('Expected the review comparison editor');
 	reviewPane.value = pane;
 	pane.create(reviewHost);
 	pane.setVisible(false);
@@ -308,7 +320,7 @@ const reviews: { resource: string; changesetId?: string; }[] = [];
 services.registerInstance(IEditorService, {
 	...emptyEditorServiceState, openEditor: async (input: IResourceEditorInput) => {
 		opened++;
-		if (codeReviewMode && input.resource.scheme === codeReviewScheme) await openCodeReviewInput(input);
+		if (codeReviewMode && input.resource.scheme === reviewComparisonScheme) await openCodeReviewInput(input);
 		if (input instanceof SessionChangesEditorInput) {
 			reviews.push({ resource: input.resource.toString(), changesetId: input.changesetSelection?.kind === 'id' ? input.changesetSelection.id : undefined });
 		}
@@ -414,6 +426,7 @@ declare global {
 			fileReadStarted(): boolean;
 			rejectFile(): void;
 			agentRequests(): readonly unknown[];
+			runCodeReview(mode: 'code' | 'chat'): Promise<{ label: string | undefined; requests: readonly StartReviewOptions[]; opened: typeof openedReviewThread; comparisonRegistered: boolean; }>;
 			openCodeReview(options?: { multipleRepositories?: boolean; symbols?: boolean; }): Promise<void>;
 			setCommentStyle(style: CommentThreadStyle): Promise<void>;
 			reviewForks(): readonly unknown[];
@@ -460,9 +473,32 @@ window.ashChangesIntegration = {
 	reduceMotion: value => configuration.updateValue('workbench.reduceMotion', value),
 	setCommentStyle: style => configuration.updateValue(COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, style),
 	agentRequests: () => agentRequests,
+	runCodeReview: async mode => {
+		const id = 'sessions.codeReview.run';
+		const resource = URI.parse(`ash-session-changes:/${sessionId}?thread=${threadId}`);
+		if (mode === 'code') {
+			services.registerInstance(IEditorPart, { groups: [{ id: 1, activeInput: { resource } }] } as unknown as IEditorPart);
+		}
+		contextKeys.setContext('sessions.workspaceMode', mode);
+		contextKeys.setContext(SessionsCodeEditorContext.key, true);
+		contextKeys.setContext(ActiveEditorContext.key, SessionChangesEditor.ID);
+		contextKeys.setContext(ChangesHasWorkspaceContext.key, true);
+		const action = services.get(IMenuService).getMenuActions(Menus.SessionsEditorHeaderPrimary, { arg: { groupId: 1 } }, contextKeys)
+			.flatMap(([, actions]) => actions).find(action => action.id === id);
+		if (action) {
+			await action.run();
+		} else {
+			await services.get(ICommandService).executeCommand(id, resource);
+		}
+		return {
+			label: action?.label, requests: codeReviewRequests, opened: openedReviewThread,
+			comparisonRegistered: CommandsRegistry.getCommand('sessions.openCodeReview') !== undefined,
+		};
+	},
 	reviewForks: () => reviewForks,
 	loseReviewAcknowledgement: () => { loseReviewAcknowledgement = true; },
 	openCodeReview: async options => {
+		await import('../../../../bot/browser/reviewComparison.contribution.js');
 		codeReviewMode = true;
 		setIconResolver(document, getIconDefinition);
 		view.setVisible(false);

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { EditorGroup } from '../../../../../test/automation/editors.js';
+import { Editor } from '../../../../../test/automation/editor.js';
 import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
 import { Color } from '../../../base/common/color.js';
 import { URI } from '../../../base/common/uri.js';
@@ -11,6 +12,29 @@ import { DOCS_DEFAULT_MODE_SETTING } from '../../contrib/docs/common/docs.js';
 suite('sessions browser component', () => {
 	const browserTests = useBrowserTests();
 	const runtimeErrors = new WeakMap<Page, string[]>();
+
+	test('Code Chat suggests an Agent without a project in Chinese and sends to its chat on the current host', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&addressableAgents&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		const editor = new Editor(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-part'));
+		await editor.waitForEditorFocus();
+		await editor.waitForTypeInEditor('@');
+		const option = page.getByRole('option', { name: /@Agent-B/u });
+		await expect(option).toBeVisible();
+		await expect(page.getByText('智能体', { exact: true }).filter({ visible: true })).toBeVisible();
+		await editor.input.press('Enter');
+		await expect.poll(async () => (await editor.lines.allTextContents()).join('\n').trim()).toBe('@Agent-B');
+		await editor.waitForTypeInEditor('Check this file');
+		await editor.input.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions.map(({ host, text }) => ({ host, text })))).toEqual([
+			{ host: 'Host A', text: 'Check this file' },
+		]);
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Agent B', exact: true }).click();
+		await expect(page.locator('.ash-sessions-chat-slot.active').getByRole('log')).toContainText('Agent B received the message on Host A.');
+	});
 
 	for (const locale of ['en', 'zh-CN']) test(`conversation drops stay on their owning host in ${locale}`, async () => {
 		const { page } = browserTests;
@@ -1078,7 +1102,7 @@ suite('sessions browser component', () => {
 		const sidebar = sidebarPart.locator('.ash-bots-sidebar');
 		const create = sidebarPart.locator('.ash-pane-composite-title-actions').getByRole('button', { name: chinese ? '创建机器人' : 'Create Bot', exact: true });
 		const tree = sidebar.getByRole('tree');
-		const group = tree.getByRole('treeitem', { name: chinese ? /^代码审查(?:,|$)/u : /^Code Review(?:,|$)/u });
+		const group = tree.getByRole('treeitem', { name: chinese ? /^审查员(?:,|$)/u : /^Reviewer(?:,|$)/u });
 		const advisor = tree.getByRole('treeitem', { name: chinese ? '顾问' : 'Advisor', exact: true });
 		await expect(advisor).toBeVisible();
 		const issue = tree.getByRole('treeitem', { name: chinese ? '议题' : 'Issue', exact: true });
@@ -1096,8 +1120,8 @@ suite('sessions browser component', () => {
 		await expect(preview).toHaveText('I reviewed the change.');
 		await expect(preview).toHaveCSS('text-overflow', 'ellipsis');
 		await expect(tree.locator('time')).toHaveCount(0);
-		await expect(group).toHaveAccessibleName(`${chinese ? '代码审查' : 'Code Review'}, I reviewed the change.`);
-		await expect(page.locator('.ash-bots-header [data-ash-icon-id="bot"]')).toBeVisible();
+		await expect(group).toHaveAccessibleName(`${chinese ? '审查员' : 'Reviewer'}, I reviewed the change.`);
+		await expect(page.locator('.ash-bots-header:visible [data-ash-icon-id="bot"]')).toBeVisible();
 		const thread = tree.getByRole('treeitem', { name: /^Follow-up chat/ });
 		await expect(thread).toHaveCSS('border-radius', '6px');
 		await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
@@ -1592,9 +1616,13 @@ suite('sessions browser component', () => {
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeVisible();
 		await expect(group.locator('[data-action-id="submenu.SessionsChangesScope"]')).toBeVisible();
 		await expect(titlebar.locator('[data-action-id="submenu.SessionsChangesScope"]')).toHaveCount(0);
+		const runReview = group.getByRole('button', { name: 'Run Code Review', exact: true });
+		await expect(runReview).toBeVisible();
+		await expect(titlebar.getByRole('button', { name: 'Run Code Review', exact: true })).toHaveCount(0);
 		await files.click();
 		await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
 		await expect(group.locator('.ash-sessions-changes-editor')).toBeHidden();
+		await expect(runReview).toHaveCount(0);
 		await expect(changes).toBeVisible();
 		expect(await group.evaluate((node, previous) => node === previous, owner)).toBe(true);
 

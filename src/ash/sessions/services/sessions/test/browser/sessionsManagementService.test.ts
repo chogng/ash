@@ -17,7 +17,7 @@ import type { AppServerProtocolClient } from '../../../../../platform/agentHost/
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IAgentSessionService, IAgentTurnService } from '../../../../../platform/agentHost/common/agentService.js';
-import { type ThreadSubscription } from '../../../../../platform/agentHost/common/agent.js';
+import { type AgentRoleDefinition, type ThreadSubscription } from '../../../../../platform/agentHost/common/agent.js';
 import { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { isUntitledSession } from '../../browser/sessionGridState.js';
@@ -30,10 +30,54 @@ import { createSshRemoteWorkspaceUri } from '../../../../../platform/remote/comm
 import { IArtifactCatalogService } from '../../../artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../../../../test/common/testArtifactCatalogService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { BotAgentRole } from '../../../bot/common/agentBot.js';
 
 type SessionDto = Omit<BackendSession, 'executionTarget'> & Pick<import('../../../../../platform/agentHost/common/agent.js').AgentSession, 'executionTarget'>;
 
 ensureNoDisposablesAreLeakedInTestSuite();
+
+test('lists addressable Agent roles without a Project and creates the chosen role on the source host', async () => {
+	const workspace = { type: 'local', root: '/project' } as const;
+	const threadDirectory = { type: 'local', root: '/project-worktree' } as const;
+	const fake = sessionHost([{ ...session('source', 'root'), executionTarget: workspace }]);
+	const subscribe = fake.host.session.subscribe;
+	fake.host.session.subscribe = async params => {
+		const result = await subscribe(params);
+		return { ...result, threadSnapshots: result.threadSnapshots.map(snapshot => ({ ...snapshot, directory: threadDirectory })) };
+	};
+	const definitions = [
+		{ name: 'lint', source: { type: 'user' }, launch: 'any' },
+		{ name: 'lint', source: { type: 'directory', id: 'project-roles' }, launch: 'any' },
+		{ name: BotAgentRole.Reviewer.name, source: BotAgentRole.Reviewer.source, launch: 'host' },
+		{ name: 'delegate-only', source: { type: 'builtIn' }, launch: 'delegation' },
+	] as const;
+	fake.host.session.readRoleCatalog = async () => ({
+		diagnostics: [], agents: definitions.map((definition): AgentRoleDefinition => ({
+			...definition, description: definition.name, contentDigest: 'fixture', callers: [], delegates: null,
+			model: null, tools: null, disallowedTools: [], requiredTools: [], delegationTools: null,
+			disallowedDelegationTools: [], requiredDelegationTools: [], skills: null, requiredSkills: [], instructions: [], prompt: '',
+		})),
+	});
+	const requests: Parameters<IAgentSessionService['create']>[0][] = [];
+	fake.host.session.create = async request => {
+		requests.push(request);
+		const created = { ...session('addressed', 'role-thread'), executionTarget: threadDirectory };
+		fake.sessions.push(created);
+		return { session: created, agentTree: { roots: [] } };
+	};
+	using management = createManagement(fake);
+	await management.initialize();
+	assert.equal((await management.listAgentBots({ sessionId: 'source' })).length, 2);
+	using handler = management.registerAgentBotRequestHandler(BotAgentRole.Reviewer, { submit: async () => { } });
+	const roles = (await management.listAgentBots({ sessionId: 'source' })).filter(bot => bot.kind === 'role');
+	assert.deepEqual(roles.map(bot => bot.role), definitions.slice(0, 3).map(({ name, source }) => ({ type: 'exact', name, source })));
+	const active = await management.startAgentBotConversation(management.active!, roles[1]!, 'ask-agent');
+	assert.equal(active.threadId, 'role-thread');
+	assert.equal(management.active?.threadId, 'root');
+	assert.deepEqual(requests.map(({ agent, executionTarget, commandId }) => ({ agent, executionTarget, commandId })), [
+		{ agent: roles[1]!.role, executionTarget: threadDirectory, commandId: 'desktop-session-ask-agent-bot' },
+	]);
+});
 
 test('native Chat retries a saved draft through the shared catalog without changing Code selection', async () => {
 	const chat = { ...session('saved-chat', 'saved-root'), kind: 'chat' } as const;

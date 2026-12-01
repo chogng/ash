@@ -1,56 +1,70 @@
-import './codeReviewBot.js';
-import './sessionCodeReviewActions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { isHTMLElement } from '../../../../base/browser/dom.js';
-import { localize } from '../../../../nls.js';
-import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { isRecord } from '../../../../base/common/types.js';
+import { URI } from '../../../../base/common/uri.js';
+import { localize2 } from '../../../../nls.js';
+import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { registerEditorPane } from '../../../../workbench/browser/editor.js';
-import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { codeReviewProjectBotHandle } from '../../../services/bot/common/projectBot.js';
+import { ActiveEditorContext, IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
+import { Menus } from '../../../browser/menus.js';
+import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { codeReviewFocusedContext, SessionCodeReviewEditor } from './sessionCodeReviewEditor.js';
-import { codeReviewScheme, ISessionCodeReviewService, SessionCodeReviewService } from './sessionCodeReviewService.js';
+import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
+import { CodeReviewService, ICodeReviewService } from './codeReviewService.js';
 
-registerSingleton(ISessionCodeReviewService, SessionCodeReviewService, InstantiationType.Delayed);
+registerSingleton(ICodeReviewService, CodeReviewService, InstantiationType.Delayed);
 
-registerWorkbenchContribution('sessions.contrib.codeReview.projectBot', WorkbenchPhase.BlockRestore, accessor => {
-	const reviews = accessor.get(ISessionCodeReviewService);
-	return accessor.get(ISessionsManagementService).registerProjectBotRequestHandler('codeReview', {
-		handle: codeReviewProjectBotHandle,
-		validate: ({ contexts, skills }) => {
-			if (contexts?.length || skills?.length) {
-				throw new Error(localize('sessions.projectBots.textOnly', 'Send this Bot a text message. It uses the context already in the task.'));
-			}
-		},
-		submit: (_source, thread, { text, commandId, requireCurrent }) => reviews.submitProjectReview(thread, text, commandId, requireCurrent),
-	});
+const canReviewChanges = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
+const canRunCodeReview = ContextKeyExpr.and(canReviewChanges, ContextKeyExpr.notEquals(`config.${ChatAIDisabledSettingId}`, true));
+
+registerAction2(class RunSessionCodeReviewAction extends Action2 {
+	constructor() {
+		super({
+			id: 'sessions.codeReview.run',
+			title: localize2('sessions.codeReview.run', 'Run Code Review'),
+			icon: Lxicon.codeReview,
+			f1: true,
+			precondition: canRunCodeReview,
+			menu: {
+				id: Menus.SessionsEditorHeaderPrimary,
+				group: 'navigation',
+				order: 10,
+				when: ContextKeyExpr.and(SessionsCodeEditorContext.isEqualTo(true),
+					ActiveEditorContext.isEqualTo(SessionChangesEditor.ID), ChangesHasWorkspaceContext.isEqualTo(true), canRunCodeReview),
+			},
+		});
+	}
+
+	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
+		const contextKeys = accessor.get(IContextKeyService);
+		if (!contextKeys.contextMatchesRules(canRunCodeReview)) return;
+		const views = accessor.get(ISessionsService);
+		const catalog = accessor.get(ISessionsManagementService);
+		const selection = views.activeSelection;
+		const active = selection?.kind === 'session' ? selection.active : undefined;
+		let resource: URI | undefined;
+		if (URI.isUri(context)) {
+			if (context.scheme !== 'ash-session' && context.scheme !== 'ash-session-changes') return;
+			resource = context;
+		} else if (isRecord(context) && typeof context.groupId === 'number') {
+			resource = accessor.get(IEditorPart).groups.find(group => group.id === context.groupId)?.activeInput?.resource;
+			if (resource?.scheme !== 'ash-session-changes') return;
+		}
+		const sessionId = resource ? /^\/([^/]+)$/u.exec(resource.path)?.[1] : active?.session.sessionId;
+		const threadId = resource ? new URLSearchParams(resource.query).get('thread') : active?.threadId;
+		if (!sessionId || !threadId) return;
+		const session = catalog.sessions.find(session => session.sessionId === sessionId);
+		const thread = session?.chats.find(chat => chat.threadId === threadId && chat.status === 'active');
+		if (session?.status !== 'active' || !thread || !chatExecutionWorkspace(session, thread)) return;
+		const revision = views.navigationRevision;
+		const isCurrent = () => views.navigationRevision === revision && contextKeys.contextMatchesRules(canRunCodeReview);
+		const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, undefined, {}, isCurrent);
+		if (review && isCurrent()) await views.openThread(review.sessionId, review.threadId);
+	}
 });
-
-registerEditorPane({
-	id: SessionCodeReviewEditor.ID,
-	name: 'Code Review',
-	canOpen: input => input.resource.scheme === codeReviewScheme ? EditorPaneMatch.Default : EditorPaneMatch.None,
-	createInput: source => ({ ...source, label: localize('sessions.codeReview.title', 'Code Review'), readOnly: true, getIcon: () => Lxicon.codeReview }),
-	create: options => options.instantiationService!.createInstance(SessionCodeReviewEditor, undefined),
-});
-
-for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
-	AccessibleViewRegistry.register({
-		type, name: `sessionsCodeReview.${type}`, priority: 125, when: ContextKeyExpr.has(codeReviewFocusedContext),
-		getProvider: accessor => {
-			const pane = accessor.get(IEditorPart).activePane;
-			if (!(pane instanceof SessionCodeReviewEditor)) return undefined;
-			const focused = pane.getContainer()?.ownerDocument.activeElement;
-			return new AccessibleContentProvider(AccessibleViewProviderId.DiffEditor, { type }, () => type === AccessibleViewType.View
-				? pane.getAccessibleContent()
-				: localize('sessions.codeReview.help', 'On a comparison line, press Control+Alt+M (Command+Option+M on macOS) to open a comment. You can also select code and start typing a comment. Use the comparison and file pickers to change scope or jump to a file. When available, symbol changes for the focused file appear above the comments and in Accessible View. Mark a file Seen to fold it. Save each draft, then choose Send to Code Review to create a thread in Bots. The comments list jumps to the original code. View Latest returns from a saved comparison.'),
-				() => { if (isHTMLElement(focused) && focused.isConnected) focused.focus(); else pane.focus(); },
-				AccessibilityVerbositySettingId.DiffEditor);
-		},
-	});
-}

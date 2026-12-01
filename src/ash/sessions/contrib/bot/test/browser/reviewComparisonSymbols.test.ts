@@ -5,7 +5,7 @@ import { LineRange } from '../../../../../editor/common/core/ranges/lineRange.js
 import { toLineDiff } from '../../../../../editor/common/diff/lineDiff.js';
 import { DetailedLineRangeMapping } from '../../../../../editor/common/diff/rangeMapping.js';
 import type { LanguageDocumentSymbol } from '../../../../../editor/common/languages.js';
-import { compareReviewSymbols } from '../../browser/sessionCodeReviewSymbols.js';
+import { compareReviewSymbols } from '../../browser/reviewComparisonSymbols.js';
 
 test('review symbols detect additions, removals and moves without counting shifted declarations', () => {
 	const symbol = (name: string, line: number, kind: LanguageDocumentSymbol['kind'] = 'function', children?: readonly LanguageDocumentSymbol[]): LanguageDocumentSymbol => ({

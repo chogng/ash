@@ -737,6 +737,25 @@ suite('changes browser component', () => {
 suite('session Code Review', () => {
 	const browserTests = useBrowserTests();
 
+	test('runs the review from the localized Changes header without loading Bots', async () => {
+		const { page } = browserTests;
+		await page.goto('/changes.html?locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const chat = await page.evaluate(() => window.ashChangesIntegration.runCodeReview('chat'));
+		expect(chat).toEqual({ label: undefined, requests: [], opened: undefined, comparisonRegistered: false });
+		const code = await page.evaluate(() => window.ashChangesIntegration.runCodeReview('code'));
+		expect(code.label).toBe('运行代码审查');
+		expect(code.comparisonRegistered).toBe(false);
+		expect(code.requests).toHaveLength(1);
+		expect(code.requests[0]).toMatchObject({
+			sessionId: 'session', threadId: 'review-thread', expectedSequence: 7, target: { type: 'uncommittedChanges' },
+		});
+		expect(await page.evaluate(() => window.ashChangesIntegration.reviewForks())).toMatchObject([
+			{ sessionId: 'session', threadId: 'thread', target: 'thread' },
+		]);
+		expect(code.opened).toEqual({ sessionId: 'session', threadId: 'review-thread' });
+	});
+
 	test('shows localized symbol changes for the focused comparison and clears them when it switches', async function () {
 		const { page } = browserTests;
 		await page.goto('/changes.html?locale=zh-CN');

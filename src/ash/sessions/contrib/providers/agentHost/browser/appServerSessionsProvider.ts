@@ -1,7 +1,7 @@
 import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
-import type { AgentExecutionNode, AgentSession, ThreadSubscription, TurnStatus } from '../../../../../platform/agentHost/common/agent.js';
+import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, ThreadSubscription, TurnStatus } from '../../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../../nls.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { canceled } from '../../../../../base/common/errors.js';
@@ -167,6 +167,15 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		return result.agents.flatMap(agent => agent.source.type === 'directory'
 			? [{ name: agent.name, description: agent.description, sourceId: agent.source.id }]
 			: []);
+	}
+
+	async readRoleCatalog(): Promise<AgentRoleCatalog> {
+		this.assertNotDisposed();
+		const generation = this.appServer.connectionGeneration;
+		const epoch = this.connectionEpoch;
+		const result = await this.sessionApi.readRoleCatalog();
+		this.assertCurrentConnection(generation, epoch);
+		return result;
 	}
 
 	async readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined> {

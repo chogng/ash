@@ -1,3 +1,5 @@
+import './reviewerBot.js';
+import './reviewComparison.contribution.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -24,7 +26,7 @@ import { IViewsService } from '../../../../workbench/services/views/common/views
 import { Menus } from '../../../browser/menus.js';
 import { BotsPageContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { ProjectBotRole } from '../../../services/bot/common/projectBot.js';
+import { BotAgentRole } from '../../../services/bot/common/agentBot.js';
 import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
@@ -90,15 +92,15 @@ registerWorkbenchContribution('sessions.contrib.botsSearch', WorkbenchPhase.Bloc
 	}));
 });
 
-registerWorkbenchContribution('sessions.contrib.bots.projectAdvisor', WorkbenchPhase.BlockRestore, accessor => {
+registerWorkbenchContribution('sessions.contrib.bots.advisor', WorkbenchPhase.BlockRestore, accessor => {
 	const chat = accessor.get(IChatService);
-	return accessor.get(ISessionsManagementService).registerProjectBotRequestHandler(ProjectBotRole.Advisor, {
+	return accessor.get(ISessionsManagementService).registerAgentBotRequestHandler(BotAgentRole.Advisor, {
 		validate: ({ contexts, skills }) => {
 			if (contexts?.length || skills?.length) {
 				throw new Error(localize('sessions.projectBots.textOnly', 'Send this Bot a text message. It uses the context already in the task.'));
 			}
 		},
-		submit: async (_source, thread, { text }) => {
+		submit: async (thread, { text }) => {
 			if (thread.turns.some(turn => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'interrupted')) {
 				throw new Error(localize('sessions.projectBots.advisorBusy', 'Wait for the current turn to finish before asking Advisor.'));
 			}

@@ -40,6 +40,7 @@ import { SessionArtifactType, type ISessionArtifact } from '../../../platform/ag
 import { agentHostResponseArtifactId } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { readPendingCreationKind, writePendingCreationKind } from '../../services/sessions/browser/sessionGridState.js';
 import { getChatCreationContext } from '../../common/chatCreation.js';
+import { BotAgentRole, type RoleBot } from '../../services/bot/common/agentBot.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -130,6 +131,47 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 async function turnTask(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
 async function waitFor(condition: () => boolean): Promise<void> { for (let i = 0; i < 200 && !condition(); i++) await turnTask(); assert.ok(condition(), 'expected deferred operation reached'); }
 function approval(requestId: string): AgentInteractionOffer { return { connectionGeneration: 1, sessionId: 'session', threadId: 'A', turnId: 'turn-A', interaction: { requestId, request: { type: 'approval', request: { reason: requestId, capabilities: [{ kind: 'fileWrite', scope: '/owned/file' }] } } } }; }
+
+test('Code Chat sends an unassigned conversation mention to the exact Agent role', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
+	const bot: RoleBot = { kind: 'role', role: { type: 'exact', name: 'lint', source: { type: 'user' } }, description: 'Checks style', launch: 'any' };
+	f.sessions.listAgentBots = async target => {
+		assert.deepEqual(target, { sessionId: 'session' });
+		return [bot];
+	};
+	f.sessions.getAgentBotRequestHandler = () => undefined;
+	f.sessions.startAgentBotConversation = async (source, addressed) => {
+		assert.equal(source.threadId, 'A');
+		assert.deepEqual(addressed, bot);
+		return { session: { ...f.session, sessionId: 'lint-chat' }, threadId: 'lint-thread' };
+	};
+	await f.model.send('@lint Check style');
+	assert.deepEqual(f.starts.map(({ sessionId, threadId, input, commandInterpretation }) => ({ sessionId, threadId, input, commandInterpretation })), [{
+		sessionId: 'lint-chat', threadId: 'lint-thread', input: [{ type: 'text', text: 'Check style' }], commandInterpretation: 'literal',
+	}]);
+});
+
+test('a Reviewer thread opened in Code Chat still uses its role for follow-ups', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
+	const received: string[] = [];
+	f.sessions.getAgentBotThreadHandler = thread => thread.threadId === 'A' ? {
+		submit: async (current, { text }) => { received.push(current.threadId, text); },
+	} : undefined;
+	await f.model.send('Explain the finding');
+	assert.deepEqual(received, ['A', 'Explain the finding']);
+	assert.deepEqual(f.starts, []);
+	f.sessions.listAgentBots = async () => [{ kind: 'role', role: BotAgentRole.Reviewer, description: 'Reviews changes', launch: 'host' }];
+	f.sessions.getAgentBotRequestHandler = role => role === BotAgentRole.Reviewer ? {
+		submit: async (current, { text }) => { received.push(current.threadId, text); },
+	} : undefined;
+	await f.model.send('@Reviewer Expand on it');
+	assert.deepEqual(received, ['A', 'Explain the finding', 'A', 'Expand on it']);
+	assert.deepEqual(f.starts, []);
+});
 
 test('a different host becoming ready leaves the current conversation subscribed', async () => {
 	const remote = fixture('Code');

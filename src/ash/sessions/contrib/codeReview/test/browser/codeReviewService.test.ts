@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
-import { Event } from '../../../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
-import { SessionCodeReviewService } from '../../browser/sessionCodeReviewService.js';
+import { CodeReviewService } from '../../browser/codeReviewService.js';
 
-suite('SessionCodeReviewService', () => {
+suite('CodeReviewService', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	test('retains an older Last Turn draft until its repository identities can be resolved', async () => {
@@ -20,7 +18,6 @@ suite('SessionCodeReviewService', () => {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'code-review', flushInterval: 0 });
 		using services = new InstantiationService();
 		services.registerInstance(IStorageService, storage);
-		services.registerInstance(ISessionsManagementService, { onDidChange: Event.None } as ISessionsManagementService);
 		const target = { sessionId: 'session', threadId: 'source' };
 		let forks = 0;
 		services.registerInstance(IAgentThreadService, {
@@ -44,7 +41,7 @@ suite('SessionCodeReviewService', () => {
 			},
 			startTurn: async (request: StartTurnOptions) => { submissions.push(request); },
 		} as unknown as IChatService);
-		using reviews = services.createInstance(SessionCodeReviewService);
+		using reviews = services.createInstance(CodeReviewService);
 		const path = 'src/main.ts';
 		for (const { changeSetId } of captures) {
 			const resource = `ash-turn-diff:/${changeSetId}/${path}`;

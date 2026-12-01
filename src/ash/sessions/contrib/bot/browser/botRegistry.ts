@@ -13,7 +13,7 @@ export interface IBotThread extends IActiveSessionThread {
 	readonly detail: string;
 }
 
-export interface IBotNavigation {
+export interface IBotNavigation extends IDisposable {
 	readonly threads: IObservable<readonly IBotThread[]>;
 	readonly selection: IObservable<IBotThread | undefined>;
 	readonly preview: IObservable<IActiveSessionThread | undefined>;
@@ -23,6 +23,7 @@ export interface IBotNavigation {
 export interface IBotEditorOptions {
 	readonly parent: HTMLElement;
 	readonly busy: IObservable<boolean>;
+	readonly navigation: IBotNavigation;
 	runAction<T>(
 		action: (isCurrent: () => boolean, token: CancellationToken) => Promise<T>,
 		submission?: { readonly signal?: AbortSignal; },

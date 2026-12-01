@@ -14,23 +14,59 @@ import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSe
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import type { ChatMessagePresentation } from '../../../../workbench/contrib/chat/browser/chat.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import type { IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
+import type { Thread } from '../../../../workbench/services/chat/common/chatService.js';
+import type { IChatWidgetRequest, IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
+import { BotAgentRole } from '../../../services/bot/common/agentBot.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { BotRegistry, botsResource, type IBotEditorContent, type IBotEditorOptions, type IBotNavigation, type IBotThread } from '../../bot/browser/botRegistry.js';
-import { activeCodeThread, botUserName, createBotHeader, getBotTranscript } from '../../bot/browser/botWidgets.js';
 import { NewChatView } from '../../chat/browser/chatView.js';
-import { SessionCodeReviewEditor } from './sessionCodeReviewEditor.js';
-import { codeReviewRequestPrefix, codeReviewResource, ISessionCodeReviewService, type CodeReviewTarget, type SessionCodeReviewService } from './sessionCodeReviewService.js';
-import './media/codeReviewBot.css';
+import { codeReviewRequestPrefix, ICodeReviewService, type CodeReviewTarget, type CodeReviewService } from '../../codeReview/browser/codeReviewService.js';
+import { BotRegistry, botsResource, type IBotEditorContent, type IBotEditorOptions, type IBotNavigation, type IBotThread } from './botRegistry.js';
+import { activeCodeThread, botUserName, createBotHeader, getBotTranscript } from './botWidgets.js';
+import { ReviewComparisonEditor } from './reviewComparisonEditor.js';
+import { reviewComparisonResource } from './reviewComparisonInput.js';
+import './media/reviewerBot.css';
 
-const reviewName = localize('sessions.codeReview.title', 'Code Review');
+const reviewerName = localize('sessions.bots.reviewer', 'Reviewer');
+const reviewerId = 'reviewer';
+const reviewFocusKey = 'sessions.bots.reviewFocus';
 
-class CodeReviewBotNavigation implements IBotNavigation {
-	readonly threads;
-	readonly selection;
+function validateReviewerRequest({ contexts, skills }: Pick<IChatWidgetRequest, 'contexts' | 'skills'>, thread?: Thread): void {
+	if (contexts?.length || skills?.length) {
+		throw new Error(localize('sessions.bots.reviewerTextOnly', 'Send a text message to Reviewer without attachments or skills.'));
+	}
+	if (thread?.turns.some(turn => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'interrupted')) {
+		throw new Error(localize('sessions.bots.reviewerBusy', 'Wait for Reviewer to finish before sending another message.'));
+	}
+}
+
+class ReviewerBotNavigation extends Disposable implements IBotNavigation {
+	private readonly selected = observableValue<CodeReviewTarget | undefined>(this, undefined);
+	private readonly catalogChanges;
+	readonly threads = derived(reader => {
+		this.catalogChanges.read(reader);
+		const sessions = new Map(this.sessions.sessions.map(session => [session.sessionId, session]));
+		return this.reviews.conversations.read(reader).flatMap(conversation => {
+			const session = sessions.get(conversation.source.sessionId);
+			if (!session) return [];
+			const thread = session.chats.find(chat => chat.threadId === conversation.threadId);
+			return [{
+				session, threadId: conversation.threadId,
+				createdAt: conversation.createdAt ?? thread?.updatedAt?.getTime(),
+				label: thread?.title || conversation.title || session.title,
+				detail: session.workspace?.root.split(/[\\/]/).filter(Boolean).at(-1) || session.title,
+			}];
+		}).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+	});
+	readonly selection = derived(reader => {
+		const selected = this.selected.read(reader);
+		const threads = this.threads.read(reader);
+		return threads.find(thread => thread.session.sessionId === selected?.sessionId && thread.threadId === selected.threadId) ?? threads[0];
+	});
 	readonly preview = derived(reader => {
 		let latest: IBotThread | undefined;
 		let latestActivity = -Infinity;
@@ -45,35 +81,32 @@ class CodeReviewBotNavigation implements IBotNavigation {
 		return latest;
 	});
 
-	constructor(@ISessionCodeReviewService private readonly reviews: SessionCodeReviewService) {
-		this.threads = reviews.entries;
-		this.selection = reviews.activeEntry;
+	constructor(
+		@ICodeReviewService private readonly reviews: CodeReviewService,
+		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
+	) {
+		super();
+		this.catalogChanges = observableSignalFromEvent(this, sessions.onDidChange);
+		this._register(reviews.onDidSubmitReview(target => this.selected.set(target, undefined)));
 	}
 
 	select({ session, threadId }: IActiveSessionThread): void {
-		this.reviews.select({ sessionId: session.sessionId, threadId });
+		this.selected.set({ sessionId: session.sessionId, threadId }, undefined);
 	}
 }
 
-class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
+class ReviewerBotEditor extends Disposable implements IBotEditorContent {
 	private readonly chat = this._register(new MutableDisposable<NewChatView>());
 	private readonly comparison = this._register(new MutableDisposable<DisposableStore>());
 	private readonly comparisonLoad = this._register(new MutableDisposable());
 	private readonly active = observableValue(this, false);
 	private readonly reviewRequests: IChatWidgetRequestHandler = {
-		validate: ({ contexts, skills }, thread) => {
-			if (contexts?.length || skills?.length) {
-				throw new Error(localize('sessions.bots.reviewerTextOnly', 'Send a text message to Code Review without attachments or skills.'));
-			}
-			if (thread?.turns.some(turn => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'interrupted')) {
-				throw new Error(localize('sessions.bots.reviewerBusy', 'Wait for Code Review to finish before sending another message.'));
-			}
-		},
+		validate: validateReviewerRequest,
 		submitFirstRequest: ({ text, signal }) => this.sendReviewMessage(text, signal),
-		submitFollowUp: (thread, { text, commandId }) => this.reviews.continueReviewer(thread, text, commandId),
+		submitFollowUp: (thread, { text, commandId }) => this.reviews.continueReview(thread, text, commandId),
 	};
 	private visible = false;
-	private comparisonEditor: SessionCodeReviewEditor | undefined;
+	private comparisonEditor: ReviewComparisonEditor | undefined;
 	private returnFocus: HTMLElement | undefined;
 	private readonly conversation: HTMLElement;
 	private readonly detail: HTMLElement;
@@ -85,23 +118,24 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 
 	constructor(
 		private readonly options: IBotEditorOptions,
-		@ISessionCodeReviewService private readonly reviews: SessionCodeReviewService,
+		@ICodeReviewService private readonly reviews: CodeReviewService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IStorageService private readonly storage: IStorageService,
 		@IConfigurationService configuration: IConfigurationService,
 	) {
 		super();
 		const { parent, busy } = options;
 		const document = parent.ownerDocument;
-		const { header, title, context } = createBotHeader(document, reviewName);
+		const { header, title, context } = createBotHeader(document, reviewerName);
 		const review = this._register(new Button(header, {
 			...defaultButtonStyles, label: localize('sessions.codeReview.reviewChanges', 'Review Changes'),
 			icon: Lxicon.codeReview, presentation: 'secondary',
 			onClick: () => {
 				const active = activeCodeThread(this.sessions);
 				if (!active) return;
-				void this.openComparison(codeReviewResource({ sessionId: active.session.sessionId, threadId: active.threadId }), review.domNode);
+				void this.openComparison(reviewComparisonResource({ sessionId: active.session.sessionId, threadId: active.threadId }), review.domNode);
 			},
 		}));
 		const findIssues = this._register(new Button(header, {
@@ -143,11 +177,11 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 			sessionsChanged.read(reader);
 			configurationChanged.read(reader);
 			const active = activeCodeThread(this.sessions);
-			const entry = this.reviews.activeEntry.read(reader);
+			const entry = options.navigation.selection.read(reader);
 			review.enabled = !!active;
 			findIssues.enabled = !!active && !busy.read(reader) && !configuration.getValue<boolean>(ChatAIDisabledSettingId);
-			title.textContent = entry?.label ?? reviewName;
-			context.textContent = entry ? localize('sessions.bots.threadContext', 'Code Review · {0}', entry.detail) : '';
+			title.textContent = entry?.label ?? reviewerName;
+			context.textContent = entry ? localize('sessions.bots.threadContext', 'Reviewer · {0}', entry.detail) : '';
 			const key = entry ? JSON.stringify([entry.session.sessionId, entry.threadId]) : '';
 			const submitting = reviewDraftSubmitting?.read(reader);
 			if (key === this.chatKey) return;
@@ -163,21 +197,23 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 			this.chatKey = key;
 			reviewDraftSubmitting = undefined;
 			// A saved line comparison keeps the normal agent conversation that addressed its comments.
-			const usesReviewer = !entry || entry.reviewer === true;
+			const conversation = entry && this.reviews.conversations.read(reader).find(item =>
+				item.source.sessionId === entry.session.sessionId && item.threadId === entry.threadId);
+			const usesReviewer = !entry || conversation?.reviewer === true;
 			const view = this.chat.value = this.instantiation.createInstance(NewChatView, this.conversation, {
 				panelId: 'ash-bots-chat',
 				selection: entry ? {
 					kind: 'session', active: entry,
-					firstRequestClientId: entry.firstRequestClientId,
+					firstRequestClientId: conversation?.firstRequestClientId,
 				} : {
 					kind: 'untitled',
 					session: {
-						untitledSessionId: botsResource.toString(), kind: 'code', title: reviewName,
+						untitledSessionId: botsResource.toString(), kind: 'code', title: reviewerName,
 						workspace: { type: 'current' }, model: undefined, agent: undefined,
 					},
 				},
 				requestHandler: usesReviewer ? this.reviewRequests : undefined,
-				input: usesReviewer ? { replyOnly: true, inputLabel: localize('sessions.bots.messageReviewer', 'Message Code Review') } : undefined,
+				input: usesReviewer ? { replyOnly: true, inputLabel: localize('sessions.bots.messageReviewer', 'Message Reviewer') } : undefined,
 				createNewSession: () => { if (review.enabled) review.domNode.click(); },
 				onDidChangeInfo: () => { },
 				messagePresentation: this.messagePresentation(entry && { sessionId: entry.session.sessionId, threadId: entry.threadId }),
@@ -197,11 +233,12 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 		const focus = await this.quickInput.input({
 			title: localize('sessions.bots.reviewFocus', 'Review Focus'),
 			placeHolder: localize('sessions.bots.reviewFocusPlaceholder', 'Optional focus for this and future reviews'),
-			value: this.reviews.getReviewFocus(),
+			value: this.storage.get(reviewFocusKey, StorageScope.WORKSPACE, ''),
 		}, token);
 		if (focus === undefined || !isCurrent()) return;
-		await this.reviews.runReviewer({ sessionId: active.session.sessionId, threadId: active.threadId },
-			localize('sessions.bots.reviewerThread', 'Review saved changes'), { focus: focus.trim() }, isCurrent);
+		const instructions = focus.trim();
+		this.storage.store(reviewFocusKey, instructions, StorageScope.WORKSPACE, StorageTarget.USER);
+		await this.reviews.runReview({ sessionId: active.session.sessionId, threadId: active.threadId }, undefined, { focus: instructions }, isCurrent);
 	}
 
 	private async sendReviewMessage(message: string, signal?: AbortSignal): Promise<{ readonly active: IActiveSessionThread; readonly firstRequestClientId: string; }> {
@@ -222,7 +259,7 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 			}
 			const active = source ?? standalone?.active;
 			if (!active || !isCurrent()) return;
-			const sent = await this.reviews.runReviewer({ sessionId: active.session.sessionId, threadId: active.threadId },
+			const sent = await this.reviews.runReview({ sessionId: active.session.sessionId, threadId: active.threadId },
 				title, standalone ? { message, useSourceThread: true } : { message }, isCurrent);
 			if (sent && standalone && this.standaloneReview === standalone) this.standaloneReview = undefined;
 			if (!sent || !isCurrent()) return;
@@ -236,7 +273,7 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 	private messagePresentation(target?: CodeReviewTarget): ChatMessagePresentation {
 		return {
 			user: { name: botUserName, icon: Lxicon.account },
-			assistant: { name: reviewName, icon: Lxicon.bot },
+			assistant: { name: reviewerName, icon: Lxicon.bot },
 			getReferences: item => {
 				const id = item.requestClientId;
 				if (item.type !== 'userMessage' || !id?.startsWith(codeReviewRequestPrefix)) return [];
@@ -249,7 +286,7 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 					const label = comment.endLine
 						? localize('sessions.bots.fileRange', '{0} · Lines {1}–{2}', name, comment.line, comment.endLine)
 						: localize('sessions.bots.fileLine', '{0} · Line {1}', name, comment.line);
-					const resource = codeReviewResource(snapshot.source, id).with({ fragment: comment.id });
+					const resource = reviewComparisonResource(snapshot.source, id).with({ fragment: comment.id });
 					return { id: comment.id, label, open: trigger => void this.openComparison(resource, trigger) };
 				});
 			},
@@ -260,7 +297,7 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 		if (trigger) this.returnFocus = trigger;
 		if (!this.comparison.value) {
 			const lifetime = this.comparison.value = new DisposableStore();
-			const editor = this.comparisonEditor = lifetime.add(this.instantiation.createInstance(SessionCodeReviewEditor,
+			const editor = this.comparisonEditor = lifetime.add(this.instantiation.createInstance(ReviewComparisonEditor,
 				(next: URI) => this.openComparison(next)));
 			this.detail.hidden = false;
 			editor.create(this.comparisonHost);
@@ -336,20 +373,40 @@ class CodeReviewBotEditor extends Disposable implements IBotEditorContent {
 
 	getAccessibleContent(focused: Element | null): string {
 		if (focused && this.detail.contains(focused)) return this.comparisonEditor?.getAccessibleContent() ?? '';
-		return getBotTranscript(this.chat.value, reviewName) || this.options.parent.innerText;
+		return getBotTranscript(this.chat.value, reviewerName) || this.options.parent.innerText;
 	}
 
 	getActiveConversation(reader?: IReader): IActiveSessionThread | undefined {
-		const entry = this.reviews.activeEntry.read(reader);
+		const entry = this.options.navigation.selection.read(reader);
 		return this.chat.value ? entry : undefined;
 	}
 }
 
 BotRegistry.register({
-	id: 'codeReview',
-	title: reviewName,
+	id: reviewerId,
+	title: reviewerName,
 	icon: Lxicon.codeReview,
-	help: localize('sessions.bots.codeReviewHelp', 'In Code Review, use the message input at the bottom to start or continue a conversation. Press Enter to send or Shift+Enter for a new line. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation.'),
-	navigation: CodeReviewBotNavigation,
-	editor: CodeReviewBotEditor,
+	help: localize('sessions.bots.reviewerHelp', 'In Reviewer, use the message input at the bottom to start or continue a conversation. Press Enter to send or Shift+Enter for a new line. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation.'),
+	navigation: ReviewerBotNavigation,
+	editor: ReviewerBotEditor,
+});
+
+registerWorkbenchContribution('sessions.contrib.bots.reviewer', WorkbenchPhase.BlockRestore, accessor => {
+	const reviews = accessor.get(ICodeReviewService);
+	return accessor.get(ISessionsManagementService).registerAgentBotRequestHandler(BotAgentRole.Reviewer, {
+		ownsThread: thread => reviews.isReviewerThread(thread),
+		validate: (request, thread) => validateReviewerRequest(request, reviews.isReviewerThread(thread) ? thread : undefined),
+		submit: async (thread, { text, commandId, requireCurrent }) => {
+			if (reviews.isReviewerThread(thread)) {
+				await reviews.continueReview(thread, text, commandId);
+				return;
+			}
+			const message = localize('sessions.projectBots.reviewRequest', 'Review the saved changes in this task. Focus on: {0}', text.trim());
+			const sent = await reviews.runReview(thread, undefined, { message, commandId }, () => {
+				requireCurrent();
+				return true;
+			});
+			if (!sent) throw canceled();
+		},
+	});
 });

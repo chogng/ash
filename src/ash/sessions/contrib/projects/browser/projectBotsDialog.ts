@@ -16,7 +16,7 @@ import type { IDialogService } from '../../../../platform/dialogs/common/dialogs
 import type { IProjectService, Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { getProjectBotMetadata } from '../../../services/bot/common/projectBot.js';
+import { getBotRoleMetadata } from '../../../services/bot/common/agentBot.js';
 import type { Team, TeamRole } from '../../../services/teams/common/team.js';
 import type { ITeamsManagementService } from '../../../services/teams/common/teamsManagement.js';
 import './media/projectBotsDialog.css';
@@ -28,8 +28,8 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 	const rows = store.add(new DisposableStore());
 	const candidates = store.add(new DisposableStore());
 	const ashResponsibility = localize('sessions.projectBots.ashResponsibility', 'Handle new project tasks.');
-	const handle = (role: TeamRole) => getProjectBotMetadata(role).handle.toLowerCase();
-	const ashHandle = getProjectBotMetadata({ type: 'default' }).handle;
+	const handle = (role: TeamRole) => getBotRoleMetadata(role).handle.toLowerCase();
+	const ashHandle = getBotRoleMetadata({ type: 'default' }).handle;
 	const memberTitle = localize('sessions.projectBots.members', 'Project Bots');
 	const addTitle = localize('sessions.projectBots.add', 'Add Bot');
 	const removeTitle = localize('sessions.projectBots.remove', 'Remove');
@@ -108,7 +108,7 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 	}
 
 	function botDetail(role: TeamRole): string {
-		const { handle: name } = getProjectBotMetadata(role);
+		const { handle: name } = getBotRoleMetadata(role);
 		return role.type === 'exact' && role.source.type === 'user'
 			? localize('sessions.projectBots.personalSource', '@{0} · My Bots', name) : `@${name}`;
 	}
@@ -134,7 +134,7 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 		}
 		const members = [...team.members].sort((a, b) => Number(b.agentId === team.coordinatorId) - Number(a.agentId === team.coordinatorId));
 		for (const member of members) {
-			const metadata = getProjectBotMetadata(member.role);
+			const metadata = getBotRoleMetadata(member.role);
 			const name = metadata.title ?? member.name;
 			const { title, actions } = row(list, name, botDetail(member.role));
 			const isDefault = member.agentId === team.coordinatorId;
@@ -185,7 +185,7 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 		const query = search.value.trim().toLowerCase();
 		for (const definition of definitions) {
 			const role: TeamRole = { type: 'exact', name: definition.name, source: definition.source };
-			const name = definition.source.type === 'builtIn' ? getProjectBotMetadata(role).title : definition.launch === 'any' ? definition.name : undefined;
+			const name = definition.source.type === 'builtIn' ? getBotRoleMetadata(role).title : definition.launch === 'any' ? definition.name : undefined;
 			if (!name || handle(role) === ashHandle.toLowerCase() || existing.has(handle(role))) continue;
 			const detail = botDetail(role);
 			if (query && !name.toLowerCase().includes(query) && !detail.toLowerCase().includes(query)) continue;

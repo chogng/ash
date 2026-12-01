@@ -32,7 +32,7 @@ import { LanguageCompletionItemKind } from '../../../../editor/common/languages.
 import { Range } from '../../../../editor/common/core/range.js';
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
-import { projectBotHandle } from '../../../services/bot/common/projectBot.js';
+import { agentBotHandle, qualifiedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
 
 export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly'>;
 
@@ -93,7 +93,7 @@ export class SharedChatInputComposer extends Disposable {
 					// Let the row center the actual text height beside its 28px controls.
 					height: options.height ?? SESSIONS_COMPACT_INPUT_HEIGHT,
 				});
-				if (!replyOnly) this.registerProjectBotCompletions(editor, model, languageFeatures);
+				if (!replyOnly) this.registerAgentBotCompletions(editor, model, languageFeatures);
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
@@ -150,11 +150,11 @@ export class SharedChatInputComposer extends Disposable {
 		}, lifecycle.onWillShutdown);
 	}
 
-	private registerProjectBotCompletions(editor: ChatInputEditor, model: ChatWidgetModel, languageFeatures: ILanguageFeaturesService): void {
+	private registerAgentBotCompletions(editor: ChatInputEditor, model: ChatWidgetModel, languageFeatures: ILanguageFeaturesService): void {
 		const text = editor.getModel();
 		if (!text) return;
 		this._register(languageFeatures.completionProvider.register({
-			id: `ash.chat.projectBots.${createUuid()}`, languageIds: [CHAT_INPUT_LANGUAGE_ID], triggerCharacters: ['@'],
+			id: `ash.chat.agents.${createUuid()}`, languageIds: [CHAT_INPUT_LANGUAGE_ID], triggerCharacters: ['@'],
 			provideCompletions: async (request, signal) => {
 				const isCurrent = () => !signal.aborted && !this.isDisposed && !text.isDisposed()
 					&& request.resource?.toString() === text.uri.toString() && request.snapshot.version === text.getVersionId()
@@ -164,19 +164,25 @@ export class SharedChatInputComposer extends Disposable {
 				const token = ranges && getCompletionRangeWord(ranges);
 				if (!ranges || !token || text.getValueInRange(new Range(1, 1, 1, ranges.replace.startColumn)).trim()) return undefined;
 				const generation = model.composerGeneration;
-				const bots = await model.listProjectBots();
+				const bots = await model.listAgentBots();
 				if (!isCurrent() || generation !== model.composerGeneration) return undefined;
-				const handles = bots.map(projectBotHandle);
+				const handles = bots.map(agentBotHandle);
+				const counts = new Map<string, number>();
+				for (const handle of handles) {
+					const key = handle.toLowerCase();
+					counts.set(key, (counts.get(key) ?? 0) + 1);
+				}
 				return {
 					isIncomplete: true, items: bots.flatMap((bot, index) => {
 						const handle = handles[index]!;
 						if (!`@${handle}`.toLowerCase().startsWith(token.toLowerCase())) return [];
-						const ambiguous = handles.filter(other => other.toLowerCase() === handle.toLowerCase()).length > 1;
-						const mention = ambiguous ? `@${handle}:${encodeURIComponent(bot.projectId)}` : `@${handle}`;
+						const qualified = qualifiedAgentBotHandle(bot);
+						const mention = counts.get(handle.toLowerCase()) === 1 ? `@${handle}` : `@${qualified}`;
 						return [{
-							id: JSON.stringify([bot.projectId, bot.kind, bot.kind === 'action' ? bot.id : bot.member.agentId]), label: `@${handle}`,
-							insertText: `${mention} `, range: ranges.replace, filterText: `@${handle}`, detail: bot.projectName,
-							kind: LanguageCompletionItemKind.Reference, group: { order: -1, label: localize('sessions.projectBots.completions', 'Project Bots') }
+							id: qualified, label: `@${handle}`,
+							insertText: `${mention} `, range: ranges.replace, filterText: `@${handle}`,
+							detail: bot.kind === 'member' ? bot.projectName : bot.description,
+							kind: LanguageCompletionItemKind.Reference, group: { order: -1, label: localize('sessions.projectBots.completions', 'Agents') }
 						}];
 					})
 				};

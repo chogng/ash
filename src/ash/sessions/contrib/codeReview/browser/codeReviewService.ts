@@ -1,7 +1,6 @@
-import { canceled } from '../../../../base/common/errors.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { derived, observableSignalFromEvent, observableValue } from '../../../../base/common/observable.js';
+import { derived, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -11,10 +10,7 @@ import { IAgentThreadService } from '../../../../platform/agentHost/common/agent
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 
-export const codeReviewScheme = 'ash-code-review';
 export const codeReviewRequestPrefix = 'ash-code-review-';
 const storagePrefix = 'sessions.codeReview.';
 
@@ -62,12 +58,6 @@ interface CodeReviewConversation {
 	readonly createdAt?: number;
 	readonly firstRequestClientId?: string;
 	readonly reviewer?: true;
-}
-
-interface CodeReviewEntry extends CodeReviewConversation {
-	readonly session: ISession;
-	readonly label: string;
-	readonly detail: string;
 }
 
 interface ReviewerRun {
@@ -128,19 +118,6 @@ function storageKey(target: CodeReviewTarget): string {
 	return storagePrefix + JSON.stringify([target.sessionId, target.threadId]);
 }
 
-export function codeReviewTarget(resource: URI): CodeReviewTarget | undefined {
-	const threadId = new URLSearchParams(resource.query).get('thread');
-	const sessionId = resource.path.slice(1);
-	if (threadId && sessionId && !sessionId.includes('/')) return { sessionId, threadId };
-	return undefined;
-}
-
-/** Removes the snapshot identity prefix from a file's display path. */
-export function codeReviewFilePath(resource: URI): string {
-	const prefix = resource.scheme === 'ash-thread-change' ? 3 : resource.scheme === 'ash-turn-diff' ? 2 : 1;
-	return resource.path.split('/').slice(prefix).join('/');
-}
-
 export function codeReviewRepositoryId(resource: URI, turnRepositories?: ReadonlyMap<string, string>): string | undefined {
 	if (resource.scheme === 'ash-thread-change') {
 		return new URLSearchParams(resource.query).get('repository') ?? undefined;
@@ -151,56 +128,30 @@ export function codeReviewRepositoryId(resource: URI, turnRepositories?: Readonl
 	return undefined;
 }
 
-export function codeReviewResource(target?: CodeReviewTarget, batch?: string): URI {
-	const query = new URLSearchParams();
-	if (target) query.set('thread', target.threadId);
-	if (batch) query.set('review', batch);
-	return URI.from({ scheme: codeReviewScheme, path: target ? `/${target.sessionId}` : '/', query: query.toString() });
-}
-
-export const ISessionCodeReviewService = createServiceIdentifier<SessionCodeReviewService>('sessionCodeReviewService');
+export const ICodeReviewService = createServiceIdentifier<CodeReviewService>('codeReviewService');
 
 /** Owns local drafts and the immutable comparison reviewed by each submitted request. */
-export class SessionCodeReviewService extends Disposable {
+export class CodeReviewService extends Disposable {
 	private readonly changed = this._register(new Emitter<string>());
+	private readonly submitted = this._register(new Emitter<CodeReviewTarget>());
 	private readonly sending = new Set<string>();
 	private readonly conversationCache = new Map<string, readonly CodeReviewConversation[]>();
 	private stateCache: { readonly key: string; readonly state: ReviewState; } | undefined;
 
 	public readonly onDidChange = this.changed.event;
-	private readonly selection = observableValue<CodeReviewTarget | undefined>(this, undefined);
-	public readonly entries = derived<readonly CodeReviewEntry[]>(reader => {
-		this.reviewChanges.read(reader);
-		this.catalogChanges.read(reader);
-		const sessions = new Map(this.catalog.sessions.map(session => [session.sessionId, session]));
-		return this.conversations().flatMap(conversation => {
-			const session = sessions.get(conversation.source.sessionId);
-			if (!session) return [];
-			const thread = session.chats.find(chat => chat.threadId === conversation.threadId);
-			return [{
-				...conversation, session,
-				createdAt: conversation.createdAt ?? thread?.updatedAt?.getTime(),
-				label: thread?.title || conversation.title || session.title,
-				detail: session.workspace?.root.split(/[\\/]/).filter(Boolean).at(-1) || session.title,
-			}];
-		}).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-	});
-	public readonly activeEntry = derived(reader => {
-		const selected = this.selection.read(reader);
-		const entries = this.entries.read(reader);
-		return entries.find(entry => entry.session.sessionId === selected?.sessionId && entry.threadId === selected.threadId) ?? entries[0];
-	});
+	public readonly onDidSubmitReview = this.submitted.event;
 	private readonly reviewChanges = observableSignalFromEvent(this, this.onDidChange);
-	private readonly catalogChanges;
+	public readonly conversations = derived(reader => {
+		this.reviewChanges.read(reader);
+		return this.readConversations();
+	});
 
 	constructor(
 		@IStorageService private readonly storage: IStorageService,
 		@IChatService private readonly chat: IChatService,
 		@IAgentThreadService private readonly threads: IAgentThreadService,
-		@ISessionsManagementService private readonly catalog: ISessionsManagementService,
 	) {
 		super();
-		this.catalogChanges = observableSignalFromEvent(this, catalog.onDidChange);
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(storagePrefix)) {
 				if (this.stateCache?.key === event.key) this.stateCache = undefined;
@@ -230,13 +181,12 @@ export class SessionCodeReviewService extends Disposable {
 	}
 
 	public affects(target: CodeReviewTarget, key: string): boolean { return key === storageKey(target); }
-	public select(target: CodeReviewTarget): void { this.selection.set(target, undefined); }
 	public draft(target: CodeReviewTarget): CodeReviewDraft { return this.read(target).draft; }
 	public batch(target: CodeReviewTarget, id: string): CodeReviewBatch | undefined {
 		return this.batches(target).find(batch => batch.id === id);
 	}
 	public batches(target: CodeReviewTarget): readonly CodeReviewBatch[] { return this.read(target).batches; }
-	private conversations(): readonly CodeReviewConversation[] {
+	private readConversations(): readonly CodeReviewConversation[] {
 		return this.storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE).flatMap(key => {
 			if (!key.startsWith(storagePrefix)) return [];
 			const cached = this.conversationCache.get(key);
@@ -267,7 +217,7 @@ export class SessionCodeReviewService extends Disposable {
 	public snapshotForMessage(target: CodeReviewTarget, id: string): { readonly source: CodeReviewTarget; readonly batch: CodeReviewBatch; } | undefined {
 		const legacy = this.batch(target, id);
 		if (legacy && !legacy.threadId) return { source: target, batch: legacy };
-		const conversation = this.conversations().find(item => item.source.sessionId === target.sessionId && item.threadId === target.threadId);
+		const conversation = this.conversations.get().find(item => item.source.sessionId === target.sessionId && item.threadId === target.threadId);
 		const batch = conversation && this.batch(conversation.source, id);
 		if (conversation && batch?.threadId === target.threadId) return { source: conversation.source, batch };
 		return undefined;
@@ -277,26 +227,33 @@ export class SessionCodeReviewService extends Disposable {
 	}
 	public isSending(target: CodeReviewTarget): boolean { return this.sending.has(storageKey(target)); }
 	public seenFiles(target: CodeReviewTarget): readonly string[] { return this.read(target).seen; }
-	public getReviewFocus(): string { return this.storage.get('sessions.bots.reviewFocus', StorageScope.WORKSPACE, ''); }
+	public isReviewerThread(target: CodeReviewTarget): boolean {
+		return this.conversations.get().some(conversation => conversation.reviewer === true
+			&& conversation.source.sessionId === target.sessionId && conversation.threadId === target.threadId);
+	}
 
-	public async runReviewer(
+	public async runReview(
 		target: CodeReviewTarget,
-		title: string,
-		input: { readonly focus: string; } | { readonly message: string; readonly useSourceThread?: true; readonly commandId?: string; },
+		title: string | undefined,
+		input: { readonly focus?: string; } | { readonly message: string; readonly useSourceThread?: true; readonly commandId?: string; },
 		isCurrent: () => boolean,
 	): Promise<(CodeReviewTarget & { readonly firstRequestClientId: string; }) | undefined> {
 		const key = storageKey(target);
 		if (this.sending.has(key) || !isCurrent()) return undefined;
 		const message = 'message' in input ? input.message : undefined;
-		const focus = 'focus' in input ? input.focus : '';
+		const focus = 'focus' in input ? input.focus ?? '' : '';
 		this.sending.add(key);
 		this.changed.fire(key);
 		try {
-			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === message);
 			const commandId = 'message' in input ? input.commandId : undefined;
-			let run: ReviewerRun = current ?? { id: commandId ?? `ash-reviewer-${generateUuid()}`, title, focus, message, createdAt: Date.now() };
+			const current = this.read(target).reviewerRuns?.find(run => !run.submitted
+				&& (commandId ? run.id === commandId : run.message === message && run.focus === focus));
+			let run: ReviewerRun = current ?? {
+				id: commandId ?? `ash-reviewer-${generateUuid()}`,
+				title: title ?? localize('sessions.codeReview.reviewThread', 'Review saved changes'),
+				focus, message, createdAt: Date.now(),
+			};
 			if (!current) {
-				if (message === undefined) this.storage.store('sessions.bots.reviewFocus', focus, StorageScope.WORKSPACE, StorageTarget.USER);
 				await this.saveReviewerRun(target, run);
 			}
 			if (!isCurrent()) return undefined;
@@ -322,28 +279,19 @@ export class SessionCodeReviewService extends Disposable {
 					reviewTarget = { type: 'custom', instructions: run.message };
 				} else if (run.focus) {
 					reviewTarget = {
-						type: 'custom', instructions: localize('sessions.bots.reviewInstructions', 'Review all staged, unstaged and untracked changes in the current repository. Additional review focus: {0}', run.focus),
+						type: 'custom', instructions: localize('sessions.codeReview.reviewInstructions', 'Review all staged, unstaged and untracked changes in the current repository. Additional review focus: {0}', run.focus),
 					};
 				}
 				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: reviewTarget });
 			}
 			// Once accepted, the Thread transcript owns the message.
 			await this.saveReviewerRun(target, { ...run, message: undefined, submitted: true });
-			if (isCurrent()) this.select(destination);
+			if (isCurrent()) this.submitted.fire(destination);
 			return { ...destination, firstRequestClientId: run.id };
 		} finally {
 			this.sending.delete(key);
 			this.changed.fire(key);
 		}
-	}
-
-	public async submitProjectReview(source: CodeReviewTarget, text: string, commandId: string, requireCurrent: () => void): Promise<void> {
-		const instructions = localize('sessions.projectBots.reviewRequest', 'Review the saved changes in this task. Focus on: {0}', text.trim());
-		const sent = await this.runReviewer(source, localize('sessions.bots.reviewerThread', 'Review saved changes'), { message: instructions, commandId }, () => {
-			requireCurrent();
-			return true;
-		});
-		if (!sent) throw canceled();
 	}
 
 	private saveReviewerRun(target: CodeReviewTarget, run: ReviewerRun): Promise<void> {
@@ -353,7 +301,7 @@ export class SessionCodeReviewService extends Disposable {
 		return this.storage.flush();
 	}
 
-	public async continueReviewer(thread: CodeReviewTarget & { readonly sequence: number; }, instructions: string, commandId?: string): Promise<void> {
+	public async continueReview(thread: CodeReviewTarget & { readonly sequence: number; }, instructions: string, commandId?: string): Promise<void> {
 		await this.chat.startReview({
 			sessionId: thread.sessionId, threadId: thread.threadId, expectedSequence: thread.sequence, commandId,
 			target: { type: 'custom', instructions },
@@ -421,7 +369,7 @@ export class SessionCodeReviewService extends Disposable {
 				const name = Array.from(file.path.split('/').at(-1) || file.path).slice(0, 100).join('');
 				batch = {
 					...draft, files, id: codeReviewRequestPrefix + generateUuid(),
-					title: localize('sessions.bots.reviewThreadTitle', 'Review {0}', name),
+					title: localize('sessions.codeReview.fileThread', 'Review {0}', name),
 					createdAt: Date.now(), pending: {},
 				};
 				this.write(target, { ...current, draft: emptyDraft, batches: [...current.batches, batch] });
@@ -498,9 +446,9 @@ export class SessionCodeReviewService extends Disposable {
 		this.write(target, { ...state, batches: state.batches.map(existing => existing.id === batch.id ? batch : existing) });
 	}
 
-	private finishSubmission(source: CodeReviewTarget, batch: CodeReviewBatch, destination: CodeReviewTarget, select: boolean): void {
+	private finishSubmission(source: CodeReviewTarget, batch: CodeReviewBatch, destination: CodeReviewTarget, current: boolean): void {
 		this.replaceBatch(source, { ...batch, pending: undefined });
-		if (select) this.select(destination);
+		if (current) this.submitted.fire(destination);
 	}
 }
 
