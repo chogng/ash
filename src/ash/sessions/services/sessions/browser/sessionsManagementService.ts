@@ -9,7 +9,7 @@ import { ITeamsManagementService } from '../../teams/common/teamsManagement.js';
 import { agentBotRole, agentRoleKey, chatAgentForRole, getBotRoleMetadata, userBotConversationKey, type AgentBot, type IAgentBotRequestHandler, type ProjectMemberBot, type RoleBot } from '../../bot/common/agentBot.js';
 import type { TeamMember } from '../../teams/common/team.js';
 import { parseSessionEnvironment } from '../common/sessionEnvironment.js';
-import { raceCancellationError } from '../../../../base/common/async.js';
+import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
@@ -1010,9 +1010,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const generation = this.catalogGeneration;
 		const hydrate = (async () => {
 			if (timing === 'afterNavigation') {
-				// Register this pending read immediately so catalog invalidations wait for it.
-				// Send it after navigation has mounted the Chat and requested its visible history.
-				await Promise.resolve();
+				// A fast sidebar reply can synchronously refresh the list while the visible Chat is
+				// binding history. Start the detail read in idle time, with a deadline for busy windows.
+				await new Promise<void>(resolve => {
+					const idle = runWhenGlobalIdle(() => { idle.dispose(); resolve(); }, 100);
+				});
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
 			}
 			const current = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');

@@ -844,6 +844,22 @@ test('matching durable Session models do not suppress a default model write', as
 	assert.deepEqual(written, [model]);
 });
 
+test('navigation selects the Chat before starting its sidebar detail read', async () => {
+	const fake = sessionHost([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
+	using service = createManagement(fake);
+	await service.initialize();
+	await waitFor(() => service.active?.session.agentTree !== undefined);
+	const subscriptions = fake.subscribeCount;
+
+	service.selectThread('session-2', 'thread-2');
+	await Promise.resolve();
+	assert.equal(service.active?.threadId, 'thread-2');
+	assert.equal(fake.subscribeCount, subscriptions);
+
+	await waitFor(() => service.active?.session.agentTree !== undefined);
+	assert.equal(fake.subscribeCount, subscriptions + 1);
+});
+
 test('reconnection restores background details as well as the selected Session', async () => {
 	const fake = sessionHost([session('session-1', 'thread-1'), session('session-2', 'thread-2'), session('session-3', 'thread-3')]);
 	using service = createManagement(fake);
