@@ -38,6 +38,8 @@ export interface LanguageTokenResult {
 	readonly tokens: readonly LanguageToken[];
 }
 
+const emptyTokenModifiers: readonly string[] = Object.freeze([]);
+
 export function createLanguageTokenStore(model: TextModel): VersionedLanguageResultStore<LanguageTokenResult> {
 	return new VersionedLanguageResultStore(model, (value, currentModel) => normalizeLanguageTokenResult(
 		value,
@@ -57,44 +59,54 @@ function normalizeLanguageTokenResult(value: LanguageTokenResult, validateRange:
 	}
 	const delta = preserveDelta ? getLanguageTokenResultDelta(value) : undefined;
 	const tokens: LanguageToken[] = [];
-	let previousEnd: Position | undefined;
+	const presentations = new Map<LanguageTokenPresentation, LanguageTokenPresentation>();
+	let previous: Range | undefined;
 	for (const token of value.tokens) {
 		if (typeof token !== 'object' || token === null) {
 			throw new TypeError('Language token must be an object');
 		}
-		validateRange(token.range);
-		if (token.range.isEmpty()) {
+		const range = token.range;
+		validateRange(range);
+		if (range.isEmpty()) {
 			throw new RangeError('Language token range must not be empty');
 		}
-		if (token.range.startLineNumber !== token.range.endLineNumber) {
+		if (range.startLineNumber !== range.endLineNumber) {
 			throw new RangeError('Language token range must stay on one line');
 		}
-		if (previousEnd && Position.compare(previousEnd, token.range.getStartPosition()) > 0) {
+		if (previous && (previous.endLineNumber > range.startLineNumber || (previous.endLineNumber === range.startLineNumber && previous.endColumn > range.startColumn))) {
 			throw new RangeError('Language tokens must be sorted and non-overlapping');
 		}
 		assertIdentifier(token.tokenType, 'Language token type');
 		if (!Array.isArray(token.modifiers)) {
 			throw new TypeError('Language token modifiers must be an array');
 		}
-		const modifiers = token.modifiers.map((modifier: unknown) => {
+		const modifiers = token.modifiers.length === 0 ? emptyTokenModifiers : Object.freeze(token.modifiers.map((modifier: unknown) => {
 			assertIdentifier(modifier, 'Language token modifier');
 			return modifier;
-		});
-		if (new Set(modifiers).size !== modifiers.length) {
+		}));
+		if (modifiers.length > 1 && new Set(modifiers).size !== modifiers.length) {
 			throw new RangeError('Language token modifiers must be unique');
 		}
 		const languageId = token.languageId === undefined ? undefined : normalizedIdentifier(token.languageId, 'Language token embedded language ID');
 		if (token.balancedBrackets !== undefined && token.balancedBrackets !== false) throw new TypeError('Language token balanced-bracket metadata can only exclude a range');
-		const presentation = token.presentation === undefined ? undefined : normalizePresentation(token.presentation);
+		const sourcePresentation = token.presentation;
+		let presentation: LanguageTokenPresentation | undefined;
+		if (sourcePresentation !== undefined) {
+			presentation = presentations.get(sourcePresentation);
+			if (!presentation) {
+				presentation = normalizePresentation(sourcePresentation);
+				presentations.set(sourcePresentation, presentation);
+			}
+		}
 		tokens.push(Object.freeze({
-			range: token.range,
+			range,
 			tokenType: token.tokenType,
-			modifiers: Object.freeze(modifiers),
+			modifiers,
 			...(languageId === undefined ? {} : { languageId }),
 			...(token.balancedBrackets === false ? { balancedBrackets: false as const } : {}),
 			...(presentation === undefined ? {} : { presentation }),
 		}));
-		previousEnd = token.range.getEndPosition();
+		previous = range;
 	}
 	const result = Object.freeze({ tokens: Object.freeze(tokens) });
 	return delta ? attachLanguageTokenResultDelta(result, delta) : result;

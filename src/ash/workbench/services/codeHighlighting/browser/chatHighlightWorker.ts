@@ -7,6 +7,7 @@ import { start } from '../../../../editor/editor.worker.start.js';
 import { chatHighlightChannel, maximumChatHighlightLength } from './chatHighlightProtocol.js';
 
 const theme = { name: 'ash-token-scopes', type: 'dark' as const, settings: [] };
+type HighlightToken = [line: number, start: number, end: number, type: string];
 // Shiki does not ship these file grammars. Keep their basic highlighting available before installation.
 const fileGrammars = new Map<string, LanguageRegistration>([
 	['bazelrc', {
@@ -40,7 +41,7 @@ class GrammarHighlighter {
 
 	constructor(private readonly createEngine: () => RegexEngine | Promise<RegexEngine>) { }
 
-	async tokenize(load: LanguageInput, language: string, text: string, signal: AbortSignal) {
+	async tokenize(load: LanguageInput, language: string, text: string, signal: AbortSignal): Promise<HighlightToken[]> {
 		const highlighter = await (this.highlighter ??= createHighlighterCore({ themes: [theme], langs: [], engine: this.createEngine() }));
 		let grammar = this.loading.get(load);
 		if (!grammar) {
@@ -50,7 +51,27 @@ class GrammarHighlighter {
 		}
 		await grammar;
 		signal.throwIfAborted();
-		return highlighter.codeToTokensBase(text, { lang: language, theme: theme.name, includeExplanation: 'scopeName', tokenizeMaxLineLength: 2048, tokenizeTimeLimit: 50 });
+		// The renderer applies theme styles. An encoded color-token pass would
+		// tokenize the same text again just to recover the scopes below.
+		const languageGrammar = highlighter.getLanguage(language);
+		let state: ReturnType<typeof languageGrammar.tokenizeLine>['ruleStack'] | null = null;
+		const output: HighlightToken[] = [];
+		for (const [row, line] of text.split(/\r?\n/u).entries()) {
+			if (!line.length || line.length >= 2048) continue;
+			const result = languageGrammar.tokenizeLine(line, state, 50);
+			state = result.ruleStack;
+			for (const token of result.tokens) {
+				const end = Math.min(token.endIndex, line.length);
+				if (end <= token.startIndex) continue;
+				for (let index = token.scopes.length - 1; index >= 0; index--) {
+					const type = tokenType(token.scopes[index]!);
+					if (!type) continue;
+					output.push([row + 1, token.startIndex + 1, end + 1, type]);
+					break;
+				}
+			}
+		}
+		return output;
 	}
 }
 
@@ -67,34 +88,15 @@ class ChatHighlightWorker implements WebWorkerRequestHandler {
 		if (typeof language !== 'string' || typeof text !== 'string' || text.length > maximumChatHighlightLength) throw new TypeError('Invalid chat highlight request');
 		const load = Object.hasOwn(bundledLanguages, language) ? bundledLanguages[language as BundledLanguage] : fileGrammars.get(language);
 		if (!load) return [];
-		let tokens;
 		if (!this.requiresOniguruma.has(load)) {
 			try {
-				tokens = await this.javascript.tokenize(load, language, text, signal);
+				return await this.javascript.tokenize(load, language, text, signal);
 			} catch {
 				signal.throwIfAborted();
 				this.requiresOniguruma.add(load);
 			}
 		}
-		tokens ??= await this.oniguruma.tokenize(load, language, text, signal);
-		const output: [line: number, start: number, end: number, type: string][] = [];
-		for (const [row, line] of tokens.entries()) {
-			let column = 1;
-			for (const token of line) {
-				for (const part of token.explanation ?? []) {
-					for (let index = part.scopes.length - 1; index >= 0; index--) {
-						const type = tokenType(part.scopes[index]!.scopeName);
-						if (type && part.content.length) {
-							output.push([row + 1, column, column + part.content.length, type]);
-							break;
-						}
-					}
-					column += part.content.length;
-				}
-				if (!token.explanation?.length) column += token.content.length;
-			}
-		}
-		return output;
+		return this.oniguruma.tokenize(load, language, text, signal);
 	}
 
 	handleNotification(): never { throw new TypeError('Unexpected chat highlight notification'); }
