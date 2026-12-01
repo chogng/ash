@@ -20,7 +20,7 @@ AgentHost、Output、平台存储等工作树提交已经进入 main。旧工作
 ## 本次实际验证
 
 - 编辑器：1,747 项单元测试通过；最终定向 94 项通过；新增 completion 集成测试通过。六个保存清理场景在 Web 和 Electron 均已通过。
-- 浏览器完整集成：840 项通过，1 项 scrollbar 点击失败。未修改的基线重复 10 次也出现 5 次相同失败，保留为后续稳定性问题。
+- 浏览器完整集成：840 项通过，1 项 scrollbar 点击失败。基线 10 次中 5 次失败。恢复日志 `ash-cleanup-editor-scrollbar-baseline-repeat.log` 确认失败的是 `editor scrollbar uses wheel policy, slider dimensions and page clicks from configuration`，轨道点击后滚动量为 1380，预期 520。`a21a0a704f` 将固定页面坐标改为相对滚动条点击。2026-11-30 在 macOS arm64 对三项现有滚动条用例各复跑 20 次，60/60 通过，轨道点击仍断言 520。日志位于 `.build/todo-acceptance-20261130/scrollbar.log`。
 - workflows：`just verify ash-workflows` 通过，25 项测试通过。
 - App Server：`just verify ash-app-server` 通过，644 项单元测试通过、3 项原有忽略、18 项集成测试通过。最终冻结绑定 2 项测试和警告检查通过。
 - 图标字体工具：真实 FontTools 流水线测试通过，检查 TTF 与 WOFF2 输出。
@@ -29,7 +29,7 @@ AgentHost、Output、平台存储等工作树提交已经进入 main。旧工作
 
 ## 后续工作入口
 
-并行开发和 scrollbar 偶发失败由 [根 TODO](../../TODO.md#2026-10-08-main-集成交接余项) 跟踪，CI 余项见 [CI 清单](../../ci-project-todo.md#接手顺序)。
+并行开发由 [根 TODO](../../TODO.md#2026-10-08-main-集成交接余项) 跟踪，CI 余项见 [CI 清单](../../ci-project-todo.md#接手顺序)。
 
 ## 清理与恢复
 

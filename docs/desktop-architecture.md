@@ -1436,6 +1436,8 @@ macOS 的 Electron [`show` 事件](https://github.com/electron/electron/blob/v44
 
 可见原生窗口测试使用 `active` 模式，沿用产品的 GPU 合成，不注入 `--disable-gpu` 或 `--in-process-gpu`；后台测试保留软件渲染。菜单截图固定选取对应的 Renderer 页面；不能将当前聚焦的菜单子窗口截图当成整个父窗口，也不能以 Renderer 截图代替原生合成画面。
 
+macOS 菜单闪烁验收使用 ScreenCaptureKit 逐帧采集测试窗口。自动输入只将 Chromium DevTools Protocol（CDP）连接到工作台 Renderer，并在该连接发送指针事件。全局或父窗口会话的 `Target.setAutoAttach` 会把临时菜单也纳入调试，可能在菜单显示前短暂压暗工作台。同窗对照中，只连接工作台的前后两组各 12 次均未闪烁，启用菜单自动附加的 12 次中复现 2 次。所有试次均验证了菜单打开、Escape 关闭及父窗口恢复焦点。
+
 页面与模型所有权、菜单动作和 `ContextView` 的职责沿用 VS Code 的边界；独立的非模态菜单窗口是 Ash 的补强，不表示所有浏览器 API 已与上游等同。当前入口是浏览器工具栏菜单，其余浮层保留各自宿主。
 
 关闭重入、焦点交接、关闭原因和异常清理由[菜单服务测试](../src/ash/workbench/services/contextmenu/test/electron-browser/contextMenuService.test.ts)覆盖；首次显示位置、父窗口激活能力及父子窗口释放由 [Main 测试](../src/ash/base/parts/contextmenu/test/electron-main/contextMenuWindow.test.ts)覆盖；DOM 菜单及点击遮罩的网页可见性由[页面宿主测试](../src/ash/workbench/contrib/browserView/test/electron-browser/webContentsViewHost.test.ts)覆盖。macOS 实窗验证覆盖菜单隐藏创建、首帧即位于最终边界、父窗口与菜单的 AppKit main/key 状态、网页保持可见、Electron 滚轮输入、Escape 回焦、菜单动作、四种主题与 120% 缩放。实际系统滚轮命中及 Windows/Linux 原生输入尚未验证。

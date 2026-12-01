@@ -17,10 +17,6 @@
 - [ ] **macOS 直连 DNS 补验** · 2026-11-30 在 Mac Studio 上，`just verify ash-mxc-sandbox` 通过 37 项，`just verify ash-exec-server` 通过 132 项，覆盖文件、PTY、私有 IPC、退出码及后代回收。网络矩阵通过。2026-12-01 复查时，局域网网关的 TCP／UDP 53 查询均超时，能应答的两个公共端点仍经系统隧道。待在普通进程可直达的 TCP／UDP DNS 端点复跑。[适配器验证](crates/mxc-sandbox/README.md#验证) · [路由与查询记录](.build/todo-acceptance-20261201/network/dns-control.log)
 - [ ] **真实 Docker 隔离验收** · 当前 WSL 没有 Docker daemon。到具备真实 `/var/run/docker.sock` 的 Linux 设备，先确认普通进程能读取 daemon 的 `/_ping`，再运行 `ASH_BWRAP_PATH=/usr/bin/bwrap just test ash-mxc-sandbox --test sensitive_sockets docker_daemon_is_reachable_only_outside_the_sandbox --locked -- --ignored --exact --nocapture`，确认沙箱不能连接该 socket。完整 Linux 网络矩阵按 [Linux 验证脚本](scripts/test-linux-sandbox.sh) 执行，提供可达的 `ASH_DNS_SERVER`；完成后删除本条。旧 helper 路径的 Windows PSEC／ConPTY／RPC，以及 WSL 两种文件系统、GPG 和 Linux 受管代理曾通过验收。
 
-## 浏览器菜单 · 自动化时遮罩闪烁
-
-- [ ] **复现／验收** · 用户反馈自动化点击菜单时出现遮罩闪烁，手动点击没有。已移除 active 测试强制关闭 GPU 的参数，并改为按已知 Renderer 采集菜单截图；配置测试 4 项、原生 smoke 2 项及实窗场景通过，但尚未取得操作系统合成层逐帧证据，不能认定瞬时闪烁完全消失。下一步在同一窗口对照原生点击与自动化点击，区分窗口合成、焦点模拟和截图／录屏干预，再按复现结果修正对应 owner。原测试进程屏幕采集权限为 denied，不得为诊断触发系统授权弹窗。证据与复跑入口：`.build/menu-automation-flash/report.md`、`.build/ash-playwright-mcp/browser-menu-compositor.cjs`。
-
 ## Desktop · CPU 与内存占用调查
 
 - [ ] **全量重建耗时复核** · SQL 复用后，完整重建的后端 CPU 中位数由 5.75 s 降至 1.83–2.36 s，但总耗时中位数由 11.3 s 变为 11.6–11.9 s。补充交替前后测量并拆分遍历、内容校验、语法解析和数据库写入耗时，确认波动或回退，再处理实测瓶颈；保留忽略规则、版本校验、容量限制与原子发布。证据：`.build/perf-lookups-20261114/results.json`。
@@ -49,6 +45,8 @@
 ## Desktop Chat · App Server 调试与采样
 
 - [ ] **macOS 实机验收** · 用同一个本地 Ash 桌面窗口和带调试符号的 Rust App Server 验证断点、分离和 CPU 调用栈。
+
+  2026-12-01 在 Mac Studio 已使用带符号的后端打开网络诊断报告并读取进程身份。LLDB 附加触发 macOS 调试授权检查后超时，Desktop 的 Samply 录制未生成报告。证据见 `.build/todo-acceptance-20261130/{app-server-diagnostics,app-server-cpu-final}.log`。
 
   1. 在 macOS 的 Terminal 中进入 Ash 仓库根目录。若缺少 Xcode Command Line Tools，先运行 `xcode-select --install`。若缺少 Samply，运行 `cargo install --locked samply`，再运行 `export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"`。从能找到 Samply 的同一个终端启动 Ash。逐条确认以下命令成功：
 
@@ -107,17 +105,9 @@
   - 内置浏览器按基础网页浏览验收：打开网页、站内跳转、前进／后退、刷新，以及常见网页的输入和登录。Agent 浏览器自动化和 Electron 专用调试集成不作为退场前置。外部网页使用独立的浏览视图和存储分区，与 Ash 工作台的认证及宿主 IPC 隔离。普通浏览器中的 Ash 继续走独立 Web 入口。
 - [ ] **Rust 前端计算与渲染演进** · 沿真实 DOM 更新、布局、文本／差异计算和渲染调度热点选择 Rust／WASM 等切片，以匹配负载测量输入到可见更新、帧时间和内存。保持模型／编辑历史唯一 owner，覆盖 IME、选区、焦点、键盘和无障碍；现有 [WebGPU 渲染任务](#多文件审阅--webgpu) 按其独立范围验收，不把引擎 GPU 合成或 Rust 代码存在当作渲染优化完成。
 
-## Connectors 面板 · 点击后窗口无响应
-
-- [ ] **历史现场复核** · 2026-10-21 用户随后确认点击已正常；实际开发窗口的只读检查也显示主线程响应、无活动动画、Connectors 读取已结束。隔离 Desktop 中全折叠后展开／键盘切换通过，尚未建立原先整窗无响应的故障链。潜在的状态通知请求放大已单独复现并修复：25 次通知在读取进行中不再追加 25 组读取，只在结束后补读一次；保留最新状态、隐藏时撤销待补读，显式导航及可物理取消的市场查询仍可抢占。原始故障仅在再次出现时采集实际 Renderer／Main 栈继续归因，不把这一防护称为历史根因修复；证据与运行限制见 `.build/ash-playwright-mcp/connectors-validation.json`。
-
 ## 2026-10-08 main 集成交接余项
 
 - [ ] **并行开发** · `/team develop` 已有持久化和冻结工作树绑定，仍缺专用运行时、调度、review/check 执行、RPC/UI 和 SCM 落地。实现前该入口返回不可用。范围见 [Workflows](crates/ext/workflows/README.md)。
-- [ ] **复核 · 浏览器集成中的 scrollbar 点击偶发失败** · 2026-10-08 完整集成 840 项通过、1 项失败，未修改的基线重复 10 次出现 5 次相同失败。调查时保留现有断言。见 [main 集成交接记录](docs/archive/ash-main-handoff-2026-10-08.md#本次实际验证)。
-      2026-11-06 在 Windows 11 23H2 x64、`bd00f5e926` 使用 Chromium 复跑编辑器滚动条的显示尺寸、滚轮和轨道点击、箭头点击和长按三条用例各 10 轮，30/30 通过。历史 macOS 记录没有具体用例名，仍待复核原失败。日志位于 `.build/todo-local-acceptance-20261106/scrollbar-retry.log`。
-      2026-11-14 Windows 当前源码构建以原断言复跑 `textModel.integration.spec.ts` 的轨道点击与箭头交互两项各 10 次，20/20 通过；仍不能对应未注明名称的历史 macOS 失败。日志：`.build/todo-local-scrollbar.log`。
-      2026-11-15 在当前 macOS arm64、Chromium 上按同一三条用例各复跑 10 轮，30/30 通过，未修改断言；原始失败用例名仍缺失，本轮不消项。证据：`.build/todo-local-acceptance-20261115/round2/scrollbar.log`。
 
 ## Rust 函数级增量编译
 
@@ -160,7 +150,6 @@
 
 - [ ] **Artifact Integrations** · 对照 VS Code `0dc300b2c77` 的 `src/vs/platform/artifactIntegrations`。Changes 直接创建的 GitHub PR 已记录为会话产物。Sessions 从存储投影通用记录，按 provider／Session／产物／集成绑定操作，经显式选择调用 GitHub 合并或 GitHub 托管的自动合并。Agent 可记录 PR 产物，App Server 保存来源 Thread／Turn 和一次性的记录身份。PR Autopilot 的 CI 修复由既有 Automations owner 保存授权与运行历史，移除产物后旧身份失效。仍需通用集成注册与 provider 生命周期、手动原生动作的持久运行与结果对账、通用详情和 prompt 动作，以及真实 GitHub 测试仓库的写入与重连验收。
 
-- [ ] **评估 · Agent Window 20px 图标字体**：可能需要按 20×20px 设计基准制作独立图标字体；后续确认适用范围、线宽与留白，并对比现有 16px 字体放大的效果，再决定实施。
 - [ ] **后端前置** · 为 Agent PR 的持续合并策略与 request metadata 补后端工作流契约；当前只闭合请求提交／排队、直接创建 PR、Draft 和 auto-merge，任务提交成功不能视为 PR 已创建。
 
 布局、工作集、Common 与 Changes 契约见 [Sessions](docs/sessions.md)。

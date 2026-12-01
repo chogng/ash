@@ -210,3 +210,5 @@ Server safe point 和 MCP dispatch fence，不得创建第二套 Connector 状�
 2026-10-30 在 Windows x64、`473f5cd4ea` 上通过 6 项定向测试：中英文各验证 25 次变更通知在读取进行中只合并为一次后续读取，补读展示最新状态；隐藏面板撤销排队刷新，重新打开后恢复读取。适配器另验证声明／运行实例身份区分、不可用绑定及非破坏性启停请求。入口为 `extensionsView.test.ts` 的 Connections 合并／隐藏场景和 `appServerConnectorService.test.ts`，日志在 `.build/todo-acceptance-connectors-unit.log` 与 `.build/todo-acceptance-code-contracts.log`。
 
 这闭合的是已复现的请求放大防护。2026-10-21 用户确认原点击已恢复正常，隔离 Desktop 展开／键盘切换也已通过；原整窗无响应没有建立 Renderer／Main 故障链，不能据这些测试宣称历史根因已修复。复发时仍需保留实际进程栈与请求现场。
+
+2026-12-01 在 Mac Studio 的真实 Ash Desktop 中，面板连续 20 轮交替用鼠标和键盘展开，每轮均加载完成。布局稳定后，新建无标题编辑器命令成功。中英文的通知合并、隐藏撤销及延迟状态响应共 5 项定向回归通过。当前界面行为通过验收，历史无响应本次未复现。[实窗报告](../.build/ash-playwright-mcp/evidence/connectors-pane-repeat-2026-12-01T10-51-49-864Z/report.html) · [回归日志](../.build/todo-connectors-current/regressions.log)
