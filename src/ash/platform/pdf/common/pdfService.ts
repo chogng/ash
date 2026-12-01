@@ -49,7 +49,8 @@ export interface PdfPage {
 /** One editor owns the working PDF snapshot; saving still belongs to the file/working-copy owner. */
 export interface IPdfDocument extends IDisposable {
 	outline?(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]>;
-	readonly canRenderRegion?: boolean;
+	/** Largest supported page coordinate space for clipped renders, if available. */
+	readonly maximumRegionDimension?: number;
 	renderRegion?(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array>;
 	page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage>;
 	image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array>;

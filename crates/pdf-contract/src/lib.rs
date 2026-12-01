@@ -5,6 +5,11 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+/// Maximum coordinate space for a clipped raster. The allocated bitmap is bounded separately.
+pub const MAX_PDF_REGION_DIMENSION: u32 = 262_144;
+pub const MAX_PDF_REGION_EDGE: u32 = 2048;
+const MAX_PDF_REGION_ORIGIN: u32 = MAX_PDF_REGION_DIMENSION - 1;
+
 /// Page-relative coordinates in the displayed page, with the origin at the top left.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -19,13 +24,13 @@ pub struct PdfRect {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PdfRasterRegion {
-    #[schemars(range(max = 32767))]
+    #[schemars(range(max = MAX_PDF_REGION_ORIGIN))]
     pub x: u32,
-    #[schemars(range(max = 32767))]
+    #[schemars(range(max = MAX_PDF_REGION_ORIGIN))]
     pub y: u32,
-    #[schemars(range(min = 1, max = 2048))]
+    #[schemars(range(min = 1, max = MAX_PDF_REGION_EDGE))]
     pub width: u32,
-    #[schemars(range(min = 1, max = 2048))]
+    #[schemars(range(min = 1, max = MAX_PDF_REGION_EDGE))]
     pub height: u32,
 }
 

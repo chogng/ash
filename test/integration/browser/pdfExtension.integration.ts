@@ -1,7 +1,7 @@
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { IExtensionService } from '../../../src/ash/workbench/services/extensions/common/extensionService.js';
 import { ChatAttachmentsContentPart } from '../../../src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatAttachmentsContentPart.js';
-import { ChatResponseResourceFileSystemProvider, IChatResponseResourceFileSystemProvider } from '../../../src/ash/workbench/contrib/chat/common/widget/chatResponseResourceFileSystemProvider.js';
+import { ChatResponseResourceFileSystemProvider, ChatResponseResourceWorkbenchContribution, IChatResponseResourceFileSystemProvider } from '../../../src/ash/workbench/contrib/chat/common/widget/chatResponseResourceFileSystemProvider.js';
 import { IAgentThreadService } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { IEditorService } from '../../../src/ash/workbench/services/editor/common/editorService.js';
 import { AccessibleViewRegistry } from '../../../src/ash/platform/accessibility/browser/accessibleViewRegistry.js';
@@ -72,6 +72,7 @@ services.registerInstance(IExtensionHostApi, {
 const bridge = services.createInstance(MainThreadClientEditors, 30000, loadExtensionEditorModule);
 const responseFiles = new ChatResponseResourceFileSystemProvider();
 services.registerInstance(IChatResponseResourceFileSystemProvider, responseFiles);
+const responseResources = services.createInstance(ChatResponseResourceWorkbenchContribution);
 services.registerInstance(IAgentThreadService, {} as IAgentThreadService);
 services.registerInstance(IEditorService, {} as IEditorService);
 let chat: ChatAttachmentsContentPart | undefined;
@@ -109,7 +110,7 @@ window.pdfExtensionTest = {
 	async createSidecar() { await memory.writeFile(URI.file('/fixture/paper.pdf.ash-annotations.json'), new TextEncoder().encode('{"version":1,"annotations":[]}'), { create: true, overwrite: false }); },
 	errors() { return notifications.model.getNotifications().filter(item => item.severity === Severity.Error).map(item => item.message); },
 	close() { chat?.dispose(); chat = undefined; pane?.dispose(); pane = undefined; container.replaceChildren(); },
-	dispose() { chat?.dispose(); pane?.dispose(); responseFiles.dispose(); bridge.dispose(); theme.dispose(); notifications.dispose(); services.dispose(); files.dispose(); memory.dispose(); },
+	dispose() { chat?.dispose(); pane?.dispose(); responseResources.dispose(); responseFiles.dispose(); bridge.dispose(); theme.dispose(); notifications.dispose(); services.dispose(); files.dispose(); memory.dispose(); },
 };
 
 declare global {

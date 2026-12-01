@@ -83,7 +83,7 @@ pub struct PdfRenderPageParams {
     pub revision: u32,
     #[schemars(range(min = 1))]
     pub page: u32,
-    #[schemars(range(min = 256, max = 32768))]
+    #[schemars(range(min = 256, max = ash_pdf_contract::MAX_PDF_REGION_DIMENSION))]
     pub dimension: u32,
     /// A region returns image metadata without extracting text or annotations again.
     #[serde(default, skip_serializing_if = "Option::is_none")]

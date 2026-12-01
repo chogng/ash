@@ -71,9 +71,10 @@ class Transport implements AppServerTransport {
 			const result = createTestInitializeResult();
 			result.capabilities.contracts.pdf = { version: 1 };
 			result.capabilities.contracts.pdfOutline = { version: 1 };
-			if (new URLSearchParams(location.search).has('regions')) {
+			const regions = new URLSearchParams(location.search).get('regions');
+			if (regions) {
 				result.capabilities.contracts.pdfRender = { version: 1 };
-				result.capabilities.contracts.pdfRenderRegion = { version: 1 };
+				result.capabilities.contracts.pdfRenderRegion = { version: Number(regions) };
 			}
 			this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) });
 			return;

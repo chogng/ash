@@ -229,6 +229,25 @@ fn real_document_acceptance(service: &PdfService) {
         cropped == expected,
         "region differs from the corresponding full-page pixels"
     );
+    let page = service.page(2, "first", 0, 1, 512, None).unwrap();
+    let glyph = &page.characters[0].bounds;
+    let dimension = 65_536;
+    let scale = dimension as f32 / page.width_points.max(page.height_points);
+    let x = ((glyph.x + glyph.width / 2.0) * page.width_points * scale) as u32;
+    let y = ((glyph.y + glyph.height / 2.0) * page.height_points * scale) as u32;
+    let region = ash_pdf::PdfRasterRegion {
+        x: x - 1024,
+        y: y - 1024,
+        width: 2048,
+        height: 2048,
+    };
+    assert!(region.x > 32_767 || region.y > 32_767);
+    let detail = service
+        .render_page(2, "first", 0, 1, (dimension, Some(region)), &|| false)
+        .unwrap();
+    let detail = pixels(&detail);
+    assert_eq!(detail.dimensions(), (2048, 2048));
+    assert!(detail.pixels().any(|pixel| pixel.0[..3] != [255, 255, 255]));
     let original = original.unwrap();
     let edited = service
         .page(

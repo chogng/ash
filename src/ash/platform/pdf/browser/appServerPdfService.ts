@@ -65,7 +65,13 @@ class AppServerPdfDocument implements IPdfDocument {
 	private disposed = false;
 
 	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string) { }
-	public get canRenderRegion(): boolean { return this.connection.capabilities?.contracts.pdfRenderRegion?.version === 1; }
+	public get maximumRegionDimension(): number | undefined {
+		switch (this.connection.capabilities?.contracts.pdfRenderRegion?.version) {
+			case 1: return 32_768;
+			case 2: return 262_144;
+			default: return undefined;
+		}
+	}
 
 	public async outline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {
 		this.check(signal);

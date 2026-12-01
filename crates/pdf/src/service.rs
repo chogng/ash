@@ -11,6 +11,8 @@ use crate::PdfOutput;
 use crate::PdfPage;
 use crate::PdfRasterRegion;
 use crate::worker;
+use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
+use ash_pdf_contract::MAX_PDF_REGION_EDGE;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -292,14 +294,18 @@ impl PdfService {
         if state.revision != revision {
             return Err(PdfError::Conflict);
         }
-        let maximum = if region.is_some() { 32768 } else { 2048 };
+        let maximum = if region.is_some() {
+            MAX_PDF_REGION_DIMENSION
+        } else {
+            2048
+        };
         if page == 0 || !(256..=maximum).contains(&dimension) || state.uploaded != document.expected
         {
             return Err(PdfError::Invalid);
         }
         if let Some(region) = region
-            && (!(1..=2048).contains(&region.width)
-                || !(1..=2048).contains(&region.height)
+            && (!(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
+                || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
                 || region.x.saturating_add(region.width) > dimension
                 || region.y.saturating_add(region.height) > dimension)
         {

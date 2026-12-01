@@ -1,6 +1,7 @@
 import { getActiveElement, getWindow, h, addDisposableListener, isHTMLElement, type IDimension } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
+import { PixelRatio } from '../../../../../base/browser/pixelRatio.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import { ZoomAnchor } from '../../../../../base/browser/ui/zoom/zoomAnchor.js';
 import { clamp } from '../../../../../base/common/numbers.js';
@@ -43,7 +44,7 @@ import { PdfPageView } from '../pdfPageView.js';
 import { PdfAnnotations, isReviewAnnotation } from '../annotations/pdfAnnotations.js';
 import { PdfNavigation } from '../navigation/pdfNavigation.js';
 import { PdfContinuousView } from '../pdfContinuousView.js';
-import { containsPdfRasterRegion, getPdfRasterDetail, type PdfRasterDetail } from '../pdfRasterDetail.js';
+import { getPdfFocusDetail, getPdfRasterDetails, getPdfRasterDimension, getPdfVisibleBounds, pdfRasterContains, pdfRasterIntersects, type PdfRasterDetail } from '../pdfRasterDetail.js';
 import { PdfSelectionActions, type PdfSelectionActionsHost } from '../pdfSelectionActions.js';
 import { PdfScrollMode, pdfScrollModeSetting } from '../pdfConfiguration.js';
 import { PdfEditorLayout } from './layout.js';
@@ -52,10 +53,13 @@ import './media/pdfEditor.css';
 
 type PdfTool = 'ink' | 'eraser' | 'text';
 type PdfZoom = 'page' | 'width' | number;
+type PdfDetailRequest = { readonly view: PdfPageView; readonly page: PdfPage; readonly detail: PdfRasterDetail; };
 
 const pdfEditorFocus = new RawContextKey<boolean>('sessions.pdfEditorFocus', false);
 const initialRasterDimension = 1600;
 const maximumRasterDimension = 2048;
+const rasterRefreshInterval = 64;
+const fastScrollPixelsPerMillisecond = 2.5;
 
 /** aspdf's Agent Window reader. Native PDF state is a derived snapshot of its working copy. */
 export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
@@ -116,9 +120,22 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private pageRender: { readonly controller: AbortController; readonly refinement: boolean; readonly scrollBeforeTurn: { left: number; top: number; }; } | undefined;
 	private pagePaint: Promise<void> | undefined;
 	private readonly pageTurnDelay = this._register(new Delayer<void>(90));
-	private readonly zoomRefinement = this._register(new RunOnceScheduler(() => this.refineZoom(), 160));
-	private detailRequest: AbortController | undefined;
-	private detailRaster: PdfRasterDetail | undefined;
+	private readonly zoomRefinement = this._register(new RunOnceScheduler(() => this.scheduleRasterRefinement(), 160));
+	private readonly wheelRasterSettle = this._register(new RunOnceScheduler(() => {
+		this.wheelRasterFocus = undefined;
+		this.scheduleRasterRefinement();
+	}, 90));
+	private wheelRasterFocus: PdfPoint | undefined;
+	private readonly scrollRasterSettle = this._register(new RunOnceScheduler(() => {
+		this.rasterScroll = undefined;
+		this.scheduleRasterRefinement();
+	}, 90));
+	private readonly rasterRefreshDelay = this._register(new RunOnceScheduler(() => this.rasterRefinementFrame.schedule(), rasterRefreshInterval));
+	private rasterRefinementFrame!: AnimationFrameScheduler;
+	private nextRasterRefresh = 0;
+	private rasterScroll: { readonly viewport: HTMLElement; readonly left: number; readonly top: number; readonly time: number; readonly fast: boolean; } | undefined;
+	private pendingDetails: PdfDetailRequest[] = [];
+	private detailRequest: (PdfDetailRequest & { readonly controller: AbortController; }) | undefined;
 	private pageNumber = 1;
 	private busy = false;
 	private savedPage = 1;
@@ -141,7 +158,6 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const document = parent.ownerDocument;
 		this.element = h(document, 'section', { className: 'ash-sessions-pdf-preview' });
 		this._register(toDisposable(() => this.element.remove()));
-		this._register(toDisposable(() => this.detailRequest?.abort()));
 		const controls = h(document, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-pdf-controls', attributes: { role: 'group', 'aria-label': localize('sessions.pdfPreview.controls', 'PDF controls') } });
 		this._register(observeElementSize(controls, ({ width }) => controls.classList.toggle('narrow', width < 640)));
 		const navigationLabel = localize('sessions.pdfPreview.pageNavigation', 'PDF page navigation');
@@ -245,6 +261,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			}
 		}
 		this.wheelZoomFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => this.flushWheelZoom()));
+		this.rasterRefinementFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => this.refineRaster()));
 		// Consume modified input before the shared scroll owner or Chromium handles it.
 		this._register(addDisposableListener(this.readingArea, 'wheel', event => {
 			if (!event.ctrlKey && !event.metaKey) {
@@ -269,10 +286,11 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			this.flushWheelZoom();
 			this.updateZoom();
 			this.restorePendingViewState();
-			if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.queueZoomRefinement(); }
+			this.scheduleRasterRefinement();
 		});
 		observer.observe(this.readingArea);
 		this._register(toDisposable(() => observer.disconnect()));
+		this._register(PixelRatio.getInstance(getWindow(this.readingArea)).onDidChange(() => this.scheduleRasterRefinement()));
 		this.pageScroll.append(this.stage);
 		this.createSelectionToolbar();
 		this.annotations = this._register(new PdfAnnotations(annotationSidebar.contentElement,
@@ -558,6 +576,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					onDidChangePage: view => {
 						if (!this.busy && !this.isNavigating() && !this.stroke && !this.textLifetime.value) { this.activatePage(view); }
 					},
+					onDidLoadPage: () => {
+						if (this.model?.maximumRegionDimension) { this.scheduleRasterRefinement(); }
+					},
 					onError: error => this.showError(error),
 				}));
 				this.surface = continuous.domNode;
@@ -593,7 +614,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const input = this.inputLifetime.value;
 		this.flushWheelZoom();
 		this.zoomRefinement.cancel();
-		this.detailRequest?.abort();
+		this.cancelDetailRefinement();
 		this.pageRender?.controller.abort();
 		this.pageTurnDelay.cancel();
 		this.busy = true; this.updateControls();
@@ -605,7 +626,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			this.busy = false;
 			this.updateControls();
 			this.restorePendingViewState();
-			if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.zoomRefinement.schedule(); }
+			this.scheduleRasterRefinement();
 		}
 	}
 
@@ -623,9 +644,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const request = { controller: new AbortController(), refinement, scrollBeforeTurn };
 		this.pageRender = request;
 		const signal = request.controller.signal;
+		if (!refinement) { this.cancelDetailRefinement(); }
 		if (number !== previous) {
 			this.zoomRefinement.cancel();
-			this.clearZoomDetail();
+			if (!this.continuous) { this.clearZoomDetail(); }
 			this.textLifetime.clear(); this.cancelStroke();
 		}
 		this.pageNumber = number;
@@ -680,7 +702,6 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					this.pageScroll.scrollTo(0, scrollTarget === 'end' ? this.pageScroll.state.maximumTop : 0);
 				}
 			}
-			if (!refinement && typeof this.zoom === 'number') { this.zoomRefinement.schedule(); }
 		} catch (error) {
 			if (signal.aborted) { return; }
 			this.pageNumber = previous;
@@ -698,6 +719,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				this.pagePaint = undefined;
 				this.updateControls();
 				this.restorePendingViewState();
+				if (!refinement) { this.scheduleRasterRefinement(); }
 			}
 		}
 	}
@@ -741,9 +763,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private activatePage(view: PdfPageView): void {
 		const page = view.page;
 		if (!page || (this.activeView === view && this.displayedPage === page)) { return; }
-		this.clearZoomDetail();
 		if (this.displayedPage?.page !== page.page) {
-			this.zoomRefinement.cancel();
 			if (this.pageRender?.refinement) { this.pageRender.controller.abort(); }
 		}
 		this.textLifetime.clear(); this.cancelStroke();
@@ -766,7 +786,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		if (this.continuous) { this.updateFitAction(); }
 		else { this.updateZoom(); }
 		this.updateControls();
-		if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.zoomRefinement.schedule(); }
+		this.scheduleRasterRefinement();
 	}
 
 	private selectTool(tool: PdfTool | undefined): void {
@@ -995,7 +1015,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		if (this.continuous) {
 			this.continuousWheelZoom = { scale, x: wheel.browserEvent.clientX, y: wheel.browserEvent.clientY };
 			this.wheelZoomFrame.schedule();
-			this.queueZoomRefinement();
+			this.queueZoomRefinement(wheel.browserEvent);
 			return;
 		}
 		const zoom = this.wheelZoom ??= { scale: current, ...this.zoomAnchors() };
@@ -1005,7 +1025,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		zoom.y.zoomAround(wheel.browserEvent.clientY - viewport.top, width * page.height / page.width);
 		zoom.scale = scale;
 		this.wheelZoomFrame.schedule();
-		this.queueZoomRefinement();
+		this.queueZoomRefinement(wheel.browserEvent);
 	}
 
 	private flushWheelZoom(): void {
@@ -1038,18 +1058,21 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.cancelWheelZoom();
 		const page = this.displayedPage;
 		if (!page || this.busy || this.stroke || this.currentScale() <= 0) { return; }
+		this.zoomRefinement.cancel();
+		this.wheelRasterSettle.cancel();
+		this.wheelRasterFocus = undefined;
 		if (this.continuous) {
 			const viewport = this.continuous.viewport.getBoundingClientRect();
 			this.zoom = zoom;
 			this.continuous.layout(zoom, { x: viewport.left + viewport.width / 2, y: viewport.top + viewport.height / 2 });
-			this.queueZoomRefinement();
+			this.scheduleRasterRefinement();
 			this.updateFitAction();
 			return;
 		}
 		const anchor = this.zoomAnchors();
 		this.zoom = zoom;
 		this.updateZoom();
-		this.queueZoomRefinement();
+		this.scheduleRasterRefinement();
 		if (typeof zoom !== 'number') { this.pageScroll.scrollTo(0, 0); return; }
 		const width = page.widthPoints * 96 / 72 * zoom;
 		anchor.x.zoomAround(anchor.x.viewport / 2, width);
@@ -1057,67 +1080,189 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pageScroll.scrollTo(anchor.x.scrollPosition, anchor.y.scrollPosition);
 	}
 
-	private queueZoomRefinement(): void {
-		this.detailRequest?.abort();
+	private queueZoomRefinement(event: Pick<MouseEvent, 'clientX' | 'clientY'>): void {
+		if (this.model?.maximumRegionDimension) {
+			if (!this.wheelRasterFocus) {
+				this.rasterRefreshDelay.cancel();
+				this.nextRasterRefresh = 0;
+			}
+			this.wheelRasterFocus = { x: event.clientX, y: event.clientY };
+			this.wheelRasterSettle.schedule();
+			this.scheduleRasterRefinement();
+			return;
+		}
+		this.cancelDetailRefinement();
 		if (this.pageRender?.refinement) {
 			this.pageRender.controller.abort();
 		}
 		this.zoomRefinement.schedule();
 	}
 
-	private refineZoom(): void {
-		if (!this.displayedPage || this.busy || this.stroke || this.isNavigating()) { return; }
+	private scheduleRasterRefinement(): void {
+		if (this.isDisposed || this.zoomRefinement.isScheduled() || this.rasterRefinementFrame.scheduled || this.rasterRefreshDelay.isScheduled()) { return; }
+		const delay = this.nextRasterRefresh - this.rasterRefinementFrame.targetWindow.performance.now();
+		// Coalesce motion to a bounded rate without extending the deadline on each event.
+		if (delay > 0) { this.rasterRefreshDelay.schedule(delay); }
+		else { this.rasterRefinementFrame.schedule(); }
+	}
+
+	private refineRaster(): void {
+		const model = this.model;
+		if (!model || !this.displayedPage || this.busy || this.stroke || !this.isVisible() || (this.pageRender && !this.pageRender.refinement)) { return; }
 		this.flushWheelZoom();
-		const size = this.stage.getBoundingClientRect();
+		this.nextRasterRefresh = this.rasterRefinementFrame.targetWindow.performance.now() + rasterRefreshInterval;
 		const pixelRatio = getWindow(this.stage).devicePixelRatio;
-		const physicalEdge = Math.max(size.width, size.height) * pixelRatio;
-		const viewport = this.continuous?.viewport ?? this.pageScroll.scrollableElement;
-		if (typeof this.zoom === 'number' && physicalEdge > maximumRasterDimension && this.model?.canRenderRegion) {
-			const detail = getPdfRasterDetail(this.displayedPage, size, viewport.getBoundingClientRect(), pixelRatio);
-			if (detail && detail.dimension > maximumRasterDimension) {
-				if (this.detailRaster?.dimension !== detail.dimension || !containsPdfRasterRegion(this.detailRaster.region, detail.visible)) {
-					void this.renderZoomDetail(detail);
+		const maximumRegionDimension = model.maximumRegionDimension;
+		if (maximumRegionDimension === undefined) {
+			const dimension = getPdfRasterDimension(this.stage.getBoundingClientRect(), pixelRatio, this.renderedDimension, maximumRasterDimension);
+			if (dimension > this.renderedDimension) { void this.showPage(this.pageNumber, dimension, true); }
+			return;
+		}
+		const viewport = (this.continuous?.viewport ?? this.pageScroll.scrollableElement).getBoundingClientRect();
+		if (this.wheelRasterFocus) {
+			// A focus already covered at this density used no render budget.
+			if (!this.refineZoomFocus(viewport, this.wheelRasterFocus, pixelRatio, maximumRegionDimension)) {
+				this.nextRasterRefresh = 0;
+				if (this.rasterRefreshDelay.isScheduled()) {
+					this.rasterRefreshDelay.cancel();
+					this.scheduleRasterRefinement();
 				}
-				return;
+			}
+			return;
+		}
+		const current = this.detailRequest;
+		if (this.rasterScroll?.fast) {
+			// A fling moves through tiles faster than they can be painted. Keep the
+			// ready pixels and spend the render budget when the viewport slows down.
+			this.pendingDetails = [];
+			if (current) {
+				const bounds = getPdfVisibleBounds(current.view.domNode.getBoundingClientRect(), viewport);
+				if (!bounds || !pdfRasterIntersects(current.detail.bounds, bounds)) { current.controller.abort(); }
+			}
+			return;
+		}
+		let keepCurrent = false;
+		const requests: { readonly request: PdfDetailRequest; readonly distance: number; }[] = [];
+		const centerX = viewport.left + viewport.width / 2;
+		const centerY = viewport.top + viewport.height / 2;
+		for (const view of this.continuous?.mountedPages() ?? [this.pagedView]) {
+			const page = view.page;
+			if (!page) { continue; }
+			const bounds = view.domNode.getBoundingClientRect();
+			const dimension = getPdfRasterDimension(bounds, pixelRatio, view.dimension, maximumRegionDimension);
+			const visible = getPdfVisibleBounds(bounds, viewport);
+			if (!visible || dimension === view.dimension) {
+				view.clearDetails();
+				continue;
+			}
+			const missing = view.retainDetails(getPdfRasterDetails(page, visible, dimension), visible);
+			const active = current?.view === view && current.page === page && !current.controller.signal.aborted ? current.detail : undefined;
+			// A nearby density can sharpen the current view while the next request is queued.
+			if (missing.length && active && active.dimension >= dimension / 2 && pdfRasterIntersects(active.bounds, visible)) { keepCurrent = true; }
+			for (const detail of missing) {
+				if (detail.key === active?.key && keepCurrent) { continue; }
+				const dx = bounds.left + (detail.bounds.x + detail.bounds.width / 2) * bounds.width - centerX;
+				const dy = bounds.top + (detail.bounds.y + detail.bounds.height / 2) * bounds.height - centerY;
+				requests.push({ request: { view, page, detail }, distance: dx * dx + dy * dy });
 			}
 		}
-		this.clearZoomDetail();
-		const dimension = Math.min(maximumRasterDimension, Math.ceil(physicalEdge / 256) * 256);
-		if (dimension > this.renderedDimension) { void this.showPage(this.pageNumber, dimension, true); }
+		// Scrolling can expose new tiles while PDFium is still working. Preserve the
+		// request if its tile still intersects the viewport, and replace only queued work.
+		requests.sort((left, right) => left.distance - right.distance);
+		const limit = this.scrollRasterSettle.isScheduled() ? 1 : requests.length;
+		this.pendingDetails = requests.slice(0, limit).map(entry => entry.request);
+		if (!keepCurrent) { current?.controller.abort(); }
+		void this.renderNextDetail();
+	}
+
+	private refineZoomFocus(viewport: DOMRect, anchor: PdfPoint, pixelRatio: number, maximumDimension: number): boolean {
+		let closest: { view: PdfPageView; page: PdfPage; point: PdfPoint; dimension: number; distance: number; } | undefined;
+		for (const view of this.continuous?.mountedPages() ?? [this.pagedView]) {
+			const page = view.page;
+			if (!page) { continue; }
+			const bounds = view.domNode.getBoundingClientRect();
+			const visible = getPdfVisibleBounds(bounds, viewport);
+			if (!visible) { continue; }
+			const point = {
+				x: clamp((anchor.x - bounds.left) / bounds.width, visible.x, visible.x + visible.width),
+				y: clamp((anchor.y - bounds.top) / bounds.height, visible.y, visible.y + visible.height),
+			};
+			const dx = bounds.left + point.x * bounds.width - anchor.x;
+			const dy = bounds.top + point.y * bounds.height - anchor.y;
+			const distance = dx * dx + dy * dy;
+			if (!closest || distance < closest.distance) {
+				closest = { view, page, point, distance, dimension: getPdfRasterDimension(bounds, pixelRatio, view.dimension, maximumDimension) };
+			}
+		}
+		const current = this.detailRequest;
+		this.pendingDetails = [];
+		if (!closest || closest.dimension === closest.view.dimension || closest.view.hasSharpDetailAt(closest.point, closest.dimension)) {
+			current?.controller.abort();
+			return false;
+		}
+		const { view, page, point, dimension } = closest;
+		const coversFocus = current?.view === view && current.page === page && !current.controller.signal.aborted && pdfRasterContains(current.detail.bounds, point);
+		if (coversFocus && current.detail.dimension >= dimension) { return true; }
+		this.pendingDetails = [{ view, page, detail: getPdfFocusDetail(page, point, dimension, maximumDimension) }];
+		if (!coversFocus || current.detail.dimension < dimension / 2) { current?.controller.abort(); }
+		void this.renderNextDetail();
+		return true;
 	}
 
 	private handleReadingScroll(): void {
 		this.flushWheelZoom();
-		if (this.detailRequest || this.detailRaster || this.zoomRefinement.isScheduled()) {
-			this.detailRequest?.abort();
-			this.zoomRefinement.schedule();
+		if (this.model?.maximumRegionDimension) {
+			const viewport = this.continuous?.viewport ?? this.pageScroll.scrollableElement;
+			const { scrollLeft: left, scrollTop: top } = viewport;
+			const time = this.rasterRefinementFrame.targetWindow.performance.now();
+			const previous = this.rasterScroll;
+			const fast = previous?.viewport === viewport && Math.max(Math.abs(left - previous.left), Math.abs(top - previous.top))
+				> Math.max(16, time - previous.time) * fastScrollPixelsPerMillisecond;
+			this.rasterScroll = { viewport, left, top, time, fast };
+			this.scrollRasterSettle.schedule();
+			this.scheduleRasterRefinement();
 		}
 	}
 
-	private clearZoomDetail(): void {
-		this.detailRequest?.abort();
-		this.detailRequest = undefined;
-		this.detailRaster = undefined;
-		this.activeView?.clearDetail();
+	private cancelDetailRefinement(): void {
+		this.wheelRasterSettle.cancel();
+		this.wheelRasterFocus = undefined;
+		this.scrollRasterSettle.cancel();
+		this.rasterScroll = undefined;
+		this.rasterRefinementFrame?.cancel();
+		this.rasterRefreshDelay.cancel();
+		this.pendingDetails = [];
+		this.detailRequest?.controller.abort();
 	}
 
-	private async renderZoomDetail(detail: PdfRasterDetail): Promise<void> {
+	private clearZoomDetail(): void {
+		this.cancelDetailRefinement();
+		this.pagedView?.clearDetails();
+		for (const view of this.continuous?.mountedPages() ?? []) { view.clearDetails(); }
+	}
+
+	private async renderNextDetail(): Promise<void> {
+		// A scheduled frame has newer viewport geometry than any queued work.
 		const model = this.model;
-		const view = this.activeView;
-		const page = view.page;
-		if (!model || !page) { return; }
-		this.detailRequest?.abort();
-		const controller = this.detailRequest = new AbortController();
+		if (!model || this.detailRequest || this.rasterRefinementFrame.scheduled) { return; }
+		const next = this.pendingDetails.shift();
+		if (!next) { return; }
+		const { view, page, detail } = next;
+		if (view.page !== page || !view.domNode.isConnected) { this.scheduleRasterRefinement(); return; }
+		const controller = new AbortController();
+		const request = this.detailRequest = { ...next, controller };
+		const { signal } = controller;
 		try {
-			const bytes = await model.renderRegion(page.page, detail.dimension, detail.region, controller.signal);
-			if (!bytes || controller.signal.aborted || this.activeView !== view || view.page !== page) { return; }
-			await view.renderDetail(bytes, detail.bounds, controller.signal);
-			if (!controller.signal.aborted) { this.detailRaster = detail; }
+			const bytes = await model.renderRegion(page.page, detail.dimension, detail.region, signal);
+			if (bytes && !signal.aborted && view.page === page) { await view.renderDetail(bytes, detail, signal); }
 		} catch (error) {
-			// The base raster stays usable when a refinement fails or is superseded.
-			if (!controller.signal.aborted && !isCancellationError(error)) { this.logService.trace('PDF detail rendering failed', error); }
+			// The base raster covers a failed tile while the remaining tiles render.
+			if (!signal.aborted && !isCancellationError(error)) { this.logService.trace('PDF detail rendering failed', error); }
 		} finally {
-			if (this.detailRequest === controller) { this.detailRequest = undefined; }
+			if (this.detailRequest === request) {
+				this.detailRequest = undefined;
+				if (!this.rasterRefreshDelay.isScheduled()) { void this.renderNextDetail(); }
+			}
 		}
 	}
 
@@ -1225,7 +1370,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		super.setVisible(visible);
 		if (visible) {
 			this.continuous?.layout(this.zoom);
-			if (typeof this.zoom === 'number' && this.model?.canRenderRegion) { this.zoomRefinement.schedule(); }
+			this.scheduleRasterRefinement();
 		}
 	}
 	public override layout(_dimension: IDimension): void {

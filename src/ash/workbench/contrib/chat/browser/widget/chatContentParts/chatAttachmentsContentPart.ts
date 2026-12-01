@@ -472,7 +472,7 @@ export class ChatAttachmentsContentPart extends Disposable {
 				} else {
 					const resource = row.association.value!.resource;
 					const pdf = mime === 'application/pdf' || getMediaMime(resource.path) === 'application/pdf';
-					const input = { resource, ...(pdf ? { contentType: 'application/pdf' } : { contentType: mime, readOnly: true, initialBytes: bytes }) };
+					const input = { resource, readOnly: true, ...(pdf ? { contentType: 'application/pdf' } : { contentType: mime, initialBytes: bytes }) };
 					const descriptor = EditorPanes.getEditorPanesForInput(input).find(pane => pane.resourceEditor);
 					if (!descriptor) {
 						this.showFileDownload(row, row.part, blob);

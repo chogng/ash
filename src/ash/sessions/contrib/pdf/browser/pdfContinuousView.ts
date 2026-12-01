@@ -21,6 +21,7 @@ interface ContinuousOptions {
 	loadPage(number: number, signal: AbortSignal): Promise<{ page: PdfPage; bytes: Uint8Array; }>;
 	isActive(view: PdfPageView): boolean;
 	onDidChangePage(view: PdfPageView): void;
+	onDidLoadPage(): void;
 	onError(error: unknown): void;
 }
 
@@ -83,6 +84,7 @@ export class PdfContinuousView extends Disposable {
 				const entry = this.rows.get(row);
 				if (entry) {
 					entry.mounted = false;
+					entry.view.clearDetails();
 					entry.view.releaseTextLayer();
 				}
 				this.rows.delete(row);
@@ -107,6 +109,12 @@ export class PdfContinuousView extends Disposable {
 		view.domNode.setAttribute('aria-busy', 'true');
 		const entry = { number, view, controller: new AbortController(), mounted: true };
 		return entry;
+	}
+
+	public *mountedPages(): Iterable<PdfPageView> {
+		for (const entry of this.entries.values()) {
+			if (entry.mounted) { yield entry.view; }
+		}
 	}
 
 	/** Schedule from the current viewport after each load. Fast scrolling can skip intermediate pages. */
@@ -176,6 +184,7 @@ export class PdfContinuousView extends Disposable {
 			signal.throwIfAborted();
 			this.measurePage(number, page);
 			view.domNode.setAttribute('aria-busy', 'false');
+			if (entry.mounted) { this.options.onDidLoadPage(); }
 			return view;
 		}).finally(() => {
 			if (this.loading === entry) { this.loading = undefined; }

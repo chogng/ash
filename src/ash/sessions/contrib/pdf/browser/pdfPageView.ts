@@ -1,8 +1,9 @@
 import { addDisposableListener, getWindow, h, runWhenWindowIdle, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import type { PdfPage, PdfRect } from '../../../../platform/pdf/common/pdfService.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import type { PdfPage, PdfPoint, PdfRect } from '../../../../platform/pdf/common/pdfService.js';
+import { pdfRasterContains, pdfRasterIntersects, type PdfRasterDetail } from './pdfRasterDetail.js';
 import { PdfTextLayerRenderer } from './pdfTextLayer.js';
 import { PdfTextSelection } from './pdfTextSelection.js';
 
@@ -16,7 +17,8 @@ export class PdfPageView extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly raster = this._register(new MutableDisposable<IDisposable>());
 	private readonly decoding = this._register(new MutableDisposable<IDisposable>());
-	private readonly detail = this._register(new MutableDisposable<IDisposable>());
+	private readonly details = this._register(new DisposableMap<string, IDisposable & { readonly detail: PdfRasterDetail; }>());
+	private readonly detailTargets = new Set<string>();
 	private readonly textLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeText = this.changed.event;
@@ -76,7 +78,7 @@ export class PdfPageView extends Disposable {
 	public clear(): void {
 		this.generation++;
 		this.clearThumbnail();
-		this.clearDetail();
+		this.clearDetails();
 		this.decoding.clear(); this.releaseTextLayer(); this.raster.clear();
 		this.snapshot = undefined;
 		this.domNode.replaceChildren();
@@ -108,7 +110,7 @@ export class PdfPageView extends Disposable {
 			return;
 		}
 		this.releaseTextLayer();
-		this.clearDetail();
+		this.clearDetails();
 		this.snapshot = page;
 		this.dimension = dimension;
 		this.domNode.dataset.pageNumber = String(page.page);
@@ -117,7 +119,41 @@ export class PdfPageView extends Disposable {
 		if (!deferText) { this.ensureTextLayer(); }
 	}
 
-	public clearDetail(): void { this.detail.clear(); }
+	public clearDetails(): void {
+		this.detailTargets.clear();
+		this.details.clearAndDisposeAll();
+	}
+
+	public hasSharpDetailAt(point: PdfPoint, dimension: number): boolean {
+		for (const [, { detail }] of this.details) {
+			if (detail.dimension >= dimension && pdfRasterContains(detail.bounds, point)) { return true; }
+		}
+		return false;
+	}
+
+	public retainDetails(details: readonly PdfRasterDetail[], visible: PdfRect): PdfRasterDetail[] {
+		const targets = this.detailTargets;
+		targets.clear();
+		for (const detail of details) { targets.add(detail.key); }
+		const missing = details.filter(detail => !this.details.has(detail.key));
+		const dimension = details[0]?.dimension;
+		// Keep one visible previous resolution while its replacement decodes.
+		let fallbackDimension = 0;
+		if (missing.length) {
+			for (const [, { detail }] of this.details) {
+				if (detail.kind === 'tile' && detail.dimension !== dimension && pdfRasterIntersects(detail.bounds, visible)) {
+					fallbackDimension = Math.max(fallbackDimension, detail.dimension);
+				}
+			}
+		}
+		for (const [key, { detail }] of this.details) {
+			const fallback = missing.length && (detail.dimension === fallbackDimension || detail.kind === 'focus') && pdfRasterIntersects(detail.bounds, visible);
+			if (!targets.has(key) && !fallback) {
+				this.details.deleteAndDispose(key);
+			}
+		}
+		return missing;
+	}
 
 	private createRaster(bytes: Uint8Array): { image: HTMLImageElement; resource: IDisposable; } {
 		const data = bytes.buffer instanceof ArrayBuffer ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : bytes.slice();
@@ -133,13 +169,14 @@ export class PdfPageView extends Disposable {
 	}
 
 	/** A decoded detail overlays the base raster without replacing text or selection. */
-	public async renderDetail(bytes: Uint8Array, bounds: PdfRect, signal: AbortSignal): Promise<void> {
+	public async renderDetail(bytes: Uint8Array, detail: PdfRasterDetail, signal: AbortSignal): Promise<void> {
 		const page = this.snapshot;
+		const { key, bounds } = detail;
 		const { image, resource } = this.createRaster(bytes);
 		try {
 			await raceCancellationError(image.decode(), signal);
 			signal.throwIfAborted();
-			if (this.isDisposed || this.snapshot !== page) { return; }
+			if (this.isDisposed || this.snapshot !== page || !this.domNode.isConnected) { return; }
 			const base = this.domNode.querySelector(':scope > img');
 			if (!base) { return; }
 			image.classList.add('ash-sessions-pdf-page-detail');
@@ -147,10 +184,20 @@ export class PdfPageView extends Disposable {
 			image.style.top = `${bounds.y * 100}%`;
 			image.style.width = `${bounds.width * 100}%`;
 			image.style.height = `${bounds.height * 100}%`;
-			this.detail.value = resource;
-			base.after(image);
+			if (detail.kind === 'focus') {
+				for (const [existing, raster] of this.details) {
+					if (raster.detail.kind === 'focus') { this.details.deleteAndDispose(existing); }
+				}
+			}
+			this.details.set(key, Object.assign(resource, { detail }));
+			this.domNode.insertBefore(image, this.domNode.querySelector(':scope > :not(img)'));
+			if (this.detailTargets.has(key) && [...this.detailTargets].every(target => this.details.has(target))) {
+				for (const existing of this.details.keys()) {
+					if (!this.detailTargets.has(existing)) { this.details.deleteAndDispose(existing); }
+				}
+			}
 		} finally {
-			if (this.detail.value !== resource) { resource.dispose(); }
+			if (this.details.get(key) !== resource) { resource.dispose(); }
 		}
 	}
 
@@ -190,7 +237,7 @@ export class PdfPageView extends Disposable {
 			if (!this.textLayer) {
 				content.style.transform = `scale(${parseFloat(this.domNode.style.width) / page.width})`;
 				this.textLayer = content;
-				this.domNode.querySelector(':scope > img')?.after(text);
+				this.domNode.insertBefore(text, this.domNode.querySelector(':scope > :not(img)'));
 			}
 			content.append(batch);
 			if (renderer.positions.length < page.characters.length) { scheduleBuild(); return; }

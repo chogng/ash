@@ -134,7 +134,7 @@ aspdf 工具栏单行时与窗口标题栏等高，预览较窄时工具组按�
 
 支持 `pdfResource` v1 的 App Server 可通过 `pdf/openResource` 消费当前用户配置对应连接中已授权的文件快照。原稿字节留在后端，渲染器只持有文件版本和 PDF 文档句柄。会话目录及其他文件提供方继续使用分块上传。
 
-`pdfRender` v1 提供带操作 ID 的只读 `pdf/renderPage`。快速跳页取消已过时的渲染，`pdf/cancelRender` 和 `pdf/close` 走控制队列。缩放手势复用当前图像，停止后按屏幕像素补绘。批注和保存继续按文档版本串行。
+`pdfRender` v1 提供带操作 ID 的只读 `pdf/renderPage`。`pdf/cancelRender` 和 `pdf/close` 走控制队列。`pdfRenderRegion` v2 将页面渲染坐标的最长边上限扩至 262,144 像素，单块位图最长边为 2048 像素。常速滚动时按屏幕像素密度补绘新露出的图块，快速滚动时延后新请求，离开视口的请求会取消。滚轮缩放中优先重绘指针附近，继续放大时复用像素密度足够的图块，手势结束后补齐可见区域。批注和保存继续按文档版本串行。
 
 独立 [`ash.pdf-viewer`](../extensions/pdf-viewer/README.md) 包已标记 deprecated，保留原有安装、授权、批注 sidecar 和手动选择入口。IDE 继续从扩展目录投影中排除该包，也不加载 aspdf 的窗口贡献。共享宿主只执行窗口传入的筛选，不拥有 PDF 产品策略。Academy 负责写作与文档编辑事务，文献检索由包含工具与 Skills 的 Plugin 提供，独立 [`ash.reference-manager`](../extensions/reference-manager/README.md) 已支持 RIS 导入、去重、文献库管理和稳定 ID 关联的引用插入／更新；BibTeX 和 CSL 样式不在首版范围。文献管理通过 Academy 的版本绑定 `academy.citations.v1` 提交一次可撤销文档事务，不能另存一份正文状态。Academy 的 PDF 导出不依赖 PDF 查看器。
 

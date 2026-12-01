@@ -75,7 +75,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public get canRedo(): boolean { return this.undone.length > 0; }
 	public get savesCopy(): boolean { return this.sourceFileReadOnly || this.sourceUnavailable || this.input.initialBytes !== undefined; }
 	public get recoveryError(): unknown { return this.failedRecovery?.error; }
-	public get canRenderRegion(): boolean { return this.document?.canRenderRegion === true; }
+	public get maximumRegionDimension(): number | undefined { return this.document?.maximumRegionDimension; }
 
 	public open(readBackup?: () => Promise<string | undefined>): Promise<void> {
 		return this.serialize(async () => {

@@ -7,6 +7,8 @@ use crate::PdfAnnotationEdit;
 use crate::PdfCharacter;
 use crate::PdfPage;
 use crate::PdfRect;
+use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
+use ash_pdf_contract::MAX_PDF_REGION_EDGE;
 use ash_pdf_contract::PdfOutlineEntry;
 use ash_pdf_contract::PdfOutlineTarget;
 use image::ImageEncoder;
@@ -241,7 +243,7 @@ pub(super) fn execute(
     file_size: usize,
 ) -> Result<PdfPage, String> {
     let maximum = if request.region.is_some() {
-        32768
+        MAX_PDF_REGION_DIMENSION
     } else {
         2048
     };
@@ -260,8 +262,8 @@ pub(super) fn execute(
         let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
         let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
         if request.edit.is_some()
-            || !(1..=2048).contains(&region.width)
-            || !(1..=2048).contains(&region.height)
+            || !(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
+            || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
             || region.x.saturating_add(region.width) > width
             || region.y.saturating_add(region.height) > height
         {
