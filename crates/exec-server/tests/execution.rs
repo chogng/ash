@@ -499,9 +499,17 @@ fn shutdown_reaps_active_processes() {
 fn restricted_terminal_survives_reconnect_and_resizes() {
     let host = Host::start();
     let client = host.client();
+    // macOS stty also reads the line discipline, which this sandbox denies.
+    #[cfg(target_os = "macos")]
+    let size =
+        "python3 -c 'import os; size = os.get_terminal_size(0); print(size.lines, size.columns)'";
+    #[cfg(not(target_os = "macos"))]
+    let size = "stty size";
     let mut start = command(
         "terminal",
-        "test -t 0 && test -t 1 || exit 80; printf ready; read answer; stty size; printf 'answer=%s' \"$answer\"",
+        &format!(
+            "test -t 0 && test -t 1 || exit 80; printf ready; read answer; {size} && printf 'answer=%s' \"$answer\""
+        ),
     );
     start.input = exec_server_protocol::ProcessInput::Terminal { rows: 24, cols: 80 };
     client.request(Request::ProcessStart(start)).unwrap();

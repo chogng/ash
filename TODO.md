@@ -14,7 +14,7 @@
 
 ## 沙箱 · macOS 与真实 Docker 验收
 
-- [ ] **macOS 实机验收** · 当前环境没有可连接的 macOS 主机。使用本次 checkout 运行 `just verify ash-mxc-sandbox`、`just verify ash-exec-server`，并按 [适配器验证入口](crates/mxc-sandbox/README.md#验证) 执行 macOS 文件、PTY、私有 IPC、敏感 socket 及网络矩阵；网络矩阵须有普通进程可达的 TCP／UDP DNS 对照。核对实际用例数量、退出码和后代回收，缺环境或跳过不计通过；完成后删除本条。
+- [ ] **macOS 直连 DNS 补验** · 2026-11-30 在 Mac Studio 上，`just verify ash-mxc-sandbox` 通过 37 项，`just verify ash-exec-server` 通过 132 项，覆盖文件、PTY、私有 IPC、退出码及后代回收。网络矩阵通过。2026-12-01 复查时，局域网网关的 TCP／UDP 53 查询均超时，能应答的两个公共端点仍经系统隧道。待在普通进程可直达的 TCP／UDP DNS 端点复跑。[适配器验证](crates/mxc-sandbox/README.md#验证) · [路由与查询记录](.build/todo-acceptance-20261201/network/dns-control.log)
 - [ ] **真实 Docker 隔离验收** · 当前 WSL 没有 Docker daemon。到具备真实 `/var/run/docker.sock` 的 Linux 设备，先确认普通进程能读取 daemon 的 `/_ping`，再运行 `ASH_BWRAP_PATH=/usr/bin/bwrap just test ash-mxc-sandbox --test sensitive_sockets docker_daemon_is_reachable_only_outside_the_sandbox --locked -- --ignored --exact --nocapture`，确认沙箱不能连接该 socket。完整 Linux 网络矩阵按 [Linux 验证脚本](scripts/test-linux-sandbox.sh) 执行，提供可达的 `ASH_DNS_SERVER`；完成后删除本条。旧 helper 路径的 Windows PSEC／ConPTY／RPC，以及 WSL 两种文件系统、GPG 和 Linux 受管代理曾通过验收。
 
 ## 浏览器菜单 · 自动化时遮罩闪烁

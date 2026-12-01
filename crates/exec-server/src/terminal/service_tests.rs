@@ -1047,9 +1047,17 @@ fn terminal_request(lifecycle: TerminalLifecycle) -> TerminalCreateRequest {
 }
 
 fn read_until(service: &TerminalService, terminal_id: &str, marker: &str) -> Vec<u8> {
+    read_until_after(service, terminal_id, marker, 0).0
+}
+
+fn read_until_after(
+    service: &TerminalService,
+    terminal_id: &str,
+    marker: &str,
+    mut sequence: u64,
+) -> (Vec<u8>, u64) {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut output = Vec::new();
-    let mut sequence = 0;
     while Instant::now() < deadline {
         let result = service
             .read(
@@ -1068,10 +1076,12 @@ fn read_until(service: &TerminalService, terminal_id: &str, marker: &str) -> Vec
             .windows(marker.len())
             .any(|window| window == marker.as_bytes())
         {
-            return output;
+            return (output, sequence);
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+    // Stop the shell so unwinding can join its reader.
+    let _ = service.close(1, terminal_id);
     panic!(
         "terminal did not produce {marker:?}; output={:?}",
         String::from_utf8_lossy(&output)
@@ -1206,7 +1216,7 @@ fn interactive_shell_commands_report_real_boundaries_and_keep_user_configuration
         )
         .unwrap();
     let id = &created.terminal_id;
-    read_until(&service, id, "ASH_PROMPT> ");
+    let (_, initial_prompt) = read_until_after(&service, id, "ASH_PROMPT> ", 0);
     let expected_shell = if profile_id == "bash" {
         TerminalShellType::Bash
     } else {
@@ -1226,9 +1236,8 @@ fn interactive_shell_commands_report_real_boundaries_and_keep_user_configuration
     if std::env::var_os("ASH_SHELL_STATUS_TEST_DEBUG").is_some() {
         let path = std::path::Path::new(&std::env::var("HOME").unwrap()).join("debug-calls");
         let initial_debug_calls = std::fs::read(&path).unwrap().len();
-        let initial = shell_status(&service, id).next_sequence;
         write_shell(&service, id, "false\n");
-        wait_shell_output(&service, id, initial);
+        read_until_after(&service, id, "ASH_PROMPT> ", initial_prompt);
         let result = shell_status(&service, id);
         // PS0 remains usable with an existing DEBUG trap; older Bash leaves
         // command detection unavailable instead of disturbing that trap.
@@ -1337,9 +1346,14 @@ fn interactive_shell_commands_report_real_boundaries_and_keep_user_configuration
     );
     assert_eq!(integration.commands.len(), 1);
     assert_eq!(success.cwd.as_ref().unwrap().is_trusted, Some(true));
-    let prompt_sequence = success.next_sequence;
+    let (_, prompt_sequence) = read_until_after(
+        &service,
+        id,
+        "ASH_PROMPT> ",
+        success.command_events[1].after_output_sequence,
+    );
     write_shell(&service, id, "\n");
-    wait_shell_output(&service, id, prompt_sequence);
+    read_until_after(&service, id, "ASH_PROMPT> ", prompt_sequence);
     assert_eq!(shell_status(&service, id).command_events.len(), 2);
 
     write_shell(&service, id, "false\n");
@@ -1575,37 +1589,6 @@ fn wait_shell_events(service: &TerminalService, terminal_id: &str, count: usize)
             Instant::now() < deadline,
             "expected {count} events: {result:?}"
         );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-#[cfg(unix)]
-fn wait_shell_output(service: &TerminalService, terminal_id: &str, after_sequence: u64) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let result = service
-            .read(
-                1,
-                TerminalReadRequest {
-                    terminal_id: terminal_id.into(),
-                    after_sequence,
-                    after_command_sequence: 0,
-                    max_chunks: 128,
-                },
-            )
-            .unwrap();
-        if result
-            .chunks
-            .iter()
-            .flat_map(|chunk| &chunk.data)
-            .copied()
-            .collect::<Vec<_>>()
-            .windows(12)
-            .any(|bytes| bytes == b"ASH_PROMPT> ")
-        {
-            return;
-        }
-        assert!(Instant::now() < deadline, "no new prompt: {result:?}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
