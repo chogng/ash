@@ -77,6 +77,8 @@ export interface IDialogOptions {
 		readonly sublabel?: string;
 		readonly presentation?: ButtonPresentation;
 		readonly styleButton?: (button: Button) => void;
+		/** Handles activation in place. The action decides when to dismiss the dialog. */
+		readonly run?: () => void;
 	})[];
 	readonly disableCloseAction?: boolean;
 	readonly disableCloseButton?: boolean;
@@ -219,13 +221,7 @@ export class Dialog extends Disposable {
 					...options.buttonStyles,
 					label,
 					presentation: buttonOptions?.presentation ?? (index === 0 ? 'primary' : 'secondary'),
-					onClick: () => {
-						if (index === options.cancelId && (options.canClose || options.confirmClose)) {
-							void this.requestClose();
-						} else {
-							this.finish(index);
-						}
-					},
+					onClick: () => this.activateButton(index),
 				}));
 				this.buttons.push(button);
 				if (buttonOptions?.sublabel) {
@@ -314,7 +310,7 @@ export class Dialog extends Disposable {
 				event.preventDefault();
 				event.stopPropagation();
 				const secondary = this.buttons[1];
-				if (options.cancelId !== 1 && secondary && isTabbable(secondary.domNode)) this.finish(1);
+				if (options.cancelId !== 1 && secondary && isTabbable(secondary.domNode)) this.activateButton(1);
 				return;
 			}
 			if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
@@ -338,7 +334,7 @@ export class Dialog extends Disposable {
 			const primary = this.buttons[0];
 			if (primary?.enabled) {
 				event.preventDefault();
-				this.finish(0);
+				this.activateButton(0);
 			}
 		}));
 		this._register(addDisposableListener(element, 'cancel', event => {
@@ -356,6 +352,17 @@ export class Dialog extends Disposable {
 	public updateMessage(message: string): void {
 		this.headingDomNode.textContent = message;
 		this.headingDomNode.title = message;
+	}
+
+	private activateButton(index: number): void {
+		const run = this.options.buttonOptions?.[index]?.run;
+		if (index === this.options.cancelId && (this.options.canClose || this.options.confirmClose)) {
+			void this.requestClose();
+		} else if (run) {
+			run();
+		} else {
+			this.finish(index);
+		}
 	}
 
 	public async requestClose(): Promise<void> {

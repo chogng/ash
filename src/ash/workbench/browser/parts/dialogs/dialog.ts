@@ -6,6 +6,17 @@ interface WorkbenchDialogOptions extends Partial<IDialogOptions> {
 	readonly shouldConfirmDiscard?: () => boolean;
 }
 
+/** Standard form presentation for confirmations in the Agents window. */
+export function workbenchFormConfirmationPresentation(
+	destructive = false, extraClasses: readonly string[] = [],
+): Pick<IDialogOptions, 'layout' | 'focusCancelButton' | 'extraClasses'> {
+	return {
+		layout: 'form',
+		focusCancelButton: true,
+		extraClasses: [...extraClasses, destructive ? 'ash-dialog-destructive-confirmation' : 'ash-dialog-form-confirmation'],
+	};
+}
+
 export function createWorkbenchDialogOptions({ shouldConfirmDiscard, ...options }: WorkbenchDialogOptions): IDialogOptions {
 	return {
 		buttonStyles: defaultButtonStyles,

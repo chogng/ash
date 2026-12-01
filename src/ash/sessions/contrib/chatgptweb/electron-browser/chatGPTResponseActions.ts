@@ -4,11 +4,12 @@ import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/c
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ChatResponseActionContext, IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
-import { ChatGPTWidgetModel, ChatGPTResponseCanOpenOriginalContext, ChatGPTResponseOnlineContext } from './chatGPTWidgetModel.js';
-import { chatGPTConversationUrl, copyChatGPTConversationLink } from './chatGPTShare.js';
+import { ChatGPTWidgetModel, ChatGPTResponseCanOpenOriginalContext, ChatGPTResponseCanShareContext, ChatGPTResponseOnlineContext } from './chatGPTWidgetModel.js';
+import { chatGPTConversationUrl, shareChatGPTConversation } from './chatGPTShare.js';
 
 function responseTarget(accessor: ServicesAccessor, context: unknown) {
 	if (!(context instanceof ChatResponseActionContext) || !context.visible) return undefined;
@@ -70,20 +71,22 @@ export function registerChatGPTResponseActions(): void {
 		}
 	});
 
-	registerAction2(class CopyChatGPTConversationLinkAction extends Action2 {
+	registerAction2(class ShareChatGPTResponseAction extends Action2 {
 		constructor() {
 			super({
 				id: 'sessions.chatgpt.response.share',
-				title: localize2('chat.copySessionLink.label', 'Copy Conversation Link'),
+				title: localize2('sessions.chatgpt.shareResponse', 'Share Response'),
 				icon: Lxicon.share,
-				menu: { id: MenuId.ChatMessageFooter, group: 'navigation', order: 11, when: online },
+				menu: { id: MenuId.ChatMessageFooter, group: 'navigation', order: 11, when: ContextKeyExpr.and(online, ContextKeyExpr.has(ChatGPTResponseCanShareContext)) },
 			});
 		}
 
 		override async run(accessor: ServicesAccessor, context: unknown): Promise<void> {
 			const target = responseTarget(accessor, context);
-			if (!target?.online) return;
-			await copyChatGPTConversationLink(accessor.get(IClipboardService), target.conversationId);
+			if (!target?.online || !target.shareScope) return;
+			await shareChatGPTConversation(target.backend, accessor.get(ILayoutService).activeContainer, accessor.get(IClipboardService), {
+				conversationId: target.conversationId, title: target.title, accountScope: target.shareScope, messageId: target.messageId,
+			});
 		}
 	});
 

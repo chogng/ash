@@ -85,6 +85,7 @@ export interface ChatListEntry extends SessionListOrganization {
 	readonly rename?: (title: string) => Promise<void>;
 	readonly validateRename?: (title: string) => string | undefined;
 	readonly copy?: ConversationCopyOperations;
+	readonly share?: { readonly enabled: boolean; readonly run: () => Promise<void>; };
 	readonly archive?: () => Promise<boolean>;
 	/** Deletes this conversation after the host confirms the action. */
 	readonly remove?: () => Promise<void>;

@@ -48,7 +48,11 @@
 
 ## Ash Chat · 公网分享
 
-- [ ] **验收 · 部署只读分享服务** · Ash 桌面已能通过本地 Worker 生成链接，独立浏览器可读到整段消息快照。默认公网地址仍返回 404，当前缺少目标 Cloudflare 账号的 Worker 和 R2 部署授权。取得授权后按 [分享服务部署说明](services/chat-share/README.md#deployment) 配置私有存储桶及过期规则，再用合成对话验证公网链接。
+- [ ] **部署正式分享域名** · Ash Chat 与 Code 已在临时公网 Worker 上通过未登录读取和撤销验收。默认公网域名仍返回 404，缺少 `lanxiang0901` 对应 Cloudflare 账号的 Workers 部署授权。授权后按 [分享服务部署说明](services/chat-share/README.md#deployment) 部署并在正式域名复跑无痕测试。
+
+## Ash Chat · 内网分享
+
+- [ ] **第二台实体设备验收** · 两个隔离的 Ash 桌面配置已通过内网 HTTPS 验证 `ash://share/` 打开只读快照和撤销。独立 Linux 虚拟机已验证同一测试快照在撤销前返回 `200`、撤销后返回 `404`，该虚拟机未装 Ash。当前缺少另一台已安装本次构建并可访问同一内网服务的实体设备。
 
 ## Desktop Chat · App Server 调试与采样
 

@@ -1,12 +1,17 @@
 import { localize } from '../../../../nls.js';
 import { getSessionsListAttentionHelp, getSessionsListGroupingHelp } from '../../sessions/browser/views/sessionsListActions.js';
 
+export function getAshShareAccessibilityHelp(): string {
+	return localize('sessions.chat.shareAccessibilityHelp', 'For a saved Ash conversation, choose Share in the title bar to preview a read-only snapshot. Use Tab to reach Valid for and choose a duration, then choose Create Link. The same dialog shows the link. Choose Copy Link to copy it or press Escape to close the dialog. Choose Share again to copy the link or change its duration. To revoke a link, use Revoke Ash Share Link from the Command Palette.');
+}
+
 /** Product-specific help appended by the shared input's accessibility provider. */
 export function getSessionsChatAccessibilityHelp(): string {
 	return [
 		localize('sessions.chat.tipCarouselHelp', 'In a new Code session, use Previous tip and Next tip to browse the tips above the input. Dismiss tip closes the card.'),
 		getSessionsListGroupingHelp(),
 		getSessionsListAttentionHelp(),
+		getAshShareAccessibilityHelp(),
 		localize({ bundle: 'ash.sessions', key: 'sessions.github.newFromPullRequestHelp' }, 'In Code, choose New Session from Pull Request in the Command Palette. Select a local GitHub checkout and a pull request. The new session opens when its worktree and snapshot are ready. Use Tab to reach the pull request attachment and Enter to open it in a browser. Sending the first message saves the attachment with that message.'),
 		localize({ bundle: 'ash', key: 'sessions.closeSplitHelp' }, 'When conversations are side by side, use Tab to reach Close Session in the pane you want to close. Press Enter or Space to close it and move focus to the remaining conversation.'),
 		localize({ bundle: 'ash', key: 'sessions.layout.sideChatHelp' }, 'In Code, choose Side Chat under Open in the empty tool area. Focus moves to the new input. Use the editor tabs to switch between side chats.'),

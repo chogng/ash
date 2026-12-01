@@ -14,6 +14,7 @@ import { SHOW_EXPERIMENTAL_CHATGPT } from '../common/chatGPTNative.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
+import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
@@ -25,9 +26,9 @@ import type { CatalogProjectCreator } from '../../sessions/browser/views/session
 import { toPortableMarkdown } from '../../../../workbench/contrib/chat/browser/widget/chatClipboard.js';
 import { expandChatRichContentForCopy } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
 import { decodeChatGPTReply } from '../browser/chatGPTRichContent.js';
-import { copyChatGPTConversationLink } from './chatGPTShare.js';
+import { copyChatGPTConversationLink, shareChatGPTConversation } from './chatGPTShare.js';
 import { ChatGPTProjectDraftModel } from './chatGPTProjectDraftModel.js';
-import { chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectConversationId, chatGPTProjectPreferenceKey, IChatGPTNativeService, IChatGPTService, isFreshProjectSnapshot, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
+import { canShareChatGPTConversation, chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectConversationId, chatGPTProjectPreferenceKey, IChatGPTNativeService, IChatGPTService, isFreshProjectSnapshot, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
 
 const projectArchivePrefix = 'sessions.chatgpt.projectArchived:';
 
@@ -71,6 +72,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		@ISessionsConversationService private readonly conversation: ISessionsConversationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IClipboardService private readonly clipboard: IClipboardService,
+		@ILayoutService private readonly workbenchLayout: ILayoutService,
 		@IStorageService private readonly storage: IStorageService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
@@ -160,6 +162,10 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 					id: catalogId,
 					externalConversationId: conversation.local || id.startsWith('pending:') ? undefined : chatGPTProjectConversationId(state.catalogScope, id),
 					title, pinned,
+					share: savedRemote && scope ? {
+						enabled: canShareChatGPTConversation(state),
+						run: () => shareChatGPTConversation(chat, this.workbenchLayout.activeContainer, this.clipboard, { conversationId: id, title, accountScope: scope }),
+					} : undefined,
 					createdAt: conversation.createdAt,
 					updatedAt: conversation.updatedAt,
 					timestampSource: pinned && !conversation.local && conversation.updatedAt === undefined && conversation.createdAt === undefined && state.connected && state.networkAvailable ? {

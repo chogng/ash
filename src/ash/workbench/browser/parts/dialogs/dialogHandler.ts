@@ -11,7 +11,7 @@ import {
 	type IDialogHandler,
 	type IDialogOutcome,
 } from '../../../../platform/dialogs/common/dialogs.js';
-import { createWorkbenchDialogOptions } from './dialog.js';
+import { createWorkbenchDialogOptions, workbenchFormConfirmationPresentation } from './dialog.js';
 
 interface BrowserDialogPresentation extends Pick<
 	IDialogOptions, 'icon' | 'extraClasses' | 'layout' | 'detailElement' | 'buttonOptions' |
@@ -39,14 +39,7 @@ export class BrowserDialogHandler implements IDialogHandler {
 		const title = messageAsTitle ? request.message : request.title ?? defaultTitle(request);
 		const options = createWorkbenchDialogOptions({
 			...presentation,
-			...(formConfirmation && {
-				layout: 'form',
-				focusCancelButton: true,
-				extraClasses: [
-					...(presentation.extraClasses ?? []),
-					destructiveForm ? 'ash-dialog-destructive-confirmation' : 'ash-dialog-form-confirmation',
-				],
-			}),
+			...(formConfirmation && workbenchFormConfirmationPresentation(destructiveForm, presentation.extraClasses)),
 			...(destructiveForm && { buttonOptions: [{ presentation: 'danger' }, { presentation: 'secondary' }] }),
 			cancelId,
 			type: messageAsTitle || (formConfirmation && !showSeverity) ? 'none' : severity ?? 'question',

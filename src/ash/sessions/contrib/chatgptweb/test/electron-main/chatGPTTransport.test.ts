@@ -696,6 +696,25 @@ suite('ChatGPT transport', () => {
 			await channel.call('', 'cancel', [id]);
 		}
 		assert.equal(calls.length, 19);
+		const share = { conversation_id: 'chat', current_node_id: 'reply', is_anonymous: true };
+		const shareHeaders = { 'Content-Type': 'application/json' };
+		const shareId = randomUUID();
+		await channel.call('', 'request', [shareId, {
+			path: '/service/backend-api/share/v2/create', method: 'POST', headers: shareHeaders, body: JSON.stringify(share),
+		}]);
+		await channel.call('', 'cancel', [shareId]);
+		assert.deepEqual(calls.at(-1), { method: 'POST', path: '/backend-api/share/v2/create' });
+		for (const [path, method, body] of [
+			['/share/v2/create', 'GET', undefined],
+			['/share/v2/create?unexpected=true', 'POST', share],
+			['/share/v2/create', 'POST', { ...share, is_anonymous: false }],
+			['/share/v2/create', 'POST', { ...share, current_node_id: '../reply' }],
+			['/share/v2/create', 'POST', { ...share, extra: true }],
+		] as const) {
+			await assert.rejects(channel.call('', 'request', [randomUUID(), {
+				path: '/service/backend-api' + path, method, headers: shareHeaders, body: body && JSON.stringify(body),
+			}]), TypeError);
+		}
 		await assert.rejects(channel.call('', 'request', [randomUUID(), {
 			path: '/service/backend-api/files/process_upload_stream', method: 'POST', headers: projectHeaders,
 			body: JSON.stringify({ ...upload, gizmo_id: 'g-p-other', file_id: file.file_id, entry_surface: 'project_sources', index_for_retrieval: true }),
@@ -732,7 +751,7 @@ suite('ChatGPT transport', () => {
 		] as const) {
 			await assert.rejects(channel.call('', 'request', [randomUUID(), { path: '/service/backend-api' + path, method, headers: {}, body }]), TypeError);
 		}
-		assert.equal(calls.length, 19);
+		assert.equal(calls.length, 20);
 	}));
 
 	test('only permits ChatGPT response audio with one valid conversation and message', async () => fixture(async auth => {

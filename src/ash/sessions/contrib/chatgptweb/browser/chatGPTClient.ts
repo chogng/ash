@@ -580,6 +580,23 @@ export class ChatGPTClient {
 		await this.consume(`/conversation/id/${encodeURIComponent(id)}`, signal, 'DELETE');
 	}
 
+	async createShareLink(id: string, signal: AbortSignal, messageId?: string): Promise<string> {
+		const node = messageId ?? (await this.history(id, signal)).parentId;
+		const response = await this.request('/share/v2/create', signal, {
+			method: 'POST', headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ conversation_id: id, current_node_id: node, is_anonymous: true }),
+		});
+		const value: unknown = await response.json().catch(() => undefined);
+		signal.throwIfAborted();
+		if (!isRecord(value) || value.success === false || typeof value.share_url !== 'string') throw this.invalidResponse();
+		const url = URL.parse(value.share_url);
+		if (url?.origin !== 'https://chatgpt.com' || !/^\/share\/(?:e\/)?[A-Za-z0-9_-]+$/u.test(url.pathname)
+			|| url.username || url.password || url.hash) {
+			throw this.invalidResponse();
+		}
+		return url.href;
+	}
+
 	async readResponseAudio(id: string, messageId: string, signal: AbortSignal): Promise<Blob> {
 		const query = new URLSearchParams({ conversation_id: id, message_id: messageId, voice: 'juniper', format: 'mp3' });
 		const response = await this.request('/synthesize?' + query, signal);

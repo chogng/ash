@@ -15,6 +15,7 @@ import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { autorun } from '../../../../../base/common/observable.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -95,6 +96,48 @@ function voiceWindow() {
 }
 
 suite('ChatGPT shared service', () => {
+	test('returns only confirmed share URLs and resolves the saved head for the whole conversation', async () => {
+		const bodies: unknown[] = [];
+		let shareResponse: unknown;
+		using chat = fixture(async (path, _signal, request) => {
+			if (path.endsWith('/share/v2/create')) {
+				bodies.push(JSON.parse(String(request.body)));
+				return Response.json(shareResponse);
+			}
+			return response(path);
+		});
+		await chat.reload();
+		const scope = chat.state.get().catalogScope!;
+		for (const value of [{}, { share_url: 'https://chatgpt.com/share/' }, { share_url: 'https://chatgpt.com/c/one' }, { share_url: 'https://other.test/share/one' }]) {
+			shareResponse = value;
+			await assert.rejects(chat.createShareLink('one', scope), /unsupported response/);
+		}
+		assert.deepEqual(bodies, Array.from({ length: 4 }, () => ({ conversation_id: 'one', current_node_id: 'reply', is_anonymous: true })));
+		shareResponse = { share_url: 'https://chatgpt.com/share/confirmed' };
+		assert.equal(await chat.createShareLink('one', scope, 'earlier-reply'), 'https://chatgpt.com/share/confirmed');
+		assert.deepEqual(bodies.at(-1), { conversation_id: 'one', current_node_id: 'earlier-reply', is_anonymous: true });
+	});
+
+	test('discards a late share link after the account changes', async () => {
+		using authentication = new Emitter<void>();
+		let scope = 'a'.repeat(64);
+		const started = new DeferredPromise<void>();
+		const result = new DeferredPromise<Response>();
+		using chat = fixture(async path => {
+			if (path.endsWith('/share/v2/create')) {
+				void started.complete();
+				return result.p;
+			}
+			return response(path);
+		}, { cacheScope: () => scope, onDidChangeAuthentication: authentication.event });
+		await chat.reload();
+		const share = chat.createShareLink('one', scope);
+		await started.p;
+		scope = 'b'.repeat(64);
+		authentication.fire();
+		await result.complete(Response.json({ share_url: 'https://chatgpt.com/share/old-account' }));
+		await assert.rejects(share, isCancellationError);
+	});
 	// The jsdom main window belongs to the suite, including when it registers lazily.
 	const mainWindowDisposables = getWindowById(1)?.disposables;
 	suiteTeardown(() => mainWindowDisposables?.dispose());

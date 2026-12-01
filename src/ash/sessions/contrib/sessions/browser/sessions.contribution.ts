@@ -15,21 +15,22 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { combinedDisposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../browser/menus.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
+import { Lazy } from '../../../../base/common/lazy.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { sessionCopyOperations } from '../../../browser/agentSessionsModel.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
@@ -37,10 +38,12 @@ import { ISessionsManagementService } from '../../../services/sessions/common/se
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSelectedChatListEntry, IChatListCatalog } from '../../chat/browser/chatListModel.js';
+import { NativeChatShare } from '../../chat/browser/nativeChatShare.js';
 
 const shareAvailable = new RawContextKey<boolean>('sessions.conversationShareAvailable', false);
 const shareEnabled = new RawContextKey<boolean>('sessions.conversationShareEnabled', false);
-const shareConversation = 'sessions.shareConversation';
+const shareConversation = { id: 'sessions.shareConversation', title: localize2('sessions.titlebar.share', 'Share'), icon: Lxicon.share };
+const manageNativeShares = 'sessions.manageNativeShareLinks';
 
 registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.BlockRestore, accessor => {
 	const contextKeys = accessor.get(IContextKeyService);
@@ -48,27 +51,32 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 	const catalog = accessor.get(IChatListCatalog);
 	const conversation = accessor.get(ISessionsConversationService);
 	const sessions = accessor.get(ISessionsService);
-	const commands = accessor.get(ICommandService);
 	const customViews = accessor.get(ICustomViewService);
 	const notifications = accessor.get(INotificationService);
+	const instantiation = accessor.get(IInstantiationService);
 	const resources = new DisposableStore();
+	const nativeChatShare = new Lazy(() => resources.add(instantiation.createInstance(NativeChatShare)));
 	const modeKey = SessionsWorkspaceModeContext.key;
 	const modeKeys = new Set([modeKey]);
 	const mode = observableFromEvent(resources, listener => contextKeys.onDidChangeContext(event => {
 		if (event.affectsSome(modeKeys)) listener(event);
 	}), () => contextKeys.getValue(modeKey));
 	const visible = observableFromEvent(resources, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
-	let copying = false;
+	let running = false;
 	const link = derived(reader => {
 		if (!visible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
 		if (mode.read(reader) !== 'code' && conversation.hasDesktopChatSource.read(reader)) {
 			const entry = getSelectedChatListEntry(catalog, reader);
-			return entry?.copy?.link && { run: entry.copy.link, enabled: !entry.disabled && !entry.actionsDisabled };
+			if (entry?.share) return { run: entry.share.run, enabled: entry.share.enabled && !entry.disabled && !entry.actionsDisabled };
+			const native = sessions.chatSelection.read(reader);
+			return entry && native?.kind === 'thread' && entry.sessionId === native.sessionId
+				? { run: () => nativeChatShare.value.open(native.sessionId, native.threadId), enabled: !entry.disabled && !entry.actionsDisabled }
+				: undefined;
 		}
 		const selection = sessions.getSelection(reader).activeSelection;
-		return selection?.kind === 'session'
-			? { run: sessionCopyOperations(selection.active, commands).link, enabled: true }
-			: undefined;
+		if (selection?.kind !== 'session') return undefined;
+		const { session, threadId } = selection.active;
+		return { run: () => nativeChatShare.value.open(session.sessionId, threadId), enabled: true };
 	});
 	const available = shareAvailable.bindTo(contextKeys);
 	const enabled = shareEnabled.bindTo(contextKeys);
@@ -83,28 +91,24 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 			enabled.set(selected?.enabled ?? false);
 		});
 	}));
-	resources.add(CommandsRegistry.register(shareConversation, async () => {
+	const runShareAction = async (run: () => Promise<void>): Promise<void> => {
+		if (running) return;
+		running = true;
+		try { await run(); }
+		catch (error) { if (!isCancellationError(error)) notifications.error(toErrorMessage(error)); }
+		finally { running = false; }
+	};
+	resources.add(CommandsRegistry.register(shareConversation.id, async () => {
 		const selected = link.get();
-		if (!selected?.enabled || copying) return;
-		copying = true;
-		try {
-			await selected.run();
-		} catch (error) {
-			notifications.error(toErrorMessage(error));
-		} finally {
-			copying = false;
-		}
+		if (selected?.enabled) await runShareAction(selected.run);
+	}));
+	resources.add(CommandsRegistry.register(manageNativeShares, () => runShareAction(() => nativeChatShare.value.revokeFromPicker())));
+	resources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+		command: { id: manageNativeShares, title: localize2('sessions.chat.shareRevokeCommand', 'Revoke Ash Share Link') },
 	}));
 	resources.add(MenusRegistry.appendMenuItem(Menus.SessionTitleBar, {
-		command: {
-			id: shareConversation,
-			title: localize2('sessions.titlebar.share', 'Share'),
-			icon: Lxicon.share,
-			precondition: shareEnabled.isEqualTo(true),
-		},
-		when: shareAvailable.isEqualTo(true),
-		group: 'navigation',
-		order: 0,
+		command: { ...shareConversation, precondition: shareEnabled.isEqualTo(true) },
+		when: shareAvailable.isEqualTo(true), group: 'navigation', order: 0,
 	}));
 	return resources;
 });

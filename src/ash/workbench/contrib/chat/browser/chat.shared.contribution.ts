@@ -14,6 +14,7 @@ import { IChatSlashCommandService, ChatSlashCommandService } from '../common/par
 import { ChatQueuePickerRendering } from './widget/input/chatQueuePickerActionItem.js';
 import { PanelChatAccessibilityHelp } from './actions/chatAccessibilityHelp.js';
 import { registerChatExportActions } from './actions/chatImportExport.js';
+import './chatShareLink.contribution.js';
 import { registerChatSpeechToTextActions } from './actions/chatSpeechToTextActions.js';
 import { registerChatDeveloperActions } from './actions/chatDeveloperActions.js';
 import { AgentPluginsBrowseCommand } from './agentPluginsView.js';

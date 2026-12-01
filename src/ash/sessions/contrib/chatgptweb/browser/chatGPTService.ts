@@ -269,6 +269,11 @@ export function selectedChatConversationId(state: ChatGPTState): string | undefi
 	return state.conversationId ?? state.conversations.find(item => item.local && (item.id === localId || item.id === `pending:${state.localConversationId}`))?.id;
 }
 
+export function canShareChatGPTConversation(state: ChatGPTState): boolean {
+	return !!state.catalogScope && state.connected && state.networkAvailable && !state.busy && !state.sending
+		&& !state.managing && !state.uncertain && state.voice === 'idle';
+}
+
 export function canQueueChatGPTCreation(state: ChatGPTState): boolean {
 	return state.canQueue && !state.branch && !selectedChatConversationId(state) && !state.uncertain && !!state.draft.trim() && !state.attachments.length
 		&& (!state.explicitDraftModel || state.models.some(model => model.id === state.model));
@@ -300,6 +305,7 @@ export interface IChatGPTService {
 	readForkEvidence?(id: string, signal: AbortSignal): ReturnType<ChatGPTClient['readForkEvidence']>;
 	readConversationMessages?(id: string, accountScope: string): Promise<readonly ChatGPTMessage[]>;
 	loadPinnedConversationTimestamp(id: string, signal: AbortSignal): Promise<void>;
+	createShareLink(id: string, accountScope: string, messageId?: string): Promise<string>;
 	initialize(): void;
 	refresh(): Promise<void>;
 	setNetworkAvailable(available: boolean): void;
@@ -1196,15 +1202,33 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		return this.client.readForkEvidence(id, AbortSignal.any([signal, this.management.signal, this.historyConnection.signal]));
 	}
 
+	public async createShareLink(id: string, accountScope: string, messageId?: string): Promise<string> {
+		const account = this.management.signal;
+		const state = this.model.get();
+		if (state.catalogScope !== accountScope || account.aborted) throw canceled();
+		if (canShareChatGPTConversation(state) && state.conversations.some(entry => entry.id === id && !entry.local)) {
+			const url = await this.manage(id, async signal => {
+				await this.assertConversationAccount(accountScope, signal);
+				const result = await this.client.createShareLink(id, signal, messageId);
+				await this.assertConversationAccount(accountScope, signal);
+				return result;
+			}, { throwOnError: true });
+			if (account.aborted) throw canceled();
+			if (url) return url;
+		}
+		throw new Error(localize('sessions.chatgpt.shareFailed', 'Could not create the ChatGPT share link. Try again.'));
+	}
+
+	private async assertConversationAccount(expected: string, signal: AbortSignal): Promise<void> {
+		const scope = await this.transport.getCacheScope();
+		signal.throwIfAborted();
+		if (scope !== expected || this.model.get().catalogScope !== expected) throw canceled();
+	}
+
 	/** Read a saved conversation without changing selection or draft state. */
 	public async readConversationMessages(id: string, accountScope: string): Promise<readonly ChatGPTMessage[]> {
 		const signal = AbortSignal.any([this.management.signal, this.historyConnection.signal, AbortSignal.timeout(30_000)]);
-		const assertAccount = async (): Promise<void> => {
-			const scope = await this.transport.getCacheScope();
-			signal.throwIfAborted();
-			if (scope !== accountScope || this.model.get().catalogScope !== accountScope) throw canceled();
-		};
-		await assertAccount();
+		await this.assertConversationAccount(accountScope, signal);
 		const history = await this.client.history(id, signal);
 		const pages = [history.messages];
 		const seen = new Set<string>();
@@ -1216,7 +1240,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			pages.push(page.messages);
 			cursor = page.olderCursor;
 		}
-		await assertAccount();
+		await this.assertConversationAccount(accountScope, signal);
 		return [...new Map(pages.reverse().flatMap(page => page.map(message => [message.id, message] as const))).values()];
 	}
 
@@ -1262,7 +1286,7 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 	}
 
 	/** Serialize writes independently of history reads; navigation must not abort a possibly accepted mutation. */
-	private async manage<T>(id: string | undefined, operation: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+	private async manage<T>(id: string | undefined, operation: (signal: AbortSignal) => Promise<T>, options?: { readonly throwOnError: boolean; }): Promise<T | undefined> {
 		const state = this.model.get();
 		if (this.isDisposed || !state.connected || state.busy || state.sending || state.managing || state.voice !== 'idle'
 			|| (id !== undefined && !state.conversations.some(item => item.id === id))) { return undefined; }
@@ -1270,7 +1294,13 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		this.update({ managing: true, error: '' });
 		const management = this.management;
 		try { return await operation(AbortSignal.any([management.signal, AbortSignal.timeout(30_000)])); }
-		catch (error) { if (management === this.management) { this.update({ error: this.errorText(error) }); } return undefined; }
+		catch (error) {
+			if (management === this.management) {
+				if (options?.throwOnError) throw error;
+				this.update({ error: this.errorText(error) });
+			}
+			return undefined;
+		}
 		finally { if (management === this.management) { this.update({ managing: false }); } }
 	}
 

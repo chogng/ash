@@ -1,0 +1,18 @@
+{
+  "name": "ash-chat-share",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "SHARES", "class_name": "ConversationShare" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConversationShare"] }],
+  "ratelimits": [
+    {
+      "name": "WRITE_LIMIT",
+      "namespace_id": "20261130",
+      "simple": { "limit": 20, "period": 60 },
+    },
+  ],
+}

@@ -30,6 +30,7 @@ declare global {
 		readonly verificationFinalizations: number;
 		readonly conversationPreparations: number;
 		readonly preparedWithoutMessages: boolean;
+		readonly shares: readonly { readonly conversation_id: string; readonly current_node_id: string; readonly is_anonymous: boolean; }[];
 		readonly replyFrames: readonly { readonly send: number; readonly at: number; readonly text: string; }[];
 	};
 	var ashLibraryLinkFixture: { readonly opened: string[]; restore(): void; };
@@ -63,6 +64,7 @@ async function installService(application: ElectronApplication, holdInitializati
 		let verificationFinalizations = 0;
 		const replyFrames: { send: number; at: number; text: string; }[] = [];
 		const conversationPreparations: { messages: unknown[]; }[] = [];
+		const shares: typeof ashNativeFixture.shares[number][] = [];
 		let uploadsHeld = false;
 		let heldUploads = 0;
 		let projectSummaryReads = 0;
@@ -100,6 +102,7 @@ async function installService(application: ElectronApplication, holdInitializati
 			get verificationFinalizations() { return verificationFinalizations; },
 			get conversationPreparations() { return conversationPreparations.length; },
 			get preparedWithoutMessages() { return conversationPreparations.every(body => body.messages.length === 0); },
+			get shares() { return shares; },
 			get replyFrames() { return replyFrames; },
 			holdUploads(value) {
 				uploadsHeld = value;
@@ -388,6 +391,16 @@ async function installService(application: ElectronApplication, holdInitializati
 				if (url.pathname.endsWith('/conversation/id/fixture-live') && init?.method === 'DELETE') {
 					return Response.json({ success: true });
 				}
+				if (url.pathname === '/backend-api/share/v2/create' && init?.method === 'POST') {
+					const body = JSON.parse(String(init.body));
+					shares.push(body);
+					const validNode = body.conversation_id === 'fixture-live' ? Object.hasOwn(live, body.current_node_id)
+						: body.conversation_id === 'history-one' && body.current_node_id === 'answer';
+					if (!validNode || body.is_anonymous !== true) {
+						return Response.json({ error: 'Wrong share target' }, { status: 400 });
+					}
+					return Response.json({ share_url: `https://chatgpt.com/share/fixture-${body.current_node_id}` });
+				}
 				if (url.pathname.endsWith('/conversation/new_branch') && init?.method === 'POST') {
 					const body = JSON.parse(String(init.body));
 					if (body.conversation_id !== 'fixture-live' || body.message_id !== 'reply-live-1') {
@@ -673,6 +686,10 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await expect(share).toBeFocused();
 			await expect(share).toHaveCSS('outline-style', 'solid');
 			await page.keyboard.press('Enter');
+			const confirmation = page.getByRole('dialog');
+			await expect(confirmation.getByRole('button', { name: chinese ? '创建链接' : 'Create Link', exact: true })).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(confirmation).toBeHidden();
 			await expect(share).toBeFocused();
 
 			await expect(editor).toBeHidden();
@@ -726,7 +743,7 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 		await savedChat.click();
 		await expect(native).toContainText('Experimental history answer');
 		const experimentalReplyActions = native.getByRole('toolbar', { name: '回复操作', exact: true }).first();
-		await expect(experimentalReplyActions.getByRole('button', { name: '复制对话链接', exact: true })).toBeVisible();
+		await expect(experimentalReplyActions.getByRole('button', { name: '分享回复', exact: true })).toBeVisible();
 		await expect(experimentalReplyActions.getByRole('button', { name: '更多操作', exact: true })).toHaveCount(0);
 		await expect(native.getByText('Experimental earlier question', { exact: true })).toHaveCount(0);
 		await native.locator('.ash-chat-history-pagination').getByRole('button').click();
@@ -1840,7 +1857,10 @@ test.describe('Unified Chat sidebar', () => {
 			await codeRow.press('Enter');
 			await expect(codeRow).toHaveAttribute('aria-current', 'page');
 			const share = page.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
-			await share.press('Enter');
+			await expect(share).toBeVisible();
+			await codeRow.press('Shift+F10');
+			await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+			await page.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
 			await expect.poll(copied).toMatch(/^agent-host-session:/u);
 			const address = parseOpenSessionLinkUri(URI.parse((await copied())!));
 			expect(address).toMatchObject({ sessionId: code.sessionId, threadId: code.threads[0]!.threadId });
@@ -1985,7 +2005,8 @@ test.describe('Unified Chat sidebar', () => {
 		await configureAshModel(catalog, application, workbench, testWorkspace.directory);
 		const page = await workbench.openAgentsWindow(target.kind);
 		const titlebar = page.locator('.ash-sessions-titlebar-widget');
-		const share = titlebar.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
+		const conversationActions = titlebar.getByRole('toolbar', { name: '对话操作', exact: true });
+		const share = conversationActions.getByRole('button', { name: '分享', exact: true });
 		const titleMenu = titlebar.getByRole('button', { name: /^聊天操作/u });
 		const rename = async (title: string): Promise<void> => {
 			await titleMenu.press('ArrowDown');
@@ -2128,6 +2149,24 @@ test.describe('Unified Chat sidebar', () => {
 		await expect(page.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await share.press('Enter');
+		const shareConfirmation = page.getByRole('dialog');
+		await expect(shareConfirmation).toContainText('分享「ChatGPT title from the title bar」？');
+		await page.keyboard.press('Escape');
+		await expect(shareConfirmation).toBeHidden();
+		await expect(share).toBeFocused();
+		expect(await application.evaluate(() => ashNativeFixture.shares)).toEqual([]);
+		await share.press('Enter');
+		await shareConfirmation.getByRole('button', { name: '创建链接', exact: true }).click();
+		await expect.poll(copied).toBe('https://chatgpt.com/share/fixture-leaf-1');
+		const shareResult = page.getByRole('dialog', { name: '分享链接已创建', exact: true });
+		await expect(shareResult.getByText('https://chatgpt.com/share/fixture-leaf-1', { exact: true })).toBeVisible();
+		await shareResult.getByRole('button', { name: '关闭', exact: true }).press('Enter');
+		expect(await application.evaluate(() => ashNativeFixture.shares)).toEqual([
+			{ conversation_id: 'fixture-live', current_node_id: 'leaf-1', is_anonymous: true },
+		]);
+		await titleMenu.press('Enter');
+		await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
 		await expect.poll(copied).toBe('https://chatgpt.com/c/fixture-live');
 		await titleMenu.press('Enter');
 		await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
@@ -2163,7 +2202,9 @@ test.describe('Unified Chat sidebar', () => {
 		await expect.poll(() => ashRequests).toEqual([ashFixtureModel.model, ashFixtureModel.model]);
 		expect(await application.evaluate(() => globalThis.ashNativeFixture.sends)).toBe(1);
 
-		await share.press('Enter');
+		await titleMenu.press('Enter');
+		await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
 		await expect.poll(copied).toMatch(/^agent-host-session:/u);
 		const link = (await copied())!;
 		const originalThreadId = (await ash.getAttribute('data-thread-id'))!;
@@ -2745,6 +2786,9 @@ test.describe('ChatGPT project conversation title', () => {
 	test('uses the shared session title for a ChatGPT project conversation', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench }, testInfo) => {
 		const application = browser as ElectronApplication;
 		await installService(application, false, '', false, true);
+		await application.evaluate(({ clipboard }) => {
+			clipboard.writeText = async text => { Reflect.set(globalThis, 'ashProjectShareClipboard', text); };
+		});
 		const page = await workbench.openAgentsWindow('electron');
 		const sidebar = page.locator('.ash-chat-navigation-list');
 		const titleBar = page.locator('.ash-sessions-titlebar');
@@ -2797,6 +2841,29 @@ test.describe('ChatGPT project conversation title', () => {
 		await expect(conversation).toBeVisible();
 		await expect(projectsSidebar).toBeVisible();
 		await expect(pageTitle).toBeHidden();
+		const share = sessionTitle.getByRole('button', { name: '分享', exact: true });
+		await share.press('Enter');
+		const confirm = page.getByRole('dialog');
+		await expect(confirm).toContainText('分享「First native history」？');
+		await expect(confirm).toHaveClass(/\bash-dialog-form-confirmation\b/u);
+		await expect(confirm).toHaveCSS('width', '440px');
+		await expect(confirm).toHaveCSS('border-radius', '12px');
+		await expect(confirm).toHaveCSS('padding', '12px');
+		await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+		await expect(confirm.locator('.ash-dialog-body > .ash-dialog-actions').getByRole('button', { name: '取消', exact: true })).toHaveCSS('min-inline-size', '0px');
+		await testInfo.attach('project-conversation-share', { body: await confirm.screenshot({ path: testInfo.outputPath('project-conversation-share.png') }), contentType: 'image/png' });
+		await confirm.getByRole('button', { name: '创建链接', exact: true }).click();
+		await expect.poll(() => application.evaluate(() => Reflect.get(globalThis, 'ashProjectShareClipboard'))).toBe('https://chatgpt.com/share/fixture-answer');
+		const shareResult = page.getByRole('dialog', { name: '分享链接已创建', exact: true });
+		await expect(shareResult.getByText('https://chatgpt.com/share/fixture-answer', { exact: true })).toBeVisible();
+		await expect(shareResult).toHaveCSS('width', '440px');
+		await expect(shareResult).toHaveCSS('border-radius', '12px');
+		await expect(shareResult).toHaveCSS('padding', '12px');
+		await testInfo.attach('project-conversation-share-link', { body: await shareResult.screenshot(), contentType: 'image/png' });
+		await shareResult.getByRole('button', { name: '关闭', exact: true }).press('Enter');
+		expect(await application.evaluate(() => ashNativeFixture.shares)).toEqual([
+			{ conversation_id: 'history-one', current_node_id: 'answer', is_anonymous: true },
+		]);
 	});
 });
 

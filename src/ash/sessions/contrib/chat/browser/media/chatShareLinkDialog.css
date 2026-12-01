@@ -1,0 +1,12 @@
+.ash-share-duration {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-share-duration .ash-select-box {
+	min-inline-size: 8em;
+}

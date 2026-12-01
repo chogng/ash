@@ -668,6 +668,11 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		let read: URLSearchParams | undefined;
 		let forkRequest: unknown;
 		let continuation: unknown;
+		const shares: unknown[] = [];
+		await page.route('**/service/backend-api/share/v2/create', route => {
+			shares.push(route.request().postDataJSON());
+			return route.fulfill({ json: { share_url: 'https://chatgpt.com/share/fixture-reply' } });
+		});
 		const branchMapping = {
 			'previous-reply': { parent: null, message: { id: 'previous-reply', author: { role: 'assistant' }, content: { parts: ['Branch history returned by ChatGPT'] } } },
 		};
@@ -703,7 +708,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		const readAloud = toolbar.getByRole('button', { name: '朗读', exact: true });
 		const more = toolbar.getByRole('button', { name: '更多操作', exact: true });
 		const fork = toolbar.getByRole('button', { name: '分叉', exact: true });
-		const copyConversationLink = toolbar.getByRole('button', { name: '复制对话链接', exact: true });
+		const shareResponse = toolbar.getByRole('button', { name: '分享回复', exact: true });
 		const openOriginal = page.getByRole('menuitem', { name: '在 ChatGPT 中打开对话', exact: true });
 		await expect(toolbar.getByRole('button')).toHaveCount(5);
 		await expect(toolbar.getByRole('button', { name: '在 ChatGPT 中打开对话' })).toHaveCount(0);
@@ -712,7 +717,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await page.keyboard.press('ArrowRight');
 		await expect(readAloud).toBeFocused();
 		await page.keyboard.press('ArrowRight');
-		await expect(copyConversationLink).toBeFocused();
+		await expect(shareResponse).toBeFocused();
 		await page.keyboard.press('ArrowRight');
 		await expect(fork).toBeFocused();
 		await expectVisibleFocusOutline(fork);
@@ -732,9 +737,45 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-audio-playing', 'false');
 		await expect(readAloud).toBeFocused();
 		await page.keyboard.press('ArrowRight');
-		await expect(copyConversationLink).toBeFocused();
+		await expect(shareResponse).toBeFocused();
 		await page.keyboard.press('Enter');
-		await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/c/fixture-chat');
+		const shareDialog = page.getByRole('dialog');
+		await expect(shareDialog).toContainText('截至这条回复');
+		await expect(shareDialog).toHaveClass(/\bash-dialog-form-confirmation\b/u);
+		await expect(shareDialog.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(shareDialog).toBeHidden();
+		await expect(shareResponse).toBeFocused();
+		expect(shares).toEqual([]);
+		await shareResponse.press('Enter');
+		const confirmationElement = await shareDialog.elementHandle();
+		await shareDialog.getByRole('button', { name: '创建链接', exact: true }).click();
+		const resultDialog = page.getByRole('dialog', { name: '分享链接已创建', exact: true });
+		const shareLink = resultDialog.getByText('https://chatgpt.com/share/fixture-reply', { exact: true });
+		await expect(shareLink).toBeVisible();
+		await expect(resultDialog).toHaveClass(/\bash-dialog-form-confirmation\b/u);
+		await expect(resultDialog.getByRole('combobox', { name: '有效期', exact: true })).toHaveCount(0);
+		await expect(resultDialog.locator('.ash-dialog-message').filter({ hasText: '分享链接已复制。' })).toHaveCount(0);
+		expect(await resultDialog.evaluate((element, confirmation) => element === confirmation, confirmationElement)).toBe(true);
+		await confirmationElement?.dispose();
+		await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/share/fixture-reply');
+		expect(shares).toEqual([{ conversation_id: 'fixture-chat', current_node_id: 'previous-reply', is_anonymous: true }]);
+		await resultDialog.getByRole('button', { name: '关闭', exact: true }).click();
+		await page.locator('body').evaluate(body => {
+			delete body.dataset.copiedLink;
+			body.dataset.clipboardUnavailable = 'true';
+		});
+		await shareResponse.press('Enter');
+		await shareDialog.getByRole('button', { name: '创建链接', exact: true }).click();
+		await expect(resultDialog).toContainText('请手动复制分享链接。');
+		await expect(shareLink).toHaveCSS('user-select', 'text');
+		await page.locator('body').evaluate(body => { delete body.dataset.clipboardUnavailable; });
+		await resultDialog.getByRole('button', { name: '复制链接', exact: true }).press('Enter');
+		await expect(shareLink).toBeVisible();
+		await expect(page.locator('body')).toHaveAttribute('data-copied-link', 'https://chatgpt.com/share/fixture-reply');
+		await resultDialog.getByRole('button', { name: '关闭', exact: true }).press('Enter');
+		await expect(resultDialog).toBeHidden();
+		expect(shares).toHaveLength(2);
 
 		const markdown = reply.locator('.ash-chat-markdown-part');
 		const retained = await markdown.elementHandle();

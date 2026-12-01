@@ -1,6 +1,4 @@
-import { createUuid } from '../../../../../base/common/uuid.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { URI } from '../../../../../base/common/uri.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
@@ -14,6 +12,7 @@ import { IChatSessionNavigationService, withChatConversation } from '../../../..
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { IChatWidgetService } from '../chat.js';
 import { getToolSpecificDataDescription } from '../accessibility/chatResponseAccessibleView.js';
+import { openChatTranscript } from '../chatTranscriptEditor.js';
 
 interface SavedTranscript {
 	readonly format: 'ash.chat.transcript';
@@ -165,16 +164,7 @@ export function registerChatExportActions(): DisposableStore {
 			if (!paths?.length) { return; }
 			if ((await files.stat(paths[0])).sizeBytes > maxTranscriptBytes) { throw new Error(localize('chat.transfer.tooLarge', 'The chat transcript exceeds the document limits: 10 MB, 10,000 messages and a 1,024-character title.')); }
 			const document = parseTranscript((await files.readFile(paths[0])).content);
-			const content = document.messages.map(message => {
-				const role = message.role === 'user' ? localize('chat.copyAll.user', 'User') : localize('chat.copyAll.assistant', 'Assistant');
-				const partial = message.partial ? ` (${localize('chat.transfer.partial', 'partial')})` : '';
-				return `## ${role}${partial}\n\n${message.text}`;
-			}).join('\n\n');
-			await editors.openEditor({
-				resource: URI.from({ scheme: 'ash-chat-transcript', path: `/${createUuid()}.md` }),
-				label: localize('chat.transfer.importedTitle', 'Saved Chat: {0}', document.title), languageId: 'markdown',
-				readOnly: true, showBreadcrumbs: false, initialText: `# ${document.title}\n\n${content}`
-			}, { pinned: true });
+			await openChatTranscript(editors, localize('chat.transfer.importedTitle', 'Saved Chat: {0}', document.title), document);
 		}
 	}));
 	return store;

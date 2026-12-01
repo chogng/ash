@@ -23,12 +23,13 @@ import { chatGPTWritingSource, decodeChatGPTReply } from '../browser/chatGPTRich
 import { chatGPTResourceKey, mergeChatGPTResources, type ChatGPTMessage } from '../browser/chatGPTClient.js';
 import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { OPEN_ASH_CHAT_WITH_MODEL_COMMAND } from '../../../common/chatWorkspace.js';
-import { canQueueChatGPTCreation, linkedTaskStatus, IChatGPTService, pendingCreationStatus, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
+import { canQueueChatGPTCreation, canShareChatGPTConversation, linkedTaskStatus, IChatGPTService, pendingCreationStatus, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
 import type { ChatEntityDetailsSource } from '../../chat/browser/chatEntityDetails.js';
 import { IArtifactCatalogService } from '../../../services/artifactCatalog/common/artifactCatalogService.js';
 
 export const ChatGPTResponseCanOpenOriginalContext = 'sessions.chatgpt.responseCanOpenOriginal';
 export const ChatGPTResponseOnlineContext = 'sessions.chatgpt.responseOnline';
+export const ChatGPTResponseCanShareContext = 'sessions.chatgpt.responseCanShare';
 const openOriginalResponseContext = [ChatGPTResponseCanOpenOriginalContext];
 const onlineResponseContext = [ChatGPTResponseOnlineContext];
 const onlineWebResponseContext = [ChatGPTResponseOnlineContext, ChatGPTResponseCanOpenOriginalContext];
@@ -312,6 +313,7 @@ export class ChatGPTWidgetModel extends Disposable implements ICompactChatModel 
 			conversationId: source.conversationId,
 			messageId: source.messageId,
 			title: state.title,
+			shareScope: canShareChatGPTConversation(state) ? state.catalogScope : undefined,
 			canOpenOriginal: !this.backend.native,
 			online: state.connected && state.networkAvailable && state.loading?.kind !== 'conversation' && !state.uncertain,
 		};
@@ -326,7 +328,7 @@ export class ChatGPTWidgetModel extends Disposable implements ICompactChatModel 
 			? (target.online ? onlineWebResponseContext : openOriginalResponseContext)
 			: (target.online ? onlineResponseContext : undefined);
 		return {
-			menuContext,
+			menuContext: target.shareScope ? [...(menuContext ?? []), ChatGPTResponseCanShareContext] : menuContext,
 			fork: canFork ? () => this.forkResponse(item) : undefined,
 		};
 	}

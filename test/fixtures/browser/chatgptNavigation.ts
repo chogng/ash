@@ -419,7 +419,12 @@ services.registerInstance(IQuickInputService, resources.add(new TestQuickInputSe
 const dialogs = resources.add(new DialogService());
 services.registerInstance(IDialogService, dialogs);
 resources.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(document.body)));
-services.registerInstance(IClipboardService, { writeText: async (value: string) => { document.body.dataset.copiedLink = value; } } as IClipboardService);
+services.registerInstance(IClipboardService, {
+	writeText: async (value: string) => {
+		if (document.body.dataset.clipboardUnavailable) throw new Error('Clipboard unavailable');
+		document.body.dataset.copiedLink = value;
+	},
+} as IClipboardService);
 registerCodeEditorServices(services);
 
 resources.add(bindTestColorTheme(services.get(IThemeService), document.body));

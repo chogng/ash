@@ -15,6 +15,7 @@ import type { IChatGPTAuthentication, IChatGPTAuthorization } from './chatGPTAut
 const readPaths = new Set(['/backend-api/models', '/backend-api/conversations', '/backend-api/pins', '/backend-api/gizmos/snorlax/sidebar']);
 const createProjectPath = '/backend-api/projects';
 const forkPath = '/backend-api/conversation/new_branch';
+const createShareLinkPath = '/backend-api/share/v2/create';
 const conversationSendPaths = new Set(['/backend-api/f/conversation/prepare', '/backend-api/f/conversation', '/backend-api/f/conversation/resume']);
 const writePaths = new Set([...conversationSendPaths, '/backend-api/stop_conversation', '/backend-api/files', createProjectPath, forkPath, '/realtime/vp', chatGPTEntityDetailPath]);
 const uploadedPath = (path: string): boolean => /^\/backend-api\/files\/[^/]+\/uploaded$/u.test(path);
@@ -318,10 +319,11 @@ export class ChatGPTTransport extends Disposable {
 			if (url.origin !== 'https://chatgpt.com' || /%(?:2f|5c|00|25)/iu.test(path)) return headers;
 			const projectFileWrite = !url.search && (method === 'POST' && projectFilesPath(path) || method === 'DELETE' && projectFilePath(path));
 			const projectFileDownload = method === 'GET' && isProjectFileDownloadUrl(url);
+			const createShareLink = method === 'POST' && path === createShareLinkPath && !url.search;
 			if (!(readPaths.has(path) || writePaths.has(path) || uploadedPath(path) || conversationPath(path)
 				|| this.options.native && nativeHistoryPath(path) || renamePath(path) || deletePath(path)
 				|| projectDetailsPath(path) || projectConversationsPath(path) || projectUpdatePath(path)
-				|| projectFileWrite || projectFileDownload
+				|| projectFileWrite || projectFileDownload || createShareLink
 				|| filePath(path) || path.startsWith('/backend-api/sentinel/'))) return headers;
 			using authorization = await this.options.authentication.authorize(randomUUID(), context, new AbortController().signal);
 			for (const [name, value] of authorization.headers) { headers[name] = value; }
@@ -381,11 +383,21 @@ function readRequest(value: unknown, native: boolean): ChatGPTRequest {
 		: value.method === 'GET'
 			? readPaths.has(url.pathname) || conversationPath(url.pathname) || nativeHistory || projectConversations || projectDetails || synthesis
 			: !url.search && (value.method === 'POST'
-				? writePaths.has(url.pathname) || uploadedPath(url.pathname) || renamePath(url.pathname) || projectFilesPath(url.pathname) || url.pathname === processProjectUploadPath
+				? writePaths.has(url.pathname) || uploadedPath(url.pathname) || renamePath(url.pathname) || projectFilesPath(url.pathname) || url.pathname === processProjectUploadPath || url.pathname === createShareLinkPath
 				: value.method === 'PATCH' ? conversationPath(url.pathname) || projectUpdatePath(url.pathname)
 					: value.method === 'DELETE' && (deletePath(url.pathname) || projectDetailsPath(url.pathname) || projectFilePath(url.pathname))));
 	if (!allowed || (value.method === 'GET' && value.body !== undefined)) { throw new TypeError('Invalid ChatGPT endpoint'); }
 	if (value.method === 'DELETE' && value.body !== undefined) { throw new TypeError('Invalid ChatGPT deletion'); }
+	if (url.pathname === createShareLinkPath) {
+		let body: unknown;
+		try { body = typeof value.body === 'string' ? JSON.parse(value.body) : undefined; }
+		catch { throw new TypeError('Invalid ChatGPT share request'); }
+		if (!isRecord(body) || Object.keys(body).length !== 3 || body.is_anonymous !== true
+			|| !validIdentifier(body.conversation_id) || !validIdentifier(body.current_node_id)
+			|| new Headers(value.headers as Record<string, string>).get('content-type') !== 'application/json') {
+			throw new TypeError('Invalid ChatGPT share request');
+		}
+	}
 	validateProjectFileRequest(url.pathname, value.method, new Headers(value.headers as Record<string, string>), value.body);
 	if (!headersOnly && url.pathname === chatGPTEntityDetailPath) {
 		const headers = new Headers(value.headers as Record<string, string>);
