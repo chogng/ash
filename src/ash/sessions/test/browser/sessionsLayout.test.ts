@@ -389,7 +389,7 @@ suite('sessions browser component', () => {
 		await expectActivityIconSize(activityNavigation, 18);
 		const newSession = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-chat-session');
 		await expect(activityNavigation.getByRole('button', { name: 'Customize', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(codeMode.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');
@@ -1110,11 +1110,14 @@ suite('sessions browser component', () => {
 		const advisor = tree.getByRole('treeitem', { name: chinese ? '顾问' : 'Advisor', exact: true });
 		await expect(advisor).toBeVisible();
 		const issue = tree.getByRole('treeitem', { name: chinese ? '议题' : 'Issue', exact: true });
-		const leading = group.locator('.ash-session-leading-icon');
-		await expect(leading.locator('[data-ash-icon-id="code-review"]')).toHaveCSS('font-size', '24px');
-		await expect(leading.locator('.ash-session-leading-graphic')).toHaveAttribute('aria-hidden', 'true');
-		await expect(leading).toHaveCSS('width', '40px');
-		await expect(leading).toHaveCSS('border-radius', '6px');
+		const avatar = group.locator('.ash-bot-avatar');
+		await expect(avatar).toHaveCSS('content', '"🦉"', { pseudo: 'before' });
+		await expect(avatar).toHaveAttribute('aria-hidden', 'true');
+		await expect(avatar).toHaveCSS('font-size', '24px');
+		await expect(avatar).toHaveCSS('width', '40px');
+		await expect(avatar).toHaveCSS('height', '40px');
+		const circleRadius = await avatar.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-cornerRadius-circle').trim());
+		await expect(avatar).toHaveCSS('border-radius', circleRadius);
 		await expect(group).toHaveCSS('height', '64px');
 		await expect(group).toHaveCSS('border-radius', '8px');
 		const advisorBounds = (await advisor.boundingBox())!;
@@ -1461,7 +1464,8 @@ suite('sessions browser component', () => {
 		}
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
 		await expect(titlebar.getByRole('navigation', { name: 'Chat and Code' })).toHaveCount(0);
-		await expect(activityNavigation.getByRole('button', { name: 'New Chat', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
+		await expect(titlebar.getByRole('button', { name: 'New Chat', exact: true })).toHaveCount(0);
+		await expect(activityNavigation.getByRole('button', { name: 'New Chat', exact: true })).toBeVisible();
 		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');
 		await expect(page.locator('.ash-sessions-sidebar-tabs')).toHaveCount(0);
 		const titlebarActionNames = await titlebarButtons.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
@@ -1699,19 +1703,21 @@ suite('sessions browser component', () => {
 					if (style === 'flat' || theme.includes('contrast')) await expect(part).toHaveCSS('box-shadow', 'none');
 				}
 				await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:not(.ash-code-page-group):visible')).toHaveCSS('border-radius', '0px');
-				const title = editor.locator('[data-editor-tool="files"] .ash-editor-title-with-group-header:visible');
-				const line = await title.evaluate(element => {
+				const header = editor.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
+				const line = await header.evaluate(element => {
 					const paint = getComputedStyle(element, '::after');
-					return { content: paint.content, color: paint.backgroundColor, height: paint.height, width: parseFloat(paint.width) };
+					return {
+						content: paint.content,
+						color: paint.borderBottomColor,
+						style: paint.borderBottomStyle,
+						thickness: paint.borderBottomWidth,
+						bottom: paint.bottom,
+						width: parseFloat(paint.width),
+					};
 				});
-				if (style === 'flat') {
-					expect(line.content).toBe('""');
-					expect(line.color).not.toBe('rgba(0, 0, 0, 0)');
-					expect(line.height).toBe('1px');
-					expect(line.width).toBeCloseTo((await title.boundingBox())!.width);
-				} else {
-					expect(line.content).toBe('none');
-				}
+				expect(line).toMatchObject({ content: '""', style: 'solid', thickness: '1px', bottom: '0px' });
+				expect(line.color).not.toBe('rgba(0, 0, 0, 0)');
+				expect(line.width).toBeCloseTo((await header.boundingBox())!.width);
 				await expect.poll(() => retained!.evaluate(element => element.isConnected)).toBe(true);
 			}
 		}
@@ -1961,26 +1967,31 @@ suite('sessions browser component', () => {
 		const navigation = page.locator('.ash-sessions-activity-content');
 		const accounts = page.locator('.ash-sessions-activity-bottom');
 		const modes = page.locator('.ash-window-mode-control');
+		const newChat = page.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true });
+		await expect(newChat).toBeVisible();
 		await expect(modes).toBeVisible();
 		const sidebarWidth = (await sidebar.boundingBox())!.width;
 		const expanded = (await sessions.boundingBox())!;
-		await toggle.click();
+		await toggle.focus();
+		await page.keyboard.press('Enter');
 		await expect(sidebar).toBeHidden();
 		await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
 		await expect(navigation).toBeHidden();
 		await expect(accounts).toBeHidden();
 		await expect(modes).toBeHidden();
 		await expect(page.getByRole('toolbar', { name: chinese ? '界面模式' : 'Workspace mode', exact: true })).toHaveCount(0);
-		await expect(page.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
+		await expect(page.locator('[data-action-id="sessions.newSession"] button')).toBeHidden();
+		await expect(newChat).toHaveCount(0);
 		await expect(page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true })).toHaveCount(0);
 		await expect.poll(async () => Math.round((await sessions.boundingBox())!.width - expanded.width)).toBe(Math.round(sidebarWidth));
 		await expect.poll(async () => Math.round((await sessions.boundingBox())!.x)).toBe(0);
 		await expect(toggle).toHaveAttribute('aria-label', chinese ? '显示侧边栏' : 'Show sidebar');
-		await toggle.focus();
-		await toggle.press('Enter');
+		await expect(toggle).toBeFocused();
+		await page.keyboard.press('Enter');
 		await expect(sidebar).toBeVisible();
 		await expect(navigation).toBeVisible();
 		await expect(modes).toBeVisible();
+		await expect(newChat).toBeVisible();
 		await expect(page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true })).toBeVisible();
 		if (!chinese) { await expectActivityIconSize(navigation, 18); }
 		await expect.poll(async () => Math.round((await sessions.boundingBox())!.width)).toBe(Math.round(expanded.width));
