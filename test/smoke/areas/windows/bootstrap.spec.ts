@@ -2,11 +2,13 @@ import { _electron, chromium, expect, test, type TestInfo } from '@playwright/te
 import { test as ashTest } from '../../../automation/test.js';
 import type { Menu, Tray } from 'electron';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveElectronConfiguration, type ElectronConfiguration } from '../../../automation/electron.js';
+import { launchElectron } from '../../../automation/playwrightElectron.js';
+import { isProcessRunning } from '../../../../build/processes.ts';
 import { Workbench } from '../../../automation/workbench.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 
@@ -183,10 +185,30 @@ void (async () => {
 		expect(result.code, result.output).toBe(0);
 		expect(result.output).not.toContain('Failed to start Ash');
 		expect(result.output).not.toContain('disposed');
+		expect(result.output).not.toContain('Failed to persist Desktop log');
 		expect(JSON.parse(await readFile(resultPath, 'utf8'))).toEqual({ events: boundary === 'readiness' ? ['quit-before-ready', 'closed-services'] : ['initializing', 'initialized', 'closed-services'], windows: 0 });
 		expect(JSON.parse(await readFile(statePath, 'utf8'))).toEqual(savedSession);
 	});
 }
+
+test('macOS quits with an unresponsive profile file watcher', { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
+	test.skip(process.platform !== 'darwin', 'macOS isolates FSEvents in a utility process');
+	const session = await launchElectron({ appServerMode: 'disabled', userDataDirectory: testInfo.outputPath('user-data') });
+	let watcherPid: number | undefined;
+	try {
+		const watchers = await session.application.evaluate(({ app }) => app.getAppMetrics().filter(metric => metric.name === 'Ash File Watcher').map(metric => metric.pid));
+		expect(watchers).toHaveLength(1);
+		watcherPid = watchers[0]!;
+		// Suspend only this profile's watcher. Main must finish even if native watch teardown cannot run.
+		process.kill(watcherPid, 'SIGSTOP');
+		await session.quit();
+		expect(session.process.exitCode).toBe(0);
+		await expect.poll(() => isProcessRunning(watchers[0]!)).toBe(false);
+	} finally {
+		if (watcherPid && isProcessRunning(watcherPid)) process.kill(watcherPid, 'SIGKILL');
+		await session.close();
+	}
+});
 
 for (const failure of ['rejection', 'synchronous throw'] as const) {
 	test(`Desktop drains storage before closing the logger after a shutdown ${failure}`, { tag: ['@electron-ui'] }, async ({ }, testInfo) => {
@@ -206,6 +228,19 @@ bootstrapElectronMain();
 app.setAppPath(${JSON.stringify(desktop)});
 const events = [];
 const keyboardFailed = Promise.withResolvers();
+// Hold storage until Main identifies the outstanding service at its normal log level.
+const slowStorage = ${JSON.stringify(failure)} === 'rejection';
+const reported = Promise.withResolvers();
+const createLogger = LoggerService.prototype.createLogger;
+LoggerService.prototype.createLogger = function(...args) {
+	const logger = createLogger.apply(this, args);
+	const warn = logger.warn;
+	logger.warn = function(category, message, detail) {
+		warn.call(this, category, message, detail);
+		if (category === 'lifecycle' && detail?.phase === 'services') reported.resolve();
+	};
+	return logger;
+};
 const failKeyboard = () => {
 	events.push('keyboard-failed');
 	keyboardFailed.resolve();
@@ -223,6 +258,7 @@ const closeStorage = StorageMainService.prototype.close;
 StorageMainService.prototype.close = async function() {
 	// Start real disk work once the other participant has failed.
 	await keyboardFailed.promise;
+	if (slowStorage) await reported.promise;
 	await this.updateItems({ scope: 'application', id: 'application' }, 'test.shutdown', { value: 'saved', target: 'machine' });
 	await closeStorage.call(this);
 	events.push('storage-closed');
@@ -242,6 +278,13 @@ await startElectronApplication();
 		const result = await runUntilExit({ ...configuration, args: configuration.args.map(argument => argument === desktop ? entry : argument) });
 		expect(result.code, result.output).toBe(0);
 		expect(result.output).toContain('Deliberate keyboard layout shutdown failure');
+		if (failure === 'rejection') {
+			const logs = join(userDataDirectory, 'logs');
+			const [session] = await readdir(logs);
+			const entries = (await readFile(join(logs, session!, 'main.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+			const warning = entries.find(entry => entry.message.startsWith('Main quit is still waiting'));
+			expect(warning?.message).toBe('Main quit is still waiting {"phase":"services","pending":["storage"]}');
+		}
 		expect(JSON.parse(await readFile(resultPath, 'utf8'))).toEqual(['keyboard-failed', 'storage-closed', 'logger-closing']);
 		const storage = JSON.parse(await readFile(join(userDataDirectory, 'workbench-state.json'), 'utf8'));
 		expect(storage.storages).toContainEqual(expect.objectContaining({
@@ -343,6 +386,54 @@ test('Desktop starts when its application entry loads after Electron is ready', 
 		await application.close();
 	}
 });
+
+for (const choice of ['Keep Waiting', 'Reopen'] as const) {
+	const target = choice === 'Keep Waiting' ? '@electron-ui' : '@electron-app-server';
+	ashTest(`${choice} during macOS quit honors the decision after the last window times out`, { tag: [target, '@darwin'] }, async ({ application, workbench }) => {
+		test.setTimeout(80_000);
+		if (!('windows' in application)) throw new Error('Electron is required');
+		await workbench.waitForReady();
+		const main = application.process();
+		const fixture = await application.evaluateHandle(({ BrowserWindow, dialog }, choice) => {
+			const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+			const send = contents.send.bind(contents);
+			let resume: (() => void) | undefined;
+			let prompted = false;
+			contents.send = (channel, ...args) => {
+				if (channel === 'ash:window:prepare-quit') {
+					contents.send = send;
+					resume = () => send(channel, ...args);
+					return;
+				}
+				send(channel, ...args);
+			};
+			const original = dialog.showMessageBox;
+			Object.defineProperty(dialog, 'showMessageBox', {
+				configurable: true, value: async (...args: unknown[]) => {
+					dialog.showMessageBox = original;
+					const options = args.at(-1) as Electron.MessageBoxOptions;
+					if (!options.buttons?.includes(choice)) throw new Error('Expected the unresponsive window prompt');
+					prompted = true;
+					return { response: options.buttons.indexOf(choice), checkboxChecked: false };
+				}
+			});
+			return { prompted: () => prompted, release: () => resume!() };
+		}, choice);
+		await application.evaluate(({ app }) => app.quit());
+		await expect.poll(() => fixture.evaluate(state => state.prompted()), { timeout: 40_000 }).toBe(true);
+		if (choice === 'Keep Waiting') {
+			await fixture.evaluate(state => state.release());
+			await expect.poll(() => main.exitCode).toBe(0);
+		} else {
+			// Starting the replacement's required backend is gated on the pending quit being canceled.
+			await expect.poll(() => workbench.page.isClosed(), { timeout: 20_000 }).toBe(true);
+			const windows = application.windows();
+			expect(windows).toHaveLength(1);
+			await new Workbench(windows[0]!).waitForReady();
+			expect(main.exitCode).toBeNull();
+		}
+	});
+}
 
 test('tray Quit honors a window veto, keeps services usable, and restores drafts after shutdown', { tag: ['@electron-ui', '@darwin', '@win32'] }, async ({ }, testInfo) => {
 	test.setTimeout(60_000);

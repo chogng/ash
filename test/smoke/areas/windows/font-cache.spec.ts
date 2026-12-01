@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import type { IStorageSnapshot } from '../../../../src/ash/platform/storage/common/storageIpc.js';
 import type { ISerializedFontInfo } from '../../../../src/ash/editor/browser/config/fontMeasurements.js';
@@ -111,7 +113,33 @@ for (const restoreAgents of [false, true]) {
 			session = await launchElectron(options);
 			// Quit at the first ready boundary, before opening another window or requesting storage.
 			if (!restoreAgents) { expect(session.application.windows()).toHaveLength(1); }
-			await session.quit();
+			const started = performance.now();
+			const mainProcess = session.process;
+			let elapsedMs: number | undefined;
+			let sample: Promise<void> | undefined;
+			const pid = mainProcess.pid!;
+			// The fixture terminates Main at 10 s. Native teardown can block after its logger has closed.
+			const timer = process.platform === 'darwin' ? setTimeout(() => {
+				const path = testInfo.outputPath('immediate-quit-main.sample.txt');
+				sample = promisify(execFile)('/usr/bin/sample', [String(pid), '1', '10', '-file', path], { timeout: 3_000 }).then(
+					() => testInfo.attach('immediate-quit-main-sample', { path, contentType: 'text/plain' }),
+					error => testInfo.attach('immediate-quit-sample-error', { body: String(error), contentType: 'text/plain' }),
+				);
+			}, 4_000) : undefined;
+			mainProcess.once('exit', () => {
+				elapsedMs = performance.now() - started;
+				clearTimeout(timer);
+			});
+			try { await session.quit(); }
+			finally {
+				clearTimeout(timer);
+				await sample;
+				await testInfo.attach('immediate-quit-main', {
+					body: JSON.stringify({ pid, elapsedMs, exitCode: mainProcess.exitCode, signal: mainProcess.signalCode }), contentType: 'application/json',
+				});
+			}
+			expect(mainProcess.exitCode).toBe(0);
+			expect(elapsedMs).toBeDefined();
 			await testInfo.attach('immediate-quit-diagnostics', { body: JSON.stringify({ pageErrors: session.diagnostics.pageErrors, consoleErrors: session.diagnostics.consoleErrors }), contentType: 'application/json' });
 			const closedDocument = JSON.parse(await readFile(file, 'utf8')) as { version: number; storages: IStorageSnapshot[]; };
 			expect(closedDocument.version).toBe(2);

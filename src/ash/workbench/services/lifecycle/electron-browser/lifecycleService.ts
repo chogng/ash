@@ -25,7 +25,11 @@ export class ElectronLifecycleService extends BrowserLifecycleService {
 			if (reason !== 'reload') document.body.inert = true;
 			void (async () => {
 				try {
-					await this.shutdown(reason);
+					await this.shutdown(reason, () => {
+						// The renderer can still answer IPC while a save dialog awaits a decision.
+						void invoke<void>(WINDOW_CLOSE_RESPONSE_CHANNEL, { kind: 'pending', token })
+							.catch(error => console.error('Failed to report pending window shutdown', error));
+					});
 				} catch (error) {
 					document.body.inert = false;
 					if (focusSource instanceof HTMLElement && focusSource.isConnected) focusSource.focus({ preventScroll: true });

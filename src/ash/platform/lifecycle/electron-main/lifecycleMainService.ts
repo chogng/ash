@@ -188,6 +188,11 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 			return;
 		}
 		if (state.pendingToken !== response.token) throw new Error('Window close request is no longer active');
+		if (response.kind === 'pending') {
+			state.timer?.refresh();
+			state.timeoutPrompt?.abort();
+			return;
+		}
 		if (state.timer) clearTimeout(state.timer);
 		state.timer = undefined;
 		state.timeoutPrompt?.abort();
@@ -223,7 +228,7 @@ export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disp
 				.finally(() => {
 					if (state.timeoutPrompt !== prompt) return;
 					state.timeoutPrompt = undefined;
-					if (!prompt.signal.aborted && state.pendingToken === token) this.waitForResponse(window, state, reason, started);
+					if (state.pendingToken === token) this.waitForResponse(window, state, reason, started);
 				});
 		}, 30_000);
 	}

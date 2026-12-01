@@ -69,6 +69,8 @@ export interface IWindowWebPreferences {
 export interface IWindowCreationOptions {
 	/** Rebuilds the window's host resources without asking the old renderer to unload. */
 	readonly reopen: () => Promise<void>;
+	/** Allows the app to cancel a pending quit before its replacement starts services. */
+	readonly onWillReopen?: () => void;
 	readonly workspace?: IAnyWorkspaceIdentifier;
 	readonly isSessionsWindow?: boolean;
 	readonly state: IWindowState;
@@ -204,7 +206,10 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 	) {
 		super();
 		this.titleBarStyle = options.titleBarStyle ?? 'custom';
-		this.reopen = options.reopen;
+		this.reopen = () => {
+			options.onWillReopen?.();
+			return options.reopen();
+		};
 		this.openedWorkspace = options.workspace ?? UNKNOWN_EMPTY_WINDOW_WORKSPACE;
 		this.resources = this._register(resources);
 		const scope = `${options.isSessionsWindow ? 'sessions' : 'workbench'}:${this.openedWorkspace.id}`;

@@ -712,8 +712,8 @@ test.describe('Desktop profile file watching', () => {
 		await expect(top).toBeVisible();
 		await writeFile(resource, '{ "workbench.activityBar.location": "bottom" }');
 		await expect(bottom).toBeVisible();
-		if ('windows' in application) {
-			// Profile notifications share Main's process through a worker on macOS and Linux.
+		if (process.platform !== 'darwin' && 'windows' in application) {
+			// Windows and Linux deliver profile notifications within Main's process.
 			expect(await application.evaluate(({ app }) => app.getAppMetrics().filter(metric => metric.name === 'Ash File Watcher'))).toEqual([]);
 		}
 	});

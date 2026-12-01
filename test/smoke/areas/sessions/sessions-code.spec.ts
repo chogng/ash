@@ -1,6 +1,6 @@
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { test as browserTest } from '@playwright/test';
 import { QuickAccess } from '../../../automation/quickaccess.js';
@@ -212,6 +212,38 @@ test('Code Sessions runs Quick Diff commands through its editor services', async
 	await expect(status).toHaveText('No Quick Diff changes');
 	await commands.runCommand('scm.quickDiff.close');
 	await expect(peek).toHaveCount(0);
+});
+
+test('Sessions waits for the unsaved-file decision across the native reload deadline', { tag: ['@electron-ui'] }, async ({ application, workbench }, testInfo) => {
+	test.setTimeout(90_000);
+	if (!('windows' in application)) throw new Error('Electron is required');
+	const page = await workbench.openAgentsWindow('electron');
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	await new QuickAccess(page).runCommand('workbench.action.files.newUntitledFile');
+	const input = page.locator('[data-part="editor"] .stanza-editor-input');
+	await input.focus();
+	await input.pressSequentially('Keep this unsaved draft');
+	const window = await application.browserWindow(page);
+	try {
+		const id = await window.evaluate(window => window.id);
+		const logs = join(await application.evaluate(({ app }) => app.getPath('userData')), 'logs');
+		const [session] = await readdir(logs);
+		const rendererLog = join(logs, session!, `window-${id}.log`);
+		const mainLog = join(logs, session!, 'main.log');
+		await window.evaluate(window => window.webContents.reload());
+		const dialog = page.getByRole('dialog', { name: 'Save Changes', exact: true });
+		await expect(dialog).toBeVisible();
+		// Four live participant reports cover the original 30 s deadline on both processes.
+		await expect.poll(async () => (await readFile(rendererLog, 'utf8')).split('Sessions unsaved files').length - 1, { timeout: 50_000 }).toBeGreaterThanOrEqual(4);
+		await testInfo.attach('renderer-log', { path: rendererLog });
+		await testInfo.attach('main-log', { path: mainLog });
+		expect(await readFile(mainLog, 'utf8')).not.toMatch(/Renderer window shutdown response timed out|Window is unresponsive/);
+		await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		await expect(page.locator('[data-part="editor"] .stanza-editor-line-text').first()).toHaveText('Keep this unsaved draft');
+	} finally {
+		await window.dispose();
+	}
 });
 
 test('Code Sessions starts with dialog dependencies and confirms closing a dirty editor', async ({ target, workbench }) => {

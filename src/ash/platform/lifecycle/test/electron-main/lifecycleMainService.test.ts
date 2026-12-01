@@ -117,6 +117,41 @@ suite('LifecycleMainService', () => {
 		});
 	}
 
+	test('late progress dismisses recovery for its token and silence reopens it', async () => {
+		mock.timers.enable({ apis: ['setTimeout'] });
+		try {
+			const window = new TestWindow();
+			const prompts: AbortSignal[] = [];
+			const choice = new DeferredPromise<void>();
+			using service = new LifecycleMainService<TestWindow>((_, failure) => {
+				assert.equal(failure.kind, 'unresponsive');
+				if (failure.kind === 'unresponsive') prompts.push(failure.signal);
+				return choice.p;
+			}, () => { }, createStateService(), 'test');
+			using registration = service.registerWindow(window);
+			const route = windowCloseResponseIpcRoute(service, window);
+			route.invoke(route.validate({ kind: 'ready' }));
+			const unload = service.unload(window, 'reload');
+			const report = (token: number) => route.invoke(route.validate({ kind: 'pending', token }));
+			assert.throws(() => report(2), /no longer active/);
+			mock.timers.tick(30_000);
+			await new Promise(resolve => setImmediate(resolve));
+			assert.equal(prompts.length, 1);
+			assert.throws(() => report(2), /no longer active/);
+			assert.equal(prompts[0]!.aborted, false);
+			report(1);
+			assert.equal(prompts[0]!.aborted, true);
+			await choice.complete();
+			await new Promise(resolve => setImmediate(resolve));
+			mock.timers.tick(30_000);
+			await new Promise(resolve => setImmediate(resolve));
+			assert.equal(prompts.length, 2);
+			route.invoke(route.validate({ kind: 'vetoed', token: 1 }));
+			assert.equal(await unload, false);
+			assert.throws(() => report(1), /no longer active/);
+		} finally { mock.timers.reset(); }
+	});
+
 	test('disposing a timed-out window dismisses recovery and settles its load without another request', async () => {
 		mock.timers.enable({ apis: ['setTimeout'] });
 		try {

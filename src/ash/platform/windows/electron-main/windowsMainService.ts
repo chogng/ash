@@ -72,7 +72,7 @@ export interface IWorkbenchWindow<TWindow> extends IFocusableWindow, ICodeWindow
 	addTabbedWindow(window: TWindow): void;
 }
 
-export interface IManagedWindowOpenOptions<TWindow extends IWorkbenchWindow<TWindow>> extends Pick<IWindowCreationOptions, 'workspace' | 'isSessionsWindow'> {
+export interface IManagedWindowOpenOptions<TWindow extends IWorkbenchWindow<TWindow>> extends Pick<IWindowCreationOptions, 'workspace' | 'isSessionsWindow' | 'onWillReopen'> {
 	readonly title: string;
 	readonly titleBarStyle?: IWindowCreationOptions['titleBarStyle'];
 	readonly backgroundColor?: IWindowCreationOptions['backgroundColor'];

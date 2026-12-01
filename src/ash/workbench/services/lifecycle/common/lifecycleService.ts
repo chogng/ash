@@ -94,7 +94,7 @@ export abstract class AbstractLifecycleService extends Disposable implements ILi
 		return waiter.promise;
 	}
 
-	public shutdown(reason: ShutdownReason): Promise<void> {
+	public shutdown(reason: ShutdownReason, onStillWaiting?: () => void): Promise<void> {
 		this.assertNotDisposed();
 		if (this.shutdownPromise) {
 			return this.shutdownPromise;
@@ -108,6 +108,7 @@ export abstract class AbstractLifecycleService extends Disposable implements ILi
 			this.logService.warn('lifecycle', 'Window shutdown is still waiting', {
 				reason, elapsedMs: performance.now() - started, pending: [...this.pendingShutdownOperations.values()],
 			});
+			onStillWaiting?.();
 		}, 10_000);
 		const finishDiagnostics = (): void => {
 			this.shutdownDiagnostics.cancel();

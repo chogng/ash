@@ -339,8 +339,8 @@ pnpm run smoketest-no-compile test/smoke/areas/windows/development-runtime.spec.
 上述定向检查不代表完整仓库或 Windows／Linux 验证通过。
 期间仍记录到 debug storage 在 stopped／initializing 状态轮询的错误、语言服务／配置的 `InvalidParams`；本次关闭与内容断言不覆盖这些错误。
 
-这两个已复现缺陷不证明旧日志中的三次原生 Renderer 无响应具有相同原因。
-原先“等待／重新打开”仍缺带新来源、token 和 pending 标签的现场配对记录，根 TODO 仅保留这一项，避免把主动保存失败的修复写成所有无响应提示均已解决。
+旧日志里的三次同名提示没有记录触发来源。
+截至 10 月 21 日，旧会话仍缺带来源、token 和 pending 标签的配对记录。后来捕获的保存确认误报见[窗口退出与重载验收](#2026-12-01-macos-窗口退出与重载验收)。
 
 ## 2026-10-21 macOS Sessions 启动退出补验
 
@@ -362,7 +362,7 @@ pnpm run test:smoke:desktop:no-compile test/smoke/areas/windows/font-cache.spec.
 `--grep 'auto-restore Agents: false'` 后 1 项通过；首败仍保留，未通过增加等待、过滤错误或修改退出逻辑消项。
 
 证据保存在 `.build/local-todo-retirement/{first,retry}-test-results/` 与对应 `*-smoke.log`。
-本轮收窄了历史问题的验证缺口，但仍需定位这次偶发退出停留；根待办继续保留。
+10 月 21 日收尾时保留了退出停留待办。后续原生采样和实窗验收见[窗口退出与重载验收](#2026-12-01-macos-窗口退出与重载验收)。
 
 ### 2026-10-29 macOS 退出有界复测
 
@@ -375,6 +375,22 @@ pnpm run test:smoke:desktop:no-compile test/smoke/areas/windows/font-cache.spec.
 单窗口与自动恢复 Agents 各 5 轮，10/10 通过（2.2 分钟）；每轮三次启动均完成正常退出，迁移、原文归档、字体和布局恢复断言通过，保留的窗口日志没有 error 记录或旧 `IPC connection closed`。
 自动恢复变体第二次启动的退出请求分别晚于 `Agents restored` 5、6、4、11、5 ms，因此这组没有再次命中恢复尚未完成时退出的时序，也没有复现 10 月 21 日的退出停留，不能据此关闭根因待办。
 准备日志、逐次窗口日志和独立时序汇总在 `.build/macos-todo-20261029/{prepare.log,startup-quit.log,startup-quit-results/,startup-quit-analysis.json}`；随后另一批格式变更导致构建身份变化，已另存第二次准备日志，不混写本批来源。
+
+## 2026-12-01 macOS 窗口退出与重载验收
+
+**开发重载期间的保存确认误报已修复。** 11 月 13 日的开发记录中，Main 对窗口 2 的 reload token 2 在 30.0 秒和 63.1 秒报告 `shutdown-timeout`。同一 PID 的 Renderer 每 10 秒仍报告正在等待 `Sessions unsaved files`。12 月 1 日的 Ash 实窗复现了同一条链：保持未保存文件的确认框打开，旧版在 30.002 秒误报。现在 Renderer 在现有的参与者诊断周期内用原 token 报告仍在等待。修复后的实窗跨过 40 秒仍可取消，草稿正文完整。旧会话中三次 `initialize` 超时与提示之间的因果关系仍未知。
+
+**macOS 继续等待后退出已修复。** 在最后一个窗口延迟收到退出请求时，旧版在弹出恢复框时清除了应用退出意图。选择“继续等待”后，原窗口收到请求并正常关闭，Main 仍在运行。现在继续等待保留退出意图，选择重新打开才在启动替代窗口前取消退出。实窗分别验证迟到回执后进程以 0 退出，以及重新打开后替代窗口可用。
+
+**macOS 单窗口第二次启动后的退出停留已完成实窗验收。** 用 10 月 21 日首败留存的单窗口状态和已迁移存储启动，在 Workbench 就绪后阻塞配置目录监听线程并退出。修复前，Renderer 已回执，App Server 连接已停止，Main 已关闭日志并触发 Electron 的 `quit` 事件。进程外采样显示 Main 卡在 Node 的 `Worker::JoinThread`，10.02 秒后由测试终止。macOS 现使用独立的 Electron utility process 承载原生文件监听。相同阻塞下 3 轮 Main 均在 103–225 毫秒内正常退出，持久化数据和原文归档完整。另一个实窗用例暂停整个监听进程，验证 Main 正常退出并回收该进程。
+
+10 月 21 日上午的 PID 90379 只留下 Renderer 回执和连接停止记录。当天另一次失败采到了 Main 在 `FSWatcher.close → uv__fsevents_close` 等待的原生栈，还有一次记录到窗口关闭后键盘布局监听器的 `close` 一直没有返回。用首败原始 v1 数据及当时版本的迁移和监听代码回放 16 轮，均正常退出。上午首败的精确卡点仍未知。同日采样见 `.build/connection-close/validation.json`。
+
+Main 等待窗口或服务超过 3 秒会记录阶段、窗口 ID 或未完成服务。单窗口重启测试等待 Main 超过 4 秒会从进程外采样，并保留 PID、退出码或信号。人为阻塞到原有 10 秒期限时，测试仍失败，报告留有原生栈和终止信号。11 月的存储断链与操作锁修复见 `.build/shutdown-ipc-fix/result.json`。
+
+VS Code 1.148.0 在关闭热退出的隔离配置中，保存确认停留 32 秒后仍可取消，正文保留。随后选择保存并退出，进程退出码为 0。本地 VS Code 源码 `8a54d5abd3a` 的 Main 等待 Renderer 的 veto 与收尾回执，窗口负责处理 Electron 原生无响应。Ash 另保留连续 30 秒收不到回应时的恢复入口。本轮限时阻塞 Renderer 未触发 Chromium 原生无响应事件。实测误报来自关闭握手超时。
+
+本次使用 macOS 27.0.1 arm64、Electron 44.4.5 和 Node 24.22.3。重载与退出回执修复在 Ash `bb7cae1117` 工作树验证，116 项定向单测和 11 项实窗回归通过。监听进程修复在 `e24c318ea3` 工作树验证，14 项不同的实窗回归通过，其中双窗口发布重连用例经单独复跑通过。11 月现场位于 `.build/arkdown/docs-selfhost/user-data/logs/20261113T202843490-637d062a-be1e-b95c-8eb5-6f556014e91b/`。实窗首败、复验和 VS Code 对照见 `.build/desktop-window-acceptance-20261201/result.json`。监听阻塞对照、原生采样和逐进程退出计时见 `.build/desktop-window-acceptance-20261201/quit-followup/result.json`。
 
 ## 2026-11-06 Windows 首文件编辑验收
 

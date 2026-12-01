@@ -115,12 +115,6 @@
 
 - [ ] **后端前置** · 实现直接保存工作区配置到远端机器；当前 SSH 配置仍保存在 Desktop 本地，内容为远端 URI 根。
 
-## Desktop 窗口收尾弹窗 · TODO
-
-- [ ] **复核 · macOS 退出停留** · 2026-10-21 单窗口变体第二次启动后的退出曾超过 10 秒，Renderer 已发完成回执，Main 载体也已 stopped；仍缺该停留阶段的 Main pending／关闭诊断，不能据后续成功复测归因或消项。2026-11-15 的 `storage/flush` 断链与载体退出遗留操作锁已分别补入取消和 OS 锁回收修复，trace 与默认日志配置各 10 轮实窗通过，证据见 `.build/shutdown-ipc-fix/result.json`；该历史 Main 停留继续按独立问题复现。原始现场与范围见 [macOS 补验](docs/desktop-startup.md#2026-10-21-macos-sessions-启动退出补验)。
-
-- [ ] **现场复核 · 开发重载时的原生无响应提示** · 后端发布漏通知与重启期间备份失败已修复，macOS 协议／备份及发布监听 81 项通过，双窗口重连和重载恢复未保存文件各 5 轮通过，已完成部分见 [后端发布与重载复核](docs/desktop-startup.md#2026-10-21-后端发布与页面重载重叠)。剩余是用户原先的“等待／重新打开”：本轮捕获的是主动保存失败，旧日志三次原生无响应前的 `initialize` 超时尚未关联到同一个原因；需用已有 token／reason、pending 标签及原生事件来源日志取得实际故障链，不能据新修复宣称所有无响应已解决。2026-11-15 已补本机双窗口发布重连、发布与页面重载重叠恢复未保存文件的复验，修正测试就绪门槛并处理 DebugStorage 正常连接退役误报，证据：`.build/local-acceptance-next/report.md`。
-
 ## Desktop 跨机器验收 · TODO
 
 - [ ] **验收** · 完成指定 Windows 主机真实 Desktop → SSH／Tailscale 全部十步、远端清理和证据 QA；同机 SSH fixture 不能替代跨机器验收。2026-10-19 已通过严格主机校验、公钥登录及原检出的 major10 Windows runtime 构建，真实冷部署一步通过；FILES 在扩展激活超时后的重连中失败，其余步骤未执行。SSH 握手／通道持续不稳定，按用户要求停止重试；待连接稳定后重跑全套并复核远端清理。失败证据保留在 `.build/ash-playwright-mcp/evidence/desktop-cross-machine-windows-major10-2026-10-19T13-46-20-671Z/report.html`，本轮未据此消项。

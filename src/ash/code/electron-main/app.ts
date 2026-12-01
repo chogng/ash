@@ -182,7 +182,7 @@ import { LoggerService } from '../../platform/log/electron-main/loggerService.js
 import { spawn } from 'node:child_process';
 import { hostLogExecutable, hostIntegrityExecutable, imageOpenerExecutable } from '../../../../.build/desktop/hostLogs.js';
 import { LoggerChannel } from '../../platform/log/electron-main/logIpc.js';
-import { disposableTimeout } from '../../base/common/async.js';
+import { disposableTimeout, TimeoutTimer } from '../../base/common/async.js';
 import { WorkspaceOpenTargetKind } from '../../platform/environment/common/argv.js';
 import { parseLaunchArguments, parseMainProcessArgv, windowsCommandLine } from '../../platform/environment/node/argvHelper.js';
 import { LaunchMainService, parseWindowLaunch, type IStartArguments } from '../../platform/launch/electron-main/launchMainService.js';
@@ -418,6 +418,7 @@ export class AshApplication extends Disposable {
 	private closePersistentServicesPromise: Promise<void> | undefined;
 	private localAppServerRestart: Promise<void> | undefined;
 	private readonly appServerProcessDiagnostics = this._register(new AppServerProcessDiagnostics());
+	private readonly slowQuit = this._register(new TimeoutTimer());
 	private quitRequested = false;
 	private quitAfterServicesClosed = false;
 	private quitAfterStateSaved = false;
@@ -485,7 +486,7 @@ export class AshApplication extends Disposable {
 				this.logService.warn('lifecycle', 'Renderer window shutdown response timed out', {
 					windowId: window.id, token: failure.token, reason: failure.reason, elapsedMs: failure.elapsedMs,
 				});
-				this.cancelQuit();
+				// Keep Waiting and a late completion still belong to the original quit.
 				await this.windowsMainService.getWindowById(window.id)?.reportWindowError(false, failure.signal);
 				return;
 			}
@@ -1204,7 +1205,46 @@ export class AshApplication extends Disposable {
 	/** Electron does not finish a macOS quit after the state-save retry closes the last window. */
 	handleWindowAllClosed(): void {
 		if (this.reopeningAgentsForArtifact && !this.quitRequested) return;
+		if (this.quitRequested && !this.closePersistentServicesPromise) {
+			this.logService.trace('lifecycle', 'Last native window closed during quit');
+		}
 		if (this.quitRequested || process.platform !== 'darwin') app.quit();
+	}
+
+	private createProfileWatcherClient(): MessagePortClient {
+		const entryPoint = join(utilityOutput, 'fileWatcher', 'fileWatcherMain.js');
+		if (process.platform === 'darwin') {
+			// Node joins worker threads during exit. An FSEvents call can still
+			// block after every window and shutdown participant has finished.
+			const watcher = this._register(new UtilityProcess({ name: 'Ash File Watcher', entryPoint, args: [this.profileRoot] }));
+			const port = watcher.connect('profile');
+			return new MessagePortClient({
+				postMessage: data => port.postMessage(data), start: () => port.start(), close: () => port.close(),
+				addEventListener: (type, listener) => type === 'message' ? port.on('message', listener) : port.on('close', listener as () => void),
+				removeEventListener: (type, listener) => type === 'message' ? port.off('message', listener) : port.off('close', listener as () => void),
+			}, 'profile');
+		}
+		const watcherThread = new Worker(entryPoint, {
+			argv: [this.profileRoot],
+			execArgv: [],
+			name: 'ash-profile-file-watcher',
+		});
+		const { port1: watcherPort, port2 } = new MessageChannel();
+		this._register(toDisposable(() => {
+			void watcherThread.terminate().catch(error => this.logService.error('files', 'Failed to stop the profile file watcher', error));
+		}));
+		watcherThread.once('error', error => {
+			this.logService.error('files', 'Profile file watcher failed', error);
+			watcherPort.close();
+		});
+		watcherThread.once('exit', () => watcherPort.close());
+		watcherThread.postMessage({ context: 'profile', port: port2 }, [port2]);
+		// Node types these as Event callbacks; the IPC boundary validates MessageEvent byte payloads.
+		return new MessagePortClient({
+			postMessage: data => watcherPort.postMessage(data), start: () => watcherPort.start(), close: () => watcherPort.close(),
+			addEventListener: (type, listener) => watcherPort.addEventListener(type, listener as unknown as Parameters<typeof watcherPort.addEventListener>[1]),
+			removeEventListener: (type, listener) => watcherPort.removeEventListener(type, listener as unknown as Parameters<typeof watcherPort.removeEventListener>[1]),
+		}, 'profile');
 	}
 
 	private async createPersistentServices(token: CancellationToken): Promise<void> {
@@ -1212,30 +1252,8 @@ export class AshApplication extends Disposable {
 		let userKeyboardLayout: UserKeyboardLayoutMainService | undefined;
 		try {
 			let watcher: DiskFileSystemProviderClient | undefined;
-			// Native watch registration and close can block on macOS. Keep them on
-			// a worker thread while sharing Main's process and executable mappings.
 			if (process.platform !== 'win32') {
-				const watcherThread = new Worker(join(utilityOutput, 'fileWatcher', 'fileWatcherMain.js'), {
-					argv: [this.profileRoot],
-					execArgv: [],
-					name: 'ash-profile-file-watcher',
-				});
-				const { port1: watcherPort, port2 } = new MessageChannel();
-				this._register(toDisposable(() => {
-					void watcherThread.terminate().catch(error => this.logService.error('files', 'Failed to stop the profile file watcher', error));
-				}));
-				watcherThread.once('error', error => {
-					this.logService.error('files', 'Profile file watcher failed', error);
-					watcherPort.close();
-				});
-				watcherThread.once('exit', () => watcherPort.close());
-				watcherThread.postMessage({ context: 'profile', port: port2 }, [port2]);
-				// Node types these as Event callbacks; the IPC boundary validates MessageEvent byte payloads.
-				const watcherClient = this._register(new MessagePortClient({
-					postMessage: data => watcherPort.postMessage(data), start: () => watcherPort.start(), close: () => watcherPort.close(),
-					addEventListener: (type, listener) => watcherPort.addEventListener(type, listener as unknown as Parameters<typeof watcherPort.addEventListener>[1]),
-					removeEventListener: (type, listener) => watcherPort.removeEventListener(type, listener as unknown as Parameters<typeof watcherPort.removeEventListener>[1]),
-				}, 'profile'));
+				const watcherClient = this._register(this.createProfileWatcherClient());
 				const watcherChannel = watcherClient.getChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME);
 				this._register(watcherChannel.listen<unknown>('watchError')(error => {
 					if (typeof error !== 'string') throw new TypeError('Invalid file watcher error');
@@ -1705,6 +1723,7 @@ export class AshApplication extends Disposable {
 		const windowState = this.windowsMainService.getNewWindowState(windowsStateHandler, this.windowConfigurationValues(), this.lifecycleMainService.wasRestarted);
 		const titleBarStyle = this.titleBarStyle;
 		const windowHost = this.windowsMainService.createWindow(options => new BrowserWindow(options), {
+			onWillReopen: () => this.cancelQuit(),
 			reopen: () => terminalRecovery.reopen(async recovery => {
 				const replacement = await this.performOpenWorkspace(workspaceContext.getWorkspace(), workspaces, true, { terminalRecovery: recovery });
 				if (!replacement) throw new Error('Window recovery did not open a replacement');
@@ -2357,6 +2376,7 @@ export class AshApplication extends Disposable {
 			options => new BrowserWindow(options),
 			{
 				title: `${AshWorkbenchName} Sessions`,
+				onWillReopen: () => this.cancelQuit(),
 				titleBarStyle,
 				workspace: session.workspaceContext.getWorkspace(),
 				isSessionsWindow: true,
@@ -2715,6 +2735,14 @@ export class AshApplication extends Disposable {
 	}
 
 	private readonly onBeforeQuit = (event: ElectronEvent): void => {
+		if (!this.quitRequested) {
+			this.slowQuit.cancelAndSet(() => {
+				const phase = this.lifecycleMainService.isStarting ? 'startup' : this.quitAfterStateSaved ? 'windows' : 'window-state';
+				this.logService.warn('lifecycle', 'Main quit is still waiting', {
+					phase, windowIds: BrowserWindow.getAllWindows().map(window => window.id),
+				});
+			}, 3_000);
+		}
 		this.quitRequested = true;
 		if (this.quitAfterStateSaved) { return; }
 		if (this.lifecycleMainService.isStarting) {
@@ -2781,6 +2809,7 @@ export class AshApplication extends Disposable {
 		if (!this.quitRequested) {
 			return;
 		}
+		this.slowQuit.cancel();
 		this.quitRequested = false;
 		this.restartRequested = false;
 		this.quitSaveStarted = false;
@@ -2818,21 +2847,34 @@ export class AshApplication extends Disposable {
 	};
 
 	private closePersistentServices(): Promise<void> {
+		if (this.closePersistentServicesPromise) return this.closePersistentServicesPromise;
+		const pending = new Set<string>();
+		const close = async (id: string, operation: () => void | Promise<void>): Promise<void> => {
+			pending.add(id);
+			this.logService.trace('lifecycle', 'Closing Main service', id);
+			try {
+				// Publish the barrier before a synchronous disposer can reenter shutdown.
+				await Promise.resolve().then(operation);
+			} finally {
+				pending.delete(id);
+				this.logService.trace('lifecycle', 'Main service close settled', id);
+			}
+		};
+		this.slowQuit.cancelAndSet(() => {
+			this.logService.warn('lifecycle', 'Main quit is still waiting', { phase: 'services', pending: [...pending] });
+		}, 3_000);
 		const services = this.persistentServices;
-		// Start each step in the barrier so a synchronous throw cannot skip the remaining services.
-		this.closePersistentServicesPromise ??= Promise.allSettled([
-			() => this.maintenance.clear(),
-			() => this.remoteTunnel.value?.stopTunnel(),
-			async () => {
-				await this.invitationPersistence.catch(() => { });
-				await this.storageMainService?.close();
-			},
-			() => this.stateService.close(),
+		this.closePersistentServicesPromise = Promise.allSettled([
+			close('maintenance', () => this.maintenance.clear()),
+			close('remoteTunnel', () => this.remoteTunnel.value?.stopTunnel()),
+			close('invitations', () => this.invitationPersistence.catch(() => { }))
+				.then(() => close('storage', () => this.storageMainService?.close())),
+			close('state', () => this.stateService.close()),
 			...(services ? [
-				() => services.configuration.dispose(),
-				() => services.userKeyboardLayout.close(),
+				close('configuration', () => services.configuration.dispose()),
+				close('userKeyboardLayout', () => services.userKeyboardLayout.close()),
 			] : []),
-		].map(close => Promise.resolve().then(close))).then(results => {
+		]).then(results => {
 			const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
 			for (const error of failures) {
 				this.logService.error('lifecycle', 'Failed to close persistent services', error);
@@ -2840,7 +2882,11 @@ export class AshApplication extends Disposable {
 			if (failures.length > 0) {
 				throw new AggregateError(failures, 'Failed to close persistent services');
 			}
-		}).finally(() => this.loggerService.close());
+		}).finally(() => {
+			this.slowQuit.cancel();
+			if (services) this.logService.info('lifecycle', 'Closing Main logger');
+			return this.loggerService.close();
+		});
 		return this.closePersistentServicesPromise;
 	}
 
