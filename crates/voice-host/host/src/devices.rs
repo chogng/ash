@@ -22,11 +22,11 @@ const AGE: Duration = Duration::from_millis(200);
 
 pub(super) fn input_devices() -> Result<Vec<voice_host::InputDevice>, String> {
     let host = cpal::default_host();
+    // CoreAudio may return an unknown default when no input is connected.
+    // Only the input iterator determines which devices are available.
     let default = host
         .default_input_device()
-        .map(|device| device.id())
-        .transpose()
-        .map_err(|error| error.to_string())?;
+        .and_then(|device| device.id().ok());
     host.input_devices()
         .map_err(|error| error.to_string())?
         .map(|device| {
