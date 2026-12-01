@@ -1,7 +1,7 @@
 .ash-sessions-pdf-preview {
 	position: relative;
 	display: grid;
-	grid-template-rows: minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
 	block-size: 100%;
 	min-block-size: 0;
 	overflow: hidden;
@@ -10,8 +10,9 @@
 	color: var(--ash-editor-foreground);
 }
 
-.ash-sessions-pdf-preview:has(> .ash-sessions-pdf-controls) {
-	grid-template-rows: auto minmax(0, 1fr);
+.ash-sessions-pdf-preview > .ash-sessions-pdf-content {
+	/* The toolbar can move into the workbench title bar, leaving the auto row empty. */
+	grid-row: 2;
 }
 
 .ash-sessions-pdf-controls {
@@ -83,8 +84,7 @@
 	overflow: hidden;
 }
 
-.ash-sessions-pdf-preview:has(.ash-sessions-pdf-reading-area[aria-busy="true"])
-	> .ash-sessions-pdf-status,
+.ash-sessions-pdf-status.loading,
 .ash-sessions-pdf-status.load-error {
 	inset: 0;
 	inline-size: auto;

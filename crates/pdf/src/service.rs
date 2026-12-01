@@ -11,6 +11,7 @@ use crate::PdfOutlineEntry;
 use crate::PdfOutput;
 use crate::PdfPage;
 use crate::PdfRasterRegion;
+use crate::PdfRenderTarget;
 use crate::RasterArea;
 use crate::worker;
 use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
@@ -296,7 +297,7 @@ impl PdfService {
         id: &str,
         revision: u32,
         page: u32,
-        (dimension, region): (u32, Option<PdfRasterRegion>),
+        (dimension, target): (u32, PdfRenderTarget),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
         self.page_with_cancellation(
@@ -306,7 +307,11 @@ impl PdfService {
             (
                 page,
                 dimension,
-                region.map_or(RasterArea::Page, RasterArea::Tile),
+                match target {
+                    PdfRenderTarget::Page => RasterArea::Page,
+                    PdfRenderTarget::PageImage => RasterArea::PageImage,
+                    PdfRenderTarget::Tile(region) => RasterArea::Tile(region),
+                },
             ),
             None,
             cancelled,

@@ -1,4 +1,5 @@
 //! Real helper-process acceptance and a native service fixture for the browser integration.
+use ash_pdf::PdfRenderTarget;
 use ash_pdf::PdfService;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -119,7 +120,13 @@ fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
                     id,
                     number("revision")? as u32,
                     number("page")? as u32,
-                    (number("dimension")? as u32, region),
+                    (
+                        number("dimension")? as u32,
+                        PdfRenderTarget::from_request(
+                            region,
+                            params["rasterOnly"].as_bool().unwrap_or(false),
+                        ),
+                    ),
                     &|| false,
                 )
                 .map_err(fail)?;
@@ -162,14 +169,14 @@ fn real_document_acceptance(service: &PdfService) {
         original = Some(service.page(2, id, 0, 1, 800, None).unwrap());
     }
     let checks = std::cell::Cell::new(0);
-    let cancelled = service.render_page(2, "third", 0, 1, (1024, None), &|| {
+    let cancelled = service.render_page(2, "third", 0, 1, (1024, PdfRenderTarget::Page), &|| {
         checks.set(checks.get() + 1);
         checks.get() >= 4
     });
     assert!(matches!(cancelled, Err(ash_pdf::PdfError::Cancelled)));
     assert_eq!(
         service
-            .render_page(2, "third", 0, 1, (1024, None), &|| false)
+            .render_page(2, "third", 0, 1, (1024, PdfRenderTarget::Page), &|| false)
             .unwrap()
             .page,
         1
@@ -206,7 +213,14 @@ fn real_document_acceptance(service: &PdfService) {
         height: 128,
     };
     let cropped = service
-        .render_page(2, "first", 0, 1, (512, Some(region)), &|| false)
+        .render_page(
+            2,
+            "first",
+            0,
+            1,
+            (512, PdfRenderTarget::Tile(region)),
+            &|| false,
+        )
         .unwrap();
     assert!(cropped.characters.is_empty() && cropped.annotations.is_empty());
     let pixels = |page: &ash_pdf::PdfPage| {
@@ -240,6 +254,21 @@ fn real_document_acceptance(service: &PdfService) {
         "region differs from the corresponding full-page pixels"
     );
     let page = service.page(2, "first", 0, 1, 512, None).unwrap();
+    let preview = service
+        .render_page(2, "first", 0, 1, (512, PdfRenderTarget::PageImage), &|| {
+            false
+        })
+        .unwrap();
+    assert!(
+        preview.text.is_empty() && preview.characters.is_empty() && preview.annotations.is_empty()
+    );
+    assert_eq!(
+        (preview.width_points, preview.height_points),
+        (page.width_points, page.height_points)
+    );
+    assert_eq!(pixels(&preview), full);
+    // A pixel-only hit at the same dimension must never replace a selectable page.
+    let page = service.page(2, "first", 0, 1, 512, None).unwrap();
     let glyph = &page.characters[0].bounds;
     let dimension = 65_536;
     let scale = dimension as f32 / page.width_points.max(page.height_points);
@@ -253,7 +282,14 @@ fn real_document_acceptance(service: &PdfService) {
     };
     assert!(region.x > 32_767 || region.y > 32_767);
     let detail = service
-        .render_page(2, "first", 0, 1, (dimension, Some(region)), &|| false)
+        .render_page(
+            2,
+            "first",
+            0,
+            1,
+            (dimension, PdfRenderTarget::Tile(region)),
+            &|| false,
+        )
         .unwrap();
     let detail = pixels(&detail);
     assert_eq!(detail.dimensions(), (2048, 2048));

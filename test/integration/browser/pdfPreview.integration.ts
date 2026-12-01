@@ -74,6 +74,7 @@ class Transport implements AppServerTransport {
 			const regions = new URLSearchParams(location.search).get('regions');
 			if (regions) {
 				result.capabilities.contracts.pdfRender = { version: 1 };
+				result.capabilities.contracts.pdfPageRaster = { version: 1 };
 				result.capabilities.contracts.pdfEditRegion = { version: 3 };
 				result.capabilities.contracts.pdfRenderRegion = { version: Number(regions) };
 			}

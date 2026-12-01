@@ -139,13 +139,21 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private batchZoomDetails = false;
 	private wheelRasterFocus: (PdfPoint & { readonly direction: PdfZoomProjection['direction']; }) | undefined;
 	private readonly scrollSettle = this._register(new RunOnceScheduler(() => {
+		const fast = this.readingScroll?.fast;
 		this.finishReadingScroll();
-		if (this.model?.maximumRegionDimension) { this.scheduleRasterRefinement(); }
+		if (this.model?.maximumRegionDimension) {
+			// A fling suspends tile rendering. Resume it at the landing position.
+			if (fast && !this.wheelRasterFocus) {
+				this.rasterRefreshDelay.cancel();
+				this.nextRasterRefresh = 0;
+			}
+			this.scheduleRasterRefinement();
+		}
 	}, 90));
 	private readonly rasterRefreshDelay = this._register(new RunOnceScheduler(() => this.rasterRefinementFrame.schedule(), rasterRefreshInterval));
 	private rasterRefinementFrame!: AnimationFrameScheduler;
 	private nextRasterRefresh = 0;
-	private readingScroll: { readonly viewport: HTMLElement; readonly left: number; readonly top: number; readonly time: number; readonly fast: boolean; } | undefined;
+	private readingScroll: { readonly viewport: HTMLElement; readonly left: number; readonly top: number; readonly time: number; readonly fast: boolean; readonly verticalVelocity: number; } | undefined;
 	private pendingDetails: PdfDetailRequest[] = [];
 	private detailRequest: PdfDetailOperation | undefined;
 	private detailPaint: { readonly operation: PdfDetailOperation; readonly ready: Promise<void>; } | undefined;
@@ -274,7 +282,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			}
 		}
 		this.wheelZoomFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => this.flushWheelZoom()));
-		this.rasterRefinementFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => this.refineRaster()));
+		this.rasterRefinementFrame = this._register(new AnimationFrameScheduler(getWindow(this.surface), () => {
+			this.refineRaster();
+			this.continuous?.resumePagePrefetch();
+		}));
 		const modifierKeys = ModifierKeyEmitter.getInstance(getWindow(this.readingArea));
 		const wheelClassifier = new MouseWheelClassifier();
 		let wheelGesture: { readonly zoom: boolean; time: number; } | undefined;
@@ -395,6 +406,12 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.viewCreated = true;
 	}
 
+	private setLoading(loading: boolean): void {
+		if (loading) { this.readingArea.setAttribute('aria-busy', 'true'); }
+		else { this.readingArea.removeAttribute('aria-busy'); }
+		this.progress.classList.toggle('loading', loading);
+	}
+
 	public override async setInput(input: IPdfEditorInput, signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 		this.clearInput();
@@ -425,7 +442,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		signal.addEventListener('abort', abort, { once: true });
 		store.add(toDisposable(() => signal.removeEventListener('abort', abort)));
 		this.progress.textContent = localize('sessions.pdfPreview.loading', 'Loading PDF…');
-		this.readingArea.setAttribute('aria-busy', 'true');
+		this.setLoading(true);
 		const ready = this.loadInput(lease.ready, store, signal);
 		if (input.backgroundLoad) {
 			void ready.catch(error => { if (!signal.aborted && this.inputLifetime.value === store) { this.reportReadError(error); } });
@@ -448,7 +465,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				this.reportReadError(error);
 			}
 		} finally {
-			if (this.inputLifetime.value === store) { this.readingArea.removeAttribute('aria-busy'); }
+			if (this.inputLifetime.value === store) { this.setLoading(false); }
 		}
 	}
 
@@ -649,7 +666,11 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					loadPage: (number, signal) => this.model!.render(number, undefined, { dimension: initialRasterDimension, signal }),
 					loadThumbnail: (number, signal) => this.model!.renderThumbnail(number, signal),
 					isActive: view => this.activeView === view,
-					isFastScrolling: () => this.readingScroll?.fast === true,
+					// A speculative full page uses the same document queue as every visible tile.
+					canPrefetchPage: () => !this.rasterRefinementFrame.scheduled && !this.rasterRefreshDelay.isScheduled()
+						&& !this.detailRequest && this.pendingDetails.length === 0,
+					verticalVelocity: () => this.readingScroll?.verticalVelocity ?? 0,
+					scrollActivity: () => this.readingScroll?.fast ? 'fast' : this.readingScroll ? 'scrolling' : 'idle',
 					onDidChangePage: view => {
 						if (!this.busy && !this.isNavigating() && !this.stroke && !this.textLifetime.value) { this.activatePage(view); }
 					},
@@ -659,7 +680,17 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					onError: error => this.reportReadError(error),
 				}));
 				this.surface = continuous.domNode;
-				store.add(addDisposableListener(continuous.viewport, 'scroll', () => this.handleReadingScroll()));
+				let scrollsSinceEnd = 0;
+				store.add(addDisposableListener(continuous.viewport, 'scroll', () => {
+					scrollsSinceEnd++;
+					this.handleReadingScroll();
+				}));
+				store.add(addDisposableListener(continuous.viewport, 'scrollend', () => {
+					// A native gesture ends once, while scrollbar dragging can end each
+					// individual scrollTop assignment. Keep the idle timer for those steps.
+					if (scrollsSinceEnd > 1 && !this.wheelRasterFocus) { this.scrollSettle.flush(); }
+					scrollsSinceEnd = 0;
+				}));
 				continuous.layout(this.zoom);
 				try {
 					const view = await continuous.reveal(number);
@@ -1354,7 +1385,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const previous = this.readingScroll;
 		const fast = previous?.viewport === viewport && Math.max(Math.abs(left - previous.left), Math.abs(top - previous.top))
 			> Math.max(16, time - previous.time) * fastScrollPixelsPerMillisecond;
-		this.readingScroll = { viewport, left, top, time, fast };
+		const verticalVelocity = previous?.viewport === viewport ? (top - previous.top) / Math.max(1, time - previous.time) : 0;
+		this.readingScroll = { viewport, left, top, time, fast, verticalVelocity };
 		// Detail tiles and page previews share the document queue. A continuous fling
 		// can leave this page before the next scheduled tile refresh notices the move.
 		if (fast && !previous.fast && this.continuous && !this.wheelRasterFocus) { this.cancelPendingDetails(); }
@@ -1363,9 +1395,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	}
 
 	private finishReadingScroll(): void {
-		const wasFast = this.readingScroll?.fast;
-		this.readingScroll = undefined;
-		if (wasFast) { this.continuous?.scheduleViewportUpdate(); }
+		if (this.readingScroll) {
+			this.readingScroll = undefined;
+			this.continuous?.scheduleViewportUpdate();
+		}
 	}
 
 	private cancelDetailRefinement(): void {
@@ -1378,6 +1411,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.rasterRefinementFrame?.cancel();
 		this.rasterRefreshDelay.cancel();
 		this.cancelPendingDetails();
+		this.continuous?.resumePagePrefetch();
 	}
 
 	private cancelPendingDetails(): void {
@@ -1421,6 +1455,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			if (this.detailRequest === request) {
 				this.detailRequest = undefined;
 				if (this.wheelRasterFocus || !this.rasterRefreshDelay.isScheduled()) { void this.renderNextDetail(); }
+				if (!this.detailRequest && !this.pendingDetails.length) { this.continuous?.resumePagePrefetch(); }
 			}
 		}
 	}
@@ -1556,7 +1591,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pageScroll?.scrollTo(0, 0);
 		this.progress.classList.remove('load-error');
 		this.progress.textContent = '';
-		this.readingArea.removeAttribute('aria-busy');
+		this.setLoading(false);
 		this.pageInput.value = '1';
 		this.pageCount.textContent = '/–';
 		this.editorLayout.setSideVisible('right', false);

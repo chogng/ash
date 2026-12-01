@@ -11,6 +11,7 @@ export type ScrollbarAxis = 'horizontal' | 'vertical';
 
 export interface AbstractScrollbarOptions {
 	readonly viewport: HTMLElement;
+	readonly nativeScrolling?: boolean;
 	readonly tabStop?: boolean;
 	readonly trackClickBehavior: 'jump' | 'page';
 	readonly getMetrics: () => ScrollbarAxisMetrics;
@@ -22,7 +23,9 @@ export abstract class AbstractScrollbar extends Disposable {
 	readonly track: HTMLDivElement;
 	readonly thumb: HTMLDivElement;
 	public readonly trackNode: FastDomNode<HTMLDivElement>;
-	protected readonly thumbNode: FastDomNode<HTMLDivElement>;
+	private readonly thumbNode: FastDomNode<HTMLDivElement>;
+	private readonly scrollEffect: KeyframeEffect | undefined;
+	private thumbTravel = -1;
 	private readonly options: AbstractScrollbarOptions;
 	private readonly getMetrics: () => ScrollbarAxisMetrics;
 	private readonly setPosition: (position: number) => void;
@@ -31,7 +34,7 @@ export abstract class AbstractScrollbar extends Disposable {
 
 	protected constructor(
 		container: HTMLElement,
-		axis: ScrollbarAxis,
+		private readonly axis: ScrollbarAxis,
 		options: AbstractScrollbarOptions,
 	) {
 		super();
@@ -58,6 +61,16 @@ export abstract class AbstractScrollbar extends Disposable {
 		this.thumbNode.setClassName('ash-scrollbar-thumb');
 		track.append(thumb);
 		container.append(track);
+
+		if (options.nativeScrolling && typeof ScrollTimeline === 'function') {
+			// Native scrolling can advance on the compositor while the renderer is busy.
+			// Bind the thumb to that same offset, including between DOM scroll events.
+			const timeline = new ScrollTimeline({ source: options.viewport, axis: axis === 'vertical' ? 'y' : 'x' });
+			this.scrollEffect = new KeyframeEffect(thumb, null, { fill: 'both' });
+			const animation = new Animation(this.scrollEffect, timeline);
+			animation.play();
+			this._register(toDisposable(() => animation.cancel()));
+		}
 
 		this._register(addDisposableListener(
 			track,
@@ -91,9 +104,26 @@ export abstract class AbstractScrollbar extends Disposable {
 		this.visibility.setShouldBeVisible(visible);
 	}
 
-	protected abstract applyThumbMetrics(
-		metrics: ScrollbarAxisMetrics,
-	): void;
+	private applyThumbMetrics(metrics: ScrollbarAxisMetrics): void {
+		const vertical = this.axis === 'vertical';
+		if (vertical) {
+			this.thumbNode.setHeight(metrics.thumbSize);
+		} else {
+			this.thumbNode.setWidth(metrics.thumbSize);
+		}
+		if (!this.scrollEffect) {
+			this.thumbNode.setTransform(vertical
+				? `translate3d(0, ${metrics.thumbPosition}px, 0)`
+				: `translate3d(${metrics.thumbPosition}px, 0, 0)`);
+			return;
+		}
+		const travel = metrics.trackSize - metrics.thumbSize;
+		if (travel !== this.thumbTravel) {
+			this.thumbTravel = travel;
+			const translate = vertical ? 'translateY' : 'translateX';
+			this.scrollEffect.setKeyframes({ transform: [`${translate}(0px)`, `${translate}(${travel}px)`] });
+		}
+	}
 
 	protected abstract pointerCoordinate(
 		event: Pick<PointerEvent, 'clientX' | 'clientY'>,

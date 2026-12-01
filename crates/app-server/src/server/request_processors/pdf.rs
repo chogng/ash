@@ -123,7 +123,13 @@ impl super::AppServer {
                 &params.document_id,
                 params.revision,
                 params.page,
-                (params.dimension, params.region),
+                (
+                    params.dimension,
+                    ash_pdf::PdfRenderTarget::from_request(
+                        params.region,
+                        params.raster_only.unwrap_or(false),
+                    ),
+                ),
                 &|| cancellation.is_cancelled(),
             )
             .map_err(error)?;

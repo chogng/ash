@@ -239,7 +239,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			return this.withDocument(operation, async document => {
-				const page = await document.page(number, 256, operation);
+				const page = await (document.pageImage?.(number, 256, operation) ?? document.page(number, 256, operation));
 				const { width, height, widthPoints, heightPoints } = page;
 				return { width, height, widthPoints, heightPoints, bytes: await document.image(page, operation) };
 			});

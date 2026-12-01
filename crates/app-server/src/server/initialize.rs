@@ -275,6 +275,10 @@ impl AppServer {
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
             capabilities.contracts.insert(
+                "pdfPageRaster".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
                 "pdfRenderRegion".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 2 },
             );

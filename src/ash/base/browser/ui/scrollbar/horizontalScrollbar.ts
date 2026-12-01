@@ -2,19 +2,11 @@ import {
 	AbstractScrollbar,
 	type AbstractScrollbarOptions,
 } from './abstractScrollbar.js';
-import type { ScrollbarAxisMetrics } from './scrollbarState.js';
 
 /** Horizontal track and thumb behavior owned by a scrollable element. */
 export class HorizontalScrollbar extends AbstractScrollbar {
 	constructor(container: HTMLElement, options: AbstractScrollbarOptions) {
 		super(container, 'horizontal', options);
-	}
-
-	protected override applyThumbMetrics(
-		metrics: ScrollbarAxisMetrics,
-	): void {
-		this.thumbNode.setWidth(metrics.thumbSize);
-		this.thumbNode.setTransform(`translate3d(${metrics.thumbPosition}px, 0, 0)`);
 	}
 
 	protected override pointerCoordinate(

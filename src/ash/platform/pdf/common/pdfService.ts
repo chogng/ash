@@ -58,6 +58,8 @@ export interface IPdfDocument extends IDisposable {
 	outline?(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]>;
 	/** Largest supported page coordinate space for clipped renders, if available. */
 	readonly maximumRegionDimension?: number;
+	/** Render a whole-page image for a preview. Consumers only use its raster and dimensions. */
+	pageImage?(page: number, dimension: number, signal: AbortSignal): Promise<PdfPage>;
 	renderRegion?(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array>;
 	readonly supportsHistoryRaster?: boolean;
 	/** The last native mutation still has its exact predecessor available. */

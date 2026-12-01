@@ -70,9 +70,27 @@ impl EngineOperation {
     }
 }
 
+/// Selects the pixels and metadata needed by a read-only render.
+pub enum PdfRenderTarget {
+    Page,
+    PageImage,
+    Tile(PdfRasterRegion),
+}
+
+impl PdfRenderTarget {
+    pub fn from_request(region: Option<PdfRasterRegion>, raster_only: bool) -> Self {
+        match region {
+            Some(region) => Self::Tile(region),
+            None if raster_only => Self::PageImage,
+            None => Self::Page,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 enum RasterArea {
     Page,
+    PageImage,
     Tile(PdfRasterRegion),
     EditedAnnotation,
     PreviousAnnotation,

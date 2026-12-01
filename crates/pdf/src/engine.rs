@@ -260,6 +260,8 @@ pub(super) fn execute(
         || !(256..=maximum).contains(&request.dimension)
         || request.edit.is_some() != request.modified.is_some()
         || request.area == RasterArea::PreviousAnnotation
+        || (request.area == RasterArea::PageImage
+            && (request.edit.is_some() || !matches!(request.output, crate::PdfOutput::Image)))
         || (edit_bounds
             && (request.edit.is_none() || !matches!(request.output, crate::PdfOutput::Image)))
     {
@@ -284,7 +286,17 @@ pub(super) fn execute(
     {
         return Err("Invalid PDF raster region".into());
     }
-    if let RasterArea::Tile(region) = request.area {
+    let raster_region = match request.area {
+        RasterArea::Tile(region) => Some(region),
+        RasterArea::PageImage => Some(PdfRasterRegion {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }),
+        _ => None,
+    };
+    if let Some(region) = raster_region {
         // Offset the entire page in a region-sized buffer. This also aligns form
         // fields and annotations, which PDFium's matrix renderer cannot do together.
         let config = PdfRenderConfig::new()

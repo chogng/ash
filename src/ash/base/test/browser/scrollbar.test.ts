@@ -552,23 +552,24 @@ test('Scrollbar supports keyboard, track clicks, and thumb dragging', () => {
 	));
 	assert.equal(scrollbar.state.top, 250);
 
-	scrollbar.scrollTo(0, 0);
+	// The viewport has moved to 80, but its scroll event is still queued when the drag starts.
+	viewport.scrollTop = 80;
 	thumb.dispatchEvent(pointerEvent(
 		dom.window,
 		'pointerdown',
-		0,
+		20,
 	));
 	dom.window.dispatchEvent(pointerEvent(
 		dom.window,
 		'pointermove',
-		25,
+		45,
 	));
 	dom.window.dispatchEvent(pointerEvent(
 		dom.window,
 		'pointerup',
-		25,
+		45,
 	));
-	assert.equal(scrollbar.state.top, 100);
+	assert.equal(scrollbar.state.top, 180);
 	assert.equal(vertical.dataset.active, undefined);
 
 	scrollbar.dispose();

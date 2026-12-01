@@ -123,17 +123,19 @@ export class ScrollableElement extends Disposable {
 		viewport.id = `ash-scrollable-${nextScrollableId++}`;
 		const horizontal = this._register(new HorizontalScrollbar(element, {
 			viewport,
+			nativeScrolling: options.handleMouseWheel === false,
 			tabStop: options.scrollbarTabStop,
 			trackClickBehavior: this.options.trackClickBehavior,
-			getMetrics: () => this.axisMetrics('horizontal'),
+			getMetrics: () => this.axisInputMetrics('horizontal'),
 			setPosition: (position) =>
 				this.setAxisPosition('horizontal', position),
 		}));
 		const vertical = this._register(new VerticalScrollbar(element, {
 			viewport,
+			nativeScrolling: options.handleMouseWheel === false,
 			tabStop: options.scrollbarTabStop,
 			trackClickBehavior: this.options.trackClickBehavior,
-			getMetrics: () => this.axisMetrics('vertical'),
+			getMetrics: () => this.axisInputMetrics('vertical'),
 			setPosition: (position) =>
 				this.setAxisPosition('vertical', position),
 		}));
@@ -595,7 +597,9 @@ export class ScrollableElement extends Disposable {
 		);
 	}
 
-	private axisMetrics(axis: ScrollbarAxis): ScrollbarAxisMetrics {
+	private axisInputMetrics(axis: ScrollbarAxis): ScrollbarAxisMetrics {
+		// A drag can grab the visible thumb before the viewport delivers its scroll event.
+		this.handleNativeScroll();
 		const oppositeRendered = axis === 'horizontal'
 			? this.vertical.rendered
 			: this.horizontal.rendered;

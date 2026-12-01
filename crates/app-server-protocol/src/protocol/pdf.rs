@@ -93,6 +93,10 @@ pub struct PdfRenderPageParams {
     pub page: u32,
     #[schemars(range(min = 256, max = ash_pdf_contract::MAX_PDF_REGION_DIMENSION))]
     pub dimension: u32,
+    /// Whole-page previews need the raster and page dimensions without glyphs or annotation metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub raster_only: Option<bool>,
     /// A region returns image metadata without extracting text or annotations again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

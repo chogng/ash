@@ -119,12 +119,17 @@ class AppServerPdfDocument implements IPdfDocument {
 		return result.imageRegion && base?.page === page ? { ...result, text: base.text, characters: base.characters, textTruncated: base.textTruncated } : result;
 	}
 
+	public pageImage(page: number, dimension: number, signal: AbortSignal): Promise<PdfPage> {
+		const rasterOnly = this.connection.capabilities?.contracts.pdfPageRaster?.version === 1;
+		return this.requestPage(page, dimension, signal, { rasterOnly: rasterOnly || undefined });
+	}
+
 	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array> {
 		const raster = await this.requestPage(page, dimension, signal, { region });
 		return this.read(raster, true, signal, concurrentRegionReads);
 	}
 
-	private async requestPage(page: number, dimension: number, signal: AbortSignal, { edit, region, clipToEdit, historyRaster }: { edit?: PdfAnnotationEdit; region?: PdfRasterRegion; clipToEdit?: boolean; historyRaster?: PdfHistoryRaster; }): Promise<PdfPage> {
+	private async requestPage(page: number, dimension: number, signal: AbortSignal, { edit, region, rasterOnly, clipToEdit, historyRaster }: { rasterOnly?: boolean; edit?: PdfAnnotationEdit; region?: PdfRasterRegion; clipToEdit?: boolean; historyRaster?: PdfHistoryRaster; }): Promise<PdfPage> {
 		this.check(signal);
 		const operationId = !edit && !historyRaster && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
 		const abort = () => {
@@ -138,7 +143,7 @@ class AppServerPdfDocument implements IPdfDocument {
 		try {
 			const params = { documentId: this.id, revision: this.revision, page, dimension };
 			const result = operationId
-				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId, region })
+				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId, region, rasterOnly })
 				: await appServerRequest(this.connection, 'pdf/page', {
 					...params,
 					edit: edit?.kind === 'ink' ? { ...edit, points: edit.points.map(point => ({ ...point })) } : edit ?? null,
