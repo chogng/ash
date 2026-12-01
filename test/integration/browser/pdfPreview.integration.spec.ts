@@ -1113,6 +1113,7 @@ test('PDF selection toolbar opens on release and routes localized selection acti
 		return { text: selection.toString(), top: selection.getRangeAt(0).getBoundingClientRect().top };
 	});
 	expect(selected.text).toContain('native review');
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
 	const popup = (await toolbar.boundingBox())!;
 	expect(popup.y + popup.height).toBeLessThan(selected.top);
 	const copy = toolbar.getByRole('button', { name: '复制', exact: true });
@@ -1203,6 +1204,7 @@ test('PDF wheel zoom preserves neighboring rasters and text selection, including
 	expect(zoom.grew).toBe(true);
 	expect(zoom.selected).not.toBe('');
 	expect(zoom.remaining).toBe(zoom.selected);
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
 	expect(zoom.anchorError).toBeLessThan(2);
 	const selectedPage = reader.locator('[data-page-number="40"]');
 	await expect(selectedPage.locator('.ash-sessions-pdf-selection > div')).toHaveCount(1);
@@ -1759,6 +1761,60 @@ test.describe('PDF on a HiDPI display', () => {
 			}, pages)).toEqual(pages.map(() => true));
 		});
 	}
+
+	test('PDF switches zoom-in tiles across both visible pages in one frame', async ({ page }) => {
+		await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');
+		await page.waitForFunction(() => !!window.aspdfTest);
+		await page.evaluate(async () => {
+			window.aspdfTest.resize(1450, 1160);
+			await window.aspdfTest.open(true);
+		});
+		const viewer = page.locator('.ash-sessions-pdf-preview');
+		const viewport = viewer.locator('.ash-sessions-pdf-continuous > .ash-scrollbar-viewport');
+		await viewport.evaluate(element => {
+			const first = element.querySelector('[data-page-number="1"]')!;
+			element.scrollTop += first.getBoundingClientRect().bottom - element.getBoundingClientRect().top - element.clientHeight / 2;
+		});
+		await expect(viewport.locator('[data-page-number="2"] .ash-sessions-pdf-rasters > img').first()).toBeAttached();
+
+		let requests = 0;
+		let release!: () => void;
+		const held = new Promise<void>(resolve => { release = resolve; });
+		await page.route('**/__aspdf_rpc', async route => {
+			const { method, params } = route.request().postDataJSON();
+			if (method === 'pdf/renderPage' && params.region && ++requests === 2) { await held; }
+			await route.fallback();
+		});
+		const frames = await viewport.evaluateHandle(element => {
+			const selector = '.ash-sessions-pdf-page-detail';
+			const previous = new Set(element.querySelectorAll(selector));
+			const counts: number[][] = [];
+			let frame = 0;
+			const sample = (): void => {
+				counts.push(['1', '2'].map(number => Array.from(element.querySelectorAll(`[data-page-number="${number}"] ${selector}`))
+					.filter(tile => !previous.has(tile)).length));
+				frame = requestAnimationFrame(sample);
+			};
+			sample();
+			return { counts, stop: () => cancelAnimationFrame(frame) };
+		});
+		try {
+			await viewer.getByRole('button', { name: 'Fit width', exact: true }).click();
+			await expect.poll(() => requests).toBe(2);
+			// The first tile is decoded while the next request is held. Both
+			// pages must keep their old pixels through the intervening paints.
+			await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+			expect(await frames.evaluate(({ counts }) => counts.every(row => row.every(count => count === 0)))).toBe(true);
+			release();
+			await expect.poll(() => frames.evaluate(({ counts }) => counts.at(-1)!.every(count => count >= 2))).toBe(true);
+			const presented = await frames.evaluate(({ counts }) => counts.filter(row => row.some(count => count !== 0)));
+			expect(presented.every(row => row[0] === presented[0][0] && row[1] === presented[0][1])).toBe(true);
+		} finally {
+			release();
+			await frames.evaluate(state => state.stop());
+			await frames.dispose();
+		}
+	});
 
 	test('PDF keeps large-page tiles at display density beyond the legacy raster coordinate limit', async ({ page }) => {
 		const requests: { dimension: number; region: { x: number; y: number; width: number; height: number; }; }[] = [];

@@ -44,7 +44,7 @@ import { PdfPageView } from '../pdfPageView.js';
 import { PdfAnnotations, isReviewAnnotation } from '../annotations/pdfAnnotations.js';
 import { PdfNavigation } from '../navigation/pdfNavigation.js';
 import { PdfContinuousView } from '../pdfContinuousView.js';
-import { getPdfRasterDetails, getPdfRasterDimension, getPdfVisibleBounds, pdfRasterEncloses, pdfRasterIntersects, type PdfRasterDetail, type PdfZoomProjection } from '../pdfRasterDetail.js';
+import { getPdfRasterDimension, getPdfVisibleBounds, pdfRasterEncloses, pdfRasterIntersects, type PdfRasterDetail, type PdfZoomProjection } from '../pdfRasterDetail.js';
 import { PdfSelectionActions, type PdfSelectionActionsHost } from '../pdfSelectionActions.js';
 import { PdfScrollMode, pdfScrollModeSetting } from '../pdfConfiguration.js';
 import { PdfEditorLayout } from './layout.js';
@@ -135,6 +135,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.nextRasterRefresh = 0;
 		this.scheduleRasterRefinement();
 	}, 90));
+	private batchZoomDetails = false;
 	private wheelRasterFocus: (PdfPoint & { readonly direction: PdfZoomProjection['direction']; }) | undefined;
 	private readonly scrollSettle = this._register(new RunOnceScheduler(() => {
 		this.finishReadingScroll();
@@ -1148,7 +1149,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private setZoom(zoom: PdfZoom): void {
 		this.cancelWheelZoom();
 		const page = this.displayedPage;
-		if (!page || this.busy || this.stroke || this.currentScale() <= 0) { return; }
+		const previousScale = this.currentScale();
+		if (!page || this.busy || this.stroke || previousScale <= 0) { return; }
 		this.zoomRefinement.cancel();
 		this.wheelRasterSettle.cancel();
 		this.wheelRasterFocus = undefined;
@@ -1156,6 +1158,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			const viewport = this.continuous.viewport.getBoundingClientRect();
 			this.zoom = zoom;
 			this.continuous.layout(zoom, { x: viewport.left + viewport.width / 2, y: viewport.top + viewport.height / 2 });
+			this.batchZoomDetails = this.currentScale() > previousScale;
 			this.scheduleRasterRefinement();
 			this.updateFitAction();
 			return;
@@ -1163,6 +1166,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const anchor = this.zoomAnchors();
 		this.zoom = zoom;
 		this.updateZoom();
+		this.batchZoomDetails = this.currentScale() > previousScale;
 		this.scheduleRasterRefinement();
 		if (typeof zoom !== 'number') { this.pageScroll.scrollTo(0, 0); return; }
 		const width = page.widthPoints * 96 / 72 * zoom;
@@ -1177,6 +1181,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				this.rasterRefreshDelay.cancel();
 				this.nextRasterRefresh = 0;
 			}
+			this.batchZoomDetails = direction === 'in';
 			this.wheelRasterFocus = { x: event.clientX, y: event.clientY, direction };
 			this.wheelRasterSettle.schedule();
 			this.scheduleRasterRefinement();
@@ -1226,6 +1231,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			return;
 		}
 		const keep = new Set<PdfDetailOperation>();
+		const batch = new Map<PdfPageView, number>();
+		let batchReady = true;
 		const requests: { readonly request: PdfDetailRequest; readonly distance: number; }[] = [];
 		const centerX = zoomAnchor?.x ?? viewport.left + viewport.width / 2;
 		const centerY = zoomAnchor?.y ?? viewport.top + viewport.height / 2;
@@ -1251,13 +1258,19 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				point: { x: (zoomAnchor.x - bounds.left) / bounds.width, y: (zoomAnchor.y - bounds.top) / bounds.height },
 				viewport: { x: (viewport.left - bounds.left) / bounds.width, y: (viewport.top - bounds.top) / bounds.height, width: viewport.width / bounds.width, height: viewport.height / bounds.height },
 			} : undefined;
-			const missing = view.retainZoomDetails(page, visible, dimension, maximumRegionDimension, { active: !!zoomAnchor || warmFit, prediction, warmFit })
-				?? view.retainDetails(getPdfRasterDetails(page, visible, dimension), visible);
+			const missing = view.retainZoomDetails(page, visible, dimension, maximumRegionDimension, {
+				active: !!zoomAnchor || warmFit, prediction, warmFit, batch: this.batchZoomDetails,
+			});
+			if (this.batchZoomDetails) {
+				batch.set(view, dimension);
+				if (missing.length) { batchReady = false; }
+			}
 			// A nearby density can sharpen the current view while the next request is queued.
 			const active = inProgress.filter(operation => operation.view === view && operation.page === page
 				&& operation.detail.dimension >= dimension / 2 && pdfRasterIntersects(operation.detail.bounds, visible));
 			if (missing.length) {
 				for (const operation of active) {
+					if (this.batchZoomDetails && !missing.some(detail => detail.key === operation.detail.key)) { continue; }
 					// On reversal, a dense crop that already misses the viewport
 					// edges would delay the wider raster as more of the page appears.
 					if (zoomAnchor?.direction === 'out' && operation.detail.dimension > dimension && !pdfRasterEncloses(operation.detail.bounds, visible)) { continue; }
@@ -1270,6 +1283,14 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				const dy = bounds.top + (detail.bounds.y + detail.bounds.height / 2) * bounds.height - centerY;
 				requests.push({ request: { view, page, detail }, distance: dx * dx + dy * dy });
 			}
+		}
+		if (this.batchZoomDetails && batchReady) {
+			let atDisplayDensity = true;
+			for (const [view, dimension] of batch) {
+				if (!view.presentZoomDetails(dimension)) { atDisplayDensity = false; }
+			}
+			if (!zoomAnchor && atDisplayDensity) { this.batchZoomDetails = false; }
+			if (!atDisplayDensity) { this.scheduleRasterRefinement(); }
 		}
 		// Scrolling can expose new tiles while PDFium is still working. Preserve the
 		// request if its tile still intersects the viewport, and replace only queued work.
@@ -1306,6 +1327,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 
 	private cancelDetailRefinement(): void {
 		this.continuous?.commitWheelZoom();
+		this.batchZoomDetails = false;
 		this.wheelRasterSettle.cancel();
 		this.wheelRasterFocus = undefined;
 		this.scrollSettle.cancel();
@@ -1363,6 +1385,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private async paintDetail({ view, detail, controller: { signal } }: PdfDetailOperation, bytes: Uint8Array): Promise<void> {
 		try {
 			await view.renderDetail(bytes, detail, signal);
+			if (this.batchZoomDetails && !this.pendingDetails.length) { this.rasterRefinementFrame.schedule(); }
 		} catch (error) {
 			if (!signal.aborted && !isCancellationError(error)) { this.logService.trace('PDF detail rendering failed', error); }
 		}

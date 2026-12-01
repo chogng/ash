@@ -33,7 +33,6 @@ export interface PdfZoomProjection {
 interface PdfZoomRasterOptions {
 	readonly prediction?: PdfZoomProjection;
 	readonly warmFit?: boolean;
-	readonly handoffDimension?: number;
 }
 
 /** Raster dimension for the page at the screen's pixel density, rounded for reuse across small resizes. */
@@ -76,7 +75,7 @@ function rasterDetail(dimension: number, region: PdfRasterRegion, pageWidth: num
 	};
 }
 
-/** During zoom-in the next viewport samples a smaller rectangle around the same page point. */
+/** Project the viewport around its page anchor and clip overscan to the paper. */
 export function projectPdfZoomBounds({ point, viewport }: PdfZoomProjection, factor: number, overscan = 0): PdfRect {
 	const scale = 1 / factor;
 	const width = Math.min(1, viewport.width * (scale + 2 * overscan));
@@ -89,7 +88,7 @@ export function projectPdfZoomBounds({ point, viewport }: PdfZoomProjection, fac
 /** Cover the viewport during the gesture, with enough pixel density for the next zoom steps. */
 export function getPdfZoomRaster(page: PdfPage, visible: PdfRect, dimension: number, maximumDimension: number, options: PdfZoomRasterOptions): PdfZoomRaster {
 	// The base PNG estimates how much data a detail request will need to transfer.
-	// Smaller tiles let dense scanned pages paint before a large transfer completes.
+	// Bound each transfer on dense scans even when several tiles are presented together.
 	const bytesPerPixel = page.imageSize / (page.width * page.height);
 	const edge = Math.max(1024, Math.min(tileEdge, Math.floor(Math.sqrt(4 * 1024 * 1024 / bytesPerPixel))));
 	const stride = edge - tileOverlap;
@@ -98,38 +97,26 @@ export function getPdfZoomRaster(page: PdfPage, visible: PdfRect, dimension: num
 	// Prefer a single request if it can cover the viewport with useful headroom.
 	// Reserve pixels for the padded region and for rounding the PDF coordinates.
 	const singleTileDensity = Math.floor(dimension * (edge - 6) / visibleEdge);
-	const { prediction, warmFit, handoffDimension } = options;
-	// A rounded density is useful for cache reuse but would overestimate the
-	// size of the viewport where the next raster actually takes over.
-	const projectionDimension = prediction?.direction === 'in' ? prediction.physicalDimension : dimension;
-	let density = Math.min(maximumDimension, prediction
-		? Math.ceil(dimension * (prediction.direction === 'in' ? 2 : pdfZoomOutRasterScale))
-		: Math.max(Math.ceil(dimension * 1.18), Math.min(singleTileDensity, Math.ceil(dimension * 1.5))));
-	if (warmFit) { density = Math.min(maximumDimension, Math.ceil(dimension * 1.75)); }
-	// Pad a new request for rounding and small changes to the zoom anchor.
-	let target = prediction ? projectPdfZoomBounds(prediction, density / projectionDimension, 0.035) : visible;
-	let handoffBounds = prediction?.direction === 'out' ? projectPdfZoomBounds(prediction, density / projectionDimension) : undefined;
-	if (prediction?.direction === 'in' && handoffDimension) {
-		// Cover the viewport when the previous raster runs out of pixels. Use
-		// one bitmap for the transition when the screen and tile budget allow it.
-		const handoff = clamp(handoffDimension, projectionDimension, density);
-		const paddedHandoff = projectPdfZoomBounds(prediction, handoff / projectionDimension, 0.01);
-		const handoffEdge = Math.max(paddedHandoff.width * current.width, paddedHandoff.height * current.height);
-		const handoffDensity = Math.floor(dimension * (edge - 10) / handoffEdge);
-		if (handoffDensity >= dimension * 1.5) {
-			density = Math.min(density, handoffDensity);
-			target = paddedHandoff;
-			handoffBounds = projectPdfZoomBounds(prediction, handoff / projectionDimension);
-		}
-	}
+	const { prediction, warmFit } = options;
+	const zoomingOut = prediction?.direction === 'out';
+	let density = zoomingOut ? Math.ceil(dimension * pdfZoomOutRasterScale)
+		: Math.max(Math.ceil(dimension * 1.18), Math.min(singleTileDensity, Math.ceil(dimension * 1.5)));
+	if (warmFit) { density = Math.ceil(dimension * 1.75); }
+	density = Math.min(maximumDimension, density);
+	// A zoom-in batch must cover the current viewport when it becomes visible. A
+	// little overscan absorbs anchor drift while the next density is decoded.
+	const factor = zoomingOut ? density / dimension : 1;
+	const target = prediction ? projectPdfZoomBounds(prediction, factor, 0.035) : visible;
+	const handoffBounds = zoomingOut ? projectPdfZoomBounds(prediction, factor) : undefined;
 	const { width, height } = rasterSize(page, density);
 	const left = Math.max(0, Math.floor(target.x * width) - 2);
 	const top = Math.max(0, Math.floor(target.y * height) - 2);
 	const right = Math.min(width, Math.ceil((target.x + target.width) * width) + 2);
 	const bottom = Math.min(height, Math.ceil((target.y + target.height) * height) + 2);
-	// Keep the largest tile near the viewport center. Edge tiles only paint the remaining pixels.
-	const centerX = warmFit ? left : Math.max(left, Math.floor((left + right - edge) / 2));
-	const centerY = warmFit ? top : Math.max(top, Math.floor((top + bottom - edge) / 2));
+	// Pack batched tiles from one corner. Independently painted tiles prioritize the center.
+	const fromCorner = warmFit || prediction?.direction === 'in';
+	const centerX = fromCorner ? left : Math.max(left, Math.floor((left + right - edge) / 2));
+	const centerY = fromCorner ? top : Math.max(top, Math.floor((top + bottom - edge) / 2));
 	const firstX = centerX + Math.floor((left - centerX) / stride) * stride;
 	const firstY = centerY + Math.floor((top - centerY) / stride) * stride;
 	const details: PdfRasterDetail[] = [];
