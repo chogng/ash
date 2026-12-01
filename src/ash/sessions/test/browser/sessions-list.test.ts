@@ -677,7 +677,7 @@ test('SessionsList keeps session buttons and focus while refreshing', async () =
 	const projects = list.domNode.querySelector('[data-section="projects"]');
 	assert.equal(projects?.querySelector('h3')?.textContent, 'Projects');
 	assert.equal(projects?.querySelector('h3 button'), null);
-	assert.equal(dom.window.document.activeElement, list.titleActions.querySelector('button'));
+	assert.equal(dom.window.document.activeElement, projects?.querySelector('.ash-sessions-list-more button'));
 
 	list.dispose();
 	changes.dispose();

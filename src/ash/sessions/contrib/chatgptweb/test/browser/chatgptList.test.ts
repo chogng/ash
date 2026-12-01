@@ -226,7 +226,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		const files = list.locator('[data-parent-project-id="g-p-research"]').getByRole('button', { name: 'report.txt', exact: true });
 		const chat = list.locator('[data-parent-project-id="g-p-research"]').getByRole('button', { name: 'Research chat', exact: true });
 		const notes = list.locator('[data-parent-project-id="ash-project-fixture"]').getByRole('button', { name: 'notes.txt', exact: true });
-		const more = page.locator('#navigation-title').getByRole('button', { name: '更多会话操作', exact: true });
+		const more = page.locator('#navigation .ash-sessions-list-more').getByRole('button', { name: '更多会话操作', exact: true });
 		const select = async (current: string, next: string): Promise<void> => {
 			await more.press('Enter');
 			await page.getByRole('menuitem', { name: `类型 ${current}`, exact: true }).press('ArrowRight');
@@ -778,7 +778,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Chat sorts its conversation rows from the sidebar title (${locale})`, async () => {
+		test(`Chat sorts its conversation rows from the Projects heading (${locale})`, async () => {
 			const { page } = browserTests;
 			const chinese = locale === 'zh-CN';
 			await mockChatGPTRequests(page);
@@ -794,15 +794,14 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await page.goto(`/chatgptNavigation.html?locale=${locale}&theme=${chinese ? 'hcDark' : 'light'}`);
 			const list = page.locator('.ash-chat-navigation-list');
 			const projects = list.locator('[data-section="projects"]');
-			const title = page.locator('#navigation-title');
-			const toolbar = title.getByRole('toolbar');
+			const toolbar = projects.getByRole('toolbar');
 			const more = toolbar.getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true });
 			const rows = list.locator('[data-parent-section="recent"] .ash-chat-navigation-item');
 			await expect(rows).toHaveText(['Echo', 'Zulu', 'Alpha']);
 			await expect(projects.getByRole('heading')).toHaveText(chinese ? '项目' : 'Projects');
 			await expect(projects.locator('.ash-sessions-list-section-toggle')).toHaveCount(0);
 			await expect(toolbar.getByRole('button')).toHaveCount(2);
-			await expect(projects.getByRole('toolbar')).toHaveCount(0);
+			await expect(page.locator('#navigation-title .ash-sessions-list-more')).toHaveCount(0);
 			await expect(more).toBeVisible();
 			await more.focus();
 			const openSort = async () => {

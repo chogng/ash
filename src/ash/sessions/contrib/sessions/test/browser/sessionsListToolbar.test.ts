@@ -5,9 +5,26 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('Sessions list toolbar', () => {
 	const browser = useBrowserTests();
 
+	test('keeps actions visible on devices without hover', async () => {
+		const { page } = browser;
+		const session = await page.context().newCDPSession(page);
+		try {
+			await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+			await page.goto('/sessions.html?catalog&search&locale=en');
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
+			const toolbar = page.locator('[data-section="projects"]').getByRole('toolbar', { name: 'Sessions List Actions', exact: true });
+			await expect(toolbar).toHaveCSS('opacity', '1');
+			await expect(toolbar).toHaveCSS('pointer-events', 'auto');
+		} finally {
+			await session.detach();
+		}
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		const chinese = locale === 'zh-CN';
 		const projectsName = chinese ? '项目' : 'Projects';
+		const recentsName = chinese ? '最近使用' : 'Recents';
 		const moreName = chinese ? '更多会话操作' : 'More Sessions Actions';
 		const createName = chinese ? '创建项目' : 'Create project';
 
@@ -23,7 +40,7 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				test('keeps actions in the sidebar title after collapsing Projects', async () => {
+				test('keeps actions beside the Projects heading after collapsing it', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
@@ -32,41 +49,52 @@ suite('Sessions list toolbar', () => {
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 					const titleLabel = title.locator('.ash-sidebar-title-label');
-					const toolbar = title.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 
 					await expect(titleLabel).toHaveText(mode === 'code' ? (chinese ? '代码' : 'Code') : (chinese ? '聊天' : 'Chat'));
 					await expect(list.getByRole('heading', { level: 2 })).toHaveCount(0);
 					await expect(heading).toBeVisible();
-					await expect(projects.getByRole('toolbar')).toHaveCount(0);
+					await expect(title.locator('.ash-sessions-list-more')).toHaveCount(0);
 					await expect(toolbar.getByRole('button')).toHaveCount(2);
+					await titleLabel.hover();
+					await expect(toolbar).toHaveCSS('opacity', '0');
+					await expect(toolbar).toHaveCSS('pointer-events', 'none');
+					await heading.hover();
+					await expect(toolbar).toHaveCSS('opacity', '1');
+					await expect(toolbar).toHaveCSS('pointer-events', 'auto');
 					await expect(create.locator('[data-ash-icon-id="add"]')).toBeVisible();
 					await expect(toolbar.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
 					await expect(more.locator('.ash-dropdown-menu-indicator')).toBeHidden();
-					await toggle.press('ArrowLeft');
+					await toggle.click();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 					await expect(projectRow).toHaveCount(0);
-					const titleBounds = (await titleLabel.boundingBox())!;
+					await titleLabel.hover();
+					await expect(toolbar).toHaveCSS('opacity', '0');
+					const headingBounds = (await heading.boundingBox())!;
 					const actionBounds = (await more.boundingBox())!;
+					const createBounds = (await create.boundingBox())!;
+					const sectionBounds = (await projects.boundingBox())!;
 					expect(actionBounds.width).toBe(24);
 					expect(actionBounds.height).toBe(24);
-					expect(titleBounds.x + titleBounds.width).toBeLessThan(actionBounds.x);
-					expect(titleBounds.y + titleBounds.height / 2).toBeCloseTo(actionBounds.y + actionBounds.height / 2, 0);
+					expect(actionBounds.x - (headingBounds.x + headingBounds.width)).toBeCloseTo(4);
+					expect(headingBounds.y + headingBounds.height / 2).toBeCloseTo(actionBounds.y + actionBounds.height / 2, 0);
+					expect(sectionBounds.x + sectionBounds.width - (createBounds.x + createBounds.width)).toBeGreaterThanOrEqual(4);
+					await heading.hover();
 					await more.hover();
 					await expect(more).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 					await expect(more).toHaveCSS('border-width', '0px');
 				});
 
-				test('keeps title actions available when search finds no project', async () => {
+				test('keeps Projects actions available when search finds no project', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
 					const heading = projects.getByRole('heading', { level: 3, name: projectsName, exact: true });
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 					const projectRow = list.locator('[data-project-id="search-project"]');
-					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
-					const toolbar = title.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 
@@ -83,13 +111,12 @@ suite('Sessions list toolbar', () => {
 					await expect(create).toBeFocused();
 				});
 
-				test('navigates the grouping menu and returns focus to its button', async () => {
+				test('navigates the grouping menu and returns focus as its button moves to Recents', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
-					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
-					const toolbar = title.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+					const toolbar = projects.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 
@@ -97,6 +124,7 @@ suite('Sessions list toolbar', () => {
 					await create.focus();
 					await page.keyboard.press('ArrowRight');
 					await expect(more).toBeFocused();
+					await expect(toolbar).toHaveCSS('opacity', '1');
 					await expect(more).toHaveCSS('outline-style', 'solid');
 					await page.keyboard.press('Enter');
 					await expect(more).toHaveAttribute('aria-expanded', 'true');
@@ -134,6 +162,17 @@ suite('Sessions list toolbar', () => {
 					await expect(more).toHaveAttribute('aria-expanded', 'false');
 					await expect(more).toBeFocused();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+					await more.press('Enter');
+					await group.press('ArrowRight');
+					await page.getByRole('menuitemradio', { name: chinese ? '平铺' : 'Flat List', exact: true }).press('Enter');
+					const recents = list.locator('[data-section="recent"]');
+					await expect(projects).toHaveCount(0);
+					await expect(recents.getByRole('heading', { level: 3, name: recentsName, exact: true })).toBeVisible();
+					const flatMore = recents.getByRole('button', { name: moreName, exact: true });
+					await expect(flatMore).toBeInViewport();
+					await expect(flatMore).toBeFocused();
+					await expect(recents.getByRole('toolbar')).toHaveCSS('opacity', '1');
 				});
 			});
 		}

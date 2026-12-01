@@ -98,7 +98,9 @@ emptyWorkspaceTest(
 		await page.keyboard.type('Sidebar fixture draft');
 		const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
 		await expect(title.locator('.ash-sidebar-title-label')).toHaveText('Code');
-		await expect(title.getByRole('button', { name: 'More Sessions Actions', exact: true })).toBeVisible();
+		const projects = list.locator('[data-section="projects"]');
+		await projects.hover();
+		await expect(projects.getByRole('toolbar', { name: 'Sessions List Actions', exact: true })).toHaveCSS('opacity', '1');
 		await expect(recent).toHaveText('Recents');
 		await expect(recent).toHaveAttribute('aria-expanded', 'true');
 		await recent.focus();
@@ -115,7 +117,7 @@ emptyWorkspaceTest(
 emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard toggle', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	const more = page.locator('[data-part="sidebar"] .ash-pane-composite-title').getByRole('button', { name: 'More Sessions Actions', exact: true });
+	const more = page.locator('.ash-sessions-list:visible [data-section="projects"]').getByRole('button', { name: 'More Sessions Actions', exact: true });
 	const openShowMenu = async () => {
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: 'Show', exact: true }).press('ArrowRight');

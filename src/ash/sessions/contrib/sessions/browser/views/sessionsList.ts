@@ -296,10 +296,6 @@ export class SessionsList extends DomWidget {
 	private readonly instantiation: IInstantiationService;
 
 	public get element(): HTMLElement { return this.domNode; }
-	public get titleActions(): HTMLElement {
-		assertDefined(this.listToolbar, 'Sessions list title actions');
-		return this.listToolbar.element;
-	}
 
 	constructor(container: HTMLElement, title: string, presentation: SessionsListPresentation,
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
@@ -420,11 +416,11 @@ export class SessionsList extends DomWidget {
 		} : undefined;
 		if (!this.projectsOnly) {
 			this.listToolbar = createSessionsListToolbar(
-				this.domNode, this._store, this.instantiation, contextMenus, menuContext,
+				h(ownerDocument, 'div'), this._store, this.instantiation, contextMenus, menuContext,
 				Menus.SidebarSessionsHeader, Menus.SessionsViewFilter, actions => this.getFilterActions(actions), createProject,
 			);
-			this.domNode.prepend(this.titleActions);
-			this.search = this._register(new SessionsListSearch(this.domNode, this.list, this.titleActions, () => this.render(), () => {
+			this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
+			this.search = this._register(new SessionsListSearch(this.domNode, this.list, () => this.render(), () => {
 				const row = [...this.list.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => !button.closest('[hidden]'));
 				row?.focus();
 			}));
@@ -441,7 +437,7 @@ export class SessionsList extends DomWidget {
 		this._register(toDisposable(() => this.domNode.remove()));
 		this._register(addDisposableListener(this.list, 'keydown', event => {
 			if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-			const buttons = [...this.list.querySelectorAll<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-actions button)')]
+			const buttons = [...this.list.querySelectorAll<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-actions button, .ash-sessions-list-more button)')]
 				.filter(button => !button.closest('[hidden]'));
 			const index = buttons.indexOf(ownerDocument.activeElement as HTMLButtonElement);
 			if (index < 0) return;
@@ -482,7 +478,6 @@ export class SessionsList extends DomWidget {
 			const { accessibility, catalog } = contributed;
 			if (accessibility) {
 				menuContext?.createKey(accessibility.focusContext, true);
-				if (contextKeys) this._register(contextKeys.createScoped(this.titleActions)).createKey(accessibility.focusContext, true);
 				this._register(addDisposableListener(this.domNode, 'focusin', event => {
 					if (!this.domNode.contains(event.relatedTarget as Node) && config.getValue<boolean>(accessibility.verbositySetting)) {
 						status(accessibility.hint());
@@ -623,7 +618,7 @@ export class SessionsList extends DomWidget {
 
 	focus(): void {
 		const currentProject = this.projectsOnly && this.list.querySelector<HTMLButtonElement>('[aria-current="true"]');
-		const firstItem = currentProject || this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button)');
+		const firstItem = currentProject || this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-more button)');
 		if (firstItem) firstItem.focus();
 		else if (this.listToolbar?.getItemsLength()) this.listToolbar.focus();
 		else this.domNode.focus();
@@ -1752,18 +1747,32 @@ export class SessionsList extends DomWidget {
 			?? (this.search?.hasQuery ? localize({ bundle: 'ash.sessions', key: 'sessions.list.searchEmpty' }, 'No matching sessions.') : undefined);
 		if (showEmpty && emptyStatus) { this.empty.textContent = emptyStatus; }
 		const ordered: HTMLElement[] = [];
+		let toolbarSection: HTMLElement | undefined;
 		if (this.projectsOnly) {
 			ordered.push(...projectRows);
 		} else {
 			if (pinned.length) ordered.push(sectionFor('pinned', localize('sessions.list.pinned', 'Pinned'), pinned));
 			if (attentionRows.length) ordered.push(sectionFor(attentionSection, attentionLabel, attentionRows));
-			if (!flat) ordered.push(sectionFor('projects', localize('projects.title', 'Projects'), projects));
+			if (!flat) {
+				toolbarSection = sectionFor('projects', localize('projects.title', 'Projects'), projects);
+				ordered.push(toolbarSection);
+			}
 			ordered.push(...reorderChildren(chatGroups, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId'));
 			if (flat || orderedRecent.length || !this.search?.hasQuery && (pinned.length || hasProjectConversations)) {
 				const label = !flat && this.mode === 'chat' && !this.catalog ? localize('sessions.list.chats', 'Chats') : localize('sessions.list.recents', 'Recents');
-				ordered.push(sectionFor('recent', label, orderedRecent));
+				const recents = sectionFor('recent', label, orderedRecent);
+				ordered.push(recents);
+				if (flat) toolbarSection = recents;
 			}
 			if (showEmpty && emptyStatus) ordered.push(this.empty);
+		}
+		const toolbar = this.listToolbar?.element;
+		const toolbarSectionChanged = toolbar?.parentElement !== toolbarSection;
+		if (toolbar && toolbarSection && toolbarSectionChanged) {
+			// Keep the trigger when switching groups so the menu can return focus to it.
+			toolbar.parentElement?.classList.remove('ash-sessions-list-section-with-actions');
+			toolbarSection.classList.add('ash-sessions-list-section-with-actions');
+			toolbarSection.append(toolbar);
 		}
 		const project = (element: HTMLElement, parent?: HTMLElement): ObjectTreeElement<HTMLElement> => {
 			const key = element.dataset.section;
@@ -1809,6 +1818,9 @@ export class SessionsList extends DomWidget {
 			for (const key of this.sections.keys()) if (!activeSections.has(key)) this.sections.deleteAndDispose(key);
 		}
 		this.tree.setChildren(branches);
+		if (toolbarSection && toolbarSectionChanged && focused && toolbar?.contains(focused)) {
+			this.tree.reveal(SessionsListTree.id(toolbarSection));
+		}
 		for (const [key, request] of this.catalogFileLoads) {
 			const files = this.catalogFileSources.get(key);
 			if (!files?.load || files.key !== request.source) this.catalogFileLoads.deleteAndDispose(key);
@@ -1841,7 +1853,7 @@ function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly
 	return children.map(child => child.dataset[attribute] ? ordered[next++]! : child);
 }
 
-/** Title actions affect the whole conversation catalog, independent of its grouping. */
+/** The section toolbar controls the whole conversation catalog. */
 function createSessionsListToolbar(container: HTMLElement, disposables: DisposableStore, instantiation: IInstantiationService,
 	contextMenus: IContextMenuService, contextKeys: IContextKeyService | undefined,
 	menuId: MenuId, submenu: MenuId, getActions: (contributed: readonly IAction[]) => readonly IAction[],

@@ -183,7 +183,7 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		const activity = page.getByRole('toolbar', { name: /^Navigation\b/ });
 		const mode = page.locator('.ash-window-mode-control');
 		const menus = new Menus(page);
-		const listActions = page.locator('[data-part="sidebar"] .ash-pane-composite-title')
+		const listActions = page.locator('[data-part="sidebar"] .ash-sessions-list:visible')
 			.getByRole('toolbar', { name: 'Sessions List Actions', exact: true });
 		const createProjectAction = listActions.getByRole('button', { name: 'Create project', exact: true });
 		const moreSessionsActions = listActions.getByRole('button', { name: 'More Sessions Actions', exact: true });
@@ -212,6 +212,8 @@ test('switching modes separates conversations, projects and Activity Bar entries
 		expect((await newMenu()).some(item => item.label.startsWith('ChatGPT'))).toBe(true);
 		const chat = page.locator('.ash-chat-navigation-list');
 		const projects = chat.locator('[data-section="projects"]');
+		await projects.hover();
+		await expect(listActions).toHaveCSS('opacity', '1');
 		await expect(createProjectAction).toBeVisible();
 		await expect(moreSessionsActions).toBeVisible();
 		const row = chat.getByRole('button', { name: chatSession.title, exact: true });
@@ -532,7 +534,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			await previous.click();
 			const active = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 			await expect(active).toHaveAttribute('data-thread-id', session.threads[0]!.threadId);
-			const projectToolbar = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
+			const projectToolbar = page.locator('.ash-sessions-list[data-mode="code"]:visible [data-section="projects"]');
 			const newProject = projectToolbar.getByRole('button', { name: '创建项目', exact: true });
 			const dialog = page.getByRole('dialog', { name: '创建项目', exact: true });
 			const submit = dialog.getByRole('button', { name: '创建', exact: true });

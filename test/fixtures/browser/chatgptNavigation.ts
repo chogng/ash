@@ -229,7 +229,13 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 	[ILayoutService, resources.add(new BrowserLayoutService({ root: document.body }))],
 	// The standalone page has no embedded browser or Sessions window layout.
 	[IBrowserViewWorkbenchService, undefined],
-	[ISessionsEntryService, { openEntry: openProjectsEntry } as Pick<ISessionsEntryService, 'openEntry'>],
+	[ISessionsEntryService, {
+		openEntry: openProjectsEntry,
+		async openConversationFile(input, _restoreFocus, signal) {
+			signal.throwIfAborted();
+			await services.get(IEditorService).openEditor(input);
+		},
+	} satisfies Pick<ISessionsEntryService, 'openEntry' | 'openConversationFile'>],
 	[IImageEditorService, {} as IImageEditorService],
 	[IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService()],
 	[IAppServerApi, testAppServerApi({})],

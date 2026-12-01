@@ -2188,7 +2188,7 @@ suite('sessions browser component', () => {
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		await page.locator('.ash-window-mode-control').getByRole('button').nth(1).click();
 		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
-		const create = page.locator('[data-part="sidebar"] .ash-pane-composite-title').getByRole('button', { name: chinese ? '创建项目' : 'Create project', exact: true });
+		const create = list.locator('[data-section="projects"]').getByRole('button', { name: chinese ? '创建项目' : 'Create project', exact: true });
 		const dialog = page.getByRole('dialog', { name: chinese ? '创建项目' : 'Create a project', exact: true });
 		const nameLabel = chinese ? '你正在做什么？' : 'What are you working on?';
 		const name = dialog.getByRole('textbox', { name: nameLabel, exact: true });
@@ -2363,27 +2363,29 @@ suite('sessions browser component', () => {
 				await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			});
 
-			test('hands off from the Chat sidebar title and returns focus to the Projects sidebar', async () => {
+			test('hands off from the Chat Projects heading and returns focus to the Projects sidebar', async () => {
 				const { page } = browserTests;
 				const projectsName = chinese ? '项目' : 'Projects';
 				const navigation = page.locator('.ash-sessions-navigation');
 				const projects = navigation.getByRole('button', { name: projectsName, exact: true });
 				const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
-				const chatToolbar = title.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
+				const section = page.locator('.ash-sessions-list[data-mode="chat"]:visible [data-section="projects"]');
+				const chatToolbar = section.getByRole('toolbar', { name: chinese ? '会话列表操作' : 'Sessions List Actions', exact: true });
 				const createFromChat = chatToolbar.getByRole('button', { name: createName, exact: true });
 				const projectToolbar = title.getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
 				await expect(navigation.getByRole('button', { name: createName, exact: true })).toHaveCount(0);
 				await expect(createFromChat.locator('[data-ash-icon-id="add"]')).toBeVisible();
+				await section.hover();
 				await createFromChat.hover();
 				await expect(createFromChat).toHaveCSS('background-color', 'rgba(90, 93, 94, 0.16)');
-				const titleBounds = (await title.boundingBox())!;
+				const sectionBounds = (await section.boundingBox())!;
 				const moreBounds = (await chatToolbar.getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true }).boundingBox())!;
 				const createBounds = (await createFromChat.boundingBox())!;
 				expect(createBounds.width).toBe(24);
 				expect(createBounds.height).toBe(24);
 				expect(createBounds.x - moreBounds.x - moreBounds.width).toBeCloseTo(4);
-				expect(createBounds.y - titleBounds.y).toBeCloseTo((titleBounds.height - createBounds.height) / 2);
+				expect(createBounds.y - sectionBounds.y).toBeCloseTo((sectionBounds.height - createBounds.height) / 2);
 				await createFromChat.press('Enter');
 				await expect(dialog.getByRole('textbox', { name: projectName, exact: true })).toBeFocused();
 				await page.keyboard.press('Escape');
