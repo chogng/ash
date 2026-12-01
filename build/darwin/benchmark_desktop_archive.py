@@ -1,5 +1,7 @@
 """Compare ZIP and LZMA DMG delivery from one notarized Ash Desktop bundle."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import platform
@@ -27,16 +29,23 @@ def install(archive: Path, target: Path, bundle_name: str) -> float:
         start = perf_counter()
         run("ditto", "-x", "-k", archive, target)
     else:
-        mount = target / "mounted-image"
-        mount.mkdir()
-        start = perf_counter()
-        run(
-            "hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, archive
-        )
-        try:
-            run("ditto", mount / bundle_name, target / bundle_name)
-        finally:
-            run("hdiutil", "detach", mount)
+        # Disk images may be denied a mount point on the archive's output volume.
+        with TemporaryDirectory(prefix="ash-dmg-mount-") as mount_dir:
+            mount = Path(mount_dir)
+            start = perf_counter()
+            run(
+                "hdiutil",
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-mountpoint",
+                mount,
+                archive,
+            )
+            try:
+                run("ditto", mount / bundle_name, target / bundle_name)
+            finally:
+                run("hdiutil", "detach", mount)
     duration = perf_counter() - start
     verify_bundle(target / bundle_name)
     return duration

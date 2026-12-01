@@ -67,11 +67,13 @@ class DesktopArchiveBenchmarkTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             install_path = root / "install"
-            mount = install_path / "mounted-image"
             copy_failure = subprocess.CalledProcessError(1, "ditto")
             with patch.object(
                 archives, "run", side_effect=[None, copy_failure, None]
             ) as run:
                 with self.assertRaises(subprocess.CalledProcessError):
                     archives.install(root / "Ash.dmg", install_path, "Ash.app")
+                mount = run.call_args_list[0].args[-2]
+                self.assertNotEqual(mount.parent, install_path)
                 run.assert_called_with("hdiutil", "detach", mount)
+                self.assertFalse(mount.exists())

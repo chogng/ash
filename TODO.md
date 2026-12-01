@@ -46,10 +46,6 @@
 
 - [ ] **测量** · Ash 已用隔离测试验证缓存复用、过期刷新和 429 恢复。现有浏览器连接读不到已登录 Edge 标签页的 DevTools Network，缺真实网页的请求次数、状态码和耗时。可访问 Network 后保持缓存开启，分别采样一次普通刷新和一次切回聚焦，单独记录 `/backend-api/conversations` 的请求，与 Ash 模拟结果对照。用模拟响应验证 429。
 
-## Desktop 安装包 · macOS 体积对照
-
-- [ ] **实机测量** · 已添加 ZIP 与 LZMA DMG 对照脚本。当前 Windows 环境缺少可用的 macOS 主机和已公证的 Desktop 发布包。取得两项后，对同一已附加公证票据的 `Ash.app` 运行 `python3 -B build/darwin/benchmark_desktop_archive.py --app /path/to/Ash.app --output .build/desktop-archive-benchmark`，记录下载字节和本地安装耗时，再决定是否增加 DMG 发布产物。
-
 ## Ash Chat · 公网分享
 
 - [ ] **部署正式分享域名** · Ash Chat 与 Code 已在临时公网 Worker 上通过未登录读取和撤销验收。默认公网域名仍返回 404，缺少 `lanxiang0901` 对应 Cloudflare 账号的 Workers 部署授权。授权后按 [分享服务部署说明](services/chat-share/README.md#deployment) 部署并在正式域名复跑无痕测试。
