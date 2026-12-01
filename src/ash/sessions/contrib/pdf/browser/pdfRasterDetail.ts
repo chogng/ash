@@ -68,6 +68,17 @@ function rasterSize(page: PdfPage, dimension: number): { readonly width: number;
 	return { width: Math.max(1, Math.round(page.widthPoints * scale)), height: Math.max(1, Math.round(page.heightPoints * scale)) };
 }
 
+/** Map a base-raster edit to the same native pixel grid used to render this tile. */
+export function getPdfDetailEditRegion(page: PdfPage, edit: PdfRasterRegion, detail: Pick<PdfRasterDetail, 'dimension' | 'region'>): PdfRasterRegion | undefined {
+	const { width, height } = rasterSize(page, detail.dimension);
+	const tile = detail.region;
+	const x = Math.max(tile.x, Math.floor(edit.x * width / page.width));
+	const y = Math.max(tile.y, Math.floor(edit.y * height / page.height));
+	const right = Math.min(tile.x + tile.width, Math.ceil((edit.x + edit.width) * width / page.width));
+	const bottom = Math.min(tile.y + tile.height, Math.ceil((edit.y + edit.height) * height / page.height));
+	if (x < right && y < bottom) { return { x, y, width: right - x, height: bottom - y }; }
+}
+
 function rasterDetail(dimension: number, region: PdfRasterRegion, pageWidth: number, pageHeight: number): PdfRasterDetail {
 	return {
 		key: `${dimension}:${region.x}:${region.y}:${region.width}:${region.height}`, dimension, region,

@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 pub use ash_pdf_contract::PdfAnnotationEdit;
+use ash_pdf_contract::PdfHistoryRaster;
 use ash_pdf_contract::PdfOutlineEntry;
 pub use ash_pdf_contract::PdfPage;
 use ash_pdf_contract::PdfRasterRegion;
@@ -73,6 +74,13 @@ pub struct PdfPageParams {
     #[schemars(range(min = 256, max = 2048))]
     pub dimension: u32,
     pub edit: Option<PdfAnnotationEdit>,
+    /// Return the edited annotation's pixels and their location in the displayed page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub clip_to_edit: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub history_raster: Option<PdfHistoryRaster>,
 }
 
 /// Renders a read-only page without taking ownership of the document lifetime.

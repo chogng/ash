@@ -46,7 +46,7 @@ import { PdfDocumentModel } from '../../../src/ash/sessions/contrib/pdf/browser/
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { ILogService, NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../src/ash/workbench/common/contributions.js';
-import type { IResourceEditorInput } from '../../../src/ash/workbench/common/editor.js';
+import type { IEditorPane, IResourceEditorInput } from '../../../src/ash/workbench/common/editor.js';
 import { ChatResponseResourceFileSystemProvider, ChatResponseResourceWorkbenchContribution, IChatResponseResourceFileSystemProvider } from '../../../src/ash/workbench/contrib/chat/common/widget/chatResponseResourceFileSystemProvider.js';
 import { BrowserLifecycleService } from '../../../src/ash/workbench/services/lifecycle/browser/lifecycleService.js';
 import { ILifecycleService } from '../../../src/ash/workbench/services/lifecycle/common/lifecycle.js';
@@ -74,6 +74,7 @@ class Transport implements AppServerTransport {
 			const regions = new URLSearchParams(location.search).get('regions');
 			if (regions) {
 				result.capabilities.contracts.pdfRender = { version: 1 };
+				result.capabilities.contracts.pdfEditRegion = { version: 3 };
 				result.capabilities.contracts.pdfRenderRegion = { version: Number(regions) };
 			}
 			this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) });
@@ -214,7 +215,11 @@ const pdfTest = {
 		split = await EditorPanes.getEditorPane(input)!.create({ input, instantiationService: services });
 		split.create(container); split.setVisible(true); await split.setInput(input, new AbortController().signal);
 	},
-	closeFirst() { pane?.dispose(); pane = split; split = undefined; },
+	closeFirst(discardChanges = false) {
+		const closing: IEditorPane | undefined = pane;
+		if (discardChanges) closing?.discardWorkingCopyOnClose?.();
+		pane?.dispose(); pane = split; split = undefined;
+	},
 	async saved() { const bytes = (await memory.readFile(resource)).bytes; return { changed: String(bytes) !== String(original), pdf: new TextDecoder().decode(bytes.slice(0, 8)).startsWith('%PDF-') }; },
 	colorTheme(scheme: 'light' | 'dark' | 'hcDark' | 'hcLight') {
 		(services.get(IThemeService) as TestThemeService).setColorTheme({ light: lightColorTheme, dark: darkColorTheme, hcDark: highContrastDarkColorTheme, hcLight: highContrastLightColorTheme }[scheme]);

@@ -57,6 +57,8 @@ export interface IEditorPane extends IComposite, IDisposable {
 	save?(options?: ISaveOptions): Promise<void>;
 	/** Presents a failure from a Workbench save action while the editor retains the draft. */
 	reportSaveError?(error: unknown): void;
+	/** Drops the primary working copy at final pane release after a confirmed close. */
+	discardWorkingCopyOnClose?(): void;
 	/** Custom drafts own naming and return their saved replacement, or undefined when cancelled. */
 	saveDraft?(): Promise<IResourceEditorInput | undefined>;
 	saveAs?(resource: URI): Promise<void>;
@@ -82,6 +84,13 @@ export function isEditorPaneWithScrolling(pane: IEditorPane | undefined): pane i
 
 export function getEditorWorkingCopies(pane: IEditorPane): readonly IWorkingCopy[] {
 	return pane.getWorkingCopies?.() ?? (pane.workingCopy ? [pane.workingCopy] : []);
+}
+
+/** Choices belong to one close attempt. A later veto leaves every deferred draft live. */
+export class EditorCloseDiscards extends Set<IWorkingCopy> {
+	apply(pane: IEditorPane): void {
+		if (pane.workingCopy && this.has(pane.workingCopy)) pane.discardWorkingCopyOnClose?.();
+	}
 }
 
 export interface EditorPaneStatus {

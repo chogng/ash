@@ -22,24 +22,23 @@ export abstract class AbstractFileDialogService {
 		if (resources?.[0]) await this.hostService.openWindow([{ workspaceUri: resources[0] }], { forceNewWindow: options.forceNewWindow });
 	}
 
-	async showSaveConfirm(fileNamesOrResources: readonly (string | URI)[], { detail, allowDiscard = true }: ISaveConfirmOptions = {}): Promise<ConfirmResult> {
+	async showSaveConfirm(fileNamesOrResources: readonly (string | URI)[], { detail }: ISaveConfirmOptions = {}): Promise<ConfirmResult> {
 		if (fileNamesOrResources.length === 0) return ConfirmResult.DONT_SAVE;
 		const names = fileNamesOrResources.map(resource => typeof resource === 'string' ? resource : resource.fsPath.split(/[\\/]/).at(-1) ?? resource.fsPath);
 		const message = names.length === 1
 			? localize('dialog.saveChangesOne', 'Do you want to save the changes you made to {0}?', names[0])
 			: localize('dialog.saveChangesMany', 'Do you want to save the changes to the following {0} files?', names.length);
-		const warning = allowDiscard ? localize('dialog.unsavedChangesWarning', "Your changes will be lost if you don't save them.") : undefined;
+		const warning = localize('dialog.unsavedChangesWarning', "Your changes will be lost if you don't save them.");
 		const description = [names.length > 1 ? names.join('\n') : undefined, warning, detail].filter(Boolean).join('\n');
-		const buttons = [{ label: names.length > 1 ? localize('dialog.saveAll', 'Save All') : localize('dialog.save', 'Save'), run: () => ConfirmResult.SAVE }];
-		if (allowDiscard) {
-			buttons.push({ label: localize('dialog.dontSave', "Don't Save"), run: () => ConfirmResult.DONT_SAVE });
-		}
 		const { result } = await this.dialogs().prompt<ConfirmResult>({
 			severity: DialogSeverity.Warning,
 			title: localize('dialog.saveChangesTitle', 'Save Changes'),
 			message,
-			detail: description || undefined,
-			buttons,
+			detail: description,
+			buttons: [
+				{ label: names.length > 1 ? localize('dialog.saveAll', 'Save All') : localize('dialog.save', 'Save'), run: () => ConfirmResult.SAVE },
+				{ label: localize('dialog.dontSave', "Don't Save"), run: () => ConfirmResult.DONT_SAVE },
+			],
 			cancelButton: { label: localize('dialog.cancel', 'Cancel'), run: () => ConfirmResult.CANCEL },
 		});
 		return result ?? ConfirmResult.CANCEL;

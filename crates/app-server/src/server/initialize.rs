@@ -259,6 +259,10 @@ impl AppServer {
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
             capabilities.contracts.insert(
+                "pdfEditRegion".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 3 },
+            );
+            capabilities.contracts.insert(
                 "pdfResource".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );

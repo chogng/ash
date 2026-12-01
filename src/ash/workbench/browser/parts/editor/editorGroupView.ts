@@ -33,7 +33,7 @@ import type { IEditorGroupEmptyState, IEditorGroupView, IEditorGroupViewOptions 
 import { ActiveEditorContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorGroupEditorsCountContext, MultipleEditorsSelectedInGroupContext, ResourceContext, ResourceLanguageIdContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 
-import { getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, isEditorPaneWithSelection, isResourceDiffEditorInput, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
+import { EditorCloseDiscards, getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, isEditorPaneWithSelection, isResourceDiffEditorInput, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
 import { EditorPanes, type EditorPaneInstance } from './editorPanes.js';
 import { extractExternalEditorInputs } from './editorDropData.js';
@@ -87,7 +87,7 @@ export interface EditorGroupOptions extends IEditorGroupViewOptions {
 	readonly serverEvents?: IServerEventApi;
 	readonly workingCopyService?: IWorkingCopyService;
 	readonly onSave?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane) => Promise<IResourceEditorInput | undefined>;
-	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[]) => Promise<boolean>;
+	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards) => Promise<boolean>;
 	readonly onOpenLocation?: (location: LanguageLocation) => void | Promise<void>;
 	readonly onApplyWorkspaceEdit?: (edit: LanguageWorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
 	readonly titleActions?: EditorHeaderActions;
@@ -587,8 +587,9 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			if (this.entry(input)) await this.closeEditor(input);
 			return pane;
 		}
+		const discards = new EditorCloseDiscards();
 		const handleOpenError = async (error: unknown, existing: EditorGroupEntry | undefined): Promise<IEditorPane> => {
-			const pane = await this.showOpenError(input, options, error, existing);
+			const pane = await this.showOpenError(input, options, error, existing, discards);
 			// The error page reports the failure. Only a completed open can take ownership from the source group.
 			if (transferredInstanceId !== undefined) throw error;
 			return pane;
@@ -639,7 +640,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			return handleOpenError(error, existing);
 		}
 		const limitedReplacement = this.model.editorLimit === 1 ? this.model.getEditorToReplace(input, options) : undefined;
-		if (!existing && limitedReplacement && !await this.confirmCloseEditor(limitedReplacement.input)) {
+		if (!existing && limitedReplacement && !await this.confirmCloseEditor(limitedReplacement.input, undefined, undefined, discards)) {
 			throw new CancellationError('Replacing the editor was cancelled');
 		}
 		if (sequence !== this.openSequence) throw new EditorOpenSupersededError(input);
@@ -753,10 +754,10 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			throw new EditorOpenSupersededError(input);
 		}
 		this.panes.clearPending(paneInstance);
-		return this.commitEditorPane(input, options, paneInstance, existing, transferredInstanceId);
+		return this.commitEditorPane(input, options, paneInstance, existing, transferredInstanceId, discards);
 	}
 
-	private commitEditorPane(input: IResourceEditorInput, options: EditorOpenOptions & { readonly restoring?: boolean; }, paneInstance: EditorPaneInstance, existing: EditorGroupEntry | undefined, instanceId?: EditorInstanceId): IEditorPane {
+	private commitEditorPane(input: IResourceEditorInput, options: EditorOpenOptions & { readonly restoring?: boolean; }, paneInstance: EditorPaneInstance, existing: EditorGroupEntry | undefined, instanceId?: EditorInstanceId, discards?: EditorCloseDiscards): IEditorPane {
 		const pane = paneInstance.pane;
 		// Completed panes and error pages can commit; cancelled loads retain the previous tab.
 		const pinned = options.pinned !== false || this.configurationService?.getValue<boolean>(EditorEnablePreviewConfiguration) === false || getEditorWorkingCopies(pane).some(copy => copy.isDirty);
@@ -768,6 +769,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const replaced = result.replaced ? this.paneEntries.get(result.replaced.instanceId) : undefined;
 		if (replaced) {
 			// clearInput can emit status changes while the replacement has no pane entry yet.
+			discards?.apply(replaced.paneInstance.pane);
 			this.paneEntries.deleteAndDispose(replaced.instanceId);
 			this.panes.disposePane(replaced.paneInstance);
 		}
@@ -801,7 +803,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return pane;
 	}
 
-	private async showOpenError(input: IResourceEditorInput, options: EditorOpenOptions, error: unknown, existing: EditorGroupEntry | undefined): Promise<IEditorPane> {
+	private async showOpenError(input: IResourceEditorInput, options: EditorOpenOptions, error: unknown, existing: EditorGroupEntry | undefined, discards: EditorCloseDiscards): Promise<IEditorPane> {
 		if (options.ignoreError || isCancellationError(error)) throw error;
 		const displayError = this.resolveOpenError ? this.resolveOpenError(error, input, options, openOptions => this.openEditor(input, openOptions)) : error;
 		// Failed reopens must not release the only owner of unsaved content. Keep its
@@ -821,7 +823,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const paneInstance = this.panes.create(pane);
 		void pane.setInput(input, paneInstance.signal);
 		// A failed resource owns a tab even when another file is already open.
-		this.commitEditorPane(input, options, paneInstance, existing);
+		this.commitEditorPane(input, options, paneInstance, existing, undefined, discards);
 		await this.onOpenError?.(displayError, input, options);
 		const current = this.entry(input)?.paneInstance.pane;
 		if (!current) throw new CancellationError('The failed editor was closed');
@@ -855,11 +857,11 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return !this.isDisposed && this.entry(input) === entry && !getEditorWorkingCopies(pane).some(copy => copy.isDirty) ? entry.input : undefined;
 	}
 
-	async confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[]): Promise<boolean> {
+	async confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean> {
 		const entry = this.entry(input);
 		if (!entry) return true;
 		// A clean file can still have unresolved save recovery; let the resource owner settle first.
-		if (this.onWillCloseEditor) return this.onWillCloseEditor(this, entry.input, entry.paneInstance.pane, closingGroups, closingEditors);
+		if (this.onWillCloseEditor) return this.onWillCloseEditor(this, entry.input, entry.paneInstance.pane, closingGroups, closingEditors, discards);
 		return !getEditorWorkingCopies(entry.paneInstance.pane).some(copy => copy.isDirty);
 	}
 
@@ -869,19 +871,21 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		}
 		const entry = this.entry(input);
 		if (!entry) return false;
-		if (!options.skipConfirmation && !await this.confirmCloseEditor(input)) return false;
+		const discards = options.discards ?? new EditorCloseDiscards();
+		if (!options.skipConfirmation && !await this.confirmCloseEditor(input, undefined, undefined, discards)) return false;
 		if (this.paneEntries.get(entry.instanceId) !== entry) return true;
-		this.doCloseEditor(entry, options.reason ?? 'close');
+		this.doCloseEditor(entry, options.reason ?? 'close', discards);
 		return true;
 	}
 
-	private doCloseEditor(entry: EditorGroupEntry, reason: EditorCloseReason): void {
+	private doCloseEditor(entry: EditorGroupEntry, reason: EditorCloseReason, discards: EditorCloseDiscards): void {
 		const index = this.model.indexOf(entry.input);
 		if (index < 0) return;
 		const closedState = this.editorState(entry, index);
 		const wasActive = this.activeEntry === entry;
 		const restoreFocus = wasActive && this.domNode.contains(this.domNode.ownerDocument.activeElement);
 		const nextInput = this.model.closeEditor(entry.input, this.configurationService?.getValue<boolean>(EditorFocusRecentEditorAfterCloseConfiguration) !== false);
+		discards.apply(entry.paneInstance.pane);
 		this.paneEntries.deleteAndDispose(entry.instanceId);
 		this.panes.disposePane(entry.paneInstance);
 		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorClosed', editor: closedState, reason }));
@@ -988,12 +992,14 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	async setContent(content: Element): Promise<boolean> {
 		const inputs = [...this.inputs];
+		const closingEditors = inputs.map(editor => ({ editor, groupId: this.id }));
+		const discards = new EditorCloseDiscards();
 		for (const input of inputs) {
-			if (!await this.confirmCloseEditor(input, [this.id], inputs.map(editor => ({ editor, groupId: this.id })))) return false;
+			if (!await this.confirmCloseEditor(input, [this.id], closingEditors, discards)) return false;
 		}
 		this.openSequence += 1;
 		this.cancelPendingOpen();
-		for (const entry of [...this.entries]) this.doCloseEditor(entry, 'reset');
+		for (const entry of [...this.entries]) this.doCloseEditor(entry, 'reset', discards);
 		this.ordinaryContent = content;
 		this.renderContent();
 		this.renderChrome();

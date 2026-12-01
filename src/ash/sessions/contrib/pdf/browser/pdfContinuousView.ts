@@ -7,7 +7,7 @@ import { LRUCache } from '../../../../base/common/map.js';
 import { clamp } from '../../../../base/common/numbers.js';
 import type { PdfPage, PdfPoint } from '../../../../platform/pdf/common/pdfService.js';
 import { localize } from '../../../../nls.js';
-import type { PdfDocumentModel } from './pdfDocumentModel.js';
+import type { PdfAnnotationPatch, PdfDocumentModel } from './pdfDocumentModel.js';
 import { PdfPageView, type PdfPagePreview, type PdfThumbnail } from './pdfPageView.js';
 import '../../../../base/browser/ui/list/list.css';
 
@@ -613,6 +613,27 @@ export class PdfContinuousView extends Disposable {
 			throw error;
 		} finally {
 			if (this.revealing === target) { this.revealing = undefined; }
+		}
+	}
+
+	public invalidatePage(number: number, patch?: PdfAnnotationPatch): void {
+		this.previews.delete(number);
+		const entry = this.entries.get(number);
+		if (patch && entry?.ready && entry.view.page) {
+			entry.ready = entry.ready.then(async view => {
+				if (this.entries.get(number) !== entry) { return view; }
+				const applied = await view.applySharedPatch(patch);
+				if (this.entries.get(number) !== entry) { return view; }
+				if (!applied) { this.invalidatePage(number); }
+				else if (entry.mounted) { this.options.onDidLoadPage(); }
+				return view;
+			});
+			return;
+		}
+		if (entry) {
+			this.disposeEntry(entry);
+			if (entry.mounted) { this.list.rerender(number - 1); }
+			this.notify.schedule();
 		}
 	}
 

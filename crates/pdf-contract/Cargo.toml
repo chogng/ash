@@ -5,6 +5,9 @@ edition.workspace = true
 license-file.workspace = true
 publish.workspace = true
 
+[package.metadata.ash.verify]
+test-packages = ["ash-pdf"]
+
 [dependencies]
 schemars.workspace = true
 serde = { workspace = true, features = ["derive"] }

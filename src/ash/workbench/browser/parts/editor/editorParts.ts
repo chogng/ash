@@ -1,5 +1,5 @@
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
-import { EditorInputCapabilities, type IResourceEditorInput, type IEditorPane, type IEditorIdentifier } from '../../../common/editor.js';
+import { EditorCloseDiscards, EditorInputCapabilities, type IResourceEditorInput, type IEditorPane, type IEditorIdentifier } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
 import type { IEditorPaneDescriptor } from '../../editor.js';
@@ -461,9 +461,10 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	}
 
 	async closeAllEditors(options: EditorCloseAllOptions = {}, closingEditors: readonly IEditorIdentifier[] = this.getClosingEditors(options)): Promise<boolean> {
-		if (!options.skipConfirmation && !await this.confirmCloseAllEditors(options, closingEditors)) return false;
+		const discards = options.discards ?? new EditorCloseDiscards();
+		if (!options.skipConfirmation && !await this.confirmCloseAllEditors({ ...options, discards }, closingEditors)) return false;
 		for (const part of this.parts) {
-			if (!await part.closeAllEditors({ ...options, skipConfirmation: true }, closingEditors)) return false;
+			if (!await part.closeAllEditors({ ...options, skipConfirmation: true, discards }, closingEditors)) return false;
 		}
 		if (options.reason === 'reset') {
 			for (const part of [...this.auxiliary.keys()]) this.removeAuxiliaryPart(part);

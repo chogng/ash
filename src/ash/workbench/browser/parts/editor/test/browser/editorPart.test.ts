@@ -1727,6 +1727,46 @@ test('EditorPart requires an explicit dirty-close decision', async () => {
 	dom.window.close();
 });
 
+test('A deferred discard runs at tab removal and expires when another tab vetoes closing', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using registry = new EditorPaneRegistry();
+	const paper = input('/paper.pdf');
+	const other = input('/other.ts');
+	using pdf = new TestWorkingCopy(paper.resource);
+	using text = new TestWorkingCopy(other.resource);
+	let discarded = 0;
+	class PdfPane extends TestEditorPane {
+		discardWorkingCopyOnClose(): void {
+			assert.equal(this.disposed, false);
+			discarded++;
+		}
+	}
+	registry.registerEditorPane(descriptor('test.pdf', '.pdf', () => new PdfPane('test.pdf', pdf)));
+	registry.registerEditorPane(descriptor('test.text', '.ts', () => new TestEditorPane('test.text', text)));
+	const dialogs = new TestFileDialogService(ConfirmResult.DONT_SAVE, ConfirmResult.CANCEL, ConfirmResult.CANCEL, ConfirmResult.DONT_SAVE);
+	using editor = createEditorPart(dom.window.document.body, { registry, fileDialogService: dialogs });
+	try {
+		await editor.openEditor(paper, { pinned: true });
+		await editor.openEditor(other, { pinned: true });
+		pdf.markDirty();
+		text.markDirty();
+		assert.equal(await editor.closeAllEditors(), false);
+		assert.deepEqual(editor.activeGroup.inputs, [paper, other]);
+		assert.equal(pdf.isDirty, true);
+		assert.equal(discarded, 0);
+		assert.equal(await editor.closeEditor(paper), false);
+		assert.equal(discarded, 0);
+		assert.equal(await editor.closeEditor(paper), true);
+		assert.equal(discarded, 1);
+		assert.equal(pdf.revertCount, 0);
+		assert.deepEqual(editor.activeGroup.inputs, [other]);
+		assert.deepEqual(dialogs.prompts, [['paper.pdf'], ['other.ts'], ['paper.pdf'], ['paper.pdf']]);
+	} finally {
+		editor.dispose();
+		dom.window.close();
+	}
+});
+
 test('multi-resource editors track late working copies, save inactive files and confirm only their last views', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using registry = new EditorPaneRegistry();

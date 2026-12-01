@@ -6,10 +6,12 @@ use crate::MAX_FILE_BYTES;
 use crate::PageRequest;
 use crate::PdfAnnotationEdit;
 use crate::PdfError;
+use crate::PdfHistoryRaster;
 use crate::PdfOutlineEntry;
 use crate::PdfOutput;
 use crate::PdfPage;
 use crate::PdfRasterRegion;
+use crate::RasterArea;
 use crate::worker;
 use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
 use ash_pdf_contract::MAX_PDF_REGION_EDGE;
@@ -47,15 +49,27 @@ struct DocumentState {
     directory: tempfile::TempDir,
     source: PathBuf,
     source_sha256: Option<String>,
+    // Retain one immutable predecessor on disk so undoing the most recent edit
+    // restores even an imported appearance without uploading or replaying the PDF.
+    previous: Option<PreviousAnnotation>,
     uploaded: usize,
     revision: u32,
     sequence: u64,
     pages: VecDeque<CachedPage>,
 }
 
-struct CachedPage {
+struct PreviousAnnotation {
+    source: PathBuf,
+    sha256: Option<String>,
+    page: u32,
     dimension: u32,
-    region: Option<PdfRasterRegion>,
+    region: PdfRasterRegion,
+}
+
+struct CachedPage {
+    // Edit clips are retrieved by image digest. Page and tile reads have independent cache keys.
+    dimension: u32,
+    area: RasterArea,
     metadata: PdfPage,
     image: PathBuf,
 }
@@ -73,6 +87,7 @@ impl DocumentState {
             directory,
             source,
             source_sha256: None,
+            previous: None,
             uploaded: 0,
             revision: 0,
             sequence: 0,
@@ -225,7 +240,52 @@ impl PdfService {
         dimension: u32,
         edit: Option<PdfAnnotationEdit>,
     ) -> Result<PdfPage, PdfError> {
-        self.page_with_cancellation(owner, id, revision, (page, dimension, None), edit, &|| {
+        self.page_with_cancellation(
+            owner,
+            id,
+            revision,
+            (page, dimension, RasterArea::Page),
+            edit,
+            &|| false,
+        )
+    }
+
+    /// Returns the page's annotations and the updated pixels within the edited annotation bounds.
+    pub fn edit_annotation(
+        &self,
+        owner: u64,
+        id: &str,
+        revision: u32,
+        page: u32,
+        dimension: u32,
+        edit: PdfAnnotationEdit,
+    ) -> Result<PdfPage, PdfError> {
+        self.page_with_cancellation(
+            owner,
+            id,
+            revision,
+            (page, dimension, RasterArea::EditedAnnotation),
+            Some(edit),
+            &|| false,
+        )
+    }
+
+    pub fn history_page(
+        &self,
+        owner: u64,
+        id: &str,
+        revision: u32,
+        (page, dimension): (u32, u32),
+        history: PdfHistoryRaster,
+        edit: Option<PdfAnnotationEdit>,
+    ) -> Result<PdfPage, PdfError> {
+        let area = match (history, &edit) {
+            (PdfHistoryRaster::Undo, None) => RasterArea::PreviousAnnotation,
+            (PdfHistoryRaster::Replay, Some(_)) => RasterArea::ReplayEdit,
+            (PdfHistoryRaster::Region { region }, None) => RasterArea::AnnotationRegion(region),
+            _ => return Err(PdfError::Invalid),
+        };
+        self.page_with_cancellation(owner, id, revision, (page, dimension, area), edit, &|| {
             false
         })
     }
@@ -243,7 +303,11 @@ impl PdfService {
             owner,
             id,
             revision,
-            (page, dimension, region),
+            (
+                page,
+                dimension,
+                region.map_or(RasterArea::Page, RasterArea::Tile),
+            ),
             None,
             cancelled,
         )
@@ -281,7 +345,7 @@ impl PdfService {
         owner: u64,
         id: &str,
         revision: u32,
-        (page, dimension, region): (u32, u32, Option<PdfRasterRegion>),
+        (page, dimension, area): (u32, u32, RasterArea),
         edit: Option<PdfAnnotationEdit>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
@@ -294,7 +358,7 @@ impl PdfService {
         if state.revision != revision {
             return Err(PdfError::Conflict);
         }
-        let maximum = if region.is_some() {
+        let maximum = if matches!(area, RasterArea::Tile(_)) {
             MAX_PDF_REGION_DIMENSION
         } else {
             2048
@@ -303,7 +367,7 @@ impl PdfService {
         {
             return Err(PdfError::Invalid);
         }
-        if let Some(region) = region
+        if let RasterArea::Tile(region) | RasterArea::AnnotationRegion(region) = area
             && (!(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
                 || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
                 || region.x.saturating_add(region.width) > dimension
@@ -314,11 +378,9 @@ impl PdfService {
         if cancelled() {
             return Err(PdfError::Cancelled);
         }
-        if edit.is_none() {
+        if edit.is_none() && area != RasterArea::PreviousAnnotation {
             if let Some(index) = state.pages.iter().position(|cached| {
-                cached.metadata.page == page
-                    && cached.dimension == dimension
-                    && cached.region == region
+                cached.metadata.page == page && cached.dimension == dimension && cached.area == area
             }) {
                 let cached = state.pages.remove(index).ok_or(PdfError::NotFound)?;
                 let result = cached.metadata.clone();
@@ -328,7 +390,7 @@ impl PdfService {
         }
         self.perform(
             &mut state,
-            (page, dimension, region),
+            (page, dimension, area),
             PdfOutput::Image,
             edit,
             &cancelled,
@@ -338,7 +400,7 @@ impl PdfService {
     fn perform(
         &self,
         state: &mut DocumentState,
-        (page, dimension, region): (u32, u32, Option<PdfRasterRegion>),
+        (page, dimension, area): (u32, u32, RasterArea),
         output: PdfOutput,
         edit: Option<PdfAnnotationEdit>,
         cancelled: &dyn Fn() -> bool,
@@ -354,15 +416,31 @@ impl PdfService {
                 .path()
                 .join(format!("source-{}.pdf", state.sequence))
         });
+        let restoring = area == RasterArea::PreviousAnnotation;
+        let (source, digest, paint_area) = if restoring {
+            let previous = state
+                .previous
+                .as_ref()
+                .filter(|previous| previous.page == page && previous.dimension == dimension)
+                .ok_or(PdfError::Conflict)?;
+            worker::release(&state.worker);
+            (
+                &previous.source,
+                &previous.sha256,
+                RasterArea::AnnotationRegion(previous.region),
+            )
+        } else {
+            (&state.source, &state.source_sha256, area)
+        };
         let request = EngineRequest {
-            source: state.source.clone(),
-            source_sha256: state.source_sha256.clone(),
+            source: source.clone(),
+            source_sha256: digest.clone(),
             operation: EngineOperation::Page(PageRequest {
                 image: image.clone(),
                 modified: modified.clone(),
                 page,
                 dimension,
-                region,
+                area: paint_area,
                 output,
                 edit,
             }),
@@ -385,7 +463,12 @@ impl PdfService {
                 });
             }
         };
-        let image_size = if matches!(output, PdfOutput::Image) {
+        if restoring || modified.is_some() {
+            // Each helper owns its open source file. Release it before switching
+            // files, even if validation of the new artifacts subsequently fails.
+            worker::release(&state.worker);
+        }
+        let image_size = if matches!(output, PdfOutput::Image) && area != RasterArea::ReplayEdit {
             std::fs::metadata(&image).map_err(failed)?.len() as usize
         } else {
             0
@@ -394,30 +477,60 @@ impl PdfService {
             worker::release(&state.worker);
             return Err(PdfError::Failed("Invalid PDF worker image".into()));
         }
-        if let Some(path) = modified {
-            // Closing the old native reader before removing its source is required on
-            // Windows. Read-only page navigation retains its reader and avoids reparsing.
-            worker::release(&state.worker);
+        let replacement = if restoring {
+            state
+                .previous
+                .as_ref()
+                .map(|previous| previous.source.clone())
+        } else {
+            modified
+        };
+        if let Some(path) = replacement {
             let size = std::fs::metadata(&path).map_err(failed)?.len() as usize;
             if size != metadata.file_size || size > MAX_FILE_BYTES {
                 return Err(PdfError::Failed("Invalid PDF worker document".into()));
             }
             let revision = state.revision.checked_add(1).ok_or(PdfError::Capacity)?;
-            std::fs::remove_file(&state.source).map_err(failed)?;
-            state.source = path;
-            state.revision = revision;
-            for cached in state.pages.drain(..) {
-                let _ = std::fs::remove_file(cached.image);
+            if let Some(previous) = state.previous.take()
+                && !restoring
+            {
+                let _ = std::fs::remove_file(previous.source);
             }
+            let old_source = std::mem::replace(&mut state.source, path);
+            if let Some(region) = metadata.image_region
+                && !restoring
+            {
+                state.previous = Some(PreviousAnnotation {
+                    source: old_source,
+                    sha256: state.source_sha256.take(),
+                    page,
+                    dimension,
+                    region,
+                });
+            } else {
+                let _ = std::fs::remove_file(old_source);
+            }
+            state.revision = revision;
+            state.pages.retain_mut(|cached| {
+                if cached.metadata.page == page {
+                    let _ = std::fs::remove_file(&cached.image);
+                    return false;
+                }
+                // Annotation edits leave other pages' pixels and geometry intact.
+                cached.metadata.revision = revision;
+                cached.metadata.sha256.clone_from(&metadata.sha256);
+                cached.metadata.file_size = size;
+                true
+            });
         }
         // Each revision owns a private immutable source. Its digest survives PDFium
         // helper eviction and advances only after the modified file is committed.
         state.source_sha256 = Some(metadata.sha256.clone());
         metadata.revision = state.revision;
-        if matches!(output, PdfOutput::Image) {
+        if matches!(output, PdfOutput::Image) && area != RasterArea::ReplayEdit {
             state.pages.push_back(CachedPage {
                 dimension,
-                region,
+                area,
                 metadata: metadata.clone(),
                 image,
             });
@@ -534,7 +647,13 @@ impl PdfService {
         let mut state = DocumentState::new()?;
         std::fs::write(&state.source, bytes).map_err(failed)?;
         let modified = edit.is_some();
-        let metadata = self.perform(&mut state, (page, 1600, None), output, edit, &cancelled)?;
+        let metadata = self.perform(
+            &mut state,
+            (page, 1600, RasterArea::Page),
+            output,
+            edit,
+            &cancelled,
+        )?;
         let image = state
             .pages
             .back()

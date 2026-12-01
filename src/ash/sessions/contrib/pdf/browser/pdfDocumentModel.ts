@@ -1,7 +1,8 @@
+import { findLast } from '../../../../base/common/arraysFind.js';
 import { assert } from '../../../../base/common/assert.js';
 import { decodeBase64, encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { isValidBasename } from '../../../../base/common/extpath.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { extname } from '../../../../base/common/path.js';
@@ -19,7 +20,18 @@ export interface IPdfEditorInput extends IResourceEditorInput {
 	readonly backgroundLoad?: { readonly prepareSource?: (signal: AbortSignal) => Promise<void>; };
 }
 
-interface PdfEdit { readonly page: number; readonly edit: PdfAnnotationEdit; }
+/** Other panes can paint the same edit on a matching base without another native render. */
+export interface PdfAnnotationPatch {
+	readonly previousVersion: number;
+	readonly page: PdfPage;
+	readonly image: Promise<Uint8Array>;
+}
+
+interface PdfEdit { readonly page: number; readonly edit: PdfAnnotationEdit; readonly dimension?: number; }
+interface PdfSourceAnnotation { readonly kind: 'source'; readonly index: number; readonly contents?: string; }
+interface PdfPageAnnotationSource { readonly annotations: readonly PdfSourceAnnotation[]; readonly truncated: boolean; }
+type PdfAnnotationValue = PdfSourceAnnotation | (Exclude<PdfAnnotationEdit, { kind: 'delete' | 'update'; }> & { readonly contents: string; });
+
 interface PdfCheckpoint { readonly source: Uint8Array; readonly editCount: number; }
 interface PdfRebuild { readonly document: IPdfDocument; readonly page: PdfPage; readonly checkpoint: PdfCheckpoint | undefined; }
 interface PdfBackup {
@@ -39,14 +51,15 @@ const maxResidentOriginalBytes = 1024 * 1024;
 export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public readonly backupKind = 'structuredDocument';
 	public readonly backupContentType = 'application/pdf';
-	public readonly backupLabel = 'aspdf';
-	public readonly allowDiscardOnClose = false;
-	private readonly changed = this._register(new Emitter<void>());
-	public readonly onDidChangeContent = this.changed.event;
+	public get backupLabel(): string | undefined { return this.input.label; }
+	private readonly changed = this._register(new Emitter<number | PdfAnnotationPatch | 'state' | 'reset'>());
+	/** A page edit invalidates that page only. A new source invalidates all page pixels. */
+	public readonly onDidChangeDocument = this.changed.event;
+	public readonly onDidChangeContent = Event.map(this.changed.event, () => undefined);
 	private readonly reverted = this._register(new Emitter<void>());
 	public readonly onDidRevert = this.reverted.event;
-	public readonly onDidChangeDirty = this.changed.event;
-	public readonly onDidChangeExternalChange = this.changed.event;
+	public readonly onDidChangeDirty = this.onDidChangeContent;
+	public readonly onDidChangeExternalChange = this.onDidChangeContent;
 	private readonly lifetime = new AbortController();
 	private document: IPdfDocument | undefined;
 	private source: Uint8Array | undefined;
@@ -56,6 +69,13 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	private edits: PdfEdit[] = [];
 	private undone: PdfEdit[] = [];
 	private savedEdits: readonly PdfEdit[] | undefined = [];
+	// Only edited pages need an annotation baseline, independent of their raster size or cache lifetime.
+	private sourceAnnotations = new Map<number, PdfPageAnnotationSource>();
+	private readonly dirtyPages = new Set<number>();
+	// The worker supplies appearance bounds even for imported ink and rotated annotations.
+	private readonly historyStates = new WeakMap<PdfEdit, { version: number; region?: PdfRasterRegion; }>();
+	private nextVersion = 0;
+	private readonly pageVersions = new Map<number, number>();
 	private checkpoint: PdfCheckpoint | undefined;
 	private failedRecovery: { readonly content: string; readonly error: unknown; } | undefined;
 	private pending: Promise<unknown> = Promise.resolve();
@@ -75,7 +95,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public get resource(): URI { return this.input.resource; }
 	public get isDirty(): boolean {
 		// A backup without a saved history still represents an unsaved draft.
-		return this.failedRecovery !== undefined || this.savedEdits === undefined || !structuralEquals(this.savedEdits, this.edits);
+		return this.failedRecovery !== undefined || this.savedEdits === undefined || this.dirtyPages.size > 0;
 	}
 	public get canUndo(): boolean { return this.edits.length > 0; }
 	public get canRedo(): boolean { return this.undone.length > 0; }
@@ -113,7 +133,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				if (!backup.copyOnly) throw error;
 				await this.applyBackup(backup);
 				this.sourceUnavailable = true;
-				this.changed.fire();
+				this.changed.fire('reset');
 			}
 		});
 	}
@@ -133,7 +153,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		return { document, revision: file.revision, source: file.bytes.byteLength <= maxResidentOriginalBytes ? file.bytes : undefined };
 	}
 
-	public render(number: number, edit?: PdfAnnotationEdit, preview?: { readonly dimension: number; readonly signal?: AbortSignal; }): Promise<{ page: PdfPage; bytes: Uint8Array; }> {
+	public render(number: number, edit?: PdfAnnotationEdit, preview?: { readonly dimension: number; readonly signal?: AbortSignal; readonly base?: PdfPage; }): Promise<{ page: PdfPage; bytes: Uint8Array; }> {
 		return this.serialize(async () => {
 			if (edit && this.failedRecovery) { throw this.failedRecovery.error; }
 			const signal = preview?.signal && !edit ? AbortSignal.any([this.lifetime.signal, preview.signal]) : this.lifetime.signal;
@@ -144,23 +164,56 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				const source = pendingEdit && !this.source
 					? await document.export(this.current ?? await document.page(number, 1600, signal), signal)
 					: this.source;
-				const page = await document.page(number, preview?.dimension ?? 1600, signal, pendingEdit);
+				const version = this.pageVersions.get(number) ?? 0;
+				const applied = pendingEdit;
+				if (applied && !this.sourceAnnotations.has(number)) {
+					const base = preview?.base;
+					const known = base?.page === number && base.annotationVersion === version ? base : this.current;
+					const original = known?.page === number ? known : await document.page(number, 256, signal);
+					this.sourceAnnotations.set(number, sourceAnnotations(original));
+				}
+				const dimension = preview?.dimension ?? 1600;
+				const rendered = await document.page(number, dimension, signal, pendingEdit, preview?.base);
+				const page = { ...rendered, annotationVersion: applied ? ++this.nextVersion : version };
 				if (pendingEdit) {
 					this.current = page;
 					this.source = source;
 					this.checkpoint = checkpoint;
-					this.edits.push({ page: number, edit: pendingEdit });
+					const entry = { page: number, edit: pendingEdit, ...(dimension === 1600 ? {} : { dimension }) };
+					this.edits.push(entry);
+					this.historyStates.set(entry, { version: page.annotationVersion, region: page.imageRegion });
+					this.pageVersions.set(number, page.annotationVersion);
+					this.updatePageDirty(number);
 					// Recovery will replay this edit if the connection drops while reading its image.
 					pendingEdit = undefined;
 					this.undone = [];
-					this.changed.fire();
 				}
-				const bytes = await document.image(page, signal);
+				const image = document.image(page, signal);
+				if (applied) {
+					this.changed.fire(page.imageRegion ? { previousVersion: version, page, image } : number);
+				}
+				const bytes = await image;
 				signal.throwIfAborted();
 				this.current = page;
 				return { page, bytes };
 			});
 		});
+	}
+
+	private updatePageDirty(number: number): void {
+		if (!this.savedEdits) { return; }
+		const saved = this.savedEdits.filter(entry => entry.page === number);
+		const current = this.edits.filter(entry => entry.page === number);
+		const source = this.sourceAnnotations.get(number)!;
+		const savedAnnotations = editedAnnotations(source, saved);
+		const currentAnnotations = editedAnnotations(source, current);
+		const matches = savedAnnotations && currentAnnotations
+			? structuralEquals(savedAnnotations, currentAnnotations) : structuralEquals(saved, current);
+		if (matches) {
+			this.dirtyPages.delete(number);
+		} else {
+			this.dirtyPages.add(number);
+		}
 	}
 
 	public readOutline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {
@@ -171,10 +224,12 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		});
 	}
 
-	public renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array | undefined> {
+	public renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal, expectedVersion?: number): Promise<Uint8Array | undefined> {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			operation.throwIfAborted();
+			// A split editor may have committed another edit while these crops were queued.
+			if (expectedVersion !== undefined && (this.pageVersions.get(page) ?? 0) !== expectedVersion) { return; }
 			return this.document && this.withDocument(operation, async document => document.renderRegion?.(page, dimension, region, operation));
 		});
 	}
@@ -191,25 +246,67 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		});
 	}
 
-	public undo(): Promise<void> {
+	public undo(): Promise<number | PdfAnnotationPatch | undefined> {
 		return this.serialize(async () => {
-			const edit = this.edits.at(-1);
-			if (!edit) { return; }
+			const entry = this.edits.at(-1);
+			if (!entry) { return; }
 			if (this.failedRecovery) { throw this.failedRecovery.error; }
-			this.install(await this.rebuild(this.originalSource(), this.edits.slice(0, -1), this.checkpoint));
-			this.edits.pop(); this.undone.push(edit); this.changed.fire();
+			// Restore the original PDF appearance stream, including imported annotations whose
+			// fonts, ink paths or blend modes cannot be reconstructed from display metadata.
+			const document = this.document;
+			let restored: PdfPage | undefined;
+			if (document?.canRestorePrevious && !document.isStale) {
+				try {
+					restored = await document.page(entry.page, entry.dimension ?? 1600, this.lifetime.signal, undefined, undefined, { kind: 'undo' });
+				} catch (error) {
+					if (!document.isStale || this.lifetime.signal.aborted) { throw error; }
+				}
+			}
+			if (!restored) {
+				this.install(await this.rebuild(this.originalSource(), this.edits.slice(0, -1), { checkpoint: this.checkpoint, target: entry }));
+				restored = this.current!;
+			} else if (this.checkpoint && this.checkpoint.editCount >= this.edits.length) {
+				this.checkpoint = undefined;
+			}
+			this.edits.pop();
+			this.undone.push(entry);
+			const preceding = findLast(this.edits, edit => edit.page === entry.page);
+			return this.publishHistory(entry, restored, preceding ? this.historyStates.get(preceding)!.version : 0);
 		});
 	}
 
-	public redo(): Promise<void> {
+	public redo(): Promise<number | PdfAnnotationPatch | undefined> {
 		return this.serialize(async () => {
-			const edit = this.undone.at(-1);
-			if (!edit) { return; }
+			const entry = this.undone.at(-1);
+			if (!entry) { return; }
 			if (this.failedRecovery) { throw this.failedRecovery.error; }
-			const checkpoint = await this.checkpointForNextEdit(this.lifetime.signal);
-			this.install(await this.rebuild(this.originalSource(), [...this.edits, edit], checkpoint));
-			this.undone.pop(); this.edits.push(edit); this.changed.fire();
+			const signal = this.lifetime.signal;
+			const checkpoint = await this.checkpointForNextEdit(signal);
+			const page = await this.withDocument(signal, document => document.page(entry.page, entry.dimension ?? 1600, signal, entry.edit, this.current));
+			this.checkpoint = checkpoint;
+			this.undone.pop();
+			this.edits.push(entry);
+			const state = this.historyStates.get(entry)!;
+			state.region = page.imageRegion ?? state.region;
+			return this.publishHistory(entry, page, state.version);
 		});
+	}
+
+	private async publishHistory(entry: PdfEdit, rendered: PdfPage, annotationVersion: number): Promise<number | PdfAnnotationPatch> {
+		const previousVersion = this.pageVersions.get(entry.page) ?? 0;
+		this.pageVersions.set(entry.page, annotationVersion);
+		const page = this.current = { ...rendered, annotationVersion };
+		this.updatePageDirty(entry.page);
+		if (!page.imageRegion) {
+			this.changed.fire(entry.page);
+			return entry.page;
+		}
+		const image = this.document!.image(page, this.lifetime.signal);
+		const patch = { previousVersion, page, image };
+		this.changed.fire(patch);
+		// Keep the native image in the serial queue until every pane can use its bytes.
+		await image.catch(() => undefined);
+		return patch;
 	}
 
 	public save(signal: AbortSignal, _options?: ISaveOptions): Promise<void> {
@@ -222,16 +319,17 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			const target = this.savesCopy ? await this.pickCopyTarget() : this.resource;
 			if (!target) { return; }
 			operation.throwIfAborted();
-			const bytes = await this.withDocument(operation, document => document.export(this.current!, operation));
+			const bytes = await this.exportDocument(operation);
 			try {
 				const options = this.savesCopy ? { create: true, overwrite: false }
 					: { create: false, overwrite: true, expectedRevision: this.fileRevision };
 				const result = await this.files.writeFileBytes(target, bytes, options, operation);
 				if (!this.savesCopy) this.fileRevision = result.revision;
 				this.savedEdits = this.edits.slice();
-				this.hasExternalChange = false; this.changed.fire();
+				this.dirtyPages.clear();
+				this.hasExternalChange = false; this.changed.fire('state');
 			} catch (error) {
-				if (error instanceof FileRevisionConflictError) { this.hasExternalChange = true; this.changed.fire(); }
+				if (error instanceof FileRevisionConflictError) { this.hasExternalChange = true; this.changed.fire('state'); }
 				throw error;
 			}
 		});
@@ -251,9 +349,20 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			if (!this.current) { return; }
 			if (this.failedRecovery) { throw this.failedRecovery.error; }
 			const operation = AbortSignal.any([signal, this.lifetime.signal]);
-			const bytes = await this.withDocument(operation, document => document.export(this.current!, operation));
+			const bytes = await this.exportDocument(operation);
 			await this.files.writeFileBytes(resource, bytes, { create: true, overwrite: false }, operation);
 		});
+	}
+
+	/** The final pane is closing. Unregistration must delete the draft's crash backup. */
+	public discardChangesForClose(): void {
+		this.lifetime.abort();
+		this.edits = [];
+		this.undone = [];
+		this.dirtyPages.clear();
+		this.failedRecovery = undefined;
+		this.savedEdits = [];
+		this.changed.fire('state');
 	}
 
 	public revert(signal: AbortSignal): Promise<void> {
@@ -264,11 +373,13 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				const saved = this.savedEdits ?? [];
 				this.install(await this.rebuild(this.source, saved));
 				this.edits = saved.slice();
+				this.restorePageVersions();
 				this.savedEdits = saved;
+				this.dirtyPages.clear();
 				this.undone = [];
 				this.failedRecovery = undefined;
 				this.reverted.fire();
-				this.changed.fire();
+				this.changed.fire('reset');
 				return;
 			}
 			const operationSignal = AbortSignal.any([signal, this.lifetime.signal]);
@@ -278,10 +389,11 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				this.install({ document, page, checkpoint: undefined });
 				this.source = source; this.fileRevision = revision;
 				this.edits = []; this.undone = []; this.savedEdits = [];
+				this.sourceAnnotations.clear(); this.dirtyPages.clear(); this.pageVersions.clear();
 				this.failedRecovery = undefined;
 				this.hasExternalChange = false;
 				this.reverted.fire();
-				this.changed.fire();
+				this.changed.fire('reset');
 			} catch (error) { document.dispose(); throw error; }
 		});
 	}
@@ -292,7 +404,8 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		const editCount = this.checkpoint?.editCount ?? 0;
 		const edits = this.edits.slice(editCount);
 		assert(edits.length <= maxBackupEdits, 'PDF backup requires a checkpoint before exceeding its edit limit');
-		const saved = this.savedEdits;
+		// A clean working copy may have reached the save point along a different undo branch.
+		const saved = this.isDirty ? this.savedEdits : this.edits;
 		// A save before the checkpoint or on a different branch cannot be reached by replay from this source.
 		const savedEdits = saved && saved.length >= editCount && saved.length - editCount <= maxBackupEdits
 			&& structuralEquals(saved.slice(0, editCount), this.edits.slice(0, editCount)) ? saved.slice(editCount) : undefined;
@@ -322,18 +435,46 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			} catch (error) {
 				this.failedRecovery = { content, error };
 			}
-			this.changed.fire();
+			this.changed.fire('reset');
 		}).catch(() => undefined);
 	}
 
 	private async applyBackup({ source, edits, revision, savedEdits }: PdfBackup): Promise<void> {
-		this.install(await this.rebuild(source, edits));
+		const pages = new Set([...edits, ...(savedEdits ?? [])].map(entry => entry.page));
+		const originals = new Map<number, PdfPageAnnotationSource>();
+		this.install(await this.rebuild(source, edits, {
+			beforeReplay: async document => {
+				// Both histories address annotations in the backup source, which may be a checkpoint.
+				for (const number of pages) {
+					originals.set(number, sourceAnnotations(await document.page(number, 256, this.lifetime.signal)));
+				}
+			},
+		}));
+		this.sourceAnnotations = originals;
 		this.source = source;
 		this.fileRevision = revision;
 		this.edits = edits;
+		this.restorePageVersions();
 		this.savedEdits = savedEdits;
+		this.dirtyPages.clear();
+		for (const number of originals.keys()) { this.updatePageDirty(number); }
 		this.undone = [];
 		this.failedRecovery = undefined;
+	}
+
+	private restorePageVersions(): void {
+		this.pageVersions.clear();
+		for (const entry of this.edits) { this.pageVersions.set(entry.page, this.historyStates.get(entry)!.version); }
+	}
+
+	private exportDocument(signal: AbortSignal): Promise<Uint8Array> {
+		const read = (document: IPdfDocument) => document.export(this.current!, signal);
+		return this.withDocument(signal, read, async () => {
+			// A saved checkpoint or the original file may already contain the whole draft.
+			const source = this.checkpoint?.source ?? this.source;
+			if (source && this.edits.length === (this.checkpoint?.editCount ?? 0)) { return source; }
+			return read(await this.restoreDocument(signal, true));
+		});
 	}
 
 	private async checkpointForNextEdit(signal: AbortSignal): Promise<PdfCheckpoint | undefined> {
@@ -344,7 +485,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	}
 
 	/** Called inside the model's queue so all panes share the same replacement snapshot. */
-	private async withDocument<T>(signal: AbortSignal, run: (document: IPdfDocument) => Promise<T>): Promise<T> {
+	private async withDocument<T>(signal: AbortSignal, run: (document: IPdfDocument) => Promise<T>, recover?: () => Promise<T>): Promise<T> {
 		signal.throwIfAborted();
 		const document = this.document!;
 		if (!document.isStale) {
@@ -354,12 +495,12 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				if (!document.isStale) { throw error; }
 			}
 		}
-		return run(await this.restoreDocument(signal));
+		return recover ? recover() : run(await this.restoreDocument(signal));
 	}
 
-	private async restoreDocument(signal: AbortSignal): Promise<IPdfDocument> {
+	private async restoreDocument(signal: AbortSignal, forExport = false): Promise<IPdfDocument> {
 		if (this.source) {
-			const restored = await this.rebuild(this.source, this.edits, this.checkpoint, signal);
+			const restored = await this.rebuild(this.source, this.edits, { checkpoint: this.checkpoint, signal, forExport });
 			this.install(restored);
 			return restored.document;
 		}
@@ -376,20 +517,31 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		} catch (error) { document.dispose(); throw error; }
 	}
 
-	private async rebuild(source: Uint8Array, edits: readonly PdfEdit[], checkpoint?: PdfCheckpoint, signal = this.lifetime.signal): Promise<PdfRebuild> {
+	private async rebuild(source: Uint8Array, edits: readonly PdfEdit[], {
+		checkpoint, signal = this.lifetime.signal, beforeReplay, target, forExport,
+	}: { checkpoint?: PdfCheckpoint; target?: PdfEdit; forExport?: boolean; signal?: AbortSignal; beforeReplay?: (document: IPdfDocument) => Promise<void>; } = {}): Promise<PdfRebuild> {
 		// Undo can cross a checkpoint. In that case the original source still owns the full live history.
 		let base = checkpoint && checkpoint.editCount <= edits.length ? checkpoint : undefined;
 		const document = await this.pdf.open(base?.source ?? source, signal);
 		try {
+			if (beforeReplay) { await beforeReplay(document); }
+			let replayed: PdfPage | undefined;
 			const checkpointAt = edits.length - maxBackupEdits;
 			for (let index = base?.editCount ?? 0; index < edits.length; index++) {
 				const edit = edits[index]!;
-				const page = await document.page(edit.page, 1600, signal, edit.edit);
+				const page = await document.page(edit.page, edit.dimension ?? 1600, signal, edit.edit, undefined,
+					document.supportsHistoryRaster ? { kind: 'replay' } : undefined);
+				replayed = page;
+				const state = this.historyStates.get(edit) ?? { version: ++this.nextVersion };
+				this.historyStates.set(edit, { version: state.version, region: page.imageRegion ?? state.region });
 				if (index + 1 === checkpointAt) {
 					base = { source: await document.export(page, signal), editCount: checkpointAt };
 				}
 			}
-			const page = await document.page(this.current?.page ?? 1, 1600, signal);
+			const region = target && this.historyStates.get(target)?.region;
+			// Export consumes the document revision and byte length already returned by replay.
+			const page = forExport && replayed ? replayed : await document.page(target?.page ?? this.current?.page ?? 1, target?.dimension ?? 1600, signal, undefined, undefined,
+				region && document.supportsHistoryRaster ? { kind: 'region', region } : undefined);
 			signal.throwIfAborted();
 			return { document, page, checkpoint: base };
 		} catch (error) { document.dispose(); throw error; }
@@ -411,6 +563,38 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		this.pending = result.catch(() => undefined);
 		return result;
 	}
+}
+
+function sourceAnnotations(page: PdfPage): PdfPageAnnotationSource {
+	return {
+		// At the native 8192-character limit the imported value may continue beyond its displayed text.
+		annotations: page.annotations.map(({ index, contents }) => ({
+			kind: 'source', index, contents: contents.length < 8192 || [...contents].length < 8192 ? contents : undefined,
+		})),
+		truncated: page.annotationsTruncated,
+	};
+}
+
+/** Native edits append annotations and address them by their current page index.
+ * Preserve original identities and ink paths even when two marks have the same bounding box. */
+function editedAnnotations(source: PdfPageAnnotationSource, history: readonly PdfEdit[]): readonly PdfAnnotationValue[] | undefined {
+	const annotations: PdfAnnotationValue[] = source.annotations.slice();
+	let firstUnknownIndex = source.truncated ? annotations.length : Infinity;
+	for (const { edit } of history) {
+		if (edit.kind === 'delete' || edit.kind === 'update') {
+			// Imported pages may expose only a prefix. A target in the unseen tail has unknown identity.
+			if (edit.index >= firstUnknownIndex || !annotations[edit.index]) { return undefined; }
+			if (edit.kind === 'delete') {
+				annotations.splice(edit.index, 1);
+				firstUnknownIndex--;
+			} else {
+				annotations[edit.index] = { ...annotations[edit.index], contents: edit.contents };
+			}
+		} else {
+			annotations.push(edit.kind === 'ink' ? { ...edit, contents: '' } : edit);
+		}
+	}
+	return annotations;
 }
 
 function parseBackup(content: string): PdfBackup {
@@ -440,10 +624,11 @@ function parseBackupEdits(value: unknown, limit = maxBackupEdits): PdfEdit[] {
 	}
 	return value.map((entry: unknown) => {
 		if (!entry || typeof entry !== 'object' || !('page' in entry) || typeof entry.page !== 'number'
-			|| !Number.isSafeInteger(entry.page) || entry.page < 1 || !('edit' in entry)) {
+			|| !Number.isSafeInteger(entry.page) || entry.page < 1 || !('edit' in entry)
+			|| ('dimension' in entry && (typeof entry.dimension !== 'number' || !Number.isInteger(entry.dimension) || entry.dimension < 256 || entry.dimension > 2048))) {
 			throw new Error(localize('sessions.pdfPreview.invalidBackup', 'Invalid aspdf recovery data.'));
 		}
-		return { page: entry.page, edit: parseEdit(entry.edit) };
+		return { page: entry.page, edit: parseEdit(entry.edit), ...('dimension' in entry ? { dimension: entry.dimension as number } : {}) };
 	});
 }
 

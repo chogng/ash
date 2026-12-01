@@ -6,7 +6,9 @@ use crate::PdfAnnotation;
 use crate::PdfAnnotationEdit;
 use crate::PdfCharacter;
 use crate::PdfPage;
+use crate::PdfRasterRegion;
 use crate::PdfRect;
+use crate::RasterArea;
 use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
 use ash_pdf_contract::MAX_PDF_REGION_EDGE;
 use ash_pdf_contract::PdfOutlineEntry;
@@ -245,33 +247,44 @@ pub(super) fn execute(
     sha256: &str,
     file_size: usize,
 ) -> Result<PdfPage, String> {
-    let maximum = if request.region.is_some() {
+    let maximum = if matches!(request.area, RasterArea::Tile(_)) {
         MAX_PDF_REGION_DIMENSION
     } else {
         2048
     };
+    let edit_bounds = matches!(
+        request.area,
+        RasterArea::EditedAnnotation | RasterArea::ReplayEdit
+    );
     if request.page == 0
         || !(256..=maximum).contains(&request.dimension)
         || request.edit.is_some() != request.modified.is_some()
+        || request.area == RasterArea::PreviousAnnotation
+        || (edit_bounds
+            && (request.edit.is_none() || !matches!(request.output, crate::PdfOutput::Image)))
     {
         return Err("Invalid PDF operation".into());
     }
     let page_index = i32::try_from(request.page - 1).map_err(|_| "Page is outside this PDF")?;
+    let reopened_pdfium;
+    let reopened;
     let mut page = document.pages().get(page_index).map_err(pdf_error)?;
     let width_points = page.width().value;
     let height_points = page.height().value;
-    if let Some(region) = request.region {
-        let scale = f64::from(request.dimension) / f64::from(width_points.max(height_points));
-        let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
-        let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
-        if request.edit.is_some()
+    let scale = f64::from(request.dimension) / f64::from(width_points.max(height_points));
+    let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
+    let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
+    if let RasterArea::Tile(region) | RasterArea::AnnotationRegion(region) = request.area
+        && (!matches!(request.output, crate::PdfOutput::Image)
+            || request.edit.is_some()
             || !(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
             || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
             || region.x.saturating_add(region.width) > width
-            || region.y.saturating_add(region.height) > height
-        {
-            return Err("Invalid PDF raster region".into());
-        }
+            || region.y.saturating_add(region.height) > height)
+    {
+        return Err("Invalid PDF raster region".into());
+    }
+    if let RasterArea::Tile(region) = request.area {
         // Offset the entire page in a region-sized buffer. This also aligns form
         // fields and annotations, which PDFium's matrix renderer cannot do together.
         let config = PdfRenderConfig::new()
@@ -302,19 +315,35 @@ pub(super) fn execute(
             characters: Vec::new(),
             annotations: Vec::new(),
             annotations_truncated: false,
+            image_region: None,
             image_size,
             image_sha256,
             file_size,
         });
     }
-    let scale = request.dimension as f32 / width_points.max(height_points);
-    let width = (width_points * scale).round().max(1.0) as i32;
-    let height = (height_points * scale).round().max(1.0) as i32;
+    let width = width as i32;
+    let height = height as i32;
     let config = PdfRenderConfig::new()
         .set_fixed_size(width, height)
         .limit_render_image_cache_size(true)
         .render_annotations(true);
+    let mut image_region = match request.area {
+        RasterArea::AnnotationRegion(region) => Some(region),
+        _ => None,
+    };
+    let mut saved = None;
     if let Some(edit) = &request.edit {
+        // A deleted annotation has no bounds after the mutation. Inserts and updates
+        // use the persisted appearance, including stroke caps and rotated text boxes.
+        if edit_bounds && let PdfAnnotationEdit::Delete { index } = edit {
+            image_region = Some(annotation_region(
+                &page,
+                *index as usize,
+                &config,
+                width,
+                height,
+            )?);
+        }
         let rotation = match page.rotation().map_err(pdf_error)? {
             PdfPageRenderRotation::None => 0,
             PdfPageRenderRotation::Degrees90 => 90,
@@ -393,39 +422,49 @@ pub(super) fn execute(
                 edit,
                 &mut output,
             )?;
-            let (file_size, sha256) = output.finish()?;
-            let pdfium = Pdfium::default();
-            let edited = pdfium.load_pdf_from_file(path, None).map_err(pdf_error)?;
-            let request = PageRequest {
-                edit: None,
-                modified: None,
-                ..request
+            saved = Some(output.finish()?);
+            reopened_pdfium = Pdfium::default();
+            reopened = reopened_pdfium
+                .load_pdf_from_file(path, None)
+                .map_err(pdf_error)?;
+            page = reopened.pages().get(page_index).map_err(pdf_error)?;
+        } else {
+            apply_edit(&mut page, &config, width, height, edit)?;
+        }
+        if edit_bounds && image_region.is_none() {
+            let index = match edit {
+                PdfAnnotationEdit::Update { index, .. } => *index as usize,
+                _ => page
+                    .annotations()
+                    .len()
+                    .checked_sub(1)
+                    .ok_or("Missing edited annotation")?,
             };
-            return execute(&edited, request, &sha256, file_size);
+            image_region = Some(annotation_region(&page, index, &config, width, height)?);
         }
     }
-    // Coordinate conversion uses exactly the same dimensions as the single raster pass.
-    if let Some(edit) = &request.edit {
-        apply_edit(&mut page, &config, width, height, edit)?;
-    }
-    let text = page.text().map_err(pdf_error)?;
     let include_geometry = matches!(request.output, crate::PdfOutput::Image);
     let mut all = String::new();
     let mut characters = Vec::new();
-    for (index, character) in text.chars().iter().take(60_000).enumerate() {
-        let Some(value) = character.unicode_char() else {
-            continue;
-        };
-        all.push(value);
-        if include_geometry
-            && index < 20_000
-            && let Ok(bounds) = character.tight_bounds()
-            && let Ok(bounds) = displayed_rect(&page, &config, width, height, bounds)
-        {
-            characters.push(PdfCharacter {
-                text: value.to_string(),
-                bounds,
-            });
+    let mut text_truncated = false;
+    if image_region.is_none() {
+        let text = page.text().map_err(pdf_error)?;
+        text_truncated = text.len() > 60_000 || include_geometry && text.len() > 20_000;
+        for (index, character) in text.chars().iter().take(60_000).enumerate() {
+            let Some(value) = character.unicode_char() else {
+                continue;
+            };
+            all.push(value);
+            if include_geometry
+                && index < 20_000
+                && let Ok(bounds) = character.tight_bounds()
+                && let Ok(bounds) = displayed_rect(&page, &config, width, height, bounds)
+            {
+                characters.push(PdfCharacter {
+                    text: value.to_string(),
+                    bounds,
+                });
+            }
         }
     }
     let annotations = page
@@ -459,7 +498,18 @@ pub(super) fn execute(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let (image_size, image_sha256) = if include_geometry {
+    let (image_size, image_sha256) = if request.area == RasterArea::ReplayEdit {
+        (0, format!("{:x}", Sha256::digest([])))
+    } else if let Some(region) = image_region {
+        write_raster(
+            &page,
+            config.set_origin(-(region.x as i32), -(region.y as i32)),
+            region.width as i32,
+            region.height as i32,
+            FilterType::Up,
+            &request.image,
+        )?
+    } else if include_geometry {
         write_raster(
             &page,
             config,
@@ -471,7 +521,9 @@ pub(super) fn execute(
     } else {
         (0, format!("{:x}", Sha256::digest([])))
     };
-    let (file_size, sha256) = if let Some(path) = &request.modified {
+    let (file_size, sha256) = if let Some(saved) = saved {
+        saved
+    } else if let Some(path) = &request.modified {
         let mut output = ArtifactWriter::new(path, crate::MAX_FILE_BYTES)?;
         document.save_to_writer(&mut output).map_err(pdf_error)?;
         output.finish()?
@@ -488,10 +540,11 @@ pub(super) fn execute(
         width_points,
         height_points,
         text: all,
-        text_truncated: text.len() > 60_000 || include_geometry && text.len() > 20_000,
+        text_truncated,
         characters,
         annotations,
         annotations_truncated: page.annotations().len() > 2_000,
+        image_region,
         image_size,
         image_sha256,
         file_size,
@@ -593,6 +646,42 @@ impl Write for ArtifactWriter {
     }
 }
 
+/// Convert the native appearance bounds at the same scale and rotation as the raster.
+fn annotation_region(
+    page: &pdfium_render::prelude::PdfPage<'_>,
+    index: usize,
+    config: &PdfRenderConfig,
+    width: i32,
+    height: i32,
+) -> Result<PdfRasterRegion, String> {
+    let rect = page
+        .annotations()
+        .get(index)
+        .map_err(pdf_error)?
+        .bounds()
+        .map_err(pdf_error)?;
+    let (x1, y1) = page
+        .points_to_pixels(rect.left(), rect.bottom(), config)
+        .map_err(pdf_error)?;
+    let (x2, y2) = page
+        .points_to_pixels(rect.right(), rect.top(), config)
+        .map_err(pdf_error)?;
+    // Include antialiasing at the edges and clamp imported marks to the visible page.
+    let axis = |a: i32, b: i32, extent: i32| {
+        let start = a.min(b).saturating_sub(2).clamp(0, extent - 1);
+        let end = a.max(b).saturating_add(2).clamp(start + 1, extent);
+        (start as u32, (end - start) as u32)
+    };
+    let (x, width) = axis(x1, x2, width);
+    let (y, height) = axis(y1, y2, height);
+    Ok(PdfRasterRegion {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
 fn displayed_rect(
     page: &pdfium_render::prelude::PdfPage<'_>,
     config: &PdfRenderConfig,
@@ -639,9 +728,20 @@ fn apply_edit(
                         .create_highlight_annotation()
                         .map_err(pdf_error)?;
                     annotation.set_bounds(rect).map_err(pdf_error)?;
+                    // PDFium reads text markup quads as two rows, from top left to bottom right.
+                    let quad = PdfQuadPoints::new(
+                        rect.left(),
+                        rect.top(),
+                        rect.right(),
+                        rect.top(),
+                        rect.left(),
+                        rect.bottom(),
+                        rect.right(),
+                        rect.bottom(),
+                    );
                     annotation
                         .attachment_points_mut()
-                        .create_attachment_point_at_end(PdfQuadPoints::from_rect(&rect))
+                        .create_attachment_point_at_end(quad)
                         .map_err(pdf_error)?;
                     annotation
                         .set_stroke_color(PdfColor::new(255, 210, 40, 128))

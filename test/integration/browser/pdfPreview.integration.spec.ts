@@ -75,6 +75,29 @@ test.afterEach(async ({ page }) => {
 	pending.clear();
 });
 
+test('Discarding a PDF whose source has disappeared closes the native document without rendering or recovery', async ({ page }) => {
+	await page.goto('/pdfPreview.html?locale=en');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	const resource = await page.evaluate(() => window.aspdfTest.openToolResponse());
+	const viewer = page.getByRole('region', { name: 'PDF — tool-report.pdf' });
+	await viewer.getByRole('button', { name: 'PDF comments', exact: true }).click();
+	await viewer.locator('.ash-sessions-pdf-annotations > textarea').fill('Temporary note');
+	await viewer.getByRole('button', { name: 'Add note', exact: true }).click();
+	const hasBackup = () => page.evaluate(resource => window.aspdfTest.hasBackup(resource, 'Temporary note'), resource);
+	await expect.poll(hasBackup).toBe(true);
+	await page.evaluate(() => window.aspdfTest.retireToolResponse());
+	const methods: string[] = [];
+	page.on('request', request => {
+		if (request.url().endsWith('/__aspdf_rpc')) methods.push(request.postDataJSON().method);
+	});
+	await page.evaluate(() => window.aspdfTest.closeFirst(true));
+	await expect.poll(() => methods).toContain('pdf/close');
+	await expect.poll(hasBackup).toBe(false);
+	await page.evaluate(() => window.aspdfTest.restoreWorkspace());
+	expect(methods.filter(method => method !== 'pdf/cancelRender')).toEqual(['pdf/close']);
+	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
+});
+
 test('A tool PDF restores unsaved annotations after its renderer crashes', async ({ page, context }) => {
 	await page.goto('/pdfPreview.html?locale=zh-CN');
 	await page.waitForFunction(() => !!window.aspdfTest);
@@ -671,7 +694,7 @@ for (const locale of ['en', 'zh-CN']) {
 
 for (const locale of ['en', 'zh-CN']) {
 	test(`PDF toolbar jumps pages, fits, draws, erases and saves text in ${locale}`, async ({ page }, testInfo) => {
-		await page.goto(`/pdfPreview.html?scrollMode=paged&locale=${locale}`);
+		await page.goto(`/pdfPreview.html?scrollMode=paged&regions=2&locale=${locale}`);
 		await page.waitForFunction(() => !!window.aspdfTest);
 		await page.evaluate(() => window.aspdfTest.open());
 		const viewer = page.locator('.ash-sessions-pdf-preview');
@@ -735,6 +758,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await button('Erase highlights and drawings', '擦除高亮和绘制笔迹').click();
 		await button('Erase drawing', '擦除绘制笔迹').click();
 		await expect(viewer.locator('.ash-sessions-pdf-annotation')).toHaveCount(1);
+		await expect(stage.locator('.ash-sessions-pdf-annotation-pixels')).toHaveCount(1);
 		await button('Draw', '绘制').click();
 		await surface.press('Space'); await surface.press('ArrowRight'); await surface.press('ArrowDown'); await surface.press('Enter');
 		await expect(viewer.locator('.ash-sessions-pdf-annotation')).toHaveCount(2);
@@ -770,6 +794,245 @@ for (const locale of ['en', 'zh-CN']) {
 		await testInfo.attach(`pdf-toolbar-${locale}`, { body: await page.screenshot(), contentType: 'image/png' });
 	});
 }
+
+test('Erasing new ink only clears the PDF save state when every page matches the saved file', async ({ page }) => {
+	await page.goto('/pdfPreview.html?regions=2&scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.locator('.ash-sessions-pdf-preview');
+	const surface = viewer.locator('.ash-sessions-pdf-page:visible');
+	const button = (name: string) => viewer.getByRole('button', { name, exact: true });
+	const save = button('Save changes');
+	const draw = button('Draw');
+	const eraser = button('Erase highlights and drawings');
+	const ink = button('Erase drawing');
+	const addInk = async () => {
+		await draw.click();
+		await surface.press('Space');
+		await surface.press('ArrowRight');
+		await surface.press('Enter');
+		await expect(save).toBeEnabled();
+		await eraser.click();
+		await expect(ink).toHaveCount(1);
+	};
+	await expect(save).toBeDisabled();
+	await addInk();
+	await button('Next page').click();
+	await expect(surface.locator('[data-page-number="2"]')).toBeVisible();
+	await addInk();
+	await ink.click();
+	await expect(ink).toHaveCount(0);
+	await expect(save).toBeEnabled();
+	await button('Previous page').click();
+	await ink.click();
+	await expect(ink).toHaveCount(0);
+	await expect(save).toBeDisabled();
+	await surface.press('ControlOrMeta+s');
+	expect(await page.evaluate(() => window.aspdfTest.saved())).toEqual({ changed: false, pdf: true });
+	await surface.press('ControlOrMeta+z');
+	await expect(ink).toHaveCount(1);
+	await expect(save).toBeEnabled();
+	await surface.press('ControlOrMeta+Shift+z');
+	await expect(ink).toHaveCount(0);
+	await expect(save).toBeDisabled();
+});
+
+test('Hovering the PDF eraser leaves multiline highlights readable', async ({ page }) => {
+	const stream = 'BT /F1 18 Tf 30 220 Td (First highlighted line) Tj 0 -24 Td (Second line) Tj ET';
+	const highlight = '<< /Type /Annot /Subtype /Highlight /Rect [30 192 200 236] /QuadPoints [30 236 200 236 30 216 200 216 30 212 130 212 30 192 130 192] /C [1 0.85 0.3] >>';
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, stream, [highlight]), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const stage = page.locator('.ash-sessions-pdf-continuous [data-page-number="1"]');
+	const content = stage.locator('.ash-sessions-pdf-text-content:not([inert])');
+	await expect(content).toContainText('First highlighted line');
+	const paper = await stage.screenshot();
+	await content.evaluate(element => element.ownerDocument.getSelection()!.selectAllChildren(element));
+	await page.getByRole('button', { name: 'Erase highlights and drawings', exact: true }).click();
+	const target = stage.getByRole('button', { name: 'Erase highlight', exact: true });
+	await target.hover();
+	await expect(stage.locator('.ash-sessions-pdf-selection > div')).toHaveCount(0);
+	expect((await stage.screenshot()).equals(paper)).toBe(true);
+	await expect(target).toHaveCSS('cursor', await stage.evaluate(element => getComputedStyle(element).cursor));
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+	await page.keyboard.press('Tab');
+	await target.focus();
+	await expect(target).toHaveCSS('outline-style', 'solid');
+	await expect(target).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await target.press('Enter');
+	await expect(target).toHaveCount(0);
+	await expect(content).toContainText('Second line');
+});
+
+test('Erasing a PDF annotation patches its pixels and preserves both pages', async ({ page }) => {
+	const highlight = '<< /Type /Annot /Subtype /Highlight /Rect [30 215 180 236] /QuadPoints [30 236 180 236 30 215 180 215] /C [1 0.85 0.3] >>';
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, undefined, [highlight], false, '540 280'), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?regions=2');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const reader = page.locator('.ash-sessions-pdf-continuous');
+	const first = reader.locator('[data-page-number="1"]');
+	const second = reader.locator('[data-page-number="2"]');
+	const raster = '.ash-sessions-pdf-rasters > img:not(.ash-sessions-pdf-page-detail)';
+	await expect(first.locator(raster)).toBeVisible();
+	await expect(second.locator(raster)).toBeAttached();
+	const glyph = first.locator('.ash-sessions-pdf-text-content > span').first();
+	await expect(glyph).toBeAttached();
+	const original = await Promise.all([first.locator(raster), glyph, second.locator(raster)].map(locator => locator.elementHandle()));
+	await page.getByRole('button', { name: 'Erase highlights and drawings', exact: true }).click();
+	const target = first.getByRole('button', { name: 'Erase highlight', exact: true });
+	const mark = (await target.boundingBox())!;
+	const before = await page.screenshot({ clip: mark });
+	const requests: { method: string; params: { clipToEdit?: boolean; }; }[] = [];
+	const response = page.waitForResponse(r => r.url().endsWith('/__aspdf_rpc') && r.request().postDataJSON().method === 'pdf/page');
+	page.on('request', request => { if (request.url().endsWith('/__aspdf_rpc')) { requests.push(request.postDataJSON()); } });
+	await target.click();
+	await expect(target).toHaveCount(0);
+	expect((await page.screenshot({ clip: mark })).equals(before)).toBe(false);
+	expect(await Promise.all(original.map(item => item!.evaluate(node => node.isConnected)))).toEqual([true, true, true]);
+	const edits = requests.filter(request => request.method === 'pdf/page');
+	expect(edits).toHaveLength(1);
+	expect(edits[0].params.clipToEdit).toBe(true);
+	const { result: { imageRegion: region } } = await (await response).json() as { result: { imageRegion: { x: number; y: number; width: number; height: number; }; }; };
+	expect(region.width).toBeLessThan(1000);
+	expect(region.height).toBeLessThan(200);
+	expect(requests.filter(request => request.method === 'pdf/renderPage')).toEqual([]);
+	await expect(first.locator('.ash-sessions-pdf-text-content')).toContainText('aspdf native review');
+	// Compare native pixels at the raster's own density, independent of fractional screen scaling.
+	const erased = await first.locator('.ash-sessions-pdf-annotation-pixels').evaluateHandle((element, clip) => {
+		return (element as HTMLCanvasElement).getContext('2d')!.getImageData(clip.x, clip.y, clip.width, clip.height).data;
+	}, region);
+	await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+	await page.evaluate(() => window.aspdfTest.open());
+	await expect(first.locator(raster)).toBeVisible();
+	const difference = await first.locator(raster).evaluate((image, { clip, reference }) => {
+		const canvas = document.createElement('canvas');
+		canvas.width = clip.width; canvas.height = clip.height;
+		const context = canvas.getContext('2d')!;
+		context.drawImage(image as HTMLImageElement, -clip.x, -clip.y);
+		const reopened = context.getImageData(0, 0, clip.width, clip.height).data;
+		return reopened.reduce((maximum, value, i) => Math.max(maximum, Math.abs(value - reference[i])), 0);
+	}, { clip: region, reference: erased });
+	await erased.dispose();
+	// Clipping a glyph can round an antialiased edge by one 8-bit level.
+	expect(difference).toBeLessThanOrEqual(1);
+});
+
+test('Highlight, ink and text update only their annotation regions in continuous view', async ({ page }) => {
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, undefined, [], false, '540 280'), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?regions=2');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	await page.evaluate(() => window.aspdfTest.split());
+	const viewer = page.locator('#viewer');
+	const peer = page.locator('#split');
+	const reader = viewer.locator('.ash-sessions-pdf-continuous');
+	const first = reader.locator('[data-page-number="1"]');
+	const second = reader.locator('[data-page-number="2"]');
+	const raster = '.ash-sessions-pdf-rasters > img:not(.ash-sessions-pdf-page-detail)';
+	const glyphs = first.locator('.ash-sessions-pdf-text-content > span');
+	await expect(glyphs.first()).toBeVisible();
+	await expect(second.locator(raster)).toBeAttached();
+	const peerPage = peer.locator('.ash-sessions-pdf-continuous [data-page-number="1"]');
+	await expect(peerPage.locator(raster)).toBeAttached();
+	await viewer.getByRole('button', { name: 'PDF page navigation', exact: true }).click();
+	const thumbnails = viewer.locator('.ash-sessions-pdf-thumbnails .ash-list-row img');
+	await expect.poll(() => thumbnails.evaluateAll(images => images.length === 2 && images.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true);
+	const nodes = await Promise.all([first.locator(raster), glyphs.first(), second.locator(raster), peerPage.locator(raster), thumbnails.first()].map(locator => locator.elementHandle()));
+	const button = (name: string) => viewer.getByRole('button', { name, exact: true });
+	const renders: string[] = [];
+	page.on('request', request => {
+		if (!request.url().endsWith('/__aspdf_rpc')) { return; }
+		const { method, params } = request.postDataJSON();
+		if ((method === 'pdf/renderPage' && !params.region) || (method === 'pdf/page' && !params.clipToEdit && !params.historyRaster)) { renders.push(method); }
+	});
+	let count = 0;
+	const checkEdit = async (kind: string, action: () => Promise<void>) => {
+		const oldThumbnail = await thumbnails.first().getAttribute('src');
+		const reply = page.waitForResponse(result => result.url().endsWith('/__aspdf_rpc') && result.request().postDataJSON().params.edit?.kind === kind);
+		await action();
+		const { result } = await (await reply).json();
+		expect(result.characters).toEqual([]);
+		expect(result.imageRegion.width).toBeLessThan(result.width / 2);
+		expect(result.imageRegion.height).toBeLessThan(result.height / 2);
+		await expect(viewer.locator('.ash-sessions-pdf-annotation')).toHaveCount(++count);
+		await expect(peer.locator('.ash-sessions-pdf-annotation')).toHaveCount(count);
+		await expect(peerPage.locator('.ash-sessions-pdf-annotation-pixels')).toHaveCount(1);
+		await expect(first.locator('.ash-sessions-pdf-annotation-pixels')).toHaveCount(1);
+		await expect.poll(() => thumbnails.first().getAttribute('src')).not.toBe(oldThumbnail);
+		expect(await Promise.all(nodes.map(item => item!.evaluate(node => node.isConnected)))).toEqual([true, true, true, true, true]);
+		expect(renders).toEqual([]);
+	};
+	await first.locator('.ash-sessions-pdf-text-content').evaluate(element => element.ownerDocument.getSelection()!.selectAllChildren(element));
+	await checkEdit('highlight', () => button('Highlight selection').click());
+	expect(await first.evaluate(element => element.ownerDocument.getSelection()?.toString())).toBe('');
+	await button('Draw').click();
+	const bounds = (await first.boundingBox())!;
+	await checkEdit('ink', async () => {
+		await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.21);
+		await page.mouse.down();
+		await page.mouse.move(bounds.x + bounds.width * 0.35, bounds.y + bounds.height * 0.28, { steps: 8 });
+		await page.mouse.up();
+	});
+	await button('Add text box').click();
+	await first.click({ position: { x: bounds.width * 0.33, y: bounds.height * 0.33 } });
+	const input = first.getByRole('textbox', { name: 'Text box' });
+	await input.fill('Review 文本');
+	await checkEdit('text', () => input.press('ControlOrMeta+Enter'));
+	// Undo and redo each kind through the editor, including a no-op at both ends.
+	for (const [key, counts] of [['ControlOrMeta+z', [2, 1, 0, 0]], ['ControlOrMeta+Shift+z', [1, 2, 3, 3]]] as const) {
+		for (const expected of counts) {
+			await reader.press(key);
+			await expect(viewer.locator('.ash-sessions-pdf-annotation')).toHaveCount(expected);
+			await expect(peer.locator('.ash-sessions-pdf-annotation')).toHaveCount(expected);
+			expect(await Promise.all(nodes.map(item => item!.evaluate(node => node.isConnected)))).toEqual([true, true, true, true, true]);
+			expect(renders).toEqual([]);
+		}
+	}
+	await button('Save changes').click();
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+	await page.evaluate(() => window.aspdfTest.open());
+	await expect(viewer.locator('.ash-sessions-pdf-annotation')).toHaveCount(3);
+	await expect(viewer.locator('.ash-sessions-pdf-annotation textarea').last()).toHaveValue('Review 文本');
+});
+
+test('Undo and redo on another PDF page retain the current page and its text', async ({ page }) => {
+	await page.goto('/pdfPreview.html?scrollMode=paged&regions=2');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.locator('#viewer');
+	const surface = viewer.locator('.ash-sessions-pdf-page:visible');
+	const annotations = viewer.locator('.ash-sessions-pdf-annotation');
+	const pageNumber = viewer.getByRole('textbox', { name: 'Page number', exact: true });
+	await viewer.getByRole('button', { name: 'Draw', exact: true }).click();
+	await surface.press('Space'); await surface.press('ArrowRight'); await surface.press('Enter');
+	await expect(annotations).toHaveCount(1);
+	await viewer.getByRole('button', { name: 'Next page', exact: true }).click();
+	await expect(surface.locator('[data-page-number="2"] .ash-sessions-pdf-text-content > span').first()).toBeVisible();
+	const base = await surface.locator('.ash-sessions-pdf-rasters > img').first().elementHandle();
+	const glyph = await surface.locator('.ash-sessions-pdf-text-content > span').first().elementHandle();
+	const repaints: string[] = [];
+	page.on('request', request => {
+		if (!request.url().endsWith('/__aspdf_rpc')) { return; }
+		const { method, params } = request.postDataJSON();
+		if ((method === 'pdf/page' && !params.historyRaster && !params.clipToEdit) || (method === 'pdf/renderPage' && !params.region)) {
+			repaints.push(method);
+		}
+	});
+	for (const [key, dirty] of [['ControlOrMeta+z', false], ['ControlOrMeta+Shift+z', true]] as const) {
+		await surface.press(key);
+		await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(dirty);
+		await expect(pageNumber).toHaveValue('2');
+		await expect(annotations).toHaveCount(0);
+		expect(await base!.evaluate(node => node.isConnected)).toBe(true);
+		expect(await glyph!.evaluate(node => node.isConnected)).toBe(true);
+		expect(repaints).toEqual([]);
+	}
+	await viewer.getByRole('button', { name: 'Previous page', exact: true }).click();
+	await expect(annotations).toHaveCount(1);
+});
 
 test('PDF page number widens to fit four digits', async ({ page }) => {
 	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(1000), contentType: 'application/pdf' }));
@@ -1716,6 +1979,115 @@ test('PDF continuous mode preserves mixed page sizes and restored reading mode',
 
 test.describe('PDF on a HiDPI display', () => {
 	test.use({ deviceScaleFactor: 2, viewport: { width: 1500, height: 1200 } });
+
+	test('Saving PDF annotations lets an in-flight detail render finish', async ({ page }) => {
+		await page.goto('/pdfPreview.html?scrollMode=paged&regions=2');
+		await page.waitForFunction(() => !!window.aspdfTest);
+		await page.evaluate(async () => { window.aspdfTest.resize(1450, 1160); await window.aspdfTest.open(); });
+		const surface = page.locator('.ash-sessions-pdf-page:visible');
+		await page.getByRole('button', { name: 'Draw', exact: true }).click();
+		await surface.press('Space'); await surface.press('ArrowRight'); await surface.press('Enter');
+		const save = page.getByRole('button', { name: 'Save changes', exact: true });
+		await expect(save).toBeEnabled();
+		const cancelled: string[] = [];
+		let pending: string | undefined;
+		let release!: () => void;
+		const held = new Promise<void>(resolve => { release = resolve; });
+		await page.route('**/__aspdf_rpc', async route => {
+			const { method, params } = route.request().postDataJSON();
+			if (method === 'pdf/cancelRender') { cancelled.push(params.operationId); }
+			if (!pending && method === 'pdf/renderPage' && params.region) {
+				pending = params.operationId;
+				await held;
+			}
+			await route.fallback();
+		});
+		try {
+			await page.getByRole('button', { name: 'Fit width', exact: true }).click();
+			await expect.poll(() => pending).toBeTruthy();
+			await save.click();
+		} finally { release(); }
+		await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+		await expect(surface.locator('.ash-sessions-pdf-page-detail').first()).toBeVisible();
+		expect(cancelled).not.toContain(pending);
+	});
+
+	for (const mode of ['paged', 'continuous'] as const) {
+		test(`Erasing, undo and redo keep nearby HiDPI text sharp in ${mode} mode`, async ({ page }) => {
+			const stream = 'BT /F1 13 Tf 30 326 Td (Marked text) Tj 0 -20 Td (Keep this line sharp) Tj ET';
+			const highlight = '<< /Type /Annot /Subtype /Highlight /Rect [30 323 107 338] /QuadPoints [30 338 107 338 30 323 107 323] /C [1 0.85 0.3] >>';
+			await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, stream, [highlight]), contentType: 'application/pdf' }));
+			await page.goto(`/pdfPreview.html?scrollMode=${mode}&regions=2`);
+			await page.waitForFunction(() => !!window.aspdfTest);
+			await page.evaluate(async () => { window.aspdfTest.resize(1450, 1160); await window.aspdfTest.open(); });
+			await page.getByRole('button', { name: 'Fit width', exact: true }).click();
+			const stage = page.locator('[data-page-number="1"]:visible').last();
+			await page.getByRole('button', { name: 'Erase highlights and drawings', exact: true }).click();
+			const target = stage.getByRole('button', { name: 'Erase highlight', exact: true });
+			await target.hover();
+			const mark = (await target.boundingBox())!;
+			const paper = (await stage.boundingBox())!;
+			const line = {
+				x: paper.x + paper.width * 28 / 300, y: paper.y + paper.height * 81 / 400,
+				width: paper.width * 117 / 300, height: paper.height * 17 / 400
+			};
+			const tiles = stage.locator('.ash-sessions-pdf-page-detail');
+			await expect.poll(() => tiles.evaluateAll((nodes, line) => nodes.some(node => {
+				const rect = node.getBoundingClientRect();
+				return (node as HTMLImageElement).naturalWidth + 0.5 >= rect.width * devicePixelRatio
+					&& rect.left <= line.x && rect.top <= line.y && rect.right >= line.x + line.width && rect.bottom >= line.y + line.height;
+			}), line)).toBe(true);
+			const originalText = await page.screenshot({ clip: line });
+			const originalMark = await page.screenshot({ clip: mark });
+
+			const regions: { width: number; height: number; }[] = [];
+			let release!: () => void;
+			const held = new Promise<void>(resolve => { release = resolve; });
+			let editing = false;
+			await page.route('**/__aspdf_rpc', async route => {
+				const { method, params } = route.request().postDataJSON();
+				if (method === 'pdf/page' && params.edit) { editing = true; }
+				if (editing && method === 'pdf/renderPage' && params.region) {
+					regions.push(params.region);
+					await held;
+				}
+				await route.fallback();
+			});
+			try {
+				await target.click();
+				await expect.poll(() => regions.length).toBeGreaterThan(0);
+				expect((await page.screenshot({ clip: line })).equals(originalText)).toBe(true);
+				expect((await page.screenshot({ clip: mark })).equals(originalMark)).toBe(true);
+			} finally { release(); }
+			await expect(target).toHaveCount(0);
+			expect((await page.screenshot({ clip: line })).equals(originalText)).toBe(true);
+			expect((await page.screenshot({ clip: mark })).equals(originalMark)).toBe(false);
+			const erasedMark = await page.screenshot({ clip: mark });
+			const fullRenders: string[] = [];
+			page.on('request', request => {
+				if (!request.url().endsWith('/__aspdf_rpc')) { return; }
+				const { method, params } = request.postDataJSON();
+				if ((method === 'pdf/page' && !params.clipToEdit && !params.historyRaster) || (method === 'pdf/renderPage' && !params.region)) { fullRenders.push(method); }
+			});
+			const surface = page.locator('.ash-sessions-pdf-page:visible');
+			for (const [key, count, pixels] of [['ControlOrMeta+z', 1, originalMark], ['ControlOrMeta+Shift+z', 0, erasedMark]] as const) {
+				await surface.press(key);
+				await expect(target).toHaveCount(count);
+				expect((await page.screenshot({ clip: line })).equals(originalText)).toBe(true);
+				expect((await page.screenshot({ clip: mark })).equals(pixels)).toBe(true);
+				expect(fullRenders).toEqual([]);
+			}
+			expect(regions.every(region => region.width < 1300 && region.height < 350)).toBe(true);
+			const beforeSave = regions.length;
+			if (mode === 'continuous') { await surface.press('ControlOrMeta+s'); }
+			else { await page.getByRole('button', { name: 'Save changes', exact: true }).click(); }
+			await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+			expect((await page.screenshot({ clip: line })).equals(originalText)).toBe(true);
+			expect((await page.screenshot({ clip: mark })).equals(erasedMark)).toBe(true);
+			expect(fullRenders).toEqual([]);
+			expect(regions).toHaveLength(beforeSave);
+		});
+	}
 
 	for (const mode of ['paged', 'continuous'] as const) {
 		test(`PDF sharpens the full visible area in ${mode} fit-width mode`, async ({ page }) => {

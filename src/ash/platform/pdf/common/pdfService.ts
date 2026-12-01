@@ -6,6 +6,7 @@ import type { IFileReadSnapshot } from '../../files/common/files.js';
 export interface PdfRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
 /** Coordinates in the full raster's pixel grid at the requested dimension. */
 export interface PdfRasterRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
+export type PdfHistoryRaster = { readonly kind: 'undo' | 'replay'; } | { readonly kind: 'region'; readonly region: PdfRasterRegion; };
 export interface PdfPoint { readonly x: number; readonly y: number; }
 export interface PdfCharacter { readonly text: string; readonly bounds: PdfRect; }
 export interface PdfAnnotation { readonly index: number; readonly kind: string; readonly contents: string; readonly author: string; readonly bounds: PdfRect; }
@@ -28,6 +29,8 @@ export interface PdfOutlineEntry {
 }
 
 export interface PdfPage {
+	/** Model-local generation of the annotations on this page, independent of other pages. */
+	readonly annotationVersion?: number;
 	readonly revision: number;
 	readonly sha256: string;
 	readonly pageCount: number;
@@ -41,6 +44,8 @@ export interface PdfPage {
 	readonly characters: readonly PdfCharacter[];
 	readonly annotations: readonly PdfAnnotation[];
 	readonly annotationsTruncated: boolean;
+	/** Placement of a clipped annotation image in the full-page raster. */
+	readonly imageRegion?: PdfRasterRegion;
 	readonly imageSize: number;
 	readonly imageSha256: string;
 	readonly fileSize: number;
@@ -54,7 +59,10 @@ export interface IPdfDocument extends IDisposable {
 	/** Largest supported page coordinate space for clipped renders, if available. */
 	readonly maximumRegionDimension?: number;
 	renderRegion?(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array>;
-	page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage>;
+	readonly supportsHistoryRaster?: boolean;
+	/** The last native mutation still has its exact predecessor available. */
+	readonly canRestorePrevious?: boolean;
+	page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, base?: PdfPage, historyRaster?: PdfHistoryRaster): Promise<PdfPage>;
 	image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array>;
 	export(page: PdfPage, signal: AbortSignal): Promise<Uint8Array>;
 }

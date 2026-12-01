@@ -11,6 +11,10 @@ struct TestResult {
 }
 
 fn execute(bytes: &[u8], edit: Option<PdfAnnotationEdit>) -> TestResult {
+    execute_in_area(bytes, edit, RasterArea::Page)
+}
+
+fn execute_in_area(bytes: &[u8], edit: Option<PdfAnnotationEdit>, area: RasterArea) -> TestResult {
     static NATIVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = NATIVE.lock().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -25,7 +29,7 @@ fn execute(bytes: &[u8], edit: Option<PdfAnnotationEdit>) -> TestResult {
             modified: modified.clone(),
             page: 1,
             dimension: 800,
-            region: None,
+            area,
             output: PdfOutput::Image,
             edit,
         },
@@ -73,6 +77,18 @@ fn standard_annotations_round_trip_and_use_rotated_page_coordinates() {
         );
         let bytes = highlight.modified.unwrap();
         let reopened = execute(&bytes, None);
+        for (stage, png) in [("edited", &highlight.image), ("reopened", &reopened.image)] {
+            let raster = image::load_from_memory(png).unwrap().to_rgb8();
+            for (dx, dy) in [(0.2, 0.2), (0.8, 0.2), (0.2, 0.8), (0.8, 0.8)] {
+                let x = ((bounds.x + dx * bounds.width) * raster.width() as f32) as u32;
+                let y = ((bounds.y + dy * bounds.height) * raster.height() as f32) as u32;
+                let [r, g, b] = raster.get_pixel(x, y).0;
+                assert!(
+                    r > 200 && g > 150 && b.saturating_add(40) < g,
+                    "{stage} highlight at rotation {rotation}, ({dx}, {dy}): {r}, {g}, {b}"
+                );
+            }
+        }
         let annotation = &reopened.page.annotations[0];
         assert_eq!(annotation.kind, "Highlight");
         assert_eq!(annotation.contents, "Check the evidence");
@@ -229,6 +245,79 @@ fn ink_and_text_render_and_round_trip_without_changing_page_content() {
             assert!(
                 reopened.image == original.image,
                 "Erasing {kind} must retain original pixels"
+            );
+        }
+    }
+}
+
+#[test]
+fn annotation_patches_match_saved_appearances_in_all_rotations() {
+    for rotation in [0, 90, 180, 270] {
+        let mut source = fixture(rotation);
+        let mut composite = image::load_from_memory(&execute(&source, None).image)
+            .unwrap()
+            .to_rgb8();
+        let bounds = PdfRect {
+            x: 0.0,
+            y: 0.18,
+            width: 0.38,
+            height: 0.17,
+        };
+        for edit in [
+            PdfAnnotationEdit::Highlight {
+                bounds: bounds.clone(),
+                contents: "Highlighted".into(),
+            },
+            PdfAnnotationEdit::Ink {
+                points: vec![PdfPoint { x: 0.0, y: 0.16 }, PdfPoint { x: 0.4, y: 0.29 }],
+            },
+            PdfAnnotationEdit::Text {
+                bounds,
+                contents: "Review 文本".into(),
+            },
+            PdfAnnotationEdit::Update {
+                index: 2,
+                contents: "A".into(),
+            },
+            PdfAnnotationEdit::Delete { index: 1 },
+        ] {
+            let step = format!("{edit:?}");
+            let result = execute_in_area(&source, Some(edit), RasterArea::EditedAnnotation);
+            assert!(result.page.text.is_empty() && result.page.characters.is_empty());
+            let region = result.page.image_region.unwrap();
+            let patch = image::load_from_memory(&result.image).unwrap().to_rgb8();
+            assert_eq!(patch.dimensions(), (region.width, region.height));
+            assert!(region.width < result.page.width / 2 && region.height < result.page.height / 2);
+            let previous = image::imageops::crop_imm(
+                &composite,
+                region.x,
+                region.y,
+                region.width,
+                region.height,
+            );
+            assert!(patch != previous.to_image(), "edit has no visible effect");
+            image::imageops::replace(
+                &mut composite,
+                &patch,
+                i64::from(region.x),
+                i64::from(region.y),
+            );
+            source = result.modified.unwrap();
+            let saved = execute(&source, None);
+            assert_eq!(result.page.annotations, saved.page.annotations);
+            let expected = image::load_from_memory(&saved.image).unwrap().to_rgb8();
+            let difference = composite
+                .as_raw()
+                .iter()
+                .zip(expected.as_raw())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            // PDFium may round the antialiased edges of overlapping appearances differently
+            // when the raster origin moves. Compare the entire composited page.
+            assert!(
+                difference <= 2,
+                "rotation {rotation}, {step}: max channel difference {difference}"
             );
         }
     }

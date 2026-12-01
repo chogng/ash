@@ -2,8 +2,9 @@ import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } fro
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import type { PdfPage, PdfRect } from '../../../../platform/pdf/common/pdfService.js';
-import { getPdfRasterDetails, getPdfZoomRaster, pdfZoomOutRasterScale, pdfRasterEncloses, pdfRasterIntersects, projectPdfZoomBounds, type PdfRasterDetail, type PdfZoomProjection, type PdfZoomRaster } from './pdfRasterDetail.js';
+import type { PdfPage, PdfRasterRegion, PdfRect } from '../../../../platform/pdf/common/pdfService.js';
+import type { PdfAnnotationPatch } from './pdfDocumentModel.js';
+import { getPdfDetailEditRegion, getPdfRasterDetails, getPdfZoomRaster, pdfZoomOutRasterScale, pdfRasterEncloses, pdfRasterIntersects, projectPdfZoomBounds, type PdfRasterDetail, type PdfZoomProjection, type PdfZoomRaster } from './pdfRasterDetail.js';
 import { PdfTextLayerRenderer } from './pdfTextLayer.js';
 import { PdfTextSelection } from './pdfTextSelection.js';
 
@@ -15,11 +16,61 @@ export interface PdfPagePreview extends Pick<PdfPage, 'widthPoints' | 'heightPoi
 	readonly canvas: HTMLCanvasElement;
 }
 
-type DecodedRaster = IDisposable & {
-	readonly image: HTMLImageElement;
-	readonly width: number;
-	readonly height: number;
-};
+/** Keep edits on the decoded image's pixel grid throughout resizing, caching and remounting. */
+class DecodedRaster extends Disposable {
+	private readonly width: number;
+	private readonly height: number;
+	public pixels?: HTMLCanvasElement;
+
+	constructor(readonly image: HTMLImageElement, readonly originalVersion: number | undefined, resource: IDisposable) {
+		super();
+		this._register(resource);
+		const pixelRatio = getWindow(image).devicePixelRatio;
+		this.width = Math.max(1, image.naturalWidth / pixelRatio);
+		this.height = Math.max(1, image.naturalHeight / pixelRatio);
+		image.style.width = `${this.width}px`;
+		image.style.height = `${this.height}px`;
+	}
+
+	public scale(width: number, height: number): void {
+		this.image.style.transform = `scale(${width / this.width}, ${height / this.height})`;
+		if (this.pixels) { this.pixels.style.transform = this.image.style.transform; }
+	}
+
+	public patch(image: HTMLImageElement | undefined, { x, y, width, height }: PdfRasterRegion): void {
+		if (!image) {
+			// Expose the original pixels in place, keeping the rest of the layer mounted.
+			this.pixels?.getContext('2d')?.clearRect(x, y, width, height);
+			return;
+		}
+		if (!this.pixels) {
+			this.pixels = h(this.image.ownerDocument, 'canvas', {
+				className: 'ash-sessions-pdf-annotation-pixels',
+				properties: { width: this.image.naturalWidth, height: this.image.naturalHeight },
+			});
+			this.pixels.style.cssText = this.image.style.cssText;
+			this.image.after(this.pixels);
+		}
+		const context = this.pixels.getContext('2d');
+		if (!context) { throw new Error('PDF edit canvas is unavailable'); }
+		context.drawImage(image, x, y);
+	}
+
+	public mount(parent: HTMLElement, before: HTMLImageElement | null): void {
+		parent.insertBefore(this.image, before);
+		if (this.pixels) { this.image.after(this.pixels); }
+	}
+
+	public detach(): void {
+		this.image.remove();
+		this.pixels?.remove();
+	}
+
+	public override dispose(): void {
+		this.pixels?.remove();
+		super.dispose();
+	}
+}
 
 type DecodedDetail = DecodedRaster & { readonly detail: PdfRasterDetail; };
 type RasterRetention = {
@@ -37,6 +88,8 @@ export class PdfPageView extends Disposable {
 	/** Hosts may place, size and listen to this stable root; its content belongs to the page. */
 	public readonly domNode: HTMLElement;
 	private readonly rasterLayer: HTMLElement;
+	private readonly patchLifetime = new AbortController();
+	private annotationRequest: AbortController | undefined;
 	private readonly raster = this._register(new MutableDisposable<DecodedRaster>());
 	private readonly decoding = this._register(new MutableDisposable<IDisposable>());
 	private readonly details = this._register(new DisposableMap<string, DecodedDetail>());
@@ -71,7 +124,7 @@ export class PdfPageView extends Disposable {
 		pointerMove(event: PointerEvent): void;
 		pointerUp(event: PointerEvent): void;
 		pointerCancel(): void;
-	}) {
+	}, private readonly readRegion: (page: PdfPage, dimension: number, region: PdfRasterRegion, signal: AbortSignal) => Promise<Uint8Array | undefined>) {
 		super();
 		this.domNode = h(document, 'div', { className: 'ash-sessions-pdf-stage' });
 		this.rasterLayer = h(document, 'div', { className: 'ash-sessions-pdf-rasters', attributes: { 'aria-hidden': 'true' } });
@@ -80,7 +133,7 @@ export class PdfPageView extends Disposable {
 		this._register(addDisposableListener(this.domNode, 'pointermove', handlers.pointerMove));
 		this._register(addDisposableListener(this.domNode, 'pointerup', handlers.pointerUp));
 		this._register(addDisposableListener(this.domNode, 'pointercancel', handlers.pointerCancel));
-		this._register(toDisposable(() => this.domNode.remove()));
+		this._register(toDisposable(() => { this.patchLifetime.abort(); this.annotationRequest?.abort(); this.domNode.remove(); }));
 	}
 
 	public setSize(width: number, height: number): void {
@@ -91,14 +144,14 @@ export class PdfPageView extends Disposable {
 		this.domNode.style.height = `${height}px`;
 		if (this.raster.value) { this.scaleRaster(this.raster.value); }
 		for (const [, raster] of this.details) { this.scaleRaster(raster, raster.detail.bounds); }
-		if (this.textLayer && this.snapshot) { this.textLayer.style.transform = `scale(${width / this.snapshot.width})`; }
+		if (this.textLayer) { this.textLayer.style.transform = `scale(${width / parseFloat(this.textLayer.style.width)})`; }
 	}
 
 	public setWheelPreview(active: boolean): void {
 		if (this.wheelPreview === active) { return; }
 		this.wheelPreview = active;
 		if (!active) {
-			for (const [, { image }] of this.zoomCache) { image.remove(); }
+			for (const [, raster] of this.zoomCache) { raster.detach(); }
 		}
 	}
 
@@ -126,7 +179,13 @@ export class PdfPageView extends Disposable {
 		}
 		const image = this.raster.value?.image;
 		const page = this.snapshot;
-		return image && page ? this.copyPreview({ image, widthPoints: page.widthPoints, heightPoints: page.heightPoints }) : undefined;
+		if (!image || !page) { return; }
+		const preview = this.copyPreview({ image, widthPoints: page.widthPoints, heightPoints: page.heightPoints });
+		const edits = this.raster.value?.pixels;
+		if (preview && edits) {
+			preview.canvas.getContext('2d')?.drawImage(edits, 0, 0, preview.canvas.width, preview.canvas.height);
+		}
+		return preview;
 	}
 
 	private copyPreview(thumbnail: PdfThumbnail): PdfPagePreview | undefined {
@@ -160,6 +219,7 @@ export class PdfPageView extends Disposable {
 
 	public clear(): void {
 		this.generation++;
+		this.annotationRequest?.abort();
 		this.clearThumbnail();
 		this.clearDetails();
 		this.decoding.clear(); this.releaseTextLayer(); this.raster.clear();
@@ -169,6 +229,7 @@ export class PdfPageView extends Disposable {
 
 	public async render(page: PdfPage, bytes: Uint8Array, dimension: number, signal?: AbortSignal, deferText = false): Promise<void> {
 		const generation = ++this.generation;
+		this.annotationRequest?.abort();
 		const { image, resource: raster } = this.createRaster(bytes);
 		this.decoding.value = raster;
 		try {
@@ -184,9 +245,9 @@ export class PdfPageView extends Disposable {
 		}
 		if (signal?.aborted || this.isDisposed || generation !== this.generation) { raster.dispose(); return; }
 		this.clearThumbnail();
-		const next = this.prepareRaster(image, raster);
+		const next = this.prepareRaster(image, raster, page.annotationVersion);
 		const previous = this.raster.value?.image;
-		if (previous && this.snapshot?.page === page.page && this.snapshot.revision === page.revision && dimension > this.dimension) {
+		if (previous && this.snapshot?.page === page.page && this.snapshot.annotationVersion === page.annotationVersion && this.snapshot.sha256 === page.sha256 && dimension > this.dimension) {
 			// Sharpening a page preserves its text selection and annotation controls.
 			previous.replaceWith(image);
 			this.raster.value = next;
@@ -202,6 +263,94 @@ export class PdfPageView extends Disposable {
 		this.domNode.replaceChildren(this.rasterLayer);
 		this.raster.value = next;
 		if (!deferText) { this.ensureTextLayer(); }
+	}
+
+	public async applySharedPatch({ previousVersion, page, image }: PdfAnnotationPatch): Promise<boolean> {
+		const base = this.snapshot;
+		const edit = page.imageRegion;
+		if (!base || !edit || base.page !== page.page || previousVersion !== (base.annotationVersion ?? 0)) { return false; }
+		try {
+			// A split pane can present the same page at another density. Read just its
+			// affected base pixels and keep its own glyph geometry and mounted tiles.
+			const sameSize = base.width === page.width && base.height === page.height;
+			const region = sameSize ? edit : getPdfDetailEditRegion(page, edit, {
+				dimension: this.dimension, region: { x: 0, y: 0, width: base.width, height: base.height },
+			});
+			if (!region) { return false; }
+			const bytes = sameSize ? await image : await this.readRegion(page, this.dimension, region, this.patchLifetime.signal);
+			if (!bytes || this.snapshot !== base || this.isDisposed) { return false; }
+			const updated = {
+				...page, width: base.width, height: base.height, imageRegion: region,
+				text: base.text, textTruncated: base.textTruncated, characters: base.characters
+			};
+			await this.renderAnnotationRegion(updated, bytes, region);
+			return this.snapshot === updated;
+		} catch { return false; }
+	}
+
+	public async renderAnnotationRegion(page: PdfPage, bytes: Uint8Array, region: PdfRasterRegion): Promise<void> {
+		this.annotationRequest?.abort();
+		const request = this.annotationRequest = new AbortController();
+		const generation = ++this.generation;
+		const base = this.raster.value;
+		const resources = new DisposableStore();
+		try {
+			if (!base || this.snapshot?.page !== page.page) { return; }
+			const decode = async (bytes: Uint8Array, region: PdfRasterRegion): Promise<HTMLImageElement> => {
+				const { image, resource } = this.createRaster(bytes);
+				resources.add(resource);
+				await raceCancellationError(image.decode(), request.signal);
+				if (image.naturalWidth !== region.width || image.naturalHeight !== region.height) { throw new Error('PDF edit raster dimensions changed'); }
+				return image;
+			};
+			if (base.image.naturalWidth !== page.width || base.image.naturalHeight !== page.height) { throw new Error('PDF base raster dimensions changed'); }
+			const basePatch = page.annotationVersion !== undefined && base.originalVersion === page.annotationVersion ? undefined : await decode(bytes, region);
+			const affected = this.collectPresentedEditRegions(page, region);
+			const patches = [];
+			for (const { tile, clip } of affected) {
+				const local = { ...clip, x: clip.x - tile.detail.region.x, y: clip.y - tile.detail.region.y };
+				if (page.annotationVersion !== undefined && tile.originalVersion === page.annotationVersion) {
+					patches.push({ tile, image: undefined, local });
+					continue;
+				}
+				const bytes = await this.readRegion(page, tile.detail.dimension, clip, request.signal);
+				request.signal.throwIfAborted();
+				if (!bytes) { throw new Error('PDF detail region is unavailable'); }
+				const image = await decode(bytes, clip);
+				patches.push({ tile, image, local });
+			}
+			if (this.isDisposed || generation !== this.generation) { return; }
+			base.patch(basePatch, region);
+			for (const { tile, image, local } of patches) {
+				const key = tile.detail.key;
+				if (this.details.get(key) === tile || this.zoomCache.get(key) === tile) { tile.patch(image, local); }
+			}
+			this.snapshot = page;
+		} catch (error) {
+			if (!request.signal.aborted) { throw error; }
+		} finally {
+			resources.dispose();
+			if (this.annotationRequest === request) { this.annotationRequest = undefined; }
+		}
+	}
+
+	/** Detached tiles can be regenerated on demand. Every presented tile keeps its
+	 * original pixels until all the affected regions are ready at their native density. */
+	private collectPresentedEditRegions(page: PdfPage, region: PdfRasterRegion): { tile: DecodedDetail; clip: PdfRasterRegion; }[] {
+		const affected = [];
+		for (const tiles of [this.details, this.zoomCache, this.stagedDetails]) {
+			for (const [key, tile] of tiles) {
+				const clip = getPdfDetailEditRegion(page, region, tile.detail);
+				if (!clip) { continue; }
+				if (tile.image.parentElement === this.rasterLayer) {
+					affected.push({ tile, clip });
+				} else {
+					if (tiles === this.zoomCache) { this.cachedPixels -= tile.detail.region.width * tile.detail.region.height; }
+					tiles.deleteAndDispose(key);
+				}
+			}
+		}
+		return affected;
 	}
 
 	public clearDetails(): void {
@@ -312,7 +461,7 @@ export class PdfPageView extends Disposable {
 			}
 		}
 		// A reversal can leave resident, higher-density crops above the new batch.
-		for (const [, raster] of this.zoomCache) { raster.image.remove(); }
+		for (const [, raster] of this.zoomCache) { raster.detach(); }
 		return !this.zoomRaster || this.zoomRaster.dimension >= dimension;
 	}
 
@@ -387,7 +536,7 @@ export class PdfPageView extends Disposable {
 	private retireDetail(key: string, nextDimension: number): void {
 		const raster = this.details.deleteAndLeak(key);
 		if (!raster) { return; }
-		const { detail, image } = raster;
+		const { detail } = raster;
 		const pixels = detail.region.width * detail.region.height;
 		if ((!this.zoomRaster && detail.dimension >= nextDimension) || pixels > zoomCachePixels) {
 			raster.dispose();
@@ -397,7 +546,7 @@ export class PdfPageView extends Disposable {
 		// reversal can reuse a denser crop before the next request returns.
 		// The preview changes a parent transform. Keep resident tiles in the
 		// layer so a reversal can reuse their textures without mounting a burst.
-		if (!this.wheelPreview) { image.remove(); }
+		if (!this.wheelPreview) { raster.detach(); }
 		this.zoomCache.set(key, raster);
 		this.cachedPixels += pixels;
 		while (this.cachedPixels > zoomCachePixels || this.zoomCache.size > maxZoomCacheTiles) {
@@ -425,7 +574,7 @@ export class PdfPageView extends Disposable {
 			}
 		}
 		this.details.set(next.detail.key, next);
-		this.rasterLayer.insertBefore(next.image, sharper?.image ?? null);
+		next.mount(this.rasterLayer, sharper?.image ?? null);
 	}
 
 	private createRaster(bytes: Uint8Array): { image: HTMLImageElement; resource: IDisposable; } {
@@ -441,40 +590,32 @@ export class PdfPageView extends Disposable {
 		};
 	}
 
-	private prepareRaster(image: HTMLImageElement, resource: IDisposable, bounds?: PdfRect): DecodedRaster {
-		// Raster boxes keep a fixed size so zoom updates can transform the
-		// decoded pixels without resampling every tile on the renderer thread.
-		const pixelRatio = getWindow(image).devicePixelRatio;
-		const width = Math.max(1, image.naturalWidth / pixelRatio);
-		const height = Math.max(1, image.naturalHeight / pixelRatio);
-		image.style.width = `${width}px`;
-		image.style.height = `${height}px`;
-		const raster = Object.assign(resource, { image, width, height });
+	private prepareRaster(image: HTMLImageElement, resource: IDisposable, version: number | undefined, bounds?: PdfRect): DecodedRaster {
+		const raster = new DecodedRaster(image, version, resource);
 		this.scaleRaster(raster, bounds);
 		return raster;
 	}
 
 	private scaleRaster(raster: DecodedRaster, bounds?: PdfRect): void {
-		const width = this.width * (bounds?.width ?? 1);
-		const height = this.height * (bounds?.height ?? 1);
-		raster.image.style.transform = `scale(${width / raster.width}, ${height / raster.height})`;
+		raster.scale(this.width * (bounds?.width ?? 1), this.height * (bounds?.height ?? 1));
 	}
 
 	/** A decoded detail overlays the base raster without replacing text or selection. */
 	public async renderDetail(bytes: Uint8Array, detail: PdfRasterDetail, signal: AbortSignal): Promise<void> {
 		const page = this.snapshot;
 		const { key, bounds } = detail;
+		let next: DecodedDetail | undefined;
 		const { image, resource } = this.createRaster(bytes);
 		try {
 			await raceCancellationError(image.decode(), signal);
 			signal.throwIfAborted();
-			if (this.isDisposed || this.snapshot !== page || !this.domNode.isConnected) { return; }
+			if (this.isDisposed || this.annotationRequest || this.snapshot !== page || !this.domNode.isConnected) { return; }
 			if (!this.raster.value) { return; }
 			image.classList.add('ash-sessions-pdf-page-detail');
 			image.style.left = `${bounds.x * 100}%`;
 			image.style.top = `${bounds.y * 100}%`;
-			const decoded = this.prepareRaster(image, resource, bounds);
-			const next = Object.assign(decoded, { detail });
+			const decoded = this.prepareRaster(image, resource, page?.annotationVersion, bounds);
+			next = Object.assign(decoded, { detail });
 			if (this.stagingZoom) {
 				if (this.detailTargets.has(key)) { this.stagedDetails.set(key, next); }
 				return;
@@ -486,7 +627,8 @@ export class PdfPageView extends Disposable {
 				}
 			}
 		} finally {
-			if (this.details.get(key) !== resource && this.stagedDetails.get(key) !== resource) { resource.dispose(); }
+			if (!next) { resource.dispose(); }
+			else if (this.details.get(key) !== next && this.stagedDetails.get(key) !== next) { next.dispose(); }
 		}
 	}
 

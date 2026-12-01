@@ -193,7 +193,6 @@ export interface IPickAndOpenOptions {
 
 export interface ISaveConfirmOptions {
 	readonly detail?: string;
-	readonly allowDiscard?: boolean;
 }
 
 export enum ConfirmResult {

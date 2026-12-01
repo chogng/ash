@@ -7,7 +7,7 @@ import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
-import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfOutlineEntry, PdfPage, PdfRasterRegion } from '../common/pdfService.js';
+import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterRegion } from '../common/pdfService.js';
 
 const pdfChunkBytes = 192 * 1024;
 const concurrentRegionReads = 4;
@@ -72,6 +72,7 @@ export class AppServerPdfService implements IPdfService {
 
 class AppServerPdfDocument implements IPdfDocument {
 	private revision = 0;
+	public canRestorePrevious = false;
 	private disposed = false;
 
 	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string, private readonly generation: number) { }
@@ -106,18 +107,26 @@ class AppServerPdfDocument implements IPdfDocument {
 		} finally { signal.removeEventListener('abort', abort); }
 	}
 
-	public page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage> {
-		return this.requestPage(page, dimension, signal, edit);
+	public get supportsHistoryRaster(): boolean { return this.connection.capabilities?.contracts.pdfEditRegion?.version === 3; }
+
+	public async page(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, base?: PdfPage, historyRaster?: PdfHistoryRaster): Promise<PdfPage> {
+		const clipToEdit = edit && !historyRaster && (this.supportsHistoryRaster || (base?.page === page && this.connection.capabilities?.contracts.pdfEditRegion?.version === 2));
+		const result = await this.requestPage(page, dimension, signal, { edit, historyRaster, clipToEdit: clipToEdit || undefined });
+		if (edit || historyRaster?.kind === 'undo') {
+			this.canRestorePrevious = this.supportsHistoryRaster && !!edit && !!result.imageRegion;
+		}
+		// The native patch only includes pixels and annotation metadata. The glyphs belong to the base.
+		return result.imageRegion && base?.page === page ? { ...result, text: base.text, characters: base.characters, textTruncated: base.textTruncated } : result;
 	}
 
 	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array> {
-		const raster = await this.requestPage(page, dimension, signal, undefined, region);
+		const raster = await this.requestPage(page, dimension, signal, { region });
 		return this.read(raster, true, signal, concurrentRegionReads);
 	}
 
-	private async requestPage(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, region?: PdfRasterRegion): Promise<PdfPage> {
+	private async requestPage(page: number, dimension: number, signal: AbortSignal, { edit, region, clipToEdit, historyRaster }: { edit?: PdfAnnotationEdit; region?: PdfRasterRegion; clipToEdit?: boolean; historyRaster?: PdfHistoryRaster; }): Promise<PdfPage> {
 		this.check(signal);
-		const operationId = !edit && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
+		const operationId = !edit && !historyRaster && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
 		const abort = () => {
 			if (operationId && !this.isStale && !this.disposed) {
 				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);
@@ -131,7 +140,9 @@ class AppServerPdfDocument implements IPdfDocument {
 			const result = operationId
 				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId, region })
 				: await appServerRequest(this.connection, 'pdf/page', {
-					...params, edit: edit?.kind === 'ink' ? { ...edit, points: edit.points.map(point => ({ ...point })) } : edit ?? null,
+					...params,
+					edit: edit?.kind === 'ink' ? { ...edit, points: edit.points.map(point => ({ ...point })) } : edit ?? null,
+					clipToEdit, historyRaster,
 				});
 			this.check(signal);
 			this.revision = result.revision;

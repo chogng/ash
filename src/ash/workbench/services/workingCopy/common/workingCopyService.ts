@@ -16,8 +16,6 @@ export interface IWorkingCopy extends IDisposable {
 	readonly backupLanguageId?: string;
 	readonly backupContentType?: string;
 	readonly backupLabel?: string;
-	/** Whether the close confirmation offers to discard unsaved changes. Defaults to true. */
-	readonly allowDiscardOnClose?: boolean;
 	readonly isDirty: boolean;
 	readonly hasExternalChange: boolean;
 	readonly onDidChangeDirty: Event<void>;

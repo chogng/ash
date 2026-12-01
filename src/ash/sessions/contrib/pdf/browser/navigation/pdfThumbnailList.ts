@@ -6,7 +6,7 @@ import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import type { PdfDocumentModel } from '../pdfDocumentModel.js';
+import type { PdfAnnotationPatch, PdfDocumentModel } from '../pdfDocumentModel.js';
 import type { PdfThumbnail } from '../pdfPageView.js';
 import './media/pdfThumbnailList.css';
 
@@ -16,6 +16,7 @@ interface ThumbnailRow {
 	readonly label: HTMLElement;
 	readonly request: AbortController;
 	requested: boolean;
+	edits?: Promise<void>;
 	thumbnail?: PdfThumbnail;
 	url?: string;
 }
@@ -117,8 +118,43 @@ export class PdfThumbnailList extends Disposable {
 		return thumbnail?.image.complete && thumbnail.image.naturalWidth ? thumbnail : undefined;
 	}
 
-	refresh(): void {
-		for (const { page } of [...this.rows.values()]) { this.list.rerender(page - 1); }
+	refresh(number?: number, patch?: PdfAnnotationPatch): void {
+		if (number === undefined) {
+			for (const { page } of [...this.rows.values()]) { this.list.rerender(page - 1); }
+			return;
+		}
+		const row = this.list.row(number - 1);
+		const entry = row && this.rows.get(row);
+		if (patch && entry?.thumbnail) {
+			// Serialize overlapping patches against the same decoded thumbnail.
+			entry.edits = (entry.edits ?? Promise.resolve()).then(() => this.paintEdit(entry, patch)).catch(() => {
+				if (!entry.request.signal.aborted) { this.list.rerender(number - 1); }
+			});
+		} else if (row) { this.list.rerender(number - 1); }
+	}
+
+	private async paintEdit(entry: ThumbnailRow, { page, image }: PdfAnnotationPatch): Promise<void> {
+		const region = page.imageRegion;
+		if (!region || entry.request.signal.aborted) { return; }
+		const [bytes] = await Promise.all([image, entry.image.decode()]);
+		if (entry.request.signal.aborted) { return; }
+		const patch = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+		try {
+			if (entry.request.signal.aborted) { return; }
+			const canvas = h(entry.image.ownerDocument, 'canvas', { properties: { width: entry.image.naturalWidth, height: entry.image.naturalHeight } });
+			const context = canvas.getContext('2d');
+			if (!context) { throw new Error('PDF thumbnail canvas is unavailable'); }
+			context.drawImage(entry.image, 0, 0);
+			context.scale(canvas.width / page.width, canvas.height / page.height);
+			context.drawImage(patch, region.x, region.y);
+			const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
+			if (entry.request.signal.aborted) { return; }
+			if (!blob) { throw new Error('Could not encode PDF thumbnail'); }
+			const previous = entry.url;
+			entry.url = URL.createObjectURL(blob);
+			entry.image.src = entry.url;
+			if (previous) { URL.revokeObjectURL(previous); }
+		} finally { patch.close(); }
 	}
 
 	private renderRow(page: number, row: HTMLElement): DocumentFragment {

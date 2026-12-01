@@ -339,6 +339,8 @@ use ash_pdf_contract::PdfAnnotationEdit;
 #[cfg(any(test, feature = "export"))]
 use ash_pdf_contract::PdfCharacter;
 #[cfg(any(test, feature = "export"))]
+use ash_pdf_contract::PdfHistoryRaster;
+#[cfg(any(test, feature = "export"))]
 use ash_pdf_contract::PdfOutlineEntry;
 #[cfg(any(test, feature = "export"))]
 use ash_pdf_contract::PdfOutlineTarget;
@@ -8093,6 +8095,7 @@ typescript_bindings! {
     PdfOutlineParams,
     PdfOutlineResult,
     PdfOutlineTarget,
+    PdfHistoryRaster,
     PdfRasterRegion,
     PdfPageParams,
     PdfReadParams,

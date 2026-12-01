@@ -88,16 +88,26 @@ fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
         "pdf/page" => {
             let edit = serde_json::from_value(params["edit"].clone())
                 .map_err(|error| error.to_string())?;
-            let page = service
-                .page(
-                    1,
-                    id,
-                    number("revision")? as u32,
-                    number("page")? as u32,
-                    number("dimension")? as u32,
-                    edit,
-                )
-                .map_err(fail)?;
+            let revision = number("revision")? as u32;
+            let page = number("page")? as u32;
+            let dimension = number("dimension")? as u32;
+            let history = serde_json::from_value(params["historyRaster"].clone())
+                .map_err(|e| e.to_string())?;
+            let page = match (
+                edit,
+                params["clipToEdit"].as_bool().unwrap_or(false),
+                history,
+            ) {
+                (edit, false, Some(history)) => {
+                    service.history_page(1, id, revision, (page, dimension), history, edit)
+                }
+                (Some(edit), true, None) => {
+                    service.edit_annotation(1, id, revision, page, dimension, edit)
+                }
+                (_, true, _) => return Err("Missing annotation edit".into()),
+                (edit, false, None) => service.page(1, id, revision, page, dimension, edit),
+            }
+            .map_err(fail)?;
             serde_json::to_value(page).map_err(|error| error.to_string())
         }
         "pdf/renderPage" => {
@@ -204,7 +214,7 @@ fn real_document_acceptance(service: &PdfService) {
             .read(
                 2,
                 "first",
-                0,
+                page.revision,
                 true,
                 Some(&page.image_sha256),
                 0,
@@ -291,6 +301,79 @@ fn real_document_acceptance(service: &PdfService) {
         format!("{:x}", sha2::Sha256::digest(&bytes))
     );
     assert_eq!(reopened.annotations[0].contents, "retained after eviction");
+    let erased = service
+        .edit_annotation(
+            2,
+            "first",
+            1,
+            1,
+            512,
+            PdfAnnotationEdit::Delete { index: 0 },
+        )
+        .unwrap();
+    assert_eq!(erased.revision, 2);
+    assert!(erased.annotations.is_empty());
+    let clip = erased.image_region.unwrap();
+    assert_eq!(
+        pixels(&erased),
+        image::imageops::crop_imm(&full, clip.x, clip.y, clip.width, clip.height).to_image(),
+        "clipped edits restore the original PDF pixels"
+    );
+    let undo = ash_pdf::PdfHistoryRaster::Undo;
+    // An unrelated read or an invalid undo must not consume the predecessor.
+    service.page(2, "first", 2, 1, 256, None).unwrap();
+    assert!(
+        service
+            .history_page(2, "first", 2, (1, 256), undo, None)
+            .is_err()
+    );
+    let restored = service
+        .history_page(2, "first", 2, (1, 512), undo, None)
+        .unwrap();
+    assert_eq!(restored.revision, 3);
+    assert_eq!(restored.sha256, reopened.sha256);
+    assert_eq!(restored.image_region, Some(clip));
+    assert_eq!(restored.annotations, reopened.annotations);
+    assert!(restored.characters.is_empty());
+    assert_eq!(
+        service
+            .read(2, "first", 3, false, None, 0, ash_pdf::MAX_CHUNK_BYTES)
+            .unwrap()
+            .0,
+        bytes
+    );
+    assert!(
+        service
+            .history_page(2, "first", 3, (1, 512), undo, None)
+            .is_err()
+    );
+    let replayed = service
+        .history_page(
+            2,
+            "first",
+            3,
+            (1, 512),
+            ash_pdf::PdfHistoryRaster::Replay,
+            Some(PdfAnnotationEdit::Delete { index: 0 }),
+        )
+        .unwrap();
+    assert_eq!(replayed.image_size, 0);
+    assert_eq!(replayed.image_region, Some(clip));
+    assert!(replayed.characters.is_empty());
+    let final_clip = service
+        .history_page(
+            2,
+            "first",
+            4,
+            (1, 512),
+            ash_pdf::PdfHistoryRaster::Region { region: clip },
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        pixels(&final_clip),
+        image::imageops::crop_imm(&full, clip.x, clip.y, clip.width, clip.height).to_image()
+    );
     service.close_owner(2);
     let (text, image, modified) = service
         .process(&source, 1, PdfOutput::Text, None, || false)

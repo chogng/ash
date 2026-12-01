@@ -226,7 +226,7 @@
 	pointer-events: none;
 }
 
-.ash-sessions-pdf-rasters > img {
+.ash-sessions-pdf-rasters > :is(img, canvas) {
 	position: absolute;
 	top: 0;
 	left: 0;
@@ -309,7 +309,7 @@
 }
 
 .ash-sessions-pdf-stage.drawing,
-.ash-sessions-pdf-stage.erasing,
+.ash-sessions-pdf-reading-area.erasing .ash-sessions-pdf-stage,
 .ash-sessions-pdf-stage.adding-text {
 	touch-action: none;
 	user-select: none;
@@ -320,8 +320,14 @@
 	cursor: crosshair;
 }
 
+.ash-sessions-pdf-reading-area.erasing .ash-sessions-pdf-stage {
+	cursor:
+		url("./eraser-cursor.svg") 8 8,
+		crosshair;
+}
+
 .ash-sessions-pdf-stage.drawing .ash-sessions-pdf-text,
-.ash-sessions-pdf-stage.erasing .ash-sessions-pdf-text,
+.ash-sessions-pdf-reading-area.erasing .ash-sessions-pdf-text,
 .ash-sessions-pdf-stage.adding-text .ash-sessions-pdf-text {
 	pointer-events: none;
 }
@@ -344,18 +350,13 @@
 
 .ash-sessions-pdf-erase-target {
 	position: absolute;
+	appearance: none;
 	min-inline-size: 8px;
 	min-block-size: 8px;
 	padding: 0;
 	background: transparent;
 	border: 0;
-	cursor: pointer;
-}
-
-.ash-sessions-pdf-erase-target:hover,
-.ash-sessions-pdf-erase-target:focus-visible {
-	background: var(--ash-editor-selectionBackground);
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	cursor: inherit;
 }
 
 .ash-sessions-pdf-text-editor {

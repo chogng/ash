@@ -6,7 +6,7 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../../base/c
 import { URI } from '../../../../../base/common/uri.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
-import type { IPdfDocument, IPdfService, PdfAnnotation, PdfAnnotationEdit, PdfPage } from '../../../../../platform/pdf/common/pdfService.js';
+import type { IPdfDocument, IPdfService, PdfAnnotation, PdfAnnotationEdit, PdfHistoryRaster, PdfPage } from '../../../../../platform/pdf/common/pdfService.js';
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { BrowserWorkingCopyService } from '../../../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
@@ -96,18 +96,74 @@ test('Cancels active and queued preview reads while leaving the working copy edi
 	assert.equal(model.isDirty, true);
 });
 
+test('Discarding a closing PDF cancels queued rendering and deletes its durable annotation draft', async () => {
+	using store = new DisposableStore();
+	const files = await createFiles(store);
+	const dom = new JSDOM();
+	store.add(toDisposable(() => dom.window.close()));
+	const identity = store.add(new TestUriIdentityServices(files)).get(IUriIdentityService);
+	using backups = new InMemoryWorkingCopyBackupService('pdf-test');
+	using copies = new BrowserWorkingCopyService(identity);
+	using tracker = new WorkingCopyBackupTracker(copies, backups, dom.window as unknown as Window);
+	const started = new DeferredPromise<void>();
+	const requests: string[] = [];
+	using model = await openPdf(files, {
+		async open(bytes) {
+			requests.push('open');
+			return new class extends TestPdfDocument {
+				override async page(number: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit) {
+					requests.push(`page ${number}`);
+					if (number === 2) {
+						void started.complete();
+						await new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+					}
+					return super.page(number, dimension, signal, edit);
+				}
+			}(JSON.parse(new TextDecoder().decode(bytes)));
+		},
+	});
+	using registration = copies.register(model);
+	await model.render(1, note);
+	await model.save(signal);
+	await model.render(1, { ...note, contents: 'Discarded' });
+	await tracker.flush();
+	assert.ok(await backups.resolve(resource));
+	const running = assert.rejects(model.render(2), { name: 'AbortError' });
+	await started.p;
+	const queued = assert.rejects(model.render(3), { name: 'AbortError' });
+	const beforeClose = requests.slice();
+	const changes: unknown[] = [];
+	using listener = model.onDidChangeDocument(change => changes.push(change));
+	model.discardChangesForClose();
+	registration.dispose();
+	model.dispose();
+	assert.equal(await tracker.resolveBackup(resource), undefined);
+	await Promise.all([running, queued]);
+	assert.deepEqual(changes, ['state']);
+	assert.deepEqual(requests, beforeClose);
+	assert.equal(await backups.resolve(resource), undefined);
+	using reopened = await openPdf(files);
+	assert.deepEqual(reopened.current?.annotations.map(annotation => annotation.contents), [note.contents]);
+});
+
 test('PDF reconnect replays a committed edit once when its image read is interrupted', async () => {
 	using store = new DisposableStore();
 	const files = await createFiles(store);
 	let generation = 0;
 	let interruptImage = false;
 	let opens = 0;
+	const pageRequests: (PdfHistoryRaster['kind'] | 'page')[] = [];
 	const reconnectingPdf: IPdfService = {
 		async open(bytes) {
 			const openedIn = generation;
 			opens++;
 			return new class extends TestPdfDocument {
+				readonly supportsHistoryRaster = true;
 				get isStale() { return generation !== openedIn; }
+				override async page(number: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, _base?: PdfPage, history?: PdfHistoryRaster) {
+					pageRequests.push(history?.kind ?? 'page');
+					return super.page(number, dimension, signal, edit);
+				}
 				override async image(): Promise<Uint8Array> {
 					if (interruptImage) {
 						interruptImage = false;
@@ -131,11 +187,22 @@ test('PDF reconnect replays a committed edit once when its image read is interru
 	assert.equal(model.current?.annotations.length, 0);
 	await model.redo();
 	generation++;
+	pageRequests.length = 0;
 	await model.save(signal);
+	assert.deepEqual(pageRequests, ['replay']);
 	assert.equal(model.current?.page, 2);
 	assert.equal(model.isDirty, false);
 	using saved = await openPdf(files);
 	assert.deepEqual(saved.current?.annotations.map(annotation => annotation.contents), [note.contents]);
+
+	await model.undo();
+	generation++;
+	pageRequests.length = 0;
+	const opensBeforeSave = opens;
+	await model.save(signal);
+	assert.equal(opens, opensBeforeSave);
+	assert.deepEqual(pageRequests, []);
+	assert.equal(new TextDecoder().decode((await files.readFileBytes(resource)).bytes), '[]');
 });
 
 test('PDF reconnect reopens an uncached clean file only at its original revision', async () => {
@@ -192,6 +259,64 @@ test('A large PDF captures its original snapshot only when the first edit needs 
 	assert.equal(JSON.parse(model.backup()).source, Buffer.from(original).toString('base64'));
 	await model.undo();
 	assert.deepEqual(model.current?.annotations.map(annotation => annotation.contents), [note.contents]);
+});
+
+test('Erasing new PDF annotations clears the dirty state without losing undo or writing the file', async () => {
+	using store = new DisposableStore();
+	const files = await createFiles(store);
+	const original = await files.readFileBytes(resource);
+	using model = await openPdf(files);
+	const ink = { kind: 'ink', points: [{ x: 0.1, y: 0.2 }, { x: 0.4, y: 0.3 }] } satisfies PdfAnnotationEdit;
+	await model.render(1, ink);
+	await model.render(1, note);
+	await model.render(1, { kind: 'delete', index: 0 });
+	assert.equal(model.isDirty, true);
+	await model.render(1, { kind: 'delete', index: 0 });
+	assert.equal(model.isDirty, false);
+	await model.save(signal);
+	assert.deepEqual(await files.readFileBytes(resource), original);
+	await model.undo();
+	assert.equal(model.isDirty, true);
+	assert.equal(model.current?.annotations[0]?.contents, note.contents);
+	await model.redo();
+	assert.equal(model.isDirty, false);
+});
+
+test('Restoring the contents of an imported PDF note clears the dirty state, including after draft recovery', async () => {
+	using store = new DisposableStore();
+	const files = await createFiles(store);
+	using writer = await openPdf(files);
+	await writer.render(1, note);
+	await writer.save(signal);
+	using model = await openPdf(files);
+	await model.render(1, { kind: 'update', index: 0, contents: 'Changed' });
+	using recovered = await openPdf(files);
+	await recovered.restoreBackup(model.backup());
+	assert.equal(recovered.isDirty, true);
+	await recovered.render(1, { kind: 'update', index: 0, contents: note.contents });
+	assert.equal(recovered.isDirty, false);
+	await recovered.undo();
+	assert.equal(recovered.isDirty, true);
+});
+
+test('PDF compares saved ink paths and the original annotations when edits branch', async () => {
+	using store = new DisposableStore();
+	const files = await createFiles(store);
+	using model = await openPdf(files);
+	const ink = { kind: 'ink', points: [{ x: 0.1, y: 0.2 }, { x: 0.4, y: 0.3 }] } satisfies PdfAnnotationEdit;
+	await model.render(1, ink);
+	await model.save(signal);
+	await model.undo();
+	await model.render(1, { ...ink, points: [...ink.points].reverse() });
+	assert.equal(model.isDirty, true);
+	using reopened = await openPdf(files);
+	await reopened.render(1, note);
+	await reopened.render(1, { kind: 'delete', index: 1 });
+	assert.equal(reopened.isDirty, false);
+	await reopened.render(1, { kind: 'delete', index: 0 });
+	assert.equal(reopened.isDirty, true);
+	await reopened.undo();
+	assert.equal(reopened.isDirty, false);
 });
 
 test('PDF recovery retains drawing and text drafts and saves their replayed annotations', async () => {
@@ -365,7 +490,7 @@ test('PDF compacts an oversized legacy backup after recovering every edit', asyn
 	assert.equal(recoveredAgain.isDirty, true);
 });
 
-test('PDF preserves live undo across checkpoints and recovers a new branch as unsaved', async () => {
+test('PDF preserves live undo and recognizes equivalent saved content on a recovered branch', async () => {
 	using store = new DisposableStore();
 	const files = await createFiles(store);
 	using model = await openPdf(files);
@@ -382,10 +507,11 @@ test('PDF preserves live undo across checkpoints and recovers a new branch as un
 	await model.render(1, { kind: 'update', index: 0, contents: 'New branch' });
 	await model.render(1, noteUpdate(1001));
 
+	assert.equal(model.isDirty, false);
 	using recovered = await openPdf(files);
 	recovered.restoreBackup(model.backup());
 	assert.equal((await recovered.render(1)).page.annotations[0]?.contents, 'Edit 1001');
-	assert.equal(recovered.isDirty, true);
+	assert.equal(recovered.isDirty, false);
 	await recovered.undo();
 	assert.equal(recovered.current?.annotations[0]?.contents, 'New branch');
 	assert.equal(recovered.isDirty, true);
@@ -468,7 +594,11 @@ class TestPdfDocument extends Disposable implements IPdfDocument {
 	constructor(private readonly annotations: PdfAnnotation[]) { super(); }
 
 	async page(page: number, _dimension: number, _signal: AbortSignal, edit?: PdfAnnotationEdit): Promise<PdfPage> {
-		if (edit?.kind === 'update') {
+		if (edit?.kind === 'delete') {
+			assert.ok(this.annotations[edit.index]);
+			this.annotations.splice(edit.index, 1);
+			for (let i = edit.index; i < this.annotations.length; i++) { this.annotations[i] = { ...this.annotations[i], index: i }; }
+		} else if (edit?.kind === 'update') {
 			const annotation = this.annotations[edit.index];
 			assert.ok(annotation);
 			this.annotations[edit.index] = { ...annotation, contents: edit.contents };

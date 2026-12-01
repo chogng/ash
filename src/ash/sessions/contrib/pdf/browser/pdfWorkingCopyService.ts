@@ -1,3 +1,4 @@
+import { createSingleCallFunction } from '../../../../base/common/functional.js';
 import type { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -13,7 +14,7 @@ import { PdfDocumentModel } from './pdfDocumentModel.js';
 export const IPdfWorkingCopyService = createServiceIdentifier<IPdfWorkingCopyService>('pdfWorkingCopyService');
 export interface IPdfWorkingCopyService {
 	readonly backups: IWorkingCopyBackupService;
-	acquire(input: IResourceEditorInput): { readonly model: PdfDocumentModel; readonly ready: Promise<void>; readonly release: IDisposable; };
+	acquire(input: IResourceEditorInput): { readonly model: PdfDocumentModel; readonly ready: Promise<void>; release(discardChanges: boolean): void; };
 	trackBackups(ownerWindow: Window, onError: (error: unknown) => void): WorkingCopyBackupTracker;
 	discardBackup(resource: URI): Promise<void>;
 }
@@ -61,7 +62,7 @@ export class PdfWorkingCopyService extends Disposable implements IPdfWorkingCopy
 		// An immutable snapshot can name the same resource as a writable file.
 		if (input.initialBytes) {
 			const model = this.instantiation.createInstance(PdfDocumentModel, input);
-			return { model, ready: model.open(), release: model };
+			return { model, ready: model.open(), release: () => model.dispose() };
 		}
 		const key = this.identity.asCanonicalUri(input.resource).toString();
 		let entry = this.documents.get(key);
@@ -70,7 +71,7 @@ export class PdfWorkingCopyService extends Disposable implements IPdfWorkingCopy
 			const registration = new DisposableStore();
 			registration.add(this.copies.register(model));
 			const ready = model.open(async () => {
-				const backup = await this.backups.resolve(model.resource);
+				const backup = await (this.tracker?.resolveBackup(model.resource) ?? this.backups.resolve(model.resource));
 				return backup?.kind === model.backupKind && backup.contentType === model.backupContentType ? backup.content : undefined;
 			}).then(() => {
 				// Saving these drafts needs a user-selected destination.
@@ -82,11 +83,16 @@ export class PdfWorkingCopyService extends Disposable implements IPdfWorkingCopy
 		const owned = entry;
 		owned.references++;
 		return {
-			model: owned.model, ready: owned.ready, release: toDisposable(() => {
+			model: owned.model,
+			ready: owned.ready,
+			release: createSingleCallFunction((discardChanges: boolean) => {
 				if (--owned.references === 0 && this.documents.get(key) === owned) {
-					this.documents.delete(key); owned.registration.dispose(); owned.model.dispose();
+					this.documents.delete(key);
+					if (discardChanges) owned.model.discardChangesForClose();
+					owned.registration.dispose();
+					owned.model.dispose();
 				}
-			})
+			}),
 		};
 	}
 }

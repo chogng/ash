@@ -73,17 +73,39 @@ impl super::AppServer {
         value: &Value,
     ) -> Result<Value, RpcError> {
         let params: PdfPageParams = decode(value)?;
-        let page = self
-            .pdf
-            .page(
-                connection.connection_id,
+        let owner = connection.connection_id;
+        let page = match (
+            params.edit,
+            params.clip_to_edit.unwrap_or(false),
+            params.history_raster,
+        ) {
+            (edit, false, Some(history)) => self.pdf.history_page(
+                owner,
+                &params.document_id,
+                params.revision,
+                (params.page, params.dimension),
+                history,
+                edit,
+            ),
+            (Some(edit), true, None) => self.pdf.edit_annotation(
+                owner,
                 &params.document_id,
                 params.revision,
                 params.page,
                 params.dimension,
-                params.edit,
-            )
-            .map_err(error)?;
+                edit,
+            ),
+            (_, true, _) => Err(PdfError::Invalid),
+            (edit, false, None) => self.pdf.page(
+                owner,
+                &params.document_id,
+                params.revision,
+                params.page,
+                params.dimension,
+                edit,
+            ),
+        }
+        .map_err(error)?;
         result(&page)
     }
 

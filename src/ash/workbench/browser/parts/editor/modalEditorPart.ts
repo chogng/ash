@@ -1,7 +1,7 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { URI } from '../../../../base/common/uri.js';
-import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
+import type { EditorCloseDiscards, IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { EditorOpenSource } from '../../../../platform/editor/common/editor.js';
 import { ErrorPlaceholderEditor } from './editorPlaceholder.js';
@@ -240,10 +240,11 @@ export class ModalEditorPart extends Disposable {
 		return pane;
 	}
 
-	public closeEditor(input: IResourceEditorInput, restorePreviousFocus = true): boolean {
+	public closeEditor(input: IResourceEditorInput, restorePreviousFocus = true, discards?: EditorCloseDiscards): boolean {
 		if (!this.currentEntry || !this.isSameEditor(this.currentEntry.input, input)) return false;
 		this.openSequence += 1;
 		this.cancelPendingOpen();
+		if (this.activePane) discards?.apply(this.activePane);
 		this.hide(restorePreviousFocus);
 		this.titleListener.clear();
 		this.titleHover.clear();

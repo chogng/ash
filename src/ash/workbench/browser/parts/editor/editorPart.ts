@@ -10,7 +10,7 @@ import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uri
 import type { IAction } from '../../../../base/common/actions.js';
 import { localize } from '../../../../nls.js';
 import Severity from '../../../../base/common/severity.js';
-import { getEditorWorkingCopies, createEditorOpenError, isEditorOpenError, isEditorPaneWithSelection, type IResourceEditorInput, type IEditorIdentifier, type IEditorPane } from '../../../common/editor.js';
+import { EditorCloseDiscards, getEditorWorkingCopies, createEditorOpenError, isEditorOpenError, isEditorPaneWithSelection, type IResourceEditorInput, type IEditorIdentifier, type IEditorPane } from '../../../common/editor.js';
 import './media/editorpart.css';
 import { basename } from '../../../../base/common/resources.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
@@ -57,7 +57,7 @@ import { EditorTabDragAndDropController, type EditorTabDropEvent } from './edito
 import { GroupDirection, GroupLocation, type IEditorGroup, type IEditorGroupsContainer, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
-import type { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
+import type { IWorkingCopy, IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 
 import { EditorPanes, type IEditorPaneDescriptor, type IEditorPaneRegistry } from '../../editor.js';
 import type { IBulkEditService } from '../../../../editor/browser/services/bulkEditService.js';
@@ -124,6 +124,7 @@ export interface IEditorPart extends IEditorStateSource, IDisposable {
 }
 
 export interface EditorCloseAllOptions {
+	readonly discards?: EditorCloseDiscards;
 	readonly excludeSticky?: boolean;
 	readonly reason?: 'close' | 'reset';
 	readonly skipConfirmation?: boolean;
@@ -272,7 +273,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			collabApi: options.collabApi,
 			serverEvents: options.serverEvents,
 			workingCopyService: options.workingCopyService,
-			onWillCloseEditor: (group, input, pane, closingGroups, closingEditors) => this.confirmEditorClose(group, input, pane, closingGroups, closingEditors),
+			onWillCloseEditor: (group, input, pane, closingGroups, closingEditors, discards) => this.confirmEditorClose(group, input, pane, closingGroups, closingEditors, discards),
 			onOpenLocation: location => this.openEditor({ resource: location.resource }, { selection: location.selectionRange ?? location.range, selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
 			onApplyWorkspaceEdit: options.bulkEditService ? (edit, bulkOptions) => options.bulkEditService!.apply(edit, bulkOptions).then(result => result.isApplied) : undefined,
 			titleActions: options.titleActions,
@@ -443,12 +444,13 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			this.removeGroupHost(host);
 			return true;
 		}
+		const discards = new EditorCloseDiscards();
 		const closingEditors = host.group.inputs.map(editor => ({ editor, groupId: host.group.id }));
 		for (const { editor: input } of closingEditors) {
-			if (!await host.group.confirmCloseEditor(input, [host.group.id], closingEditors)) return false;
+			if (!await host.group.confirmCloseEditor(input, [host.group.id], closingEditors, discards)) return false;
 		}
 		for (const { editor: input } of closingEditors) {
-			if (!await host.group.closeEditor(input, { skipConfirmation: true })) return false;
+			if (!await host.group.closeEditor(input, { skipConfirmation: true, discards })) return false;
 		}
 		if (this.groupHosts.get(host.group.id) !== host) return true;
 		if (host.group.inputs.length) return false;
@@ -759,8 +761,9 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	async closeEditor(input: IResourceEditorInput): Promise<boolean> {
 		if (this.modalEditor.activeInput && this.isSameEditor(this.modalEditor.activeInput, input)) {
 			const pane = this.modalEditor.activePane;
-			if (pane && !await this.confirmEditorClose(undefined, input, pane)) return false;
-			if (!this.modalEditor.closeEditor(input)) return false;
+			const discards = new EditorCloseDiscards();
+			if (pane && !await this.confirmEditorClose(undefined, input, pane, undefined, undefined, discards)) return false;
+			if (!this.modalEditor.closeEditor(input, true, discards)) return false;
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'modalEditorChanged', visible: false, closedEditor: pane ? { input, paneId: pane.id } : undefined }));
 			return true;
 		}
@@ -786,14 +789,15 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			...(modalInput ? [{ editor: modalInput, groupId: -1 }] : []),
 			...inputsByGroup.flatMap(({ group, inputs }) => inputs.map(editor => ({ editor, groupId: group.id }))),
 		];
-		if (!options.skipConfirmation && !await this.confirmCloseAllEditors(options, closingEditors)) return false;
+		const discards = options.discards ?? new EditorCloseDiscards();
+		if (!options.skipConfirmation && !await this.confirmCloseAllEditors({ ...options, discards }, closingEditors)) return false;
 		if (modalInput && closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === modalInput)) {
-			this.modalEditor.closeEditor(modalInput);
+			this.modalEditor.closeEditor(modalInput, true, discards);
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'modalEditorChanged', visible: false, closedEditor: (options.reason ?? 'close') === 'close' && modalPane ? { input: modalInput, paneId: modalPane.id } : undefined }));
 		}
 		for (const { group, inputs } of inputsByGroup) {
 			for (const input of inputs) {
-				await group.closeEditor(input, { skipConfirmation: true, reason: options.reason ?? 'close' });
+				await group.closeEditor(input, { skipConfirmation: true, reason: options.reason ?? 'close', discards });
 			}
 			if ((options.reason ?? 'close') === 'close') this.removeEmptyGroup(group);
 		}
@@ -809,7 +813,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			...(modalInput ? [{ editor: modalInput, groupId: -1 }] : []),
 			...inputsByGroup.flatMap(({ group, inputs }) => inputs.filter(input => !options.excludeSticky || !group.isSticky(input)).map(editor => ({ editor, groupId: group.id }))),
 		];
-		if (modalInput && modalPane && closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === modalInput) && !await this.confirmEditorClose(undefined, modalInput, modalPane, closingGroups, closingEditors)) return false;
+		if (modalInput && modalPane && closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === modalInput) && !await this.confirmEditorClose(undefined, modalInput, modalPane, closingGroups, closingEditors, options.discards)) return false;
 		for (const { group, inputs } of inputsByGroup) {
 			for (const input of inputs) {
 				if (!closingEditors.some(candidate => candidate.groupId === group.id && candidate.editor === input)) { continue; }
@@ -821,7 +825,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 					)).map(candidate => candidate.group.id);
 					confirmingGroups = closingGroups.filter(id => !retainedGroups.includes(id));
 				}
-				if (!await group.confirmCloseEditor(input, confirmingGroups, closingEditors)) { return false; }
+				if (!await group.confirmCloseEditor(input, confirmingGroups, closingEditors, options.discards)) { return false; }
 			}
 		}
 		return true;
@@ -1023,7 +1027,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return await this.closeEditor(input);
 	}
 
-	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }]): Promise<boolean> {
+	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards): Promise<boolean> {
 		if (input.closeHandler?.showConfirm()) {
 			const matches = (other: IResourceEditorInput): boolean => other.editorId === input.editorId && this.uriIdentity.extUri.isEqual(other.resource, input.resource);
 			// A custom resource remains live while any view is retained. Confirm once,
@@ -1041,24 +1045,28 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			}
 		}
 		// Prompt only for files that lose their last retained editor, including files in other multi-diffs.
-		const dirty = copies.filter(copy => copy.isDirty && !this._groups.some(host =>
-			host.group.editors.some(other => {
-				if (closingEditors.some(candidate => candidate.groupId === host.group.id && candidate.editor === other.input)) return false;
-				const otherPane = host.group.getEditorPane(other.input);
-				return otherPane && getEditorWorkingCopies(otherPane).some(candidate => this.uriIdentity.extUri.isEqual(candidate.resource, copy.resource));
-			})));
+		const isClosing = (id: EditorGroupId, editor: IResourceEditorInput) => closingEditors.some(candidate => candidate.groupId === id && candidate.editor === editor);
+		const retains = (other: IEditorPane | undefined, copy: IWorkingCopy) => other && getEditorWorkingCopies(other).some(candidate =>
+			// Independent snapshots may name the same file as an editable pane.
+			pane.discardWorkingCopyOnClose && pane.workingCopy === copy ? candidate === copy : this.uriIdentity.extUri.isEqual(candidate.resource, copy.resource));
+		const modal = this.modalEditor.activeInput;
+		const dirty = copies.filter(copy => copy.isDirty && !discards?.has(copy) &&
+			!(modal && !isClosing(-1, modal) && retains(this.modalEditor.activePane, copy)) &&
+			!this._groups.some(({ group }) => group.inputs.some(other => !isClosing(group.id, other) && retains(group.getEditorPane(other), copy))));
 		if (!dirty.length) return true;
 		if (!this.fileDialogService) return false;
 		const labels = [...new Set(dirty.map(copy => editorInputLabel({ resource: copy.resource, label: copy.backupLabel })))];
 		const decision = await this.fileDialogService.showSaveConfirm(labels, {
 			detail: dirty.some(copy => copy.hasExternalChange) ? 'The file has also changed on disk. Saving may require resolving a conflict.' : undefined,
-			allowDiscard: dirty.every(copy => copy.allowDiscardOnClose !== false),
 		});
 		if (decision === ConfirmResult.CANCEL) return false;
 		const controller = new AbortController();
 		if (decision === ConfirmResult.DONT_SAVE) {
-			for (const copy of dirty) await copy.revert(controller.signal);
-			return dirty.every(copy => !copy.isDirty);
+			for (const copy of dirty) {
+				if (discards && pane.discardWorkingCopyOnClose && pane.workingCopy === copy) discards.add(copy);
+				else await copy.revert(controller.signal);
+			}
+			return dirty.every(copy => !copy.isDirty || discards?.has(copy));
 		}
 		if (input.resource.scheme === 'untitled' && pane.saveDraft) {
 			const saved = await pane.saveDraft();
@@ -1401,14 +1409,15 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		const retained = (options.preserveGroups ?? []).map(id => this.groupHosts.get(id)!);
 		const retainedLayout = retained.length ? filterWorkingSetLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
 		const closing = this._groups.filter(host => !retained.includes(host));
+		const discards = new EditorCloseDiscards();
 		const closingEditors = closing.flatMap(({ group }) => group.inputs.map(editor => ({ editor, groupId: group.id })));
 		for (const { group } of closing) {
 			for (const input of group.inputs) {
-				if (!await group.confirmCloseEditor(input, closing.map(host => host.group.id), closingEditors)) throw new CancellationError('Applying the editor working set was cancelled');
+				if (!await group.confirmCloseEditor(input, closing.map(host => host.group.id), closingEditors, discards)) throw new CancellationError('Applying the editor working set was cancelled');
 			}
 		}
 		for (const { group } of closing) {
-			for (const input of [...group.inputs]) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true });
+			for (const input of [...group.inputs]) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
 		}
 		this.changeGrid(() => this.rebuildGroups(groups, layout, activeGroupIndex, retained, retainedLayout));
 		const destinations = groups.map((state, index) => ({ state, group: this._groups[retained.length + index]!.group }));

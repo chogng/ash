@@ -8,6 +8,7 @@ mod worker;
 pub use ash_pdf_contract::PdfAnnotation;
 pub use ash_pdf_contract::PdfAnnotationEdit;
 pub use ash_pdf_contract::PdfCharacter;
+pub use ash_pdf_contract::PdfHistoryRaster;
 pub use ash_pdf_contract::PdfOutlineEntry;
 pub use ash_pdf_contract::PdfPage;
 pub use ash_pdf_contract::PdfPoint;
@@ -69,13 +70,23 @@ impl EngineOperation {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+enum RasterArea {
+    Page,
+    Tile(PdfRasterRegion),
+    EditedAnnotation,
+    PreviousAnnotation,
+    ReplayEdit,
+    AnnotationRegion(PdfRasterRegion),
+}
+
 #[derive(Deserialize, Serialize)]
 struct PageRequest {
     image: std::path::PathBuf,
     modified: Option<std::path::PathBuf>,
     page: u32,
     dimension: u32,
-    region: Option<PdfRasterRegion>,
+    area: RasterArea,
     output: PdfOutput,
     edit: Option<PdfAnnotationEdit>,
 }

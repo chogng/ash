@@ -34,6 +34,15 @@ pub struct PdfRasterRegion {
     pub height: u32,
 }
 
+/// History replay mutates the native snapshot without painting intermediate states.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PdfHistoryRaster {
+    Undo,
+    Replay,
+    Region { region: PdfRasterRegion },
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PdfPoint {
@@ -104,6 +113,11 @@ pub struct PdfPage {
     pub characters: Vec<PdfCharacter>,
     pub annotations: Vec<PdfAnnotation>,
     pub annotations_truncated: bool,
+    /// A clipped edit image is placed at this offset in the full page raster.
+    /// Text and character geometry are omitted for edits; they belong to the existing base page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub image_region: Option<PdfRasterRegion>,
     pub image_size: usize,
     pub image_sha256: String,
     pub file_size: usize,

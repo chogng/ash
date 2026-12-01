@@ -41,6 +41,12 @@ export class WorkingCopyBackupTracker extends Disposable {
 		}));
 	}
 
+	/** A reopen must observe any final write or discard queued by the previous owner. */
+	async resolveBackup(resource: URI): Promise<WorkingCopyBackup | undefined> {
+		await this.queues.get(resource.toString());
+		return this.backups.resolve(resource);
+	}
+
 	flush(): Promise<void> {
 		if (this.shutdownPromise) return this.shutdownPromise;
 		const copies = this.workingCopies.getAll().filter(copy => copy.isDirty || this.timers.get(copy)?.value);
