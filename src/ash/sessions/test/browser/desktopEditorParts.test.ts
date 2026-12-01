@@ -262,6 +262,31 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(area.isToolVisible('terminal'), true);
 	});
 
+	test('restores tool tabs in the group that opened them and toggles the terminal within it', async () => {
+		using source = fixture();
+		const terminal = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
+		await source.editor.openEditor(terminal, { pinned: true });
+		const group = source.editor.activeGroup;
+		const changes = { resource: URI.parse('ash-session-changes:/fixture') };
+		const target = source.editor.resolveAddTabTarget({ groupId: group.id });
+		assert.deepEqual(target, { groupId: group.id });
+		await source.editor.openEditor(changes, { pinned: true }, target);
+		assert.deepEqual(group.inputs, [terminal, changes]);
+		assert.equal(source.area.isToolVisible('files'), false);
+
+		using restored = fixture();
+		await restored.editor.applyWorkingSet(source.editor.saveWorkingSet('mixed-tools'));
+		const restoredGroup = restored.editor.activeGroup;
+		const toggleTerminal = () => restored.editor.toggleToolEditors(input => input instanceof TerminalEditorInput);
+		assert.equal(restoredGroup.activeInput?.resource.toString(), changes.resource.toString());
+		assert.equal(await toggleTerminal(), true);
+		assert.ok(restoredGroup.activeInput instanceof TerminalEditorInput);
+		assert.equal(await toggleTerminal(), true);
+		assert.equal(restoredGroup.activeInput?.resource.toString(), changes.resource.toString());
+		assert.equal(restored.area.isToolVisible('terminal'), true);
+		assert.equal(restored.area.isToolVisible('files'), false);
+	});
+
 	test('round-trips Part and group geometry with globally unique restored identities', async () => {
 		using hosts = fixture();
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
@@ -306,12 +331,12 @@ suite('Desktop tool EditorParts', () => {
 		assert.deepEqual(hosts.area.saveLayout(), layout);
 	});
 
-	test('routes Search to a separate Part even when opened from a Files group', async () => {
+	test('opens Search in its default Part when the command supplies no group', async () => {
 		using hosts = fixture();
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
 		const filesGroup = hosts.editor.activeGroup;
 		const input = { resource: URI.parse('untitled:/fixture.code-search'), editorId: SearchEditorID };
-		await hosts.editor.openEditor(input, { pinned: true }, { groupId: filesGroup.id });
+		await hosts.editor.openEditor(input, { pinned: true });
 		const searchPart = hosts.tools.get('search')!;
 		assert.equal(hosts.editor.activeGroup, searchPart.activeGroup);
 		assert.deepEqual(filesGroup.inputs.map(entry => entry.resource.path), ['/fixture/a.txt']);

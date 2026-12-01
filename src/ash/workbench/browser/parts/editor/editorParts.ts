@@ -21,7 +21,7 @@ import { EditorCloseEmptyGroupsConfiguration } from '../../../services/editor/co
 import { parseAuxiliaryWindowState, type AuxiliaryWindowOpenOptions, type AuxiliaryWindowState, type IAuxiliaryWindow, type IAuxiliaryWindowService } from '../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 
 import { editorInputKey } from './editorTabsControl.js';
-import { EditorPart, type EditorCloseAllOptions, type IEditorPart, type IEditorPartOptions } from './editorPart.js';
+import { EditorOpenSupersededError, EditorPart, type EditorCloseAllOptions, type IEditorPart, type IEditorPartOptions } from './editorPart.js';
 import type { IEditorGroupView } from './editor.js';
 import type { IEditorGroup, IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
 import {
@@ -368,14 +368,16 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 				return pane;
 			}
 		}
-		const embedded = [...this.embedded].find(([, registration]) => registration.accepts(input));
-		const part = embedded?.[0] ?? (typeof target === 'object'
-			? this.parts.find(part => part.groups.some(group => group.id === target.groupId))!
-			: this.embedded.has(this._activePart) ? this.mainPart : this._activePart);
-		const destination = embedded && typeof target === 'object' && !part.groups.some(group => group.id === target.groupId) ? undefined : target;
+		// Explicit opens belong to the requested group. Input types only choose a default part.
+		const groupId = typeof target === 'object' ? target.groupId : undefined;
+		const part = groupId !== undefined
+			? this.parts.find(part => part.groups.some(group => group.id === groupId))
+			: [...this.embedded].find(([, registration]) => registration.accepts(input))?.[0]
+			?? (this.embedded.has(this._activePart) ? this.mainPart : this._activePart);
+		if (!part) { throw new EditorOpenSupersededError(input); }
 		const previousPart = this._activePart;
-		const pane = await part.openEditor(input, options, destination);
-		embedded?.[1].reveal();
+		const pane = await part.openEditor(input, options, target);
+		this.embedded.get(part)?.reveal();
 		// An explicit open can target a tab already selected by a background open.
 		if (!options?.preserveFocus && !options?.inactive
 			&& this._activePart === previousPart && this.parts.includes(part) && part.activePane === pane) {

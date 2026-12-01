@@ -1,8 +1,7 @@
 import { localize, localize2 } from '../../../../nls.js';
 import '../../../../workbench/contrib/searchEditor/browser/searchEditor.contribution.js';
-import { isSearchEditorInput, OpenNewEditorCommandId } from '../../../../workbench/contrib/searchEditor/browser/constants.js';
+import { OpenNewEditorCommandId } from '../../../../workbench/contrib/searchEditor/browser/constants.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../../../workbench/contrib/files/common/files.js';
 import { ResourceSchemeContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../../../workbench/common/contextkeys.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -48,17 +47,10 @@ registerAction2(class OpenSearchEditorAction extends Action2 {
 		});
 	}
 
-	override async run(accessor: ServicesAccessor): Promise<void> {
+	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
 		if (!accessor.get(IContextKeyService).contextMatchesRules(canSearchFiles)) return;
 		const editor = accessor.get(IEditorPart) as EditorParts;
-		const groups = editor.getToolGroups(isSearchEditorInput);
-		const group = groups.find(group => group.id === editor.activeGroup.id) ?? groups[0];
-		const input = group?.activeInput && isSearchEditorInput(group.activeInput) ? group.activeInput : group?.inputs.find(isSearchEditorInput);
-		if (group && input) {
-			await accessor.get(IEditorService).openEditor(input, { revealIfOpened: true }, { groupId: group.id });
-		} else {
-			await accessor.get(ICommandService).executeCommand(OpenNewEditorCommandId);
-		}
+		await accessor.get(ICommandService).executeCommand(OpenNewEditorCommandId, editor.resolveAddTabTarget(context));
 	}
 });
 MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {

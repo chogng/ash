@@ -15,7 +15,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { TerminalLocation } from '../../../../platform/terminal/common/terminal.js';
 import type { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
-import { AppServerAvailableContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { ITerminalConfigurationService, ITerminalEditorService, ITerminalGroupService, ITerminalService, type ITerminalInstance } from '../../../../workbench/contrib/terminal/browser/terminal.js';
 import { TerminalEditor } from '../../../../workbench/contrib/terminal/browser/terminalEditor.js';
 import { TerminalEditorCanSplitContext } from '../../../../workbench/contrib/terminal/common/terminalContextKey.js';
@@ -24,7 +24,6 @@ import { resolveCommandsContext } from '../../../../workbench/browser/parts/edit
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { TerminalEditorInput } from '../../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
 import { Menus, SessionsFlatLayoutContext } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
@@ -253,7 +252,7 @@ export function registerSessionsTerminalTitleActions(
 	configuration: IConfigurationService,
 ): IDisposable {
 	const disposables = new DisposableStore();
-	const terminalInCode = ContextKeyExpr.and(codeVisible, SessionsEditorToolContext.isEqualTo('terminal'));
+	const terminalInCode = ContextKeyExpr.and(codeVisible, ActiveEditorContext.isEqualTo(TerminalEditorInput.ID));
 	const liveShell = TerminalEditorCanSplitContext.isEqualTo(true);
 	const appServerAvailable = AppServerAvailableContext.isEqualTo(true);
 	const canSplit = ContextKeyExpr.and(liveShell, appServerAvailable);

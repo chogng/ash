@@ -38,7 +38,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { ITerminalInstance } from '../../browser/terminal.js';
-import { ActiveEditorContext, AppServerAvailableContext } from '../../../../common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, IsAuxiliaryWindowContext, SessionsCodeEditorContext } from '../../../../common/contextkeys.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService, TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
@@ -118,6 +118,11 @@ test('the terminal editor title creates a terminal in the invoking group', async
 	assert.equal(action()?.label, 'New Terminal');
 	await action()!.run();
 	assert.deepEqual(creations, [{ location: { viewColumn: 7, preserveFocus: false } }]);
+
+	SessionsCodeEditorContext.bindTo(context).set(true);
+	assert.equal(action(), undefined);
+	IsAuxiliaryWindowContext.bindTo(context).set(true);
+	assert.equal(action()?.enabled, true);
 });
 
 let shownProfileActions: readonly IAction[] = [];

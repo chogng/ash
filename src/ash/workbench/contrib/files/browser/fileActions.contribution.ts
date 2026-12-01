@@ -15,6 +15,7 @@ import { IDesktopFileDownloadService } from '../../../../platform/files/common/d
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { KeybindingsRegistry, KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
+import { resolveCommandsContext } from '../../../browser/parts/editor/editorCommandsContext.js';
 import { EditorsVisibleContext, IsSessionsWindowContext, MultipleEditorsSelectedInGroupContext, ResourceSchemeContext, ResourceSetContext, WorkspaceFolderCountContext } from '../../../common/contextkeys.js';
 import { IUntitledTextEditorService } from '../../../services/untitled/common/untitledTextEditorService.js';
 import { UntitledTextEditorInput } from '../../../services/untitled/common/untitledTextEditorInput.js';
@@ -160,9 +161,11 @@ registerEditorToolAction(class NewUntitledTextEditorAction extends Action2 {
 		});
 	}
 
-	override async run(accessor: ServicesAccessor): Promise<void> {
+	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
+		const editors = accessor.get(IEditorService);
+		const target = context === undefined ? undefined : resolveCommandsContext([context], accessor.get(IEditorGroupsService)).groupedEditors[0]?.group;
 		const untitled = await accessor.get(IUntitledTextEditorService).resolve();
-		await accessor.get(IEditorPart).openEditor(new UntitledTextEditorInput(untitled));
+		await editors.openEditor(new UntitledTextEditorInput(untitled), undefined, target && { groupId: target.id });
 	}
 });
 

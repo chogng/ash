@@ -3,7 +3,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { newTerminalIcon, killTerminalIcon } from './terminalIcons.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { ActiveEditorContext, AppServerAvailableContext } from '../../../common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, IsAuxiliaryWindowContext, SessionsCodeEditorContext } from '../../../common/contextkeys.js';
 import { TerminalEditorInput } from './terminalEditorInput.js';
 import { TerminalCommandId } from '../common/terminal.js';
 import { TerminalCreatingContext, TerminalHasActiveInstanceContext, TerminalActiveInstanceInTitleContext, TerminalActiveInstanceStateContext, TerminalViewInlineActionsContext } from '../common/terminalContextKey.js';
@@ -17,7 +17,11 @@ export function setupTerminalMenus(): void {
 			icon: newTerminalIcon,
 			precondition: AppServerAvailableContext.isEqualTo(true),
 		},
-		when: ActiveEditorContext.isEqualTo(TerminalEditorInput.ID),
+		// The main Code window already offers Terminal in its Add Tab menu.
+		when: ContextKeyExpr.and(
+			ActiveEditorContext.isEqualTo(TerminalEditorInput.ID),
+			ContextKeyExpr.or(ContextKeyExpr.not(SessionsCodeEditorContext.key), IsAuxiliaryWindowContext.isEqualTo(true)),
+		),
 		group: 'navigation',
 		order: 0,
 	});

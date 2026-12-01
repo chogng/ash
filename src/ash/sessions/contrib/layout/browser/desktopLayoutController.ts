@@ -310,13 +310,13 @@ export class DesktopLayoutController extends BaseLayoutController {
 		if (!this.isDisposed) { this.focus(); }
 	}
 
-	public async openFiles(): Promise<void> {
-		if (!this.isDisposed) await this.detailPanel.openFiles();
+	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
+		if (!this.isDisposed) await this.detailPanel.openFiles(target);
 	}
 
-	public async openChanges(): Promise<void> {
+	public async openChanges(target?: { readonly groupId: number; }): Promise<void> {
 		if (this.isDisposed) { return; }
-		await this.tabs.openChanges();
+		await this.tabs.openChanges(target);
 	}
 
 	public async toggleChanges(): Promise<void> { await this.openChanges(); }

@@ -206,15 +206,14 @@ export function registerLayoutActions(
 			});
 		}
 
-		override async run(accessor: ServicesAccessor): Promise<void> {
+		override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
 			if (contextKeys.getValue(SessionsCodeEditorContext.key) !== true) return;
 			const management = accessor.get(ISessionsManagementService);
 			const title = localize('chat.title.new', 'New Chat');
-			// The tool Part chooses its active group. A fresh draft gives each tab its own identity
-			// without changing the main Sessions selection.
+			// Each tab has its own draft without changing the main Sessions selection.
 			const draft = management.createUntitledSession(title, undefined, undefined, false);
 			const input = new SessionSideChatEditorInput(draft.untitledSessionId, title, { draft });
-			await editor.openEditor(input, { pinned: true });
+			await editor.openEditor(input, { pinned: true }, editor.resolveAddTabTarget(context));
 		}
 	}));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
@@ -354,21 +353,21 @@ export function registerDesktopEditorLayoutActions(
 	}
 	disposables.add(
 		registerAddTabActions(
-			async () => {
+			async argument => {
 				const code = context.isDocumentContent;
 				const mode = code ? codeWhen : chatTools;
 				if (!contextKeys.contextMatchesRules(mode)) return;
 				await context.runOperation(async () => {
 					if (!contextKeys.contextMatchesRules(mode)) return;
 					if (code) {
-						await controller.openFiles();
+						await controller.openFiles(editor.resolveAddTabTarget(argument));
 						updateContext();
 					} else {
 						await openChatFiles();
 					}
 				});
 			},
-			() => run(() => controller.openChanges()),
+			argument => run(() => controller.openChanges(editor.resolveAddTabTarget(argument))),
 			ContextKeyExpr.or(codeWhen, chatTools)!,
 			codeWhen,
 		),

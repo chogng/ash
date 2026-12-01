@@ -19,8 +19,8 @@ export class DesktopDetailPanelCoordinator {
 		this.layout.showPart('editor');
 	}
 
-	public async openFiles(): Promise<void> {
-		await (this.editor as EditorParts).openFiles();
+	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
+		await (this.editor as EditorParts).openFiles(target);
 		this.layout.showPart('editor');
 	}
 

@@ -3771,6 +3771,12 @@ test('embedded editor cards route reviews separately and retain document tabs in
 	assert.equal(parts.savePartsState().parts.length, 1, 'embedded cards do not restore as auxiliary windows');
 	assert.equal(main.getTabsHeight(), titleHeight);
 	assert.equal(group.domNode.querySelectorAll('[role="tab"]').length, 2);
+	await parts.openEditor(changes, { pinned: true }, { groupId: group.id });
+	assert.deepEqual(main.activeGroup.inputs.map(input => input.resource.toString()),
+		[file.resource, URI.file('/project/second.ts'), changes.resource].map(resource => resource.toString()));
+	assert.deepEqual(review.activeGroup.inputs, [nextReview]);
+	assert.equal(parts.activePart, main);
+	assert.equal(reveals, 3);
 });
 
 test('EditorParts session persistence keeps one active group when every group is empty', async () => {

@@ -376,7 +376,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(titlebar.getByRole('tab', { name: 'Untitled-2', exact: true })).toBeVisible();
 	});
 
-	test('Code Add Tab opens Search in its own group beside an existing document', async () => {
+	test('Code Add Tab keeps Search, Changes and the existing document in the same group', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -403,9 +403,27 @@ suite('Sessions native titlebar layout', () => {
 		await addTab.press('Enter');
 		await expect(tabs).toHaveText(['文件', 'Untitled-1']);
 		await page.getByRole('menuitem', { name: '搜索', exact: true }).click();
-		await expect(editor.locator('[data-editor-tool="search"] .ash-search-editor:visible')).toBeVisible();
-		await expect(tabs.getByText('Untitled-1', { exact: true })).toBeVisible();
-		await expect(page.getByRole('tab', { name: '搜索编辑器', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(editor.locator('.ash-search-editor:visible')).toBeVisible();
+		const strip = titlebar.locator('.ash-editor-tab-strip');
+		await expect(strip.getByRole('tab')).toHaveText(['文件', 'Untitled-1', '搜索编辑器']);
+		await expect(strip.getByRole('tab', { name: '搜索编辑器', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(editor.locator('[data-editor-tool]:visible')).toHaveCount(1);
+		await addTab.press('Enter');
+		await page.getByRole('menuitem', { name: '搜索', exact: true }).press('Enter');
+		const searchTabs = strip.getByRole('tab', { name: '搜索编辑器', exact: true });
+		await expect(searchTabs).toHaveCount(2);
+		await expect(searchTabs.last()).toHaveAttribute('aria-selected', 'true');
+		await searchTabs.last().press('Delete');
+		await expect(searchTabs).toHaveCount(1);
+		await addTab.press('Enter');
+		await page.getByRole('menuitem', { name: '变更', exact: true }).press('Enter');
+		await expect(strip.getByRole('tab')).toHaveText(['文件', 'Untitled-1', '搜索编辑器', '更改']);
+		await expect(strip.getByRole('tab', { name: '更改', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(editor.locator('.ash-sessions-changes-editor:visible')).toHaveCount(1);
+		await expect(editor.locator('[data-editor-tool]:visible')).toHaveCount(1);
+		await addTab.press('Enter');
+		await page.getByRole('menuitem', { name: '变更', exact: true }).press('Enter');
+		await expect(strip.getByRole('tab')).toHaveText(['文件', 'Untitled-1', '搜索编辑器', '更改']);
 		await expect(empty).toHaveCount(0);
 	});
 

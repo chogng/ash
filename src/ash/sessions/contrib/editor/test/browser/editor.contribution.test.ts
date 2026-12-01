@@ -171,6 +171,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const editor = {
 		onDidChangeEditors: editorChanged.event, filesPart: filesDetails,
 		groups: [{ id: 2, activeInput: { resource: URI.parse('ash-session-changes:/test') } }],
+		resolveAddTabTarget() { return undefined; },
 		isGroupVisible() { return changesVisible; },
 		get filesDetailsOpen() { return parts.auxiliarybar; },
 		get filesDetailsVisible() { return parts.editor && parts.auxiliarybar; },
@@ -267,6 +268,9 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const terminal = addTab.getActions().flatMap(([, actions]) => actions).at(-1);
 	assert.equal(terminal?.id, TerminalCommandId.CreateTerminalEditor);
 	assert.equal(terminal?.icon, Lxicon.terminalSession);
+	contextKeys.setContext('groupEditorsCount', 1);
+	assert.equal(addTab.getActions().flatMap(([, actions]) => actions).at(-1)?.id, TerminalCommandId.CreateTerminalEditorSameGroup);
+	contextKeys.setContext('groupEditorsCount', 0);
 	appServerAvailable.reset();
 	assert.deepEqual(paletteIds(), [
 		...existingPaletteIds,
@@ -311,6 +315,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	editorChanged.fire();
 	assert.equal(layoutTitleActions().find(action => action.id === 'ash.sessions.toggleDetails')?.enabled, false);
 	editorTool.set('terminal');
+	ActiveEditorContext.bindTo(contextKeys).set(TerminalEditorInput.ID);
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
 	assert.ok(!desktopIds().includes('workbench.action.terminal.selectDefaultProfile'));
 	assert.ok(!desktopIds().includes('ash.sessions.configureTerminal'));
@@ -406,6 +411,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		contextKeys.setContext('sessions.sessionActivityBarVisible', true);
 		assert.equal(changesAction().label, '更改');
 		editorTool.set('terminal');
+		ActiveEditorContext.bindTo(contextKeys).set(TerminalEditorInput.ID);
 		assert.deepEqual(headerActions().map(action => action.label), ['隐藏工具区域']);
 		contextKeys.setContext('terminalEditorCanSplit', true);
 		const split = desktopTitle.getActions().flatMap(([, actions]) => actions)
@@ -427,7 +433,8 @@ test('the Flat Terminal title splits the selected shell within its terminal tab'
 	services.registerInstance(IConfigurationService, configuration);
 	const flat = SessionsFlatLayoutContext.bindTo(contextKeys);
 	flat.set(true);
-	SessionsEditorToolContext.bindTo(contextKeys).set('terminal');
+	const activeEditor = ActiveEditorContext.bindTo(contextKeys);
+	activeEditor.set(TerminalEditorInput.ID);
 	contextKeys.setContext('appServerAvailable', true);
 	contextKeys.setContext('terminalEditorCanSplit', true);
 	SessionsCodeEditorContext.bindTo(contextKeys).set(true);
@@ -473,6 +480,8 @@ test('the Flat Terminal title splits the selected shell within its terminal tab'
 	const split = toolbarSplit();
 	assert.ok(split instanceof SubmenuItemAction && split.item.isSplitButton);
 	assert.deepEqual(split.actions.map(action => action.label), ['Split Down', 'Split Up', 'Split Left', 'Split Right']);
+	activeEditor.set('otherEditor');
+	assert.equal(toolbarSplit(), undefined);
 	await split.actions[0]!.run();
 	assert.equal(paneSplits.at(-1), Direction.Down);
 });

@@ -351,18 +351,19 @@ export class EditorParts extends WorkbenchEditorParts {
 		this.activateGroup(groupId);
 	}
 
+	public resolveAddTabTarget(context: unknown): { readonly groupId: number; } | undefined {
+		if (!isRecord(context) || typeof context.groupId !== 'number' || !Number.isSafeInteger(context.groupId)) return undefined;
+		const group = this.mainWindowGroups.find(group => group.id === context.groupId && group.id !== this.pageGroupId);
+		if (!group || !group.inputs.length || !this.inWorkingSet(group.id) || !this.isGroupVisible(group.id)) return undefined;
+		return { groupId: group.id };
+	}
+
 	public override async openEditor(input: IResourceEditorInput, options: EditorOpenOptions = {}, target?: EditorOpenTarget): Promise<IEditorPane> {
 		const targetGroupId = typeof target === 'object' ? target.groupId : undefined;
 		const targetPart = targetGroupId !== undefined
 			? this.parts.find(part => part.groups.some(group => group.id === targetGroupId))
 			: this.activePart;
 		if (targetPart && this.isWindowEditorPart(targetPart)) return super.openEditor(input, options, target);
-		const tool = editorTool(input);
-		const host = this.hosts.get(tool)!;
-		const groupId = typeof target === 'object' ? target.groupId : undefined;
-		if (groupId !== undefined && !host.groups.some(group => group.id === groupId)) {
-			target = undefined;
-		}
 		const pane = await super.openEditor(input, options, target);
 		this.syncArea();
 		if (!options.inactive && !options.preserveFocus) {
@@ -405,9 +406,13 @@ export class EditorParts extends WorkbenchEditorParts {
 		}
 	}
 
-	public async openFiles(): Promise<void> {
-		await this.filesPart.openFiles();
-		this.syncArea();
+	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
+		if (target && this.owner(target.groupId) !== this.filesPart) {
+			await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
+		} else {
+			await this.filesPart.openFiles(target);
+			this.syncArea();
+		}
 	}
 
 	public toggleFileEditors(): Promise<boolean> {
@@ -422,9 +427,22 @@ export class EditorParts extends WorkbenchEditorParts {
 	public async toggleToolEditors(accepts: (input: IResourceEditorInput) => boolean): Promise<boolean> {
 		const groups = this.getToolGroups(accepts);
 		if (!groups.length) { return false; }
-		const visible = groups.some(group => this.isGroupVisible(group.id) && this.area.isToolVisible(this.toolForGroup(group.id)));
-		for (const group of groups) { this.setGroupVisible(group.id, !visible); }
-		if (!visible) {
+		const visible = (group: IEditorGroupView): boolean => this.isGroupVisible(group.id) && this.area.isToolVisible(this.toolForGroup(group.id));
+		const group = groups.find(group => group === this.activeGroup && visible(group)) ?? groups.find(visible) ?? groups[0]!;
+		const otherTab = group.inputs.find(input => !accepts(input));
+		if (otherTab) {
+			const toolSelected = visible(group) && group.activeInput !== undefined && accepts(group.activeInput);
+			this.setGroupVisible(group.id, true);
+			this.activateGroup(group.id);
+			group.activateEditor(toolSelected ? otherTab : group.inputs.find(accepts)!);
+			if (this.area.domNode.hidden) this.revealed.fire();
+			else this.focus();
+			return true;
+		}
+		const dedicated = groups.filter(group => group.inputs.every(accepts));
+		const wasVisible = dedicated.some(visible);
+		for (const group of dedicated) { this.setGroupVisible(group.id, !wasVisible); }
+		if (!wasVisible) {
 			this.activateGroup(groups[0]!.id);
 			this.syncArea();
 			if (this.area.domNode.hidden) this.revealed.fire();

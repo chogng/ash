@@ -3,7 +3,7 @@ import { CommandsRegistry } from '../../../../platform/commands/common/commands.
 import { MenusRegistry, MenuId } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../../../../nls.js';
-import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
+import { AppServerAvailableContext, EditorGroupEditorsCountContext } from '../../../../workbench/common/contextkeys.js';
 import { TerminalCommandId } from '../../../../workbench/contrib/terminal/common/terminal.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
@@ -14,8 +14,8 @@ import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../../changes/common/changes.js
 export const NEW_BROWSER_TAB_COMMAND_ID = 'ash.sessions.newBrowserTab';
 
 export function registerAddTabActions(
-	openFiles: () => Promise<void>,
-	openChanges: () => Promise<void> | false,
+	openFiles: (context?: unknown) => Promise<void>,
+	openChanges: (context?: unknown) => Promise<void> | false,
 	filesWhen: ContextKeyExpression,
 	codeWhen: ContextKeyExpression,
 ): IDisposable {
@@ -42,7 +42,7 @@ export function registerAddTabActions(
 	];
 	for (const [order, action] of actions.entries()) {
 		const command = { id: action.id, title: action.addTabTitle, icon: action.icon };
-		registrations.add(CommandsRegistry.registerMany([{ id: action.id, handler: () => action.run(), metadata: { description: action.title, title: action.title } }]));
+		registrations.add(CommandsRegistry.registerMany([{ id: action.id, handler: (_accessor, context) => action.run(context), metadata: { description: action.title, title: action.title } }]));
 		registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
 			command, when: action.when, group: 'navigation', order,
 		}));
@@ -58,15 +58,17 @@ export function registerAddTabActions(
 			})),
 		));
 	}
-	registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
-		command: {
-			id: TerminalCommandId.CreateTerminalEditor,
-			title: localize2({ bundle: 'ash', key: 'sessions.layout.addTab.terminal' }, 'Terminal'),
-			icon: Lxicon.terminalSession,
-		},
-		when: ContextKeyExpr.and(codeWhen, AppServerAvailableContext.isEqualTo(true)),
-		group: 'navigation',
-		order: actions.length,
-	}));
+	const terminalTitle = localize2({ bundle: 'ash', key: 'sessions.layout.addTab.terminal' }, 'Terminal');
+	for (const [id, when] of [
+		[TerminalCommandId.CreateTerminalEditor, ContextKeyExpr.not(EditorGroupEditorsCountContext.key)],
+		[TerminalCommandId.CreateTerminalEditorSameGroup, ContextKeyExpr.has(EditorGroupEditorsCountContext.key)],
+	] as const) {
+		registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+			command: { id, title: terminalTitle, icon: Lxicon.terminalSession },
+			when: ContextKeyExpr.and(codeWhen, AppServerAvailableContext.isEqualTo(true), when),
+			group: 'navigation',
+			order: actions.length,
+		}));
+	}
 	return registrations;
 }

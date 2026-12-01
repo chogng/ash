@@ -205,8 +205,8 @@ export class DesktopMainEditorPart extends EditorPart {
 		this.layoutDetails();
 	}
 
-	public async openFiles(): Promise<void> {
-		await this.openEditor(new EmptyFileEditorInput(), { pinned: true });
+	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
+		await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
 		this.showDetails();
 		this.auxiliaryBar.focus();
 	}
