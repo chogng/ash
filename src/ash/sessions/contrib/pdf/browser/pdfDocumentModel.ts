@@ -126,7 +126,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			async owner => this.files.openReadSnapshot?.(this.resource, owner, signal), signal,
 		);
 		if (snapshot) { return snapshot; }
-		const file = await this.files.readFileBytes(this.resource);
+		const file = await this.files.readFileBytes(this.resource, { size: maxPdfBytes });
 		signal.throwIfAborted();
 		const document = await this.pdf.open(file.bytes, signal);
 		return { document, revision: file.revision, source: file.bytes.byteLength <= maxResidentOriginalBytes ? file.bytes : undefined };
@@ -135,28 +135,30 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public render(number: number, edit?: PdfAnnotationEdit, preview?: { readonly dimension: number; readonly signal?: AbortSignal; }): Promise<{ page: PdfPage; bytes: Uint8Array; }> {
 		return this.serialize(async () => {
 			if (edit && this.failedRecovery) { throw this.failedRecovery.error; }
-			const document = this.document!;
 			const signal = preview?.signal && !edit ? AbortSignal.any([this.lifetime.signal, preview.signal]) : this.lifetime.signal;
-			signal.throwIfAborted();
-			// The server's unmodified snapshot remains valid even if the file on disk changes.
-			// The first edit fetches uncached original bytes for undo and crash recovery.
-			const source = edit && !this.source
-				? await document.export(this.current ?? await document.page(number, 1600, signal), signal)
-				: this.source;
-			const checkpoint = edit ? await this.checkpointForNextEdit() : this.checkpoint;
-			const page = await document.page(number, preview?.dimension ?? 1600, signal, edit);
-			if (edit) {
+			const checkpoint = edit ? await this.checkpointForNextEdit(signal) : undefined;
+			let pendingEdit = edit;
+			return this.withDocument(signal, async document => {
+				// The first edit captures uncached original bytes for undo and recovery.
+				const source = pendingEdit && !this.source
+					? await document.export(this.current ?? await document.page(number, 1600, signal), signal)
+					: this.source;
+				const page = await document.page(number, preview?.dimension ?? 1600, signal, pendingEdit);
+				if (pendingEdit) {
+					this.current = page;
+					this.source = source;
+					this.checkpoint = checkpoint;
+					this.edits.push({ page: number, edit: pendingEdit });
+					// Recovery will replay this edit if the connection drops while reading its image.
+					pendingEdit = undefined;
+					this.undone = [];
+					this.changed.fire();
+				}
+				const bytes = await document.image(page, signal);
+				signal.throwIfAborted();
 				this.current = page;
-				this.source = source;
-				this.checkpoint = checkpoint;
-				this.edits.push({ page: number, edit });
-				this.undone = [];
-				this.changed.fire();
-			}
-			const bytes = await document.image(page, signal);
-			signal.throwIfAborted();
-			this.current = page;
-			return { page, bytes };
+				return { page, bytes };
+			});
 		});
 	}
 
@@ -164,7 +166,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			operation.throwIfAborted();
-			return this.document?.outline?.(operation) ?? [];
+			return this.document ? this.withDocument(operation, async document => document.outline?.(operation) ?? []) : [];
 		});
 	}
 
@@ -172,7 +174,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			operation.throwIfAborted();
-			return this.document?.renderRegion?.(page, dimension, region, operation);
+			return this.document && this.withDocument(operation, async document => document.renderRegion?.(page, dimension, region, operation));
 		});
 	}
 
@@ -180,11 +182,11 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public renderThumbnail(number: number, signal: AbortSignal): Promise<Pick<PdfPage, 'width' | 'height' | 'widthPoints' | 'heightPoints'> & { bytes: Uint8Array; }> {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
-			operation.throwIfAborted();
-			const document = this.document!;
-			const page = await document.page(number, 256, operation);
-			const { width, height, widthPoints, heightPoints } = page;
-			return { width, height, widthPoints, heightPoints, bytes: await document.image(page, operation) };
+			return this.withDocument(operation, async document => {
+				const page = await document.page(number, 256, operation);
+				const { width, height, widthPoints, heightPoints } = page;
+				return { width, height, widthPoints, heightPoints, bytes: await document.image(page, operation) };
+			});
 		});
 	}
 
@@ -203,7 +205,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			const edit = this.undone.at(-1);
 			if (!edit) { return; }
 			if (this.failedRecovery) { throw this.failedRecovery.error; }
-			const checkpoint = await this.checkpointForNextEdit();
+			const checkpoint = await this.checkpointForNextEdit(this.lifetime.signal);
 			this.install(await this.rebuild(this.originalSource(), [...this.edits, edit], checkpoint));
 			this.undone.pop(); this.edits.push(edit); this.changed.fire();
 		});
@@ -219,7 +221,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			const target = this.savesCopy ? await this.pickCopyTarget() : this.resource;
 			if (!target) { return; }
 			operation.throwIfAborted();
-			const bytes = await this.document!.export(this.current, operation);
+			const bytes = await this.withDocument(operation, document => document.export(this.current!, operation));
 			try {
 				const options = this.savesCopy ? { create: true, overwrite: false }
 					: { create: false, overwrite: true, expectedRevision: this.fileRevision };
@@ -247,8 +249,9 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		return this.serialize(async () => {
 			if (!this.current) { return; }
 			if (this.failedRecovery) { throw this.failedRecovery.error; }
-			const bytes = await this.document!.export(this.current, signal);
-			await this.files.writeFileBytes(resource, bytes, { create: true, overwrite: false }, signal);
+			const operation = AbortSignal.any([signal, this.lifetime.signal]);
+			const bytes = await this.withDocument(operation, document => document.export(this.current!, operation));
+			await this.files.writeFileBytes(resource, bytes, { create: true, overwrite: false }, operation);
 		});
 	}
 
@@ -262,6 +265,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				this.edits = saved.slice();
 				this.savedEdits = saved;
 				this.undone = [];
+				this.failedRecovery = undefined;
 				this.reverted.fire();
 				this.changed.fire();
 				return;
@@ -273,6 +277,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				this.install({ document, page, checkpoint: undefined });
 				this.source = source; this.fileRevision = revision;
 				this.edits = []; this.undone = []; this.savedEdits = [];
+				this.failedRecovery = undefined;
 				this.hasExternalChange = false;
 				this.reverted.fire();
 				this.changed.fire();
@@ -327,29 +332,64 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		this.edits = edits;
 		this.savedEdits = savedEdits;
 		this.undone = [];
+		this.failedRecovery = undefined;
 	}
 
-	private async checkpointForNextEdit(): Promise<PdfCheckpoint | undefined> {
+	private async checkpointForNextEdit(signal: AbortSignal): Promise<PdfCheckpoint | undefined> {
 		if (this.edits.length - (this.checkpoint?.editCount ?? 0) < maxBackupEdits) return this.checkpoint;
 		// Export before mutating the native document so an export failure leaves the last draft intact.
-		const source = await this.document!.export(this.current!, this.lifetime.signal);
+		const source = await this.withDocument(signal, document => document.export(this.current!, signal));
 		return { source, editCount: this.edits.length };
 	}
 
-	private async rebuild(source: Uint8Array, edits: readonly PdfEdit[], checkpoint?: PdfCheckpoint): Promise<PdfRebuild> {
+	/** Called inside the model's queue so all panes share the same replacement snapshot. */
+	private async withDocument<T>(signal: AbortSignal, run: (document: IPdfDocument) => Promise<T>): Promise<T> {
+		signal.throwIfAborted();
+		const document = this.document!;
+		if (!document.isStale) {
+			try { return await run(document); }
+			catch (error) {
+				signal.throwIfAborted();
+				if (!document.isStale) { throw error; }
+			}
+		}
+		return run(await this.restoreDocument(signal));
+	}
+
+	private async restoreDocument(signal: AbortSignal): Promise<IPdfDocument> {
+		if (this.source) {
+			const restored = await this.rebuild(this.source, this.edits, this.checkpoint, signal);
+			this.install(restored);
+			return restored.document;
+		}
+		// A clean file can be streamed again as long as it is still the revision the reader opened.
+		const { document, revision } = await this.openFile(signal);
+		try {
+			if (revision !== this.fileRevision) {
+				throw new Error(localize('sessions.pdfPreview.sourceChanged', 'The PDF file changed. Reopen it to read the current version.'));
+			}
+			const page = await document.page(this.current?.page ?? 1, 1600, signal);
+			signal.throwIfAborted();
+			this.install({ document, page, checkpoint: undefined });
+			return document;
+		} catch (error) { document.dispose(); throw error; }
+	}
+
+	private async rebuild(source: Uint8Array, edits: readonly PdfEdit[], checkpoint?: PdfCheckpoint, signal = this.lifetime.signal): Promise<PdfRebuild> {
 		// Undo can cross a checkpoint. In that case the original source still owns the full live history.
 		let base = checkpoint && checkpoint.editCount <= edits.length ? checkpoint : undefined;
-		const document = await this.pdf.open(base?.source ?? source, this.lifetime.signal);
+		const document = await this.pdf.open(base?.source ?? source, signal);
 		try {
 			const checkpointAt = edits.length - maxBackupEdits;
 			for (let index = base?.editCount ?? 0; index < edits.length; index++) {
 				const edit = edits[index]!;
-				const page = await document.page(edit.page, 1600, this.lifetime.signal, edit.edit);
+				const page = await document.page(edit.page, 1600, signal, edit.edit);
 				if (index + 1 === checkpointAt) {
-					base = { source: await document.export(page, this.lifetime.signal), editCount: checkpointAt };
+					base = { source: await document.export(page, signal), editCount: checkpointAt };
 				}
 			}
-			const page = await document.page(this.current?.page ?? 1, 1600, this.lifetime.signal);
+			const page = await document.page(this.current?.page ?? 1, 1600, signal);
+			signal.throwIfAborted();
 			return { document, page, checkpoint: base };
 		} catch (error) { document.dispose(); throw error; }
 	}
@@ -363,7 +403,6 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		this.document = document;
 		this.current = page;
 		this.checkpoint = checkpoint;
-		this.failedRecovery = undefined;
 	}
 
 	private serialize<T>(run: () => Promise<T>): Promise<T> {

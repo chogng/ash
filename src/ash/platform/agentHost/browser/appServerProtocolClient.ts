@@ -130,6 +130,9 @@ export class AppServerProtocolClient {
 	}
 
 	public get generation(): number { return this._generation; }
+	public get isReady(): boolean {
+		return !this.disposed && this._state === 'ready' && !this.isClosing && !this.receiving?.closed && !this.restartDrain;
+	}
 
 	get slashCommands(): readonly InitializeResult['slashCommands'][number][] {
 		return this._slashCommands;
@@ -154,7 +157,7 @@ export class AppServerProtocolClient {
 	/** Uses the request deadline to await initialization, without starting recovery or replaying requests. */
 	public whenReady(): Promise<void> {
 		if (this.disposed) return Promise.reject(new Error('App Server client disposed'));
-		if (this._state === 'ready' && !this.isClosing && !this.receiving?.closed && !this.restartDrain) return Promise.resolve();
+		if (this.isReady) return Promise.resolve();
 		return new Promise<void>((resolve, reject) => {
 			const complete = (error?: Error): void => {
 				clearTimeout(timeout);
@@ -251,7 +254,7 @@ export class AppServerProtocolClient {
 		// Abort listeners can reenter before the final state event is published.
 		if (options?.signal?.aborted) return Promise.reject(canceled());
 		if (this.restartDrain) return Promise.reject(new AppServerConnectionStoppedError('App Server connection replaced'));
-		if (this.disposed || this.isClosing || this.receiving?.closed || this._state !== 'ready') return Promise.reject(new Error(`App Server is not ready: ${this.isClosing || this.receiving?.closed ? 'closing' : this._state}`));
+		if (!this.isReady) return Promise.reject(new Error(`App Server is not ready: ${this.isClosing || this.receiving?.closed ? 'closing' : this._state}`));
 		const shareConfigRead = definition.method === 'config/read' && !options && isRecord(params) && !Object.keys(params).length;
 		if (shareConfigRead && this.pendingConfigRead) return this.pendingConfigRead;
 		const timeout = options ? positiveInteger(options.timeoutMs, this.options.requestTimeoutMs, 'timeoutMs') : this.options.requestTimeoutMs;

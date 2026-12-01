@@ -48,6 +48,8 @@ export interface PdfPage {
 
 /** One editor owns the working PDF snapshot; saving still belongs to the file/working-copy owner. */
 export interface IPdfDocument extends IDisposable {
+	/** The native snapshot lost its owning connection and must be rebuilt from its source. */
+	readonly isStale?: boolean;
 	outline?(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]>;
 	/** Largest supported page coordinate space for clipped renders, if available. */
 	readonly maximumRegionDimension?: number;

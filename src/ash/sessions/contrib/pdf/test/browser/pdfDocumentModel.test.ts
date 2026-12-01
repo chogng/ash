@@ -96,6 +96,77 @@ test('Cancels active and queued preview reads while leaving the working copy edi
 	assert.equal(model.isDirty, true);
 });
 
+test('PDF reconnect replays a committed edit once when its image read is interrupted', async () => {
+	using store = new DisposableStore();
+	const files = await createFiles(store);
+	let generation = 0;
+	let interruptImage = false;
+	let opens = 0;
+	const reconnectingPdf: IPdfService = {
+		async open(bytes) {
+			const openedIn = generation;
+			opens++;
+			return new class extends TestPdfDocument {
+				get isStale() { return generation !== openedIn; }
+				override async image(): Promise<Uint8Array> {
+					if (interruptImage) {
+						interruptImage = false;
+						generation++;
+						throw new Error('PDF connection closed during image read');
+					}
+					return super.image();
+				}
+			}(JSON.parse(new TextDecoder().decode(bytes)));
+		},
+	};
+	using model = await openPdf(files, reconnectingPdf);
+	interruptImage = true;
+	const { page } = await model.render(2, note);
+	assert.equal(opens, 2);
+	assert.equal(page.page, 2);
+	assert.deepEqual(page.annotations.map(annotation => annotation.contents), [note.contents]);
+	assert.equal(model.isDirty, true);
+	assert.equal(JSON.parse(model.backup()).edits.length, 1);
+	await model.undo();
+	assert.equal(model.current?.annotations.length, 0);
+	await model.redo();
+	generation++;
+	await model.save(signal);
+	assert.equal(model.current?.page, 2);
+	assert.equal(model.isDirty, false);
+	using saved = await openPdf(files);
+	assert.deepEqual(saved.current?.annotations.map(annotation => annotation.contents), [note.contents]);
+});
+
+test('PDF reconnect reopens an uncached clean file only at its original revision', async () => {
+	using store = new DisposableStore();
+	const files = await createFiles(store);
+	await files.writeFileBytes(resource, new TextEncoder().encode('[]'.padEnd(2 * 1024 * 1024)), { create: false, overwrite: true });
+	let generation = 0;
+	const snapshots: TestPdfDocument[] = [];
+	using model = await openPdf(files, {
+		async open(bytes) {
+			const openedIn = generation;
+			const snapshot = new class extends TestPdfDocument {
+				get isStale() { return generation !== openedIn; }
+			}(JSON.parse(new TextDecoder().decode(bytes)));
+			snapshots.push(snapshot);
+			return snapshot;
+		},
+	});
+	generation++;
+	await model.render(2);
+	assert.equal(snapshots.length, 2);
+	assert.equal(snapshots[0]?.isDisposed, true);
+	assert.equal(model.current?.page, 2);
+	await files.writeFileBytes(resource, new TextEncoder().encode('[]'), { create: false, overwrite: true });
+	generation++;
+	await assert.rejects(model.render(1), /The PDF file changed/);
+	assert.equal(snapshots[2]?.isDisposed, true);
+	assert.equal(model.current?.page, 2);
+	assert.equal(model.isDirty, false);
+});
+
 test('A large PDF captures its original snapshot only when the first edit needs it', async () => {
 	using store = new DisposableStore();
 	const files = await createFiles(store);

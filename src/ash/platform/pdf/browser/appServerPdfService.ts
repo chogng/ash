@@ -1,4 +1,6 @@
+import { raceCancellationError } from '../../../base/common/async.js';
 import { decodeBase64, encodeBase64, VSBuffer } from '../../../base/common/buffer.js';
+import { CancellationError } from '../../../base/common/errors.js';
 import { createUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
@@ -16,16 +18,19 @@ export class AppServerPdfService implements IPdfService {
 
 	public async openSnapshot(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<{ document: IPdfDocument; revision: string; } | undefined> {
 		signal.throwIfAborted();
-		if (!this.resource || this.connection.capabilities?.contracts.pdfResource?.version !== 1) { return undefined; }
+		if (!this.resource) { return undefined; }
+		if (!this.connection.isReady) { await raceCancellationError(this.connection.whenReady(), signal); }
+		if (this.connection.capabilities?.contracts.pdfResource?.version !== 1) { return undefined; }
+		const generation = this.connection.generation;
 		const snapshot = await acquire(this.resource);
 		if (!snapshot) { return undefined; }
 		const id = createUuid();
-		const document = new AppServerPdfDocument(this.connection, id);
+		const document = new AppServerPdfDocument(this.connection, id, generation);
 		try {
-			signal.throwIfAborted();
+			document.check(signal);
 			const { opened } = await appServerRequest(this.connection, 'pdf/openResource', { documentId: id, resourceId: snapshot.resourceId });
 			if (opened) { snapshot.complete(); }
-			signal.throwIfAborted();
+			document.check(signal);
 			return opened ? { document, revision: snapshot.revision } : undefined;
 		} catch (error) {
 			document.dispose();
@@ -37,15 +42,17 @@ export class AppServerPdfService implements IPdfService {
 
 	public async open(bytes: Uint8Array, signal: AbortSignal): Promise<IPdfDocument> {
 		signal.throwIfAborted();
+		if (!this.connection.isReady) { await raceCancellationError(this.connection.whenReady(), signal); }
 		if (this.connection.capabilities?.contracts.pdf?.version !== 1) {
 			throw new Error(localize('pdf.unavailable', 'Connect to an aspdf service that supports version 1.'));
 		}
 		const id = createUuid();
-		const document = new AppServerPdfDocument(this.connection, id);
+		const document = new AppServerPdfDocument(this.connection, id, this.connection.generation);
 		try {
+			document.check(signal);
 			await appServerRequest(this.connection, 'pdf/open', { documentId: id, size: bytes.length });
 			for (let offset = 0; offset < bytes.length;) {
-				signal.throwIfAborted();
+				document.check(signal);
 				const end = Math.min(offset + pdfChunkBytes, bytes.length);
 				const chunk = bytes.buffer instanceof ArrayBuffer
 					? new Uint8Array(bytes.buffer, bytes.byteOffset + offset, end - offset)
@@ -54,7 +61,7 @@ export class AppServerPdfService implements IPdfService {
 				if (result.nextOffset !== offset + chunk.length) { throw new Error(localize('pdf.invalidResponse', 'The PDF service returned inconsistent content.')); }
 				offset = result.nextOffset;
 			}
-			signal.throwIfAborted();
+			document.check(signal);
 			return document;
 		} catch (error) {
 			document.dispose();
@@ -67,7 +74,10 @@ class AppServerPdfDocument implements IPdfDocument {
 	private revision = 0;
 	private disposed = false;
 
-	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string) { }
+	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string, private readonly generation: number) { }
+	public get isStale(): boolean {
+		return this.connection.generation !== this.generation || !this.connection.isReady;
+	}
 	public get maximumRegionDimension(): number | undefined {
 		switch (this.connection.capabilities?.contracts.pdfRenderRegion?.version) {
 			case 1: return 32_768;
@@ -79,10 +89,9 @@ class AppServerPdfDocument implements IPdfDocument {
 	public async outline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {
 		this.check(signal);
 		if (this.connection.capabilities?.contracts.pdfOutline?.version !== 1) { return []; }
-		const generation = this.connection.generation;
 		const operationId = createUuid();
 		const abort = () => {
-			if (this.connection.generation === generation && !this.disposed) {
+			if (!this.isStale && !this.disposed) {
 				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);
 			}
 		};
@@ -108,10 +117,9 @@ class AppServerPdfDocument implements IPdfDocument {
 
 	private async requestPage(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, region?: PdfRasterRegion): Promise<PdfPage> {
 		this.check(signal);
-		const generation = this.connection.generation;
 		const operationId = !edit && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
 		const abort = () => {
-			if (operationId && this.connection.generation === generation && !this.disposed) {
+			if (operationId && !this.isStale && !this.disposed) {
 				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);
 			} else if (edit) {
 				this.dispose();
@@ -159,18 +167,20 @@ class AppServerPdfDocument implements IPdfDocument {
 			const count = Math.min(concurrentReads, Math.ceil((bytes.length - offset) / pdfChunkBytes));
 			await Promise.all(Array.from({ length: count }, (_, index) => readRange(offset + index * pdfChunkBytes)));
 		}
+		this.check(signal);
 		return bytes;
 	}
 
-	private check(signal: AbortSignal): void {
+	public check(signal: AbortSignal): void {
 		signal.throwIfAborted();
 		if (this.disposed) { throw new Error(localize('pdf.closed', 'This PDF document is closed.')); }
+		if (this.isStale) { throw new CancellationError(); }
 	}
 
 	public dispose(): void {
 		if (this.disposed) { return; }
 		this.disposed = true;
-		void appServerRequest(this.connection, 'pdf/close', { documentId: this.id }).catch(() => undefined);
+		if (!this.isStale) { void appServerRequest(this.connection, 'pdf/close', { documentId: this.id }).catch(() => undefined); }
 	}
 
 	public [Symbol.dispose](): void { this.dispose(); }

@@ -1368,6 +1368,54 @@ test('PDF defers continuous restoration until the hidden viewport is laid out', 
 	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
 });
 
+test('A missing PDF during initial rendering stays in the reader', async ({ page }) => {
+	let failFirstRender = true;
+	await page.route('**/__aspdf_rpc', route => {
+		const { id, method } = route.request().postDataJSON();
+		if (failFirstRender && method === 'pdf/page') {
+			failFirstRender = false;
+			return route.fulfill({ json: { id, error: { code: -32170, message: 'PdfNotFound', data: { kind: 'PdfNotFound' } } } });
+		}
+		return route.fallback();
+	});
+	await page.goto('/pdfPreview.html?locale=zh-CN&scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.getByRole('region', { name: 'PDF — review.pdf' });
+	const status = viewer.getByRole('status');
+	await expect(status).toHaveText('无法加载此 PDF。请重新打开文件。');
+	await expect(status).toHaveCSS('clip-path', 'none');
+	await expect(viewer.locator('.ash-sessions-pdf-reading-area')).not.toHaveAttribute('aria-busy', 'true');
+	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
+
+	await page.evaluate(() => window.aspdfTest.open());
+	await expect(status).toHaveText('第 1 页，共 2 页');
+});
+
+test('A missing PDF during page restoration keeps the rendered page and skips notifications', async ({ page }) => {
+	await page.goto('/pdfPreview.html?locale=zh-CN&scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.getByRole('region', { name: 'PDF — review.pdf' });
+	let requested = false;
+	await page.route('**/__aspdf_rpc', route => {
+		const { id, method, params } = route.request().postDataJSON();
+		if (method === 'pdf/page' && params.page === 2) {
+			requested = true;
+			return route.fulfill({ json: { id, error: { code: -32170, message: 'PdfNotFound', data: { kind: 'PdfNotFound' } } } });
+		}
+		return route.fallback();
+	});
+	await page.evaluate(() => {
+		window.aspdfTest.restoreViewState({ page: 2 });
+		window.aspdfTest.resize(1400, 860);
+	});
+	await expect.poll(() => requested).toBe(true);
+	await expect(viewer.locator('.ash-sessions-pdf-page-number')).toHaveValue('1');
+	await expect(viewer.getByRole('status')).toHaveText('第 1 页，共 2 页');
+	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
+});
+
 for (const mode of ['continuous', 'paged']) {
 	test(`PDF page failures restore the previous view and allow retry in ${mode} mode`, async ({ page }) => {
 		await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(16, 9), contentType: 'application/pdf' }));

@@ -84,7 +84,8 @@
 }
 
 .ash-sessions-pdf-preview:has(.ash-sessions-pdf-reading-area[aria-busy="true"])
-	> .ash-sessions-pdf-status {
+	> .ash-sessions-pdf-status,
+.ash-sessions-pdf-status.load-error {
 	inset: 0;
 	inline-size: auto;
 	block-size: auto;
@@ -92,6 +93,8 @@
 	display: grid;
 	place-content: center;
 	pointer-events: none;
+	padding-inline: var(--ash-spacing-size120);
+	text-align: center;
 }
 
 .ash-sessions-pdf-page-number,

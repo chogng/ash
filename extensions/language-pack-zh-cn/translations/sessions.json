@@ -16,6 +16,8 @@
     "sessions.pdfPreview.previous": "上一页",
     "sessions.pdfPreview.next": "下一页",
     "sessions.pdfPreview.loading": "正在加载 PDF…",
+    "sessions.pdfPreview.loadFailed": "无法加载此 PDF。请重新打开文件。",
+    "sessions.pdfPreview.sourceChanged": "PDF 文件已变更。请重新打开文件以查看当前版本。",
     "sessions.pdfPreview.page": "第 {0} 页，共 {1} 页",
     "sessionRow.changeIcon": "更换「{0}」的图标",
     "sessions.list.nestedChatsHelp": "在会话侧栏中，同一会话中的对话显示在主行下方。按 Tab 聚焦对话，再按 Enter 打开。从命令面板运行“在当前会话中新建对话”可打开并行草稿。发送第一条消息时，新对话会沿用源对话的 Agent。",

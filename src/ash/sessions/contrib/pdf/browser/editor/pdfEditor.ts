@@ -184,7 +184,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			number => {
 				if (number !== this.pageNumber) { void this.showPage(number); }
 			},
-			target => { void this.showPage(target.page, initialRasterDimension, false, target.top ?? 0); },
+			target => { void this.showPage(target.page, { scrollTarget: target.top ?? 0 }); },
 			message => this.notifications.error(message),
 		));
 		this._register(navigationSidebar.onDidChangeVisibility(visible => {
@@ -409,7 +409,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			this.navigation.thumbnails.refresh();
 			this.updateControls();
 			if (model.recoveryError) { this.showError(model.recoveryError); }
-			else if (!this.busy) { void this.showPage(this.pageNumber, this.renderedDimension); }
+			else if (!this.busy) { void this.showPage(this.pageNumber, { dimension: this.renderedDimension, background: true }); }
 		}));
 		const abort = () => { if (this.inputLifetime.value === store) { this.clearInput(); } };
 		signal.addEventListener('abort', abort, { once: true });
@@ -418,7 +418,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.readingArea.setAttribute('aria-busy', 'true');
 		const ready = this.loadInput(lease.ready, store, signal);
 		if (input.backgroundLoad) {
-			void ready.catch(error => { if (!signal.aborted && this.inputLifetime.value === store) { this.showError(error); } });
+			void ready.catch(error => { if (!signal.aborted && this.inputLifetime.value === store) { this.reportReadError(error); } });
 		} else {
 			await ready;
 		}
@@ -429,13 +429,13 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			await ready;
 			signal.throwIfAborted();
 			if (this.inputLifetime.value !== store) { return; }
-			await this.showPage(this.savedPage);
+			await this.showPage(this.savedPage, { background: true });
 			if (this.inputLifetime.value === store) { this.restorePendingViewState(); }
 		} catch (error) {
 			signal.throwIfAborted();
 			if (this.inputLifetime.value === store) {
 				this.progress.textContent = '';
-				if (!isCancellationError(error)) { this.showError(error); }
+				this.reportReadError(error);
 			}
 		} finally {
 			if (this.inputLifetime.value === store) { this.readingArea.removeAttribute('aria-busy'); }
@@ -644,7 +644,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					onDidLoadPage: () => {
 						if (this.model?.maximumRegionDimension) { this.scheduleRasterRefinement(); }
 					},
-					onError: error => this.showError(error),
+					onError: error => this.reportReadError(error),
 				}));
 				this.surface = continuous.domNode;
 				store.add(addDisposableListener(continuous.viewport, 'scroll', () => this.handleReadingScroll()));
@@ -671,10 +671,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			}
 			const focused = getActiveElement(document);
 			if (hadFocus && (!focused || focused === document.body || this.element.contains(focused))) { this.surface.focus(); }
-		});
+		}, error => this.reportReadError(error));
 	}
 
-	private async perform(run: () => Promise<unknown>): Promise<void> {
+	private async perform(run: () => Promise<unknown>, reportError = (error: unknown) => this.showError(error)): Promise<void> {
 		if (this.busy || this.isNavigating()) { return; }
 		const input = this.inputLifetime.value;
 		this.flushWheelZoom();
@@ -685,7 +685,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.busy = true; this.updateControls();
 		try { await run(); }
 		catch (error) {
-			if (input === this.inputLifetime.value && !isCancellationError(error)) { this.showError(error); }
+			if (input === this.inputLifetime.value && !isCancellationError(error)) { reportError(error); }
 		}
 		finally {
 			this.busy = false;
@@ -699,7 +699,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		return this.pageRender !== undefined && this.displayedPage?.page !== this.pageNumber;
 	}
 
-	private async showPage(number: number, dimension = initialRasterDimension, refinement = false, scrollTarget: 'start' | 'end' | number = 'start'): Promise<void> {
+	private async showPage(number: number, {
+		dimension = initialRasterDimension, refinement = false, scrollTarget = 'start', background = refinement,
+	}: { dimension?: number; refinement?: boolean; scrollTarget?: 'start' | 'end' | number; background?: boolean; } = {}): Promise<void> {
 		if (!this.model || (this.busy && this.displayedPage) || !Number.isSafeInteger(number) || number < 1 || number > (this.displayedPage?.pageCount ?? Infinity)) { return; }
 		const previous = this.displayedPage?.page ?? 1;
 		const replacingTurn = this.isNavigating();
@@ -777,7 +779,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				this.pageScroll.scrollTo(scrollBeforeTurn.left, scrollBeforeTurn.top);
 			}
 			if (!this.displayedPage) { this.progress.textContent = ''; }
-			if (!isCancellationError(error)) { this.showError(error); }
+			this.reportReadError(error, !background);
 		} finally {
 			if (this.pageRender === request) {
 				this.pageRender = undefined;
@@ -846,6 +848,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pageInput.style.width = `${Math.max(2, String(page.pageCount).length)}ch`;
 		this.pageCount.textContent = `/${page.pageCount}`;
 		const progress = localize('sessions.pdfPreview.page', 'Page {0} of {1}', page.page, page.pageCount);
+		this.progress.classList.toggle('load-error', false);
 		if (this.progress.textContent !== progress) { this.progress.textContent = progress; }
 		if (this.editorLayout.annotationSidebar.visible) { this.annotations.layout(); }
 		if (this.continuous) { this.updateFitAction(); }
@@ -937,7 +940,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		if (direction > 0 ? top < maximumTop - 1 : top > 1) { return false; }
 		const number = this.pageNumber + direction;
 		if (number < 1 || number > page.pageCount) { return false; }
-		void this.showPage(number, initialRasterDimension, false, direction < 0 ? 'end' : 'start');
+		void this.showPage(number, { scrollTarget: direction < 0 ? 'end' : 'start' });
 		return true;
 	}
 
@@ -1201,7 +1204,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const maximumRegionDimension = model.maximumRegionDimension;
 		if (maximumRegionDimension === undefined) {
 			const dimension = getPdfRasterDimension(this.stage.getBoundingClientRect(), pixelRatio, this.renderedDimension, maximumRasterDimension);
-			if (dimension > this.renderedDimension) { void this.showPage(this.pageNumber, dimension, true); }
+			if (dimension > this.renderedDimension) { void this.showPage(this.pageNumber, { dimension, refinement: true }); }
 			return;
 		}
 		const viewport = this.continuous?.rasterViewport() ?? this.pageScroll.scrollableElement.getBoundingClientRect();
@@ -1413,6 +1416,20 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.notifications.error(localize('sessions.pdfPreview.operationFailed', 'Could not complete the PDF operation: {0}', error instanceof Error ? error.message : String(error)));
 	}
 
+	private reportReadError(error: unknown, userInitiated = false): void {
+		if (this.isDisposed || isCancellationError(error)) { return; }
+		if (!this.displayedPage) {
+			this.logService.warn('PDF could not be loaded', error);
+			this.progress.classList.add('load-error');
+			this.progress.textContent = localize('sessions.pdfPreview.loadFailed', 'Could not load this PDF. Reopen the file to try again.');
+		} else if (userInitiated && this.isVisible() && this.readingArea.clientWidth > 0 && this.readingArea.clientHeight > 0) {
+			this.showError(error);
+		} else {
+			// A retained reader can load pages while the conversation is in front.
+			this.logService.trace('Background PDF page load failed', error);
+		}
+	}
+
 	private accessibleContent(): string {
 		const page = this.displayedPage;
 		if (!page) { return this.progress.textContent ?? ''; }
@@ -1446,6 +1463,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pageLifetime.clear(); this.inputLifetime.clear(); this.model = undefined; this.pageNumber = 1;
 		this.pagedView?.clear(); this.annotations.clear();
 		this.pageScroll?.scrollTo(0, 0);
+		this.progress.classList.remove('load-error');
 		this.progress.textContent = '';
 		this.readingArea.removeAttribute('aria-busy');
 		this.pageInput.value = '1';
@@ -1493,7 +1511,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const number = this.savedPage;
 		const mode = this.configuration.getValue<PdfScrollMode>(pdfScrollModeSetting);
 		void this.setScrollMode(mode).then(() => {
-			if (this.model === model && this.savedPage === number && this.configuration.getValue<PdfScrollMode>(pdfScrollModeSetting) === mode && number !== this.pageNumber) { return this.showPage(number); }
+			if (this.model === model && this.savedPage === number && this.configuration.getValue<PdfScrollMode>(pdfScrollModeSetting) === mode && number !== this.pageNumber) { return this.showPage(number, { background: true }); }
 		});
 	}
 
