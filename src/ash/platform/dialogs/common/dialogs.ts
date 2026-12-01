@@ -181,7 +181,7 @@ export interface IFileDialogService {
 	pickFolderAndOpen(options?: IPickAndOpenOptions): Promise<void>;
 	pickWorkspaceAndOpen(options?: IPickAndOpenOptions): Promise<void>;
 	pickFileToSave(defaultUri: URI): Promise<URI | undefined>;
-	showSaveConfirm(fileNamesOrResources: readonly (string | URI)[], detail?: string): Promise<ConfirmResult>;
+	showSaveConfirm(fileNamesOrResources: readonly (string | URI)[], options?: ISaveConfirmOptions): Promise<ConfirmResult>;
 	showSaveDialog(options: ISaveDialogOptions): Promise<URI | undefined>;
 	showOpenDialog(options: IOpenDialogOptions): Promise<readonly URI[] | undefined>;
 }
@@ -189,6 +189,11 @@ export interface IFileDialogService {
 export interface IPickAndOpenOptions {
 	readonly forceNewWindow?: boolean;
 	readonly defaultUri?: URI;
+}
+
+export interface ISaveConfirmOptions {
+	readonly detail?: string;
+	readonly allowDiscard?: boolean;
 }
 
 export enum ConfirmResult {

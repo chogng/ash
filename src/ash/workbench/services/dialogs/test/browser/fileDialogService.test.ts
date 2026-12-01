@@ -36,7 +36,7 @@ test('file dialog service owns the save, discard, and cancel decision', async ()
 		fileService: () => { throw new Error('No file service expected'); },
 		workspaceRoot: () => undefined,
 	}, () => dialogs);
-	const result = service.showSaveConfirm([URI.file('/work/draft.md')], 'The file changed on disk.');
+	const result = service.showSaveConfirm([URI.file('/work/draft.md')], { detail: 'The file changed on disk.' });
 	const item = dialogs.model.dialogs[0];
 	assert.deepEqual(item?.request, {
 		kind: 'choice', severity: DialogSeverity.Warning, title: 'Save Changes',
@@ -50,6 +50,26 @@ test('file dialog service owns the save, discard, and cancel decision', async ()
 	dialogs.model.dialogs[0]?.cancel();
 	assert.equal(await cancelled, ConfirmResult.CANCEL);
 	assert.equal(await service.showSaveConfirm([]), ConfirmResult.DONT_SAVE);
+});
+
+test('save confirmation without discard keeps only Save and Cancel and preserves caller details', async () => {
+	using dialogs = new DialogService();
+	const service = createFileDialogService({
+		kind: 'server', client: {} as IWebWorkspaceClient,
+		quickInput: () => { throw new Error('No picker expected'); },
+		fileService: () => { throw new Error('No file service expected'); },
+		workspaceRoot: () => undefined,
+	}, () => dialogs);
+	for (const detail of [undefined, 'The file changed on disk.']) {
+		const result = service.showSaveConfirm(['draft.pdf'], { allowDiscard: false, detail });
+		const item = dialogs.model.dialogs[0]!;
+		assert.equal(item.request.detail, detail);
+		assert.equal(item.request.kind, 'choice');
+		assert.deepEqual(item.request.buttons, ['Save']);
+		assert.equal(item.request.cancelButton, 'Cancel');
+		item.cancel();
+		assert.equal(await result, ConfirmResult.CANCEL);
+	}
 });
 
 test('file dialog service lists multiple unsaved files and offers Save All', async () => {

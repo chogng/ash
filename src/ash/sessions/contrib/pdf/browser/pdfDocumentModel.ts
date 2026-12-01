@@ -40,6 +40,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public readonly backupKind = 'structuredDocument';
 	public readonly backupContentType = 'application/pdf';
 	public readonly backupLabel = 'aspdf';
+	public readonly allowDiscardOnClose = false;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeContent = this.changed.event;
 	private readonly reverted = this._register(new Emitter<void>());

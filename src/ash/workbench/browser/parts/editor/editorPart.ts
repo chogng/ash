@@ -1050,8 +1050,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		if (!dirty.length) return true;
 		if (!this.fileDialogService) return false;
 		const labels = [...new Set(dirty.map(copy => editorInputLabel({ resource: copy.resource, label: copy.backupLabel })))];
-		const decision = await this.fileDialogService.showSaveConfirm(labels, dirty.some(copy => copy.hasExternalChange)
-			? 'The file has also changed on disk. Saving may require resolving a conflict.' : undefined);
+		const decision = await this.fileDialogService.showSaveConfirm(labels, {
+			detail: dirty.some(copy => copy.hasExternalChange) ? 'The file has also changed on disk. Saving may require resolving a conflict.' : undefined,
+			allowDiscard: dirty.every(copy => copy.allowDiscardOnClose !== false),
+		});
 		if (decision === ConfirmResult.CANCEL) return false;
 		const controller = new AbortController();
 		if (decision === ConfirmResult.DONT_SAVE) {
