@@ -379,6 +379,10 @@ pub struct TurnSnapshot {
 
 impl TurnSnapshot {
     pub fn execution_approach(&self) -> ash_protocol::TaskExecution {
+        if self.kind == TurnKind::Review {
+            // Review may inspect Git through a shell only inside the read-only analysis sandbox.
+            return ash_protocol::TaskExecution::Ask;
+        }
         self.instructions
             .as_ref()
             .and_then(ash_protocol::TurnInstructions::task_command)

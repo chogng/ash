@@ -3112,7 +3112,7 @@ function createWidgetModel(chat: IChatService, selection: import('../../browser/
 	services.registerInstance(IAppServerSkillApi, skillServices.get(chat)!);
 	services.registerInstance(IConfigurationService, configuration ?? configurationServices.get(chat) ?? inputResources.add(new WorkbenchConfigurationService()));
 	services.registerInstance(IStorageService, chatStorages.get(chat)!);
-	return services.createInstance(ChatWidgetModel, chat, selection, sessions);
+	return services.createInstance(ChatWidgetModel, chat, { selection }, sessions);
 }
 function createChatService(api: IWorkbenchHost, configurationService?: WorkbenchConfigurationService, storageService?: InstanceType<typeof BrowserStorageService>): ChatService {
 	const storage = storageService ?? createTestStorage();
@@ -3480,7 +3480,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, selection, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		assert.deepEqual(scopes, ['session-1']);
 		changed.fire();
@@ -3977,7 +3977,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, selection, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		assert.deepEqual({ catalog: sessions.active?.session.model, picker: widget.inputState.selectedModel }, { catalog: rootModel, picker: rootModel });
 		await widget.send('Continue the root');
@@ -4015,7 +4015,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, selection, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		await widget.selectModel(manualModel);
 		persisted[0] = { ...persisted[0]!, model: nextModel };
@@ -4394,7 +4394,7 @@ for (const locale of ['en', 'zh-CN']) test(`Chat accessibility help follows Code
 		assert.match(provider.provideContent(), locale === 'en' ? /Chat input/ : /聊天输入/);
 		assert.doesNotMatch(provider.provideContent(), /New worktree asks|新建 worktree/);
 		assert.doesNotMatch(provider.provideContent(), /Chat: Configure Tools|聊天：配置工具/);
-		assert.match(provider.provideContent(), locale === 'en' ? /type \/btw followed by a question/ : /输入 \/btw 和问题/u);
+		assert.match(provider.provideContent(), locale === 'en' ? /\/btw followed by a question/ : /输入 \/btw 和问题/u);
 		assert.doesNotMatch(provider.provideContent(), /\/ask|\/plan|\/debug|\/swarm/u);
 		provider.dispose();
 		assert.equal(document.activeElement, focused);
@@ -7531,7 +7531,7 @@ for (const kind of ['Chat', 'Cowork']) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using model = kind === 'Chat' ? services.createInstance(ChatWidgetModel, chat, selection, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		using model = kind === 'Chat' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
 		await model.initialize();
 		await configuration.updateValue(ChatAIDisabledSettingId, true);
 		assert.equal(model.inputState.aiDisabled, true);

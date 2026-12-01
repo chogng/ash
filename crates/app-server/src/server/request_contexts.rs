@@ -789,6 +789,12 @@ impl super::team_operations::TeamRequestProcessorContext for AppServer {
 }
 
 impl super::operations::AgentRequestProcessorContext for AppServer {
+    fn resolve_code_review_agent(
+        &self,
+    ) -> Result<ash_protocol::AgentConfiguration, core_api::CoreError> {
+        AppServer::resolve_code_review_agent(self)
+    }
+
     fn resolve_project_bot(
         &self,
         project_id: &ash_protocol::ProjectId,
@@ -820,14 +826,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
             return Err(unauthorized());
         }
         let member = team.members.get(member_id).ok_or_else(unauthorized)?;
-        let role = match &member.role {
-            ash_protocol::AgentRoleSelection::Exact {
-                source: ash_protocol::AgentRoleSource::BuiltIn,
-                name,
-            } if name == "reviewer" => &ash_protocol::AgentRoleSelection::Default,
-            role => role,
-        };
-        self.resolve_root_agent(role).map_err(|error| {
+        self.resolve_root_agent(&member.role).map_err(|error| {
             let mut response = super::core_error(error.clone());
             if let core_api::CoreError::InvalidInput(detail) = error {
                 response.detail = Some(detail);

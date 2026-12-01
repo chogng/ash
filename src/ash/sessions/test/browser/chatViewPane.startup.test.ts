@@ -199,6 +199,8 @@ class PendingSessionService implements ISessionsManagementService {
 	refresh(): Promise<void> { return this.initialize(); }
 	async readCatalog(): Promise<ISession | undefined> { return undefined; }
 	listAgents(): Promise<readonly import('../../../workbench/services/chat/common/chatService.js').ChatAgent[]> { return Promise.resolve([]); }
+	registerProjectBotRequestHandler(): never { throw new Error('Unexpected project Bot registration'); }
+	getProjectBotRequestHandler(): undefined { return undefined; }
 	async prepareThread(): Promise<void> { throw new Error('Unexpected thread preparation'); }
 	openThread(_sessionId: SessionId, _threadId: ThreadId): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
 

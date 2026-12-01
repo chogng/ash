@@ -28,6 +28,7 @@ pub enum AgentLaunch<'a> {
     Session,
     Workflow,
     Delegation(Option<&'a AgentRoleSnapshot>),
+    Host,
 }
 
 pub fn resolve_agent_selection(
@@ -150,7 +151,10 @@ fn validate_launch(
         parent_role.is_some_and(|parent| role.callers().iter().any(|name| name == parent.name()));
     let allowed = match role.launch() {
         agent_roles::RoleLaunch::Any => true,
-        agent_roles::RoleLaunch::Host => false,
+        agent_roles::RoleLaunch::Host => {
+            matches!(launch, AgentLaunch::Host)
+                && matches!(role.source(), agent_roles::AgentRoleSource::BuiltIn)
+        }
         agent_roles::RoleLaunch::Workflow => {
             matches!(launch, AgentLaunch::Workflow) || caller_allowed
         }
@@ -440,8 +444,8 @@ fn select_definition<'a>(
 #[path = "selection_tests.rs"]
 mod tests;
 
-/// Resolves a root Agent from host-authorized catalogs and the current tool ceiling.
-pub fn resolve_root_agent(
+/// Resolves a configured Agent and activates its declared Skills before execution.
+pub fn resolve_configured_agent(
     selection: &protocol::AgentRoleSelection,
     model: Option<protocol::ModelRef>,
     tools: AgentToolCatalog,
@@ -449,6 +453,7 @@ pub fn resolve_root_agent(
     instructions: &[std::sync::Arc<InstructionCatalogSnapshot>],
     skills_runtime: Option<&skills_extension::SkillRuntime>,
     model_instructions: &models_manager::ModelInstructionCatalog,
+    launch: AgentLaunch<'_>,
 ) -> Result<Option<protocol::AgentConfiguration>, CoreError> {
     if matches!(selection, protocol::AgentRoleSelection::Default) {
         return Ok(None);
@@ -507,7 +512,7 @@ pub fn resolve_root_agent(
         &skills,
         roles,
         instructions,
-        AgentLaunch::Session,
+        launch,
     )?;
     let selected_model = selected
         .role

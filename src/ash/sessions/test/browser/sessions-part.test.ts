@@ -168,6 +168,8 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 		async refresh() { },
 		async readCatalog(sessionId) { return catalog.find(session => session.sessionId === sessionId); },
 		async listAgents() { return []; },
+		registerProjectBotRequestHandler(): never { throw new Error('Unexpected project Bot registration'); },
+		getProjectBotRequestHandler() { return undefined; },
 		async prepareThread() { },
 		async openThread() { },
 		selectThread() { },

@@ -65,7 +65,7 @@ use serde_json::Value;
 pub(super) enum TurnInstructionSelection {
     Agent,
     TaskCommand,
-    Product(ash_protocol::TurnInstructions),
+    Review,
     Setup(ash_protocol::TurnInstructions),
     Workflow(workflows::Command),
 }
@@ -221,6 +221,9 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         requested: Option<ash_protocol::ApprovalMode>,
     ) -> Result<ash_protocol::ApprovalMode, RpcError>;
     fn agent_runtime(&self) -> impl core_api::AgentRuntime + '_;
+    fn resolve_code_review_agent(
+        &self,
+    ) -> Result<ash_protocol::AgentConfiguration, core_api::CoreError>;
     fn change_session_directory_request(
         &self,
         mutation: SessionMutation,
@@ -2234,15 +2237,6 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
     ) -> Result<TurnStartResult, RpcError> {
         let prompt = ash_prompts::review_target_prompt(&target)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let roles = agent_roles::built_in_roles();
-        let role = roles.get("reviewer").expect("packaged reviewer role");
-        let instructions = ash_protocol::TurnInstructions::new(
-            "agent-roles",
-            role.name(),
-            role.content_digest(),
-            role.role_instructions(),
-        )
-        .expect("validated reviewer instructions");
         let selection = self
             .config
             .as_ref()
@@ -2264,7 +2258,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             TurnToolModeSelection::Explicit(ash_protocol::ToolMode::Direct),
             vec![UserInput::Text { text: prompt }],
             ash_protocol::TurnKind::Review,
-            TurnInstructionSelection::Product(instructions),
+            TurnInstructionSelection::Review,
             model,
             effort,
         )
@@ -2468,10 +2462,31 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .model_guidance()
             .cloned()
             .expect("Agent base records its model selection");
+        let mut review_scope = None;
         let (workflow, instructions) = match selection {
             TurnInstructionSelection::Agent => (None, base),
             TurnInstructionSelection::TaskCommand => (None, base.with_task_command(Some(mode))),
-            TurnInstructionSelection::Product(prompt) => (None, prompt.with_shared(&base)),
+            TurnInstructionSelection::Review => {
+                let agent = self
+                    .context
+                    .resolve_code_review_agent()
+                    .map_err(core_error)?;
+                let role = agent
+                    .role
+                    .expect("Code Review has a resolved built-in role");
+                let definition = role
+                    .definition
+                    .expect("Code Review has a frozen role definition");
+                let prompt = ash_protocol::TurnInstructions::new(
+                    "agent-roles",
+                    role.name,
+                    definition.content_digest.to_string(),
+                    role.instructions,
+                )
+                .expect("validated Code Review instructions");
+                review_scope = Some(agent.capability_scope);
+                (None, prompt.with_shared(&base))
+            }
             TurnInstructionSelection::Setup(prompt) => (None, prompt.with_shared(&base)),
             TurnInstructionSelection::Workflow(command) => (Some(command), base),
         };
@@ -2499,10 +2514,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         if kind == ash_protocol::TurnKind::Advisor && advisor.is_none() {
             return Err(RpcError::new(-32602, AppServerErrorName::AdvisorDisabled));
         }
-        let activated_skills = thread_before
-            .agent_configuration()
-            .map(|agent| agent.capability_scope.skills.clone())
-            .unwrap_or_default();
+        let (allowed_tools, activated_skills) = match review_scope {
+            Some(scope) => (Some(scope.tools), scope.skills),
+            None => (
+                None,
+                thread_before
+                    .agent_configuration()
+                    .map(|agent| agent.capability_scope.skills.clone())
+                    .unwrap_or_default(),
+            ),
+        };
         let _env_runtime = self
             .env_runtime_gate
             .lock()
@@ -2532,6 +2553,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             instructions,
             approval_mode,
             tool_mode,
+            allowed_tools,
             activated_skills,
             input,
         };

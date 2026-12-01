@@ -21,10 +21,11 @@ import { sessionIdentity } from '../../../src/ash/sessions/services/sessions/com
 import { installMultiHostSessionsFixture } from './multiHostSessionsFixture.js';
 import { errorHandler } from '../../../src/ash/base/common/errors.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
-import { constObservable } from '../../../src/ash/base/common/observable.js';
+import { derived, observableValue } from '../../../src/ash/base/common/observable.js';
+import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import type { Project, ProjectScope } from '../../../src/ash/platform/projects/common/projectService.js';
-import type { ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
+import type { ChatListSnapshot, ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
 import { IUpdateService, type UpdateCheckResult, type UpdateReadyResult, type UpdateState } from '../../../src/ash/platform/update/common/updateService.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instantiation/common/extensions.js';
@@ -231,10 +232,19 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/sessions/contrib/chat/browser/chatListModel.js');
 	const projectPdfPreview = new URL(location.href).searchParams.has('projectPdfPreview');
 	const missingProjectPdf = new URL(location.href).searchParams.has('missingProjectPdf');
+	const projectSidebarTree = new URL(location.href).searchParams.has('projectSidebarTree');
 	const remote = new SyncDescriptor(class implements ChatListSource {
-		readonly snapshot = constObservable({
-			entries: [],
-			projects: [{ id: 'g-p-research', title: 'Remote research', history: { state: 'complete' as const } }],
+		private readonly loaded = observableValue(this, false);
+		readonly snapshot = derived<ChatListSnapshot>(reader => {
+			const loaded = this.loaded.read(reader);
+			return {
+				entries: loaded ? [{
+					id: 'research-conversation', projectId: 'g-p-research', title: 'Research conversation', selected: false, defaultIcon: Lxicon.chatSession,
+					open: async () => { document.body.dataset.openedConversation = 'research-conversation'; },
+				}] : [],
+				projects: [{ id: 'g-p-research', title: 'Remote research', history: projectSidebarTree && !loaded
+					? { state: 'idle', load: () => this.loaded.set(true, undefined) } : { state: 'complete' } }],
+			};
 		});
 	});
 	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [[remote]]);

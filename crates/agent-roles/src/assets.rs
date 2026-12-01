@@ -10,6 +10,7 @@ pub fn built_in_roles() -> Arc<AgentRoleCatalogSnapshot> {
     static ROLES: LazyLock<Arc<AgentRoleCatalogSnapshot>> = LazyLock::new(|| {
         let assets = [
             ("advisor.md", include_str!("../assets/advisor.md")),
+            ("code-review.md", include_str!("../assets/code-review.md")),
             (
                 "develop/acceptance.md",
                 include_str!("../assets/develop/acceptance.md"),
@@ -37,7 +38,6 @@ pub fn built_in_roles() -> Arc<AgentRoleCatalogSnapshot> {
             ),
             ("develop/spec.md", include_str!("../assets/develop/spec.md")),
             ("issue.md", include_str!("../assets/issue.md")),
-            ("reviewer.md", include_str!("../assets/reviewer.md")),
             (
                 "team/coordinator.md",
                 include_str!("../assets/team/coordinator.md"),

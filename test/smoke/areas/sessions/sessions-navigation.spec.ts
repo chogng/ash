@@ -114,7 +114,7 @@ test('Bots keeps the workspace mode control available', async ({ target, workben
 	await expect(modeControl).toBeVisible();
 	await expect(bot).toBeVisible();
 	await expect(bot).not.toHaveAttribute('aria-expanded');
-	await expect(sidebar.getByText('No review threads yet.', { exact: true })).toBeVisible();
+	await expect(sidebar.getByText('No review threads yet.', { exact: true })).toHaveCount(0);
 	await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
 	await tree.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Bots groups conversations by assistant/);

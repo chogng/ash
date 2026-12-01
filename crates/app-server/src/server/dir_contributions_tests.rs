@@ -305,7 +305,7 @@ fn root_agent_can_explicitly_reference_on_demand_user_instruction() {
             unreachable!()
         }
     };
-    let selected = agent::resolve_root_agent(
+    let selected = agent::resolve_configured_agent(
         &ash_protocol::AgentRoleSelection::Exact {
             source: ash_protocol::AgentRoleSource::Directory { id },
             name: "reviewer".into(),
@@ -316,6 +316,7 @@ fn root_agent_can_explicitly_reference_on_demand_user_instruction() {
         &contributions.instruction_snapshots(),
         None,
         &ash_models_manager::ModelInstructionCatalog::built_in(),
+        agent::AgentLaunch::Session,
     )
     .unwrap()
     .unwrap();

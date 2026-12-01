@@ -81,7 +81,7 @@ impl super::AppServer {
             roles.push(home.agents());
         }
         roles.push(agent_roles::built_in_roles());
-        agent::resolve_root_agent(
+        agent::resolve_configured_agent(
             selection,
             self.model_catalog.configured_default()?,
             self.agent_runtime().agent_tool_catalog(),
@@ -89,7 +89,28 @@ impl super::AppServer {
             &instructions,
             self.skills.as_deref(),
             &self.model_instructions,
+            agent::AgentLaunch::Session,
         )
+    }
+
+    pub(super) fn resolve_code_review_agent(
+        &self,
+    ) -> Result<ash_protocol::AgentConfiguration, CoreError> {
+        let selection = ash_protocol::AgentRoleSelection::Exact {
+            source: ash_protocol::AgentRoleSource::BuiltIn,
+            name: "code-review".into(),
+        };
+        agent::resolve_configured_agent(
+            &selection,
+            None,
+            self.agent_runtime().agent_tool_catalog(),
+            &[agent_roles::built_in_roles()],
+            &[],
+            self.skills.as_deref(),
+            &self.model_instructions,
+            agent::AgentLaunch::Host,
+        )?
+        .ok_or_else(|| CoreError::Policy("Code Review requires its built-in Agent role".into()))
     }
 }
 

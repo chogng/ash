@@ -10,13 +10,14 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
+import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import type { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { IProjectService, Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { projectBotHandle, projectBotKind, type Team, type TeamMember, type TeamRole } from '../../../services/teams/common/team.js';
+import { getProjectBotMetadata } from '../../../services/bot/common/projectBot.js';
+import type { Team, TeamRole } from '../../../services/teams/common/team.js';
 import type { ITeamsManagementService } from '../../../services/teams/common/teamsManagement.js';
 import './media/projectBotsDialog.css';
 
@@ -27,14 +28,8 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 	const rows = store.add(new DisposableStore());
 	const candidates = store.add(new DisposableStore());
 	const ashResponsibility = localize('sessions.projectBots.ashResponsibility', 'Handle new project tasks.');
-	const builtin = new Map([
-		['advisor', localize('sessions.projectBots.advisor', 'Advisor')],
-		['reviewer', localize('sessions.projectBots.reviewer', 'Code Review')],
-		['issue', localize('sessions.projectBots.issue', 'Issue')],
-	]);
-	const memberLabel = (member: TeamMember) => member.role.type === 'exact' && member.role.source.type === 'builtIn'
-		? builtin.get(member.role.name) ?? member.name : member.name;
-	const handle = (role: TeamRole) => projectBotHandle(role).toLowerCase();
+	const handle = (role: TeamRole) => getProjectBotMetadata(role).handle.toLowerCase();
+	const ashHandle = getProjectBotMetadata({ type: 'default' }).handle;
 	const memberTitle = localize('sessions.projectBots.members', 'Project Bots');
 	const addTitle = localize('sessions.projectBots.add', 'Add Bot');
 	const removeTitle = localize('sessions.projectBots.remove', 'Remove');
@@ -113,7 +108,7 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 	}
 
 	function botDetail(role: TeamRole): string {
-		const name = projectBotHandle(role);
+		const { handle: name } = getProjectBotMetadata(role);
 		return role.type === 'exact' && role.source.type === 'user'
 			? localize('sessions.projectBots.personalSource', '@{0} · My Bots', name) : `@${name}`;
 	}
@@ -133,18 +128,19 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 		const defaultLabel = localize('sessions.projectBots.currentDefault', 'Default');
 		if (!team) {
 			// An untouched Project already runs new work as Ash. Create its Team only when adding a Bot.
-			const { actions } = row(list, 'Ash', '@Ash');
+			const { actions } = row(list, ashHandle, `@${ashHandle}`);
 			actions.append(h(document, 'span', { className: 'ash-project-bots-default' }, defaultLabel));
 			return;
 		}
 		const members = [...team.members].sort((a, b) => Number(b.agentId === team.coordinatorId) - Number(a.agentId === team.coordinatorId));
 		for (const member of members) {
-			const name = memberLabel(member);
+			const metadata = getProjectBotMetadata(member.role);
+			const name = metadata.title ?? member.name;
 			const { title, actions } = row(list, name, botDetail(member.role));
 			const isDefault = member.agentId === team.coordinatorId;
 			rowNames.set(member.agentId, title);
 			if (isDefault) actions.append(h(document, 'span', { className: 'ash-project-bots-default' }, defaultLabel));
-			else if (editable && projectBotKind(member.role) === 'agent') {
+			else if (editable && (member.role.type === 'default' || findAgentRoleDefinition(member.role, definitions ?? [])?.launch === 'any')) {
 				rows.add(new Button(actions, {
 					...defaultButtonStyles, presentation: 'secondary', size: 'small', label: localize('sessions.projectBots.setDefault', 'Set as default'),
 					ariaLabel: localize('sessions.projectBots.setDefaultBot', 'Set {0} as default', name),
@@ -189,8 +185,8 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 		const query = search.value.trim().toLowerCase();
 		for (const definition of definitions) {
 			const role: TeamRole = { type: 'exact', name: definition.name, source: definition.source };
-			const name = definition.source.type === 'builtIn' ? builtin.get(definition.name) : definition.launch === 'any' ? definition.name : undefined;
-			if (!name || handle(role) === 'ash' || existing.has(handle(role))) continue;
+			const name = definition.source.type === 'builtIn' ? getProjectBotMetadata(role).title : definition.launch === 'any' ? definition.name : undefined;
+			if (!name || handle(role) === ashHandle.toLowerCase() || existing.has(handle(role))) continue;
 			const detail = botDetail(role);
 			if (query && !name.toLowerCase().includes(query) && !detail.toLowerCase().includes(query)) continue;
 			const { title, actions } = row(available, name, detail);
@@ -222,9 +218,13 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 	async function refreshRoster(): Promise<void> {
 		const project = await projects.read(projectId, 'code');
 		if (closed) return;
-		const team = project.defaultTeamId ? await teams.read(project.defaultTeamId) : undefined;
+		const [team, roles] = await Promise.all([
+			project.defaultTeamId ? teams.read(project.defaultTeamId) : undefined,
+			agent.readRoleCatalog(),
+		]);
 		if (closed) return;
 		roster = { project, team };
+		definitions = roles.agents;
 		renderRoster();
 		renderCandidates();
 	}

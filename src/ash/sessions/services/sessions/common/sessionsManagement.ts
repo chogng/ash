@@ -1,11 +1,12 @@
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { Event } from '../../../../base/common/event.js';
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId, SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/session.js';
 import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import type { ISessionCreateOptions } from '../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import type { ProjectBot } from '../../teams/common/team.js';
+import type { IProjectBotRequestHandler, ProjectBot, ProjectMemberBot } from '../../bot/common/projectBot.js';
 
 export type SessionsManagementState = 'loading' | 'ready' | 'creating' | 'stopping' | 'archiving' | 'error';
 
@@ -32,7 +33,9 @@ export interface ISessionsManagementService {
 	whenDirectoriesReady(signal?: AbortSignal, sessionIds?: readonly SessionId[]): Promise<void>;
 	listAgents(): Promise<readonly ChatAgent[]>;
 	listProjectBots?(target: { readonly projectId?: string; readonly sessionId?: string; }): Promise<readonly ProjectBot[]>;
-	forkProjectBot?(source: IActiveSessionThread, bot: ProjectBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
+	registerProjectBotRequestHandler(id: string, handler: IProjectBotRequestHandler): IDisposable;
+	getProjectBotRequestHandler(id: string): IProjectBotRequestHandler | undefined;
+	forkProjectBot?(source: IActiveSessionThread, bot: ProjectMemberBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
 	/** Hydrates a thread. The Agents window commits its own foreground choice after hydration. */
 	prepareThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	openThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;

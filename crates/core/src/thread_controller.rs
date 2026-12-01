@@ -1359,7 +1359,12 @@ impl ThreadController {
                 CoreError::InvalidInput("Tool selection requires a frozen tool profile".into())
             })?;
             profile.disabled_tools = selection.disabled.to_vec();
-            profile.allowed_tools = selection.allowed.map(<[_]>::to_vec);
+            if let Some(allowed) = selection.allowed {
+                match &mut profile.allowed_tools {
+                    Some(ceiling) => ceiling.retain(|name| allowed.contains(name)),
+                    None => profile.allowed_tools = Some(allowed.to_vec()),
+                }
+            }
             crate::tool_profile::validate_tool_profile_snapshot(profile)
                 .map_err(CoreError::InvalidInput)?;
         }
@@ -1430,10 +1435,13 @@ impl ThreadController {
                 disposition: StartTurnDisposition::Replayed,
             });
         }
-        if request
-            .activated_skills
-            .iter()
-            .any(|activation| !skill_is_within_ceiling(agent_skill_ceiling.as_deref(), activation))
+        let is_review = request.kind == TurnKind::Review;
+        // Review uses the dedicated host-selected role, while ordinary Turns
+        // remain limited by their Thread's frozen Agent configuration.
+        if !is_review
+            && request.activated_skills.iter().any(|activation| {
+                !skill_is_within_ceiling(agent_skill_ceiling.as_deref(), activation)
+            })
         {
             return Err(CoreError::InvalidInput(
                 "Agent Turn cannot expand its frozen Skill capability ceiling".into(),
@@ -1448,12 +1456,18 @@ impl ThreadController {
             .sessions
             .get(&session_id)
             .unwrap_or(&registries.fallback);
-        let contributed_activations = extensions
-            .contribute_skill_activations(ash_extension_api::SkillActivationContext::for_session(
-                &session_id,
-                &normalized_input,
-            ))
-            .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        let contributed_activations = if is_review {
+            Vec::new()
+        } else {
+            extensions
+                .contribute_skill_activations(
+                    ash_extension_api::SkillActivationContext::for_session(
+                        &session_id,
+                        &normalized_input,
+                    ),
+                )
+                .map_err(|error| CoreError::InvalidInput(error.to_string()))?
+        };
         for activation in contributed_activations {
             if !skill_is_within_ceiling(agent_skill_ceiling.as_deref(), &activation) {
                 if activation.reason == SkillActivationReason::Automatic {

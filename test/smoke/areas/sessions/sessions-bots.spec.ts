@@ -114,6 +114,81 @@ test.describe('Localized Bots', () => {
 		} finally { await close(); }
 	});
 
+	for (const startFromSource of [false, true]) {
+		test(`Code Review composer starts a thread ${startFromSource ? 'from an active Code session' : 'without an active Code session'} and sends follow-ups to the reviewer`, { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
+			const page = await workbench.openAgentsWindow(target.kind);
+			const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, page);
+			try {
+				await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'custom-bots-fixture', apiKey: 'isolated-bots-fixture-key' });
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+				const sourceTitle = 'Review composer source';
+				const source = startFromSource ? (await client.request(APP_SERVER_METHODS['session/create'], {
+					commandId: 'review-composer-source', kind: 'code', title: sourceTitle, agent: { type: 'default' },
+					executionTarget: { type: 'local', root: testWorkspace.directory },
+				})).session : undefined;
+				if (source) {
+					await page.locator('.ash-sessions-list-item').getByText(sourceTitle, { exact: true }).click();
+				}
+				await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '机器人', exact: true }).click();
+				const bots = page.locator('.ash-bots-page');
+				const card = bots.locator('.ash-sessions-chat-input-card');
+				const inputPart = bots.locator('.ash-chat-input-part');
+				const composer = new Editor(inputPart);
+				const send = card.getByRole('button', { name: '发送', exact: true });
+				await expect(composer.input).toBeVisible();
+				await expect(composer.input).toHaveAccessibleName(/给代码审查机器人发消息/u);
+				const tree = page.locator('.ash-bots-sidebar').getByRole('tree');
+				await tree.press('Alt+F1');
+				await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/在「代码审查」中使用底部输入框/u);
+				await page.keyboard.press('Escape');
+				const originalCard = await card.elementHandle();
+				const bounds = await bots.boundingBox();
+				const inputBounds = await inputPart.boundingBox();
+				expect(bounds!.y + bounds!.height - inputBounds!.y - inputBounds!.height).toBeLessThan(24);
+				await testInfo.attach('code-review-composer-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
+				const firstMessage = 'Check concurrent edits';
+				await composer.waitForEditorFocus();
+				await composer.waitForTypeInEditor(firstMessage);
+				await composer.input.press('Shift+Enter');
+				await expect(composer.element.locator('.view-lines > .view-line')).toHaveCount(2);
+				await composer.input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+				await composer.waitForEditorContents(text => text.includes(firstMessage));
+				if (source) {
+					await send.click();
+				} else {
+					await composer.input.press('Enter');
+				}
+				const transcript = bots.getByRole('log');
+				await expect(transcript).toContainText(firstMessage);
+				const session = source ?? (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(session => session.title === firstMessage);
+				expect(session).toBeDefined();
+				const sessionId = session!.sessionId;
+				const { session: reviewSession } = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId });
+				const reviewThread = reviewSession?.threads.find(thread => thread.title === firstMessage);
+				expect(reviewThread).toBeDefined();
+				if (source) expect(reviewThread!.threadId).not.toBe(source.threads[0]!.threadId);
+				const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: reviewThread!.threadId })).thread;
+				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed']]);
+				expect(await card.evaluate((element, original) => element === original, originalCard)).toBe(true);
+				await composer.waitForEditorFocus();
+				await composer.waitForTypeInEditor('Explain the next step');
+				await composer.input.press('Enter');
+				await expect(transcript).toContainText('Explain the next step');
+				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed'], ['review', 'completed']]);
+
+				await tree.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click();
+				await expect(card).toBeHidden();
+				await tree.getByRole('treeitem', { name: /^代码审查(?:,|$)/u }).click();
+				await expect(composer.input).toHaveAccessibleName(/给代码审查机器人发消息/u);
+				await composer.waitForEditorFocus();
+				await composer.waitForTypeInEditor('Review the remaining changes');
+				await composer.input.press('Enter');
+				await expect(transcript).toContainText('Review the remaining changes');
+				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed'], ['review', 'completed'], ['review', 'completed']]);
+			} finally { await close(); }
+		});
+	}
+
 	test('My Bots manages a personal Agent and preserves conversations when removing it', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
 		let page = await workbench.openAgentsWindow(target.kind);
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, page);
@@ -121,6 +196,10 @@ test.describe('Localized Bots', () => {
 			const { client } = connection;
 			const codeMode = () => page.locator('.ash-window-mode-control:visible').getByRole('button', { name: '代码', exact: true });
 			const openBots = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: '机器人', exact: true }).click();
+			const returnToCode = async () => {
+				await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
+				if (await codeMode().getAttribute('aria-pressed') !== 'true') await codeMode().click();
+			};
 			const botTree = () => page.locator('.ash-bots-sidebar').getByRole('tree');
 			const botPage = () => page.locator('.ash-bots-page');
 			const botName = 'personal-helper';
@@ -155,10 +234,13 @@ test.describe('Localized Bots', () => {
 				const composer = new Editor(container.locator('.ash-chat-input-part'));
 				await composer.waitForEditorFocus();
 				await composer.waitForTypeInEditor(prompt);
+				await expect(container.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 				await composer.input.press('Enter');
 			};
 			await send(botPage(), 'Use the personal role instructions in Bots');
 			await expect(botPage().getByRole('log')).toContainText('Personal helper followed its instructions.');
+			await expect(botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u })
+				.locator('.ash-bots-message-preview')).toHaveText('Personal helper followed its instructions.');
 			expect((await readProject()).sessionIds).toEqual([]);
 			const personalSession = (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(session => session.title === botName);
 			expect(personalSession).toBeDefined();
@@ -187,10 +269,6 @@ test.describe('Localized Bots', () => {
 				await expect(search).toBeFocused();
 				await search.fill(botName);
 				await manager.getByRole('button', { name: `添加 ${botName}`, exact: true }).press('Enter');
-				const returnToCode = async () => {
-					await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
-					if (await codeMode().getAttribute('aria-pressed') !== 'true') await codeMode().click();
-				};
 				await expect(search).toBeFocused();
 				await expect(botRow(botName)).toContainText('@personal-helper · 我的机器人');
 			};
@@ -224,8 +302,6 @@ test.describe('Localized Bots', () => {
 			await project.press('Shift+F10');
 			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
-			await expect(botTree().getByRole('treeitem', { name: /^personal-helper(?:,|$)/u })
-				.locator('.ash-bots-message-preview')).toHaveText('Personal helper followed its instructions.');
 			await send(chat, 'Use the personal role instructions in the project');
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
 			await expect(chat.getByRole('log')).not.toContainText('Use the personal role instructions in Bots');
@@ -400,8 +476,10 @@ test.describe('Localized Bots', () => {
 			await expect.poll(async () => (await readTeam())?.members.map(member => member.name).sort()).toEqual(['Ash', 'fixture-project-bot']);
 			await addBot('顾问');
 			await expect.poll(async () => (await readTeam())?.members.length).toBe(3);
-			await addBot('代码审查');
-			await expect.poll(async () => (await readTeam())?.members.length).toBe(4);
+			const members = manager.getByRole('list', { name: '项目机器人', exact: true });
+			await manager.getByRole('textbox', { name: '搜索机器人' }).fill('代码审查');
+			await expect(manager.getByRole('button', { name: '添加 代码审查', exact: true })).toHaveCount(0);
+			await expect(members.getByRole('button', { name: '将 顾问 设为默认', exact: true })).toHaveCount(0);
 			await addBot('议题');
 			const makeFixtureDefault = manager.getByRole('button', { name: '将 fixture-project-bot 设为默认' });
 			await makeFixtureDefault.click();
@@ -415,6 +493,7 @@ test.describe('Localized Bots', () => {
 				return team?.members.find(member => member.agentId === team.coordinatorId)?.name;
 			}).toBe('fixture-project-bot');
 			const team = (await readTeam())!;
+			expect(team.members.some(member => member.name === '代码审查')).toBe(false);
 			await manager.getByRole('button', { name: '完成', exact: true }).click();
 			await project.getByRole('button', { name: 'Project Bots fixture', exact: true }).press('Shift+F10');
 			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
@@ -453,14 +532,30 @@ test.describe('Localized Bots', () => {
 
 			await composer.waitForTypeInEditor('@CodeReview Check concurrent edits');
 			await composer.input.press('Enter');
-			await expect.poll(async () => (await readBranches()).find(thread => thread.title === '代码审查')?.threadId).toBeTruthy();
-			const review = (await readBranches()).find(thread => thread.title === '代码审查')!;
+			await expect.poll(async () => (await readBranches()).find(thread => thread.title === '审查已保存的更改')?.threadId).toBeTruthy();
+			const review = (await readBranches()).find(thread => thread.title === '审查已保存的更改')!;
 			await expect.poll(async () => {
 				const turn = (await read(review.threadId)).thread.turns.at(-1);
 				return [turn?.kind, turn?.status];
 			}).toEqual(['review', 'completed']);
 			await page.locator('.ash-sessions-list:visible').getByText('Ash', { exact: true }).click();
 			await expect(chat.getByRole('log')).toContainText('Ash received the project mention.');
+
+			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '机器人', exact: true }).click();
+			const bots = page.locator('.ash-bots-page');
+			const reviewTranscript = bots.getByRole('log');
+			await expect(reviewTranscript).toContainText('Check concurrent edits');
+			await expect(reviewTranscript).not.toContainText('Project default received the task.');
+			const reviewComposer = new Editor(bots.locator('.ash-chat-input-part'));
+			await expect(reviewComposer.input).toHaveAccessibleName(/给代码审查机器人发消息/u);
+			await reviewComposer.waitForEditorFocus();
+			await reviewComposer.waitForTypeInEditor('Explain the next step');
+			await reviewComposer.input.press('Enter');
+			await expect(reviewTranscript).toContainText('Explain the next step');
+			await expect.poll(async () => (await read(review.threadId)).thread.turns.slice(-2).map(turn => [turn.kind, turn.status]))
+				.toEqual([['review', 'completed'], ['review', 'completed']]);
+			expect((await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'advisor']);
+			expect((await readProject()).sessionIds).toEqual([sessionId]);
 		} finally { await connection.close(); }
 	});
 
@@ -605,8 +700,6 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		const modifiedLines = detail.locator('.stanza-diff-editor-side.modified .view-line');
 		const reviewedLine = modifiedLines.filter({ hasText: reviewedText });
 		await expect(detail).toContainText('const answer = 42;');
-		const reviewPreview = page.locator('.ash-bots-sidebar').getByRole('treeitem', { name: /^Code Review(?:,|$)/u }).locator('.ash-bots-message-preview');
-		await expect(reviewPreview).toHaveText('Review reply from Code Review');
 		await expect(modeControl).toBeVisible();
 		await expect(reviewedLine).not.toBeInViewport();
 		const lineHeight = await modifiedLines.filter({ hasText: 'const answer = 42;' }).evaluate(element => element.getBoundingClientRect().height);
@@ -621,6 +714,8 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		await expect(detail).toBeHidden();
 		const transcript = bots.getByRole('log', { name: 'Chat transcript' });
 		await expect(transcript).toContainText('Review reply from Code Review');
+		const reviewPreview = page.locator('.ash-bots-sidebar').getByRole('treeitem', { name: /^Code Review(?:,|$)/u }).locator('.ash-bots-message-preview');
+		await expect(reviewPreview).toHaveText('Review reply from Code Review');
 		await expect(modeControl).toBeVisible();
 		const pageBackground = await page.locator('.ash-desktop-editor-area').evaluate(element => getComputedStyle(element).backgroundColor);
 		await expect(bots.locator('.ash-chat')).toHaveCSS('background-color', pageBackground);
@@ -641,6 +736,7 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		await composer.waitForTypeInEditor('Explain the next step');
 		await composer.input.press('Enter');
 		await expect(transcript).toContainText('Follow-up from Code Review');
+		await expect(reviewPreview).toHaveText('Follow-up from Code Review');
 		const assistant = bots.locator('.ash-chat-item-agentMessage .ash-chat-participant').first();
 		const user = bots.locator('.ash-chat-user-message .ash-chat-participant').first();
 		await expect(assistant).toHaveText('Code Review');
@@ -650,6 +746,15 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		expect(assistantAvatar!.x + assistantAvatar!.width).toBeLessThan(userAvatar!.x);
 		expect((await read()).thread.turns).toHaveLength(1);
 		await testInfo.attach('bots-review', { body: await page.screenshot(), contentType: 'image/png' });
+		await reference.click();
+		await expect(detail).toBeVisible();
+		const sidebar = page.locator('.ash-bots-sidebar');
+		await sidebar.getByRole('treeitem', { name: /^Advisor(?:,|$)/u }).click();
+		await expect(detail).toBeHidden();
+		await expect(transcript).toBeHidden();
+		await sidebar.getByRole('treeitem', { name: /^Code Review(?:,|$)/u }).click();
+		await expect(detail).toBeHidden();
+		await expect(transcript).toContainText('Follow-up from Code Review');
 		const titlebar = page.locator('[data-part="titlebar"]');
 		await titlebar.getByRole('button', { name: 'Back', exact: true }).press('Enter');
 		await expect(bots).toBeHidden();

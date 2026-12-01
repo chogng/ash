@@ -23,8 +23,7 @@ Repository-owned built-in content 位于 [`assets/`](assets)，打包后位于
 `ash-resources/skills/`。package host 通过
 `InstallContext::bundled_resource_directory("skills")` 取得 candidate，再用
 `SkillSourceRoot::built_in` 重新验证；打包 provenance 不替代本 crate 的内容校验。
-当前正式内置内容只有 `skill-creator`；通用 code review/debugging 工作流没有因测试便利而成为
-产品 built-in。
+内置 Code Review 角色需要 `code-review` Skill 来执行审查流程。
 
 Catalog scanner 通过 [`ash-file-identity`](../file-identity/README.md) 从已打开文件句柄取得
 稳定 identity 与 hard-link count。`scan_skill_file` 在读取前绑定句柄 identity，读取后重新打开

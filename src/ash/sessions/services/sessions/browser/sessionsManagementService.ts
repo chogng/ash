@@ -1,17 +1,19 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { SessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
+import { findAgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { ISecretStorageService } from '../../../../platform/secrets/common/secrets.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { ITeamsManagementService } from '../../teams/common/teamsManagement.js';
-import { projectBotKind, type ProjectBot, type TeamMember } from '../../teams/common/team.js';
+import { getProjectBotMetadata, type IProjectBotRequestHandler, type ProjectBot, type ProjectMemberBot } from '../../bot/common/projectBot.js';
+import type { TeamMember } from '../../teams/common/team.js';
 import { parseSessionEnvironment } from '../common/sessionEnvironment.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { type IActiveSessionThread, type IUntitledChatSession, type ISession, type SessionManagementInfo, type ModelRef, type SessionId, type SessionWorkspaceSelection, type SessionExecutionTarget, type ThreadId, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
@@ -51,6 +53,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private readonly archives = observableValue<ReadonlyMap<SessionId, Promise<void>>>(this, new Map());
 	readonly pendingArchives = this.archives.map<ReadonlySet<SessionId>>(archives => new Set(archives.keys()));
 	private readonly hydrating = new Map<SessionId, Promise<void>>();
+	private readonly projectBotRequestHandlers = new Map<string, IProjectBotRequestHandler>();
 
 	readonly onDidChange = this._onDidChange.event;
 	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true; }>>(this, new Map());
@@ -73,6 +76,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._register(toDisposable(() => {
 			for (const entry of this.materializations.values()) entry.cancellation.dispose(true);
 			this.materializations.clear();
+			this.projectBotRequestHandlers.clear();
 		}));
 		for (const entry of this.availableProviders()) this.observeProvider(entry);
 		this._register(providers.onDidChangeProviders(({ added, removed }) => {
@@ -227,24 +231,51 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 
 	async listProjectBots(target: { readonly projectId?: string; readonly sessionId?: string; }): Promise<readonly ProjectBot[]> {
-		if (!this.projects || !this.teams || (!target.projectId && !target.sessionId)) return [];
+		if (!this.projects || (!target.projectId && !target.sessionId)) return [];
 		if (target.sessionId && parseSessionIdentity(target.sessionId, this.defaultProviderId).providerId !== this.defaultProviderId) return [];
 		const candidates = await (target.projectId ? this.projects.read(target.projectId, 'code').then(project => [project])
-			: this.projects.list('code').then(projects => Promise.all(projects.filter(project => !project.archived && project.defaultTeamId && project.sessionCount)
+			: this.projects.list('code').then(projects => Promise.all(projects.filter(project => !project.archived && project.sessionCount)
 				.map(project => this.projects!.read(project.id, 'code'))))).catch(error => {
 					// Some renderer connections can run Code tasks without access to the Project catalog.
 					if (error instanceof Error && error.cause instanceof AppServerRemoteError && error.cause.errorName === 'PermissionRequired') return [];
 					throw error;
 				});
-		const rosters = await Promise.all(candidates.map(async project => {
-			if (project.archived || !project.defaultTeamId || target.sessionId && !project.sessionIds.includes(target.sessionId)) return [];
-			const team = await this.teams!.read(project.defaultTeamId);
-			return team.status === 'active' ? team.members.map(member => ({ projectId: project.id, projectName: project.name, member })) : [];
+		const eligible = candidates.filter(project => !project.archived && (!target.sessionId || project.sessionIds.includes(target.sessionId)));
+		const catalog = eligible.some(project => project.defaultTeamId) && this.localHost
+			? await this.localHost.session.readRoleCatalog() : undefined;
+		const rosters = await Promise.all(eligible.map(async project => {
+			const scope = { projectId: project.id, projectName: project.name };
+			const bots: ProjectBot[] = [];
+			for (const [id, handler] of this.projectBotRequestHandlers) {
+				if (handler.handle) bots.push({ ...scope, kind: 'action', id, handle: handler.handle });
+			}
+			const team = project.defaultTeamId && await this.teams?.read(project.defaultTeamId);
+			if (team && team.status === 'active') {
+				for (const member of team.members) {
+					const role = member.role;
+					const definition = role.type === 'exact' && catalog && findAgentRoleDefinition(role, catalog.agents);
+					if (role.type === 'default' || definition && (definition.launch === 'any' || getProjectBotMetadata(role).handler)) {
+						bots.push({ ...scope, kind: 'member', member });
+					}
+				}
+			}
+			return bots;
 		}));
 		return rosters.flat();
 	}
 
-	async forkProjectBot(source: IActiveSessionThread, bot: ProjectBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }> {
+	registerProjectBotRequestHandler(id: string, handler: IProjectBotRequestHandler): IDisposable {
+		this.assertNotDisposed();
+		if (this.projectBotRequestHandlers.has(id)) throw new Error(`Project Bot handler already registered: ${id}`);
+		this.projectBotRequestHandlers.set(id, handler);
+		return toDisposable(() => this.projectBotRequestHandlers.delete(id));
+	}
+
+	getProjectBotRequestHandler(id: string): IProjectBotRequestHandler | undefined {
+		return this.projectBotRequestHandlers.get(id);
+	}
+
+	async forkProjectBot(source: IActiveSessionThread, bot: ProjectMemberBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }> {
 		const { sessionId } = source.session;
 		if (!this.localHost || parseSessionIdentity(sessionId, this.defaultProviderId).providerId !== this.defaultProviderId) {
 			throw new Error(localize('sessions.projectBots.hostUnavailable', 'This task belongs to another Agent host.'));
@@ -514,7 +545,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				if (project && project.defaultTeamId && session.kind !== 'chat' && !session.agent && !session.forkSource) {
 					const team = await this.teams?.read(project.defaultTeamId);
 					coordinator = team?.status === 'active' ? team.members.find(member => member.agentId === team.coordinatorId) : undefined;
-					if (!coordinator || projectBotKind(coordinator.role) !== 'agent') {
+					const role = coordinator?.role;
+					const roles = role?.type === 'exact' ? await this.localHost?.session.readRoleCatalog() : undefined;
+					if (!role || role.type === 'exact' && (!roles || findAgentRoleDefinition(role, roles.agents)?.launch !== 'any')) {
 						throw new Error(localize('sessions.projectBots.defaultUnavailable', 'Choose an available default Bot in this project.'));
 					}
 				}

@@ -35,12 +35,30 @@ An active native Chat Thread with a bound workspace can also be opened in Code.
 Code uses the original Session and Thread, including their history and execution
 policy. Opening the Thread does not change its kind or its default Chat link destination.
 
-Each new Code Review submission forks the source Thread in its Session. App Server
-owns the fork's execution directory and transcript, and Bots shows the conversation
-starting at the first review request. Code Review stores the source identity and
-the reviewed comparison together with the request identity so references can
-reopen that exact comparison. Earlier submissions continue to resolve against
-their original Thread.
+The Bots contribution owns the page, sidebar selection, and Search entries.
+Built-in bot features register their thread navigation and editor content
+through its registry. Code Review supplies one registered bot and owns review
+thread selection, reviewer requests, and saved comparisons. The Bots page
+borrows the existing Session and Thread identities when it opens a conversation.
+
+Code Review starts from a fork of the source Thread when a Code conversation is
+available. A first message sent without a source starts a standalone Code Session.
+App Server owns the execution directory and transcript, and Bots shows the
+conversation starting at the first review request. Each review Turn uses the
+built-in Code Review role, its required Skill, and its read-only tool scope.
+Follow-ups use the same Thread. Code Review
+stores the source identity and reviewed comparison alongside the line-review
+request identity so references can reopen that comparison.
+
+The reviewer conversation supplies a request handler and reply-only input
+options to the shared Chat view. Code Review owns validation and dispatch for
+both the first message and follow-ups. The Chat model binds the accepted Thread
+to the current composer and owns its transcript subscription and cancellation.
+
+Team owns members, their role references, and the default coordinator. Agent Roles
+supplies role definitions and launch eligibility. A Project mention resolves to
+a Team member or to an action registered by its owning contribution. Code Review
+registers `@CodeReview` and owns its review Thread, even in Projects without a Team.
 
 ## Architecture
 

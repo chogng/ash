@@ -43,7 +43,7 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
     };
     for name in [
         "advisor",
-        "reviewer",
+        "code-review",
         "team/coordinator",
         "team/implementer",
         "team/reviewer",

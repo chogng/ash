@@ -110,6 +110,10 @@ export type SessionKind = 'chat' | 'code';
 
 export type AgentRoleSource = { readonly type: 'builtIn'; } | { readonly type: 'user'; } | { readonly type: 'directory'; readonly id: string; };
 
+export type AgentRoleSelection =
+	| { readonly type: 'default'; }
+	| { readonly type: 'exact'; readonly name: string; readonly source: AgentRoleSource; };
+
 export interface SessionCreateParams {
 	readonly agentId?: string;
 	readonly kind: SessionKind;
@@ -125,13 +129,7 @@ export interface SessionCreateParams {
 	| { readonly type: 'remote'; readonly authority: string; readonly root: string; }
 	| { readonly type: 'provider'; readonly providerId: string; readonly workspace: string; readonly root: string; readonly hostAuthority?: string; }
 	| null;
-	readonly agent:
-	| { readonly type: 'default'; }
-	| {
-		readonly type: 'exact';
-		readonly source: AgentRoleSource;
-		readonly name: string;
-	};
+	readonly agent: AgentRoleSelection;
 }
 
 export interface AgentSessionActivity {
@@ -249,6 +247,14 @@ export interface AgentRoleCatalog {
 	readonly providerId?: string;
 	readonly agents: readonly AgentRoleDefinition[];
 	readonly diagnostics: readonly string[];
+}
+
+export function findAgentRoleDefinition(
+	selection: Extract<AgentRoleSelection, { type: 'exact'; }>, definitions: readonly AgentRoleDefinition[],
+): AgentRoleDefinition | undefined {
+	const source = selection.source;
+	return definitions.find(definition => definition.name === selection.name && definition.source.type === source.type
+		&& (source.type !== 'directory' || definition.source.type === 'directory' && definition.source.id === source.id));
 }
 
 export interface TurnStartResult {

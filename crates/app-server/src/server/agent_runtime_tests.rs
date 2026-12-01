@@ -447,7 +447,7 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     let definitions = catalog["result"]["agents"].as_array().unwrap();
     let packaged = definitions
         .iter()
-        .find(|role| role["name"] == "reviewer" && role["source"]["type"] == "builtIn")
+        .find(|role| role["name"] == "code-review" && role["source"]["type"] == "builtIn")
         .unwrap();
     assert_eq!(packaged["launch"], "host");
     assert!(packaged["path"].is_null());

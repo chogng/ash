@@ -120,7 +120,10 @@ for (const locale of ['en', 'zh-CN']) {
 		const address = toolbar.getByRole('textbox', { name: locale === 'zh-CN' ? '浏览器地址' : 'Browser address', exact: true });
 		await expect(address).toBeVisible();
 		await expect(address).toHaveAccessibleDescription(locale === 'zh-CN' ? /打开浏览器帮助/ : /for browser help/);
-		const firstAddress = (await address.elementHandle())!;
+		const firstAddress = await address.elementHandle();
+		if (!firstAddress) {
+			throw new Error('The first browser tab lost its address field before it could be captured.');
+		}
 		await expect(browser.locator('.ash-browser-editor .ash-browser-toolbar:visible')).toHaveCount(0);
 		const blankPage = browser.locator('.ash-browser-welcome');
 		const historyButton = blankPage.getByRole('button', { name: copy.history, exact: true });

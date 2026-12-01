@@ -236,7 +236,6 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
                 &parent.thread_id,
                 StartTurnRequest {
                     context_policy: Default::default(),
-                    mode,
                     command_id: CommandId::new("intent-turn").unwrap(),
                     expected_sequence: SequenceExpectation::Exact(1),
                     model: None,
@@ -245,6 +244,7 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
                     kind: protocol::TurnKind::Coding,
                     instructions: prompts::AGENT_INSTRUCTIONS
                         .freeze()
+                        .with_task_command((!mode.is_default()).then_some(mode))
                         .with_task_instructions(&task_command_templates::instructions(mode)),
                     policy_revision: "test-policy-v1".into(),
                     approval_mode: protocol::ApprovalMode::Manual,
@@ -340,7 +340,7 @@ fn spawn_tool_uses_frozen_intent_parent_to_launch_private_investigator() {
                 && artifact.model_text().is_empty()
         )));
         let child_turn = &child.turns[0];
-        assert_eq!(child_turn.mode, mode.delegated());
+        assert_eq!(child_turn.execution_approach(), mode.delegated());
         assert_eq!(
             child_turn
                 .instructions

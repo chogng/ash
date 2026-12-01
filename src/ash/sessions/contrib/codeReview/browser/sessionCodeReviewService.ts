@@ -1,3 +1,4 @@
+import { canceled } from '../../../../base/common/errors.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { derived, observableSignalFromEvent, observableValue } from '../../../../base/common/observable.js';
@@ -60,6 +61,7 @@ interface CodeReviewConversation {
 	readonly title?: string;
 	readonly createdAt?: number;
 	readonly firstRequestClientId?: string;
+	readonly reviewer?: true;
 }
 
 interface CodeReviewEntry extends CodeReviewConversation {
@@ -72,6 +74,7 @@ interface ReviewerRun {
 	readonly id: string;
 	readonly title: string;
 	readonly focus: string;
+	readonly message?: string;
 	readonly createdAt: number;
 	readonly threadId?: string;
 	readonly expectedSequence?: number;
@@ -115,6 +118,7 @@ function isBatch(value: unknown): value is CodeReviewBatch {
 function isReviewerRun(value: unknown): value is ReviewerRun {
 	return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string'
 		&& typeof value.focus === 'string' && Number.isSafeInteger(value.createdAt)
+		&& (value.message === undefined || typeof value.message === 'string')
 		&& (value.threadId === undefined || typeof value.threadId === 'string')
 		&& (value.expectedSequence === undefined || Number.isSafeInteger(value.expectedSequence))
 		&& (value.submitted === undefined || value.submitted === true && typeof value.threadId === 'string');
@@ -243,7 +247,7 @@ export class SessionCodeReviewService extends Disposable {
 			const source = { sessionId: identity[0], threadId: identity[1] };
 			const state = this.read(source);
 			const conversations: CodeReviewConversation[] = (state.reviewerRuns ?? []).flatMap(run =>
-				run.submitted && run.threadId ? [{ source, threadId: run.threadId, title: run.title, createdAt: run.createdAt, firstRequestClientId: run.id }] : []);
+				run.submitted && run.threadId ? [{ source, threadId: run.threadId, title: run.title, createdAt: run.createdAt, firstRequestClientId: run.id, reviewer: true }] : []);
 			for (const batch of state.batches) {
 				if (batch.pending) continue;
 				if (batch.threadId) {
@@ -275,52 +279,85 @@ export class SessionCodeReviewService extends Disposable {
 	public seenFiles(target: CodeReviewTarget): readonly string[] { return this.read(target).seen; }
 	public getReviewFocus(): string { return this.storage.get('sessions.bots.reviewFocus', StorageScope.WORKSPACE, ''); }
 
-	public async runReviewer(target: CodeReviewTarget, title: string, focus: string, isCurrent: () => boolean): Promise<void> {
+	public async runReviewer(
+		target: CodeReviewTarget,
+		title: string,
+		input: { readonly focus: string; } | { readonly message: string; readonly useSourceThread?: true; readonly commandId?: string; },
+		isCurrent: () => boolean,
+	): Promise<(CodeReviewTarget & { readonly firstRequestClientId: string; }) | undefined> {
 		const key = storageKey(target);
-		if (this.sending.has(key) || !isCurrent()) return;
+		if (this.sending.has(key) || !isCurrent()) return undefined;
+		const message = 'message' in input ? input.message : undefined;
+		const focus = 'focus' in input ? input.focus : '';
 		this.sending.add(key);
 		this.changed.fire(key);
-		const save = (run: ReviewerRun) => {
-			const state = this.read(target);
-			const runs = state.reviewerRuns ?? [];
-			this.write(target, { ...state, reviewerRuns: [...runs.filter(previous => previous.id !== run.id), run] });
-			return this.storage.flush();
-		};
 		try {
-			const current = this.read(target).reviewerRuns?.find(run => !run.submitted);
-			let run: ReviewerRun = current ?? { id: `ash-reviewer-${generateUuid()}`, title, focus, createdAt: Date.now() };
+			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === message);
+			const commandId = 'message' in input ? input.commandId : undefined;
+			let run: ReviewerRun = current ?? { id: commandId ?? `ash-reviewer-${generateUuid()}`, title, focus, message, createdAt: Date.now() };
 			if (!current) {
-				this.storage.store('sessions.bots.reviewFocus', focus, StorageScope.WORKSPACE, StorageTarget.USER);
-				await save(run);
+				if (message === undefined) this.storage.store('sessions.bots.reviewFocus', focus, StorageScope.WORKSPACE, StorageTarget.USER);
+				await this.saveReviewerRun(target, run);
 			}
-			if (!isCurrent()) return;
+			if (!isCurrent()) return undefined;
 			// Fork and first Turn reuse their persisted identities when the connection drops mid-request.
 			if (!run.threadId) {
-				const created = await this.threads.fork({ ...target, target: 'thread', title: run.title, commandId: `${run.id}-thread` });
-				run = { ...run, threadId: created.threadId };
-				await save(run);
+				const destination = 'message' in input && input.useSourceThread ? target
+					: await this.threads.fork({ ...target, target: 'thread', title: run.title, commandId: `${run.id}-thread` });
+				run = { ...run, threadId: destination.threadId };
+				await this.saveReviewerRun(target, run);
 			}
-			if (!isCurrent()) return;
+			if (!isCurrent()) return undefined;
 			const destination = { sessionId: target.sessionId, threadId: run.threadId! };
 			const { thread } = await this.chat.readThread(destination.sessionId, destination.threadId, { type: 'latest', turnLimit: 1 });
-			if (!isCurrent()) return;
+			if (!isCurrent()) return undefined;
 			if (!thread.turns.some(turn => turn.items.some(item => item.type === 'userMessage' && item.clientId === run.id))) {
 				if (run.expectedSequence === undefined) {
 					run = { ...run, expectedSequence: thread.sequence };
-					await save(run);
+					await this.saveReviewerRun(target, run);
 				}
-				if (!isCurrent()) return;
-				const reviewTarget: AgentReviewTarget = run.focus ? {
-					type: 'custom', instructions: localize('sessions.bots.reviewInstructions', 'Review all staged, unstaged and untracked changes in the current repository. Additional review focus: {0}', run.focus),
-				} : { type: 'uncommittedChanges' };
+				if (!isCurrent()) return undefined;
+				let reviewTarget: AgentReviewTarget = { type: 'uncommittedChanges' };
+				if (run.message !== undefined) {
+					reviewTarget = { type: 'custom', instructions: run.message };
+				} else if (run.focus) {
+					reviewTarget = {
+						type: 'custom', instructions: localize('sessions.bots.reviewInstructions', 'Review all staged, unstaged and untracked changes in the current repository. Additional review focus: {0}', run.focus),
+					};
+				}
 				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: reviewTarget });
 			}
-			await save({ ...run, submitted: true });
+			// Once accepted, the Thread transcript owns the message.
+			await this.saveReviewerRun(target, { ...run, message: undefined, submitted: true });
 			if (isCurrent()) this.select(destination);
+			return { ...destination, firstRequestClientId: run.id };
 		} finally {
 			this.sending.delete(key);
 			this.changed.fire(key);
 		}
+	}
+
+	public async submitProjectReview(source: CodeReviewTarget, text: string, commandId: string, requireCurrent: () => void): Promise<void> {
+		const instructions = localize('sessions.projectBots.reviewRequest', 'Review the saved changes in this task. Focus on: {0}', text.trim());
+		const sent = await this.runReviewer(source, localize('sessions.bots.reviewerThread', 'Review saved changes'), { message: instructions, commandId }, () => {
+			requireCurrent();
+			return true;
+		});
+		if (!sent) throw canceled();
+	}
+
+	private saveReviewerRun(target: CodeReviewTarget, run: ReviewerRun): Promise<void> {
+		const state = this.read(target);
+		const runs = state.reviewerRuns ?? [];
+		this.write(target, { ...state, reviewerRuns: [...runs.filter(previous => previous.id !== run.id), run] });
+		return this.storage.flush();
+	}
+
+	public async continueReviewer(thread: CodeReviewTarget & { readonly sequence: number; }, instructions: string, commandId?: string): Promise<void> {
+		await this.chat.startReview({
+			sessionId: thread.sessionId, threadId: thread.threadId, expectedSequence: thread.sequence, commandId,
+			target: { type: 'custom', instructions },
+		});
 	}
 
 	public setFileSeen(target: CodeReviewTarget, key: string, seen: boolean): void {

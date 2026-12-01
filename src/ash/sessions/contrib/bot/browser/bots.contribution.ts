@@ -19,14 +19,18 @@ import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/edit
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
+import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
 import { BotsPageContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
+import { ProjectBotRole } from '../../../services/bot/common/projectBot.js';
 import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
-import { BotsEditor, BotsNavigationView, BotsViewState, IBotsViewState, botsFocusContext, botsNavigationId, botsResource } from './botsViews.js';
+import { BotRegistry, botsResource } from './botRegistry.js';
+import { BotsEditor, BotsNavigationView, BotsViewState, IBotsViewState, botsFocusContext, botsNavigationId } from './botsViews.js';
 
 const title = localize2('sessions.bots.title', 'Bots');
 const viewId = botsNavigationId + '.view';
@@ -86,6 +90,25 @@ registerWorkbenchContribution('sessions.contrib.botsSearch', WorkbenchPhase.Bloc
 	}));
 });
 
+registerWorkbenchContribution('sessions.contrib.bots.projectAdvisor', WorkbenchPhase.BlockRestore, accessor => {
+	const chat = accessor.get(IChatService);
+	return accessor.get(ISessionsManagementService).registerProjectBotRequestHandler(ProjectBotRole.Advisor, {
+		validate: ({ contexts, skills }) => {
+			if (contexts?.length || skills?.length) {
+				throw new Error(localize('sessions.projectBots.textOnly', 'Send this Bot a text message. It uses the context already in the task.'));
+			}
+		},
+		submit: async (_source, thread, { text }) => {
+			if (thread.turns.some(turn => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'interrupted')) {
+				throw new Error(localize('sessions.projectBots.advisorBusy', 'Wait for the current turn to finish before asking Advisor.'));
+			}
+			await chat.consultAdvisor({
+				sessionId: thread.sessionId, threadId: thread.threadId, expectedSequence: thread.sequence, question: text.trim(),
+			});
+		},
+	});
+});
+
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.Bots,
 	defaultValue: true,
@@ -110,7 +133,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const sidebar = view?.hasFocus() ? view : undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Each bot row includes its latest message when available. Select Chat or Code in the window title bar to return to that workspace. Use Back to return to the previous page. When the Activity Bar is on the left or right, its Code navigation stays available. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In the sidebar title, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. Choose Find Issues to review saved changes or Review Changes to leave line comments. Choose Send to Code Review to create a thread with those comments. Open a file reference to read the saved comparison. Press Escape or choose Close Comparison to return to the conversation. In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.');
+					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Each bot row includes its latest message when available. Select Chat or Code in the window title bar to return to that workspace. Use Back to return to the previous page. When the Activity Bar is on the left or right, its Code navigation stays available. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Use Left and Right Arrow to collapse or expand bot groups. In the sidebar title, choose Create Bot and enter a name, description and instructions. Select your Bot in the sidebar and choose New Conversation to chat on this page. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. {0} In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.', Array.from(BotRegistry.getBots(), bot => bot.help).join(' '));
 				}
 				return sidebar?.getAccessibleContent() ?? (pane instanceof BotsEditor ? pane.getAccessibleContent(focused) : '');
 			}, () => {

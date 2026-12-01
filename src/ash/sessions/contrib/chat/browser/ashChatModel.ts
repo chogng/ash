@@ -46,7 +46,7 @@ export class AshChatModel extends ChatWidgetModel {
 		@IContextKeyService contexts: IContextKeyService | undefined,
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
 	) {
-		super(chat, selection, management, prompts, models, execution, configuration, storage, presentation === 'compact' ? contexts : undefined);
+		super(chat, { selection }, management, prompts, models, execution, configuration, storage, presentation === 'compact' ? contexts : undefined);
 		if (preferences) this._register(preferences.onDidChangeModels(() => {
 			this.applyDefaultNewChatModel();
 			this.notifyModelChoicesChanged();

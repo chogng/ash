@@ -1,3 +1,4 @@
+import './codeReviewBot.js';
 import './sessionCodeReviewActions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isHTMLElement } from '../../../../base/browser/dom.js';
@@ -9,10 +10,26 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { codeReviewProjectBotHandle } from '../../../services/bot/common/projectBot.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { codeReviewFocusedContext, SessionCodeReviewEditor } from './sessionCodeReviewEditor.js';
 import { codeReviewScheme, ISessionCodeReviewService, SessionCodeReviewService } from './sessionCodeReviewService.js';
 
 registerSingleton(ISessionCodeReviewService, SessionCodeReviewService, InstantiationType.Delayed);
+
+registerWorkbenchContribution('sessions.contrib.codeReview.projectBot', WorkbenchPhase.BlockRestore, accessor => {
+	const reviews = accessor.get(ISessionCodeReviewService);
+	return accessor.get(ISessionsManagementService).registerProjectBotRequestHandler('codeReview', {
+		handle: codeReviewProjectBotHandle,
+		validate: ({ contexts, skills }) => {
+			if (contexts?.length || skills?.length) {
+				throw new Error(localize('sessions.projectBots.textOnly', 'Send this Bot a text message. It uses the context already in the task.'));
+			}
+		},
+		submit: (_source, thread, { text, commandId, requireCurrent }) => reviews.submitProjectReview(thread, text, commandId, requireCurrent),
+	});
+});
 
 registerEditorPane({
 	id: SessionCodeReviewEditor.ID,

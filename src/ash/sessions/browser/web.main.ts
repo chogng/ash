@@ -123,6 +123,8 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',
+					'sessions.contrib.bots.projectAdvisor',
+					'sessions.contrib.codeReview.projectBot',
 					'sessions.contrib.projectTitleBar',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',

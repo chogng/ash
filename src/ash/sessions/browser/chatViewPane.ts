@@ -429,7 +429,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			: this.instantiationService;
 		let model: ChatWidgetModel | undefined;
 		try {
-			model = services.createInstance(ChatWidgetModel, this.chatService, selection, this.sessionService);
+			model = services.createInstance(ChatWidgetModel, this.chatService, { selection }, this.sessionService);
 			const conversation = model;
 			const log = services.getOptional(ILogService);
 			if (log) resources.add(logSessionHistoryBinding(log, model.onDidFinishHistoryBinding));

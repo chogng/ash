@@ -15,7 +15,7 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
-import { ChatWidgetModel } from '../../browser/chatWidgetModel.js';
+import { ChatWidgetModel, type ChatWidgetSelection } from '../../browser/chatWidgetModel.js';
 import { AshChatModel } from '../../contrib/chat/browser/ashChatModel.js';
 import { codeConversationWorkspaceKey } from '../../common/codeConversationDefaults.js';
 import { SessionsChatService } from '../../browser/agentHost/sessionsChatService.js';
@@ -123,7 +123,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	} as unknown as IStorageService;
 	const contextKeys = resources.add(new ContextKeyService());
 	SessionsWorkspaceModeContext.bindTo(contextKeys).set(kind === 'Code' ? 'code' : 'chat');
-	const model = resources.add(kind === 'Code' ? new ChatWidgetModel(routedChat, selection, sessions, prompts, models, execution, configuration, storage, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, undefined, preferences));
+	const model = resources.add(kind === 'Code' ? new ChatWidgetModel(routedChat, { selection }, sessions, prompts, models, execution, configuration, storage, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, undefined, preferences));
 	return { resources, model, configuration, storage, artifacts, contextKeys, chat, routedChat, models, prompts, executionSettings: execution, threadApi, turnApi, changeApi, modelApi, execution, starts, queues, steers, consults, compacts, historyRequests, updates, transcripts, offers, session, sessions, reconnect: () => { generation++; connection.fire('ready'); } };
 }
 
@@ -217,9 +217,9 @@ function creationDraftFixture(kind: ChatCreationKind = 'docs') {
 		completeBackgroundSend: () => { backgroundSends++; drafts = [{ ...draft, creationKind: undefined }]; },
 	} as unknown as ISessionsManagementService;
 	class RetainedChat extends AshChatModel {
-		retarget(selection: ConstructorParameters<typeof ChatWidgetModel>[1]): void { this.bindSelection(selection); }
+		retarget(selection: ChatWidgetSelection): void { this.bindSelection(selection); }
 	}
-	const open = (selection: ConstructorParameters<typeof ChatWidgetModel>[1]) => f.resources.add(new RetainedChat(selection, 'session', sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, undefined, undefined));
+	const open = (selection: ChatWidgetSelection) => f.resources.add(new RetainedChat(selection, 'session', sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, undefined, undefined));
 	const model = open({ kind: 'untitled', session: draft });
 	return { ...f, model, open, sessions, draft, get backgroundSends() { return backgroundSends; } };
 }
@@ -255,7 +255,7 @@ test('Chat creation contexts use stable names and actionable directions for all 
 test('Code sends a restored draft as written when it contains a legacy Chat creation type', async () => {
 	const f = creationDraftFixture(); using resources = f.resources;
 	f.model.dispose();
-	using model = new ChatWidgetModel(f.chat, { kind: 'untitled', session: f.draft }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.contextKeys);
+	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: f.draft } }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.contextKeys);
 	await model.initialize();
 	assert.equal(model.creationKind, undefined);
 	assert.equal(model.setCreationKind('slides'), false);
@@ -1120,7 +1120,7 @@ test('Code keeps a directoryless draft editable and blocks sending and voice unt
 		materializeUntitledSession: async () => { creations++; return { session: f.session, threadId: 'A' }; },
 		promoteUntitledSession: () => { },
 	} as unknown as ISessionsManagementService;
-	using model = new ChatWidgetModel(f.chat, { kind: 'untitled', session: draft }, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.contextKeys);
+	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.contextKeys);
 	await model.initialize();
 	const messages = chineseCatalog.bundles;
 	setNlsMessages('zh-CN', messages);
@@ -1167,7 +1167,7 @@ test('Ash Chat can continue a directoryless conversation using the shared compos
 	const mode = SessionsWorkspaceModeContext.bindTo(contextKeys);
 	const session = { ...f.session, workspace: null };
 	const active = { session, threadId: 'A' };
-	using model = new ChatWidgetModel(f.chat, { kind: 'session', active }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, contextKeys);
+	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'session', active } }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, contextKeys);
 	await model.initialize();
 
 	mode.set('code');
@@ -1192,7 +1192,7 @@ test('voice source preparation materializes the model selected immediately befor
 		materializeUntitledSession: async () => { materializedModels.push(draft.model); return { session: { ...f.session, model: draft.model }, threadId: 'A' }; },
 		promoteUntitledSession: () => { },
 	} as unknown as ISessionsManagementService;
-	using model = new ChatWidgetModel(f.chat, { kind: 'untitled', session: draft }, sessionService, f.prompts, f.models, f.executionSettings, resources.add(new TestConfigurationService()), f.storage, f.contextKeys);
+	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessionService, f.prompts, f.models, f.executionSettings, resources.add(new TestConfigurationService()), f.storage, f.contextKeys);
 	await model.initialize();
 	const selecting = model.selectModel(selected);
 	const preparing = model.prepareConversation();
@@ -1399,7 +1399,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const sessions = { onDidChange: Event.None, untitledSessions: [draft], materializedSessions: materialized } as unknown as ISessionsManagementService;
 		using configuration = new TestConfigurationService();
 		using model = kind === 'Code'
-			? new ChatWidgetModel(f.chat, { kind: 'untitled', session: draft }, sessions, f.prompts, f.models, f.execution, configuration, f.storage, f.contextKeys)
+			? new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, configuration, f.storage, f.contextKeys)
 			: new AshChatModel({ kind: 'untitled', session: draft }, 'session', sessions, f.chat, f.prompts, f.models, f.execution, configuration, f.storage, undefined, { onDidChangeModels: Event.None, getDefaultNewChatModel: () => undefined } as unknown as INativeChatModelPreferencesService);
 		await model.initialize();
 

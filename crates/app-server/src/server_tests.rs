@@ -4465,7 +4465,17 @@ fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
     .unwrap();
     let config =
         ConfigStore::open_with_paths(profile.path().join("config.sqlite3"), &config_path).unwrap();
-    let server = server_with_model(model.clone()).with_config_store(Arc::new(config));
+    let server = server_with_model(model.clone())
+        .with_config_store(Arc::new(config))
+        .with_skill_runtime(
+            ash_skills_extension::BuiltInSkillSource::Root(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../skills/assets"),
+            ),
+            Arc::new(EmptySkillConfig),
+            None,
+        )
+        .unwrap()
+        .with_tool_service(Arc::new(ShellTestTool), Arc::new(ShellTestPolicy));
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let session = create_session(&server, &mut connection, 2, "review-session");
@@ -4532,9 +4542,31 @@ fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
     let instructions = turn.instructions.as_ref().unwrap();
     assert_eq!(turn.kind, ash_protocol::TurnKind::Review);
     assert_eq!(instructions.owner(), "agent-roles");
-    assert_eq!(instructions.id(), "reviewer");
+    assert_eq!(instructions.id(), "code-review");
     let roles = agent_roles::built_in_roles();
-    let reviewer = roles.get("reviewer").unwrap();
+    let reviewer = roles.get("code-review").unwrap();
+    assert_eq!(turn.activated_skills.len(), 1);
+    assert_eq!(turn.activated_skills[0].id.name.as_str(), "code-review");
+    assert_eq!(turn.execution_approach(), ash_protocol::TaskExecution::Ask);
+    let allowed = turn
+        .tool_profile
+        .as_ref()
+        .unwrap()
+        .allowed_tools
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        allowed.iter().map(|tool| tool.as_str()).collect::<Vec<_>>(),
+        ["shell-command"]
+    );
+    assert!(requests[0].input.iter().any(|item| {
+        let InputItem::Message(message) = item else {
+            return false;
+        };
+        message.content.iter().any(|part| {
+            matches!(part, ContentPart::Text(text) if text.contains("<skill-instructions") && text.contains("Trace changed behavior"))
+        })
+    }));
     assert_eq!(instructions.revision(), reviewer.content_digest());
     assert!(
         requests[0]

@@ -32,7 +32,9 @@ import { LanguageCompletionItemKind } from '../../../../editor/common/languages.
 import { Range } from '../../../../editor/common/core/range.js';
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
-import { projectBotHandle } from '../../../services/teams/common/team.js';
+import { projectBotHandle } from '../../../services/bot/common/projectBot.js';
+
+export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly'>;
 
 /** Composes Sessions policy around the input owned by the Chat widget. */
 export class SharedChatInputComposer extends Disposable {
@@ -43,7 +45,7 @@ export class SharedChatInputComposer extends Disposable {
 		container: HTMLElement,
 		delegate: ChatInputDelegate,
 		model: ChatWidgetModel,
-		openWorkspacePicker: (() => void) | undefined,
+		options: (SessionChatInputOptions & { readonly openWorkspacePicker?: () => void; }) | undefined,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextViewService contextViews: IContextViewService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
@@ -58,7 +60,8 @@ export class SharedChatInputComposer extends Disposable {
 		@ILanguageFeaturesService languageFeatures: ILanguageFeaturesService,
 	) {
 		super();
-		const permissionPicker: ChatInputPartOptions['primaryPermissionPicker'] = {
+		const { inputLabel, replyOnly, openWorkspacePicker } = options ?? {};
+		const permissionPicker: ChatInputPartOptions['primaryPermissionPicker'] = replyOnly ? undefined : {
 			action: {
 				id: 'sessions.chat.permissions',
 				get label() {
@@ -85,12 +88,12 @@ export class SharedChatInputComposer extends Disposable {
 			create: options => {
 				const editor = instantiationService.createInstance(ChatInputEditor, {
 					...options,
-					placeholder: localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'),
+					placeholder: inputLabel ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'),
 					tabFocusMode: true,
 					// Let the row center the actual text height beside its 28px controls.
 					height: options.height ?? SESSIONS_COMPACT_INPUT_HEIGHT,
 				});
-				this.registerProjectBotCompletions(editor, model, languageFeatures);
+				if (!replyOnly) this.registerProjectBotCompletions(editor, model, languageFeatures);
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {
@@ -98,6 +101,8 @@ export class SharedChatInputComposer extends Disposable {
 			stageImages: true,
 			contextUsageInFooter: true,
 			agentPicker: 'hidden',
+			inputLabel,
+			replyOnly,
 			accessibilityHelp: getSessionsChatAccessibilityHelp,
 			statusText: (state, contexts, status) => {
 				// The host exposes catalog loading through aria-busy. Keep actionable draft status visible.
@@ -161,7 +166,7 @@ export class SharedChatInputComposer extends Disposable {
 				const generation = model.composerGeneration;
 				const bots = await model.listProjectBots();
 				if (!isCurrent() || generation !== model.composerGeneration) return undefined;
-				const handles = bots.map(bot => projectBotHandle(bot.member.role));
+				const handles = bots.map(projectBotHandle);
 				return {
 					isIncomplete: true, items: bots.flatMap((bot, index) => {
 						const handle = handles[index]!;
@@ -169,7 +174,7 @@ export class SharedChatInputComposer extends Disposable {
 						const ambiguous = handles.filter(other => other.toLowerCase() === handle.toLowerCase()).length > 1;
 						const mention = ambiguous ? `@${handle}:${encodeURIComponent(bot.projectId)}` : `@${handle}`;
 						return [{
-							id: JSON.stringify([bot.projectId, bot.member.agentId]), label: `@${handle}`,
+							id: JSON.stringify([bot.projectId, bot.kind, bot.kind === 'action' ? bot.id : bot.member.agentId]), label: `@${handle}`,
 							insertText: `${mention} `, range: ranges.replace, filterText: `@${handle}`, detail: bot.projectName,
 							kind: LanguageCompletionItemKind.Reference, group: { order: -1, label: localize('sessions.projectBots.completions', 'Project Bots') }
 						}];

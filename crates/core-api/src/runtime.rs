@@ -100,6 +100,8 @@ pub struct SubmitTurnRequest {
     pub instructions: TurnInstructions,
     pub approval_mode: ApprovalMode,
     pub tool_mode: ToolMode,
+    /// Host-selected per-Turn ceiling. Thread and user tool scopes can narrow it further.
+    pub allowed_tools: Option<Vec<ash_protocol::ToolName>>,
     pub activated_skills: Vec<FrozenSkillActivation>,
     pub input: Vec<UserInput>,
 }

@@ -337,9 +337,11 @@ impl ThreadController {
                 ))
             })?;
             let mut additional = request.harness_context.instructions().context_fragments();
-            additional.extend(crate::multi_agent::agent_context_fragments(
-                &loaded.snapshot,
-            ));
+            if turn.kind != ash_protocol::TurnKind::Review {
+                additional.extend(crate::multi_agent::agent_context_fragments(
+                    &loaded.snapshot,
+                ));
+            }
             additional.extend(request.additional_instructions);
             let instruction_fragments = crate::context::turn_instruction_fragments(
                 instructions,

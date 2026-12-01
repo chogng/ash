@@ -47,8 +47,13 @@ fn host_roles_keep_consultation_and_code_review_instructions_in_the_catalog() {
     assert_eq!(advisor.tools(), Some([].as_slice()));
     assert_eq!(advisor.delegation_tools(), Some([].as_slice()));
     assert!(advisor.role_instructions().contains("You have no tools"));
-    let reviewer = roles.get("reviewer").unwrap();
+    let reviewer = roles.get("code-review").unwrap();
     assert_eq!(reviewer.launch(), crate::RoleLaunch::Host);
+    assert_eq!(reviewer.delegation_tools(), Some([].as_slice()));
+    assert_eq!(
+        reviewer.required_skills(),
+        ["builtin:skill-source:ash-release/code-review"]
+    );
     assert!(reviewer.role_instructions().contains("overall_correctness"));
     assert!(reviewer.role_instructions().contains("Do not modify"));
 }

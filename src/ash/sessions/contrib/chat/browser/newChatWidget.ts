@@ -23,7 +23,7 @@ import { IVoiceModeOnboardingService } from '../../../../workbench/contrib/agent
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import { BackgroundSendAvailableContext, ComposerSessionControls } from './sharedChatInputComposer.contribution.js';
-import { SharedChatInputComposer } from './sharedChatInputComposer.js';
+import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedChatInputComposer.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';
 import { NewSessionPickersAvailableContext } from './newChatPickerKeybinding.js';
@@ -42,6 +42,7 @@ interface INewChatWidgetOptions {
 	readonly model: ChatWidgetModel;
 	readonly createNewSession: () => void;
 	readonly messagePresentation?: ChatMessagePresentation;
+	readonly input?: SessionChatInputOptions;
 }
 
 /** Owns the native conversation and projects its composer for the active workspace. */
@@ -57,7 +58,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 
 	constructor(
 		container: HTMLElement,
-		{ panelId, model, createNewSession, messagePresentation }: INewChatWidgetOptions,
+		{ panelId, model, createNewSession, messagePresentation, input }: INewChatWidgetOptions,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextViewService contextViews: IContextViewService,
@@ -74,6 +75,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		@IEditorService editors: IEditorService,
 	) {
 		let composer!: SharedChatInputComposer;
+		const replyOnly = input?.replyOnly === true;
 		const turnChanges = instantiationService.createInstance(SessionsChatResponseFileChangesProvider, model);
 		const codePresentation = observableFromEvent('Code presentation', contextKeys.onDidChangeContext,
 			() => contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code');
@@ -100,7 +102,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 				};
 				composer = instantiationService.createInstance(SharedChatInputComposer, inputContainer, {
 					...delegate,
-					get sendInBackground() { return model.untitledSessionId && !model.isNestedDraft ? sendInBackground : undefined; },
+					get sendInBackground() { return !replyOnly && model.untitledSessionId && !model.isNestedDraft ? sendInBackground : undefined; },
 					send: async (...args: Parameters<ChatInputDelegate['send']>) => {
 						const submissionSignal = args[3];
 						if (this.isDisposed || submissionSignal?.aborted) {
@@ -121,7 +123,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 							throw error;
 						}
 					},
-				}, model, () => this.focusWorkspacePicker());
+				}, model, replyOnly ? input : { ...input, openWorkspacePicker: () => this.focusWorkspacePicker() });
 				return composer.input;
 			}, {
 			// Before first send, the environment card reviews the selected checkout.
@@ -131,7 +133,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 			messagePresentation,
 			messageActionSurface: 'code',
 			virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
-			welcomeTitle: codePresentation.map(code => code && !model.isNestedDraft ? null : undefined),
+			welcomeTitle: codePresentation.map(code => replyOnly || code && !model.isNestedDraft ? null : undefined),
 		}, instantiationService, dialogs, quickInput, widgets, contextKeys, voiceOnboarding, configuration);
 		this.composer = this._register(composer);
 		this.codePresentation = codePresentation;
@@ -154,7 +156,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		this.tips = this._register(instantiationService.createInstance(ChatInputTipPresenter, {
 			container: tipContainer,
 			getSessionId: () => model.untitledSessionId,
-			isEligible: () => this.visible && configuration.getValue<boolean>(ChatConfiguration.TipsEnabled) !== false
+			isEligible: () => !replyOnly && this.visible && configuration.getValue<boolean>(ChatConfiguration.TipsEnabled) !== false
 				&& !this.model.isNestedDraft && !this.model.inputState.aiDisabled && !this.submittedInput && this.model.items.length === 0
 				&& (this.model.inputState.phase === 'ready' || (this.model.untitledSessionId !== undefined && this.model.inputState.phase === 'loading'))
 				&& !this.model.inputState.interaction
@@ -168,7 +170,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 			if (event.affectsConfiguration(ChatConfiguration.TipsEnabled)) this.tips.update();
 		}));
 		footer.classList.add('ash-sessions-chat-input-footer');
-		if (!model.isNestedDraft) {
+		if (!replyOnly && !model.isNestedDraft) {
 			this.environmentSetup = h(parent.ownerDocument, 'div', { className: 'ash-sessions-environment-setup' });
 			parent.before(this.environmentSetup);
 			this._register(toDisposable(() => this.environmentSetup?.remove()));
@@ -191,7 +193,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		const pickersAvailable = NewSessionPickersAvailableContext.bindTo(this.scopedContextKeys);
 		const backgroundSendAvailable = BackgroundSendAvailableContext.bindTo(this.scopedContextKeys);
 		const updatePickerAvailability = () => {
-			const available = this.visible && !!model.untitledSessionId && !model.isNestedDraft
+			const available = !replyOnly && this.visible && !!model.untitledSessionId && !model.isNestedDraft
 				&& !model.inputState.aiDisabled && model.inputState.phase !== 'submitting';
 			pickersAvailable.set(available);
 			backgroundSendAvailable.set(available && !model.inputState.inputBlocked);

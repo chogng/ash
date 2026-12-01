@@ -126,6 +126,8 @@ impl<'a> Runtime<'a> {
         let input = request.input.clone();
         let tool_mode = request.tool_mode;
         let kind = request.kind;
+        let mut tool_profile = self.executor.tool_profile_snapshot()?;
+        tool_profile.allowed_tools = request.allowed_tools;
 
         let start = admit(
             thread_id,
@@ -141,7 +143,7 @@ impl<'a> Runtime<'a> {
                 policy_revision: self.executor.policy_revision(),
                 approval_mode: request.approval_mode,
                 tool_mode,
-                tool_profile: Some(self.executor.tool_profile_snapshot()?),
+                tool_profile: Some(tool_profile),
                 activated_skills: request.activated_skills,
                 input: request.input,
             },

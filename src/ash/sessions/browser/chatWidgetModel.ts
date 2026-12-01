@@ -48,8 +48,8 @@ import { readPendingCreationKind, writePendingCreationKind } from '../services/s
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { agentHostResponseArtifactId } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { IsSessionsWindowContext } from '../../workbench/common/contextkeys.js';
-import { createUuid } from '../../base/common/uuid.js';
-import { projectBotHandle, projectBotKind, type ProjectBot } from '../services/teams/common/team.js';
+import type { ProjectBot } from '../services/bot/common/projectBot.js';
+import { resolveProjectBotMention, submitProjectBotRequest } from '../services/bot/browser/projectBotRequest.js';
 
 const historyPageTurns = 20;
 
@@ -68,6 +68,27 @@ export type ChatWidgetSelection =
 		readonly firstRequestClientId?: string;
 	}
 	| { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };
+
+export interface IChatWidgetRequest {
+	readonly text: string;
+	readonly skills?: readonly SkillReference[];
+	readonly contexts?: readonly ResolvedChatContext[];
+	readonly signal?: AbortSignal;
+	readonly commandId?: string;
+}
+
+/** A host-owned conversation supplies its own model, workspace, and literal request dispatch. */
+export interface IChatWidgetRequestHandler {
+	/** Reject an unsupported request before the composer enters its submitting state. */
+	validate?(request: IChatWidgetRequest, thread: Thread | undefined): void;
+	submitFirstRequest(request: IChatWidgetRequest): Promise<{ readonly active: IActiveSessionThread; readonly firstRequestClientId?: string; }>;
+	submitFollowUp(thread: Thread, request: IChatWidgetRequest): Promise<void>;
+}
+
+interface IChatWidgetModelOptions {
+	readonly selection: ChatWidgetSelection;
+	readonly requestHandler?: IChatWidgetRequestHandler;
+}
 
 /**
  * State for one Chat tab, before or after it acquires a durable Thread.
@@ -92,6 +113,7 @@ export class ChatWidgetModel extends Disposable {
 	private olderHistoryRequest: Promise<void> | undefined;
 	private olderHistoryError: string | undefined;
 	private selection: ChatWidgetSelection;
+	private readonly requestHandler: IChatWidgetRequestHandler | undefined;
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
 	private comparableVersionTurns = new Set<string>();
@@ -154,12 +176,12 @@ export class ChatWidgetModel extends Disposable {
 
 	get composerGeneration(): number { return this._composerGeneration; }
 
-	protected get useCodeModelDefaults(): boolean { return true; }
+	protected get useCodeModelDefaults(): boolean { return !this.requestHandler; }
 	protected get initializeInConstructor(): boolean { return true; }
 	/** Chat can still use captured files as artifacts without presenting a changes review. */
 	protected get supportsConversationChangeReview(): boolean { return true; }
 	protected get supportsChatCreation(): boolean { return false; }
-	get commandInterpretation(): 'literal' | undefined { return undefined; }
+	get commandInterpretation(): 'literal' | undefined { return this.requestHandler ? 'literal' : undefined; }
 	protected get useSkillSelectors(): boolean { return this.commandInterpretation !== 'literal'; }
 	protected get snapshotHistory(): ThreadSnapshotHistory | undefined {
 		return { type: 'latest', turnLimit: historyPageTurns, previewToolResults: true };
@@ -174,12 +196,13 @@ export class ChatWidgetModel extends Disposable {
 		return composer?.generation === this.composerGeneration && composer.threadId === this.threadId ? composer.untitledSessionId : undefined;
 	}
 
-	constructor(chatService: IChatService, selection: ChatWidgetSelection, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
+	constructor(chatService: IChatService, { selection, requestHandler }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
 		super();
 		this.chatService = chatService;
 		this.historyRedo = this._register(new ChatHistoryRedoModel(chatService, () => this._onDidChange.fire()));
 		this.sessionService = sessionService;
 		this.selection = selection;
+		this.requestHandler = requestHandler;
 		this.observeSessionArtifacts();
 		if (contextKeys) {
 			const keys = new Set([SessionsWorkspaceModeContext.key]);
@@ -253,7 +276,7 @@ export class ChatWidgetModel extends Disposable {
 		const agentSession = forkSource ? this.sessionService.sessions.find(session => session.sessionId === forkSource.sessionId) : active?.session;
 		const agentThreadId = forkSource?.threadId ?? active?.threadId;
 		const agentTree = agentSession?.agentTree;
-		const modelUnavailableMessage = this.modelUnavailableMessage;
+		const modelUnavailableMessage = this.requestHandler ? undefined : this.modelUnavailableMessage;
 		return {
 			draftIdentity: { id: this.composerIdentity, generation: this.composerGeneration },
 			draftReferenceProviderId: this.selection.kind === 'untitled' ? this.selection.session.providerId : undefined,
@@ -272,6 +295,7 @@ export class ChatWidgetModel extends Disposable {
 			contextUsage: this.contextUsage,
 			approvalMode: this.selectedApprovalModes.get().get(this.composerIdentity) ?? this._thread?.turns.at(-1)?.approvalMode ?? this.defaultApprovalMode.get(),
 			models: this._models,
+			canSelectModel: this.requestHandler ? false : undefined,
 			modelsError: this.modelsError,
 			slashCommands: this._slashCommands,
 			skillSelectors: this._skillSelectors,
@@ -289,7 +313,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private get requiresWorkspaceSelection(): boolean {
-		if (this.selection.kind === 'session' || !this.isCodeConversation || this.contextKeys?.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
+		if (this.selection.kind === 'session' || this.requestHandler || !this.isCodeConversation || this.contextKeys?.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
 		const { forkSource } = this.selection.session;
 		if (forkSource) {
 			const session = this.sessionService.sessions.find(candidate => candidate.sessionId === forkSource.sessionId);
@@ -745,7 +769,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private setConversationModel(model: ModelRef | undefined): void {
-		if (this.isDisposed) return;
+		if (this.isDisposed || this.requestHandler) return;
 		this.rememberConversationModel({ model: model ?? null, effort: model ? this.preferredReasoningEffort() : undefined });
 		if (this.selection.kind === 'untitled') {
 			this.selectDraftModel(this.selection.session, model);
@@ -801,7 +825,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	sendInBackground(text: string, skills: readonly SkillReference[] | undefined, contexts: readonly ResolvedChatContext[], signal?: AbortSignal): Promise<IActiveSessionThread | undefined> {
-		if (this.selection.kind !== 'untitled' || this.selection.session.forkSource) throw canceled();
+		if (this.requestHandler || this.selection.kind !== 'untitled' || this.selection.session.forkSource) throw canceled();
 		return this.submitMessage(text, skills, contexts, { signal }, this.selection.session.untitledSessionId);
 	}
 
@@ -823,19 +847,31 @@ export class ChatWidgetModel extends Disposable {
 				throw new Error(localize('chatReadOnlyBanner.archivedMessage', 'This conversation is archived.'));
 			}
 			this.assertAIEnabled();
-			const mention = /^\s*@([^\s@]+)(?:\s+([\s\S]*))?$/u.exec(text);
-			const projectBots = mention ? await this.awaitOperationPreparation(this.listProjectBots(), operation) : [];
-			const mentioned = mention && projectBots.filter(bot => {
-				const handle = projectBotHandle(bot.member.role).toLowerCase();
-				return mention[1]!.toLowerCase() === handle || mention[1] === `${projectBotHandle(bot.member.role)}:${encodeURIComponent(bot.projectId)}`;
-			});
-			if (mentioned && mentioned.length > 1) {
-				throw new Error(localize('sessions.projectBots.ambiguous', 'Several projects have this Bot. Select a project Bot from the suggestions after typing @.'));
+			if (this.requestHandler) {
+				const active = this.activeSession;
+				const thread = active ? this._thread : undefined;
+				if (active && thread?.threadId !== active.threadId) throw new Error('Chat Thread is not available');
+				const request: IChatWidgetRequest = { text, skills, contexts, signal: operation.signal, commandId: options?.commandId };
+				this.requestHandler.validate?.(request, thread);
+				this.setState('submitting');
+				this.requireCurrentOperation(operation);
+				if (!thread) {
+					const { active, firstRequestClientId } = await this.requestHandler.submitFirstRequest(request);
+					this.requireCurrentOperation(operation);
+					// Keep the same composer generation so the accepted draft is retired by its current input.
+					this.selection = { kind: 'session', active, firstRequestClientId };
+					operation.identity = active.threadId;
+					this.observeSessionArtifacts();
+					await this.subscribe(active);
+					return;
+				}
+				await this.requestHandler.submitFollowUp(thread, request);
+				if (this.isCurrentOperation(operation)) await this.refreshThread();
+				else this.recoverCancelledSubmission(operation, stateRequest);
+				return;
 			}
-			const projectBot = mentioned ? mentioned[0] : undefined;
-			if (projectBot && !mention?.[2]?.trim() && !contexts?.length) {
-				throw new Error(localize('sessions.projectBots.messageRequired', 'Enter a message after the Bot name.'));
-			}
+			const mention = resolveProjectBotMention(text, !!contexts?.length, () => this.listProjectBots());
+			const projectBot = mention && await this.awaitOperationPreparation(mention, operation);
 			const automatic = this.isAutomaticModel;
 			const model = automatic ? undefined : this.selectedModel;
 			await this.awaitOperationPreparation(this.refreshModelAvailability(true), operation);
@@ -894,7 +930,10 @@ export class ChatWidgetModel extends Disposable {
 				skills,
 			};
 			if (projectBot) {
-				await this.submitToProjectBot(projectBot, active, thread, mention?.[2] ?? '', submission, () => this.requireCurrentOperation(operation));
+				await submitProjectBotRequest(this.sessionService, this.chatService, {
+					...projectBot, source: active, thread, submission,
+					requireCurrent: () => this.requireCurrentOperation(operation),
+				});
 				if (backgroundDraftId) {
 					this.sessionService.completeBackgroundSend(backgroundDraftId, active);
 					if (this.isCurrentTarget(operation)) this.setState('ready');
@@ -935,6 +974,7 @@ export class ChatWidgetModel extends Disposable {
 		} catch (error) {
 			if (modelBlock && error === modelBlock) throw error;
 			if (!this.isCurrentTarget(operation) || stateRequest !== this.stateRequest) throw error;
+			if (this.requestHandler && this._state !== 'submitting') throw error;
 			if (operation.signal?.aborted || isCancellationError(error)) {
 				if (this._state === 'submitting') this.setState('ready');
 				throw error;
@@ -947,45 +987,6 @@ export class ChatWidgetModel extends Disposable {
 			throw error;
 		}
 	}
-
-	private async submitToProjectBot(bot: ProjectBot, source: IActiveSessionThread, thread: Thread, message: string,
-		submission: Parameters<IChatService['startTurn']>[0], requireCurrent: () => void): Promise<void> {
-		const kind = projectBotKind(bot.member.role);
-		if (kind !== 'agent' && (submission.contexts?.length || submission.skills?.length)) {
-			throw new Error(localize('sessions.projectBots.textOnly', 'Send this Bot a text message. It uses the context already in the task.'));
-		}
-		if (kind === 'advisor') {
-			if (activeTurn(thread)) throw new Error(localize('sessions.projectBots.advisorBusy', 'Wait for the current turn to finish before asking Advisor.'));
-			await this.chatService.consultAdvisor({ sessionId: source.session.sessionId, threadId: source.threadId, expectedSequence: thread.sequence, question: message.trim() });
-			return;
-		}
-		const fork = this.sessionService.forkProjectBot;
-		if (!fork) throw new Error(localize('sessions.projectBots.forkUnavailable', 'Project Bots are unavailable in this task.'));
-		const commandId = submission.commandId ?? `project-bot-${createUuid()}`;
-		const destination = await fork.call(this.sessionService, source, bot, thread.sequence, `${commandId}-bot`);
-		requireCurrent();
-		const { thread: next } = await this.chatService.readThread(destination.sessionId, destination.threadId, { type: 'latest', turnLimit: 1 });
-		requireCurrent();
-		if (kind === 'reviewer') {
-			await this.chatService.startReview({
-				...destination, commandId, expectedSequence: next.sequence, target: {
-					type: 'custom', instructions: localize('sessions.projectBots.reviewRequest', 'Review the saved changes in this task. Focus on: {0}', message.trim()),
-				}
-			});
-			return;
-		}
-		const prefixLength = submission.text.length - message.length;
-		const contexts = submission.contexts?.map(context => {
-			if (!context.reference) return context;
-			const { start, end } = context.reference;
-			return { ...context, reference: start < prefixLength ? undefined : { start: start - prefixLength, end: end - prefixLength } };
-		});
-		await this.chatService.startTurn({
-			...submission, ...destination, text: message, contexts, commandId, source: undefined,
-			expectedSequence: next.sequence, isNewSession: false, commandInterpretation: 'literal'
-		});
-	}
-
 
 	/** Voice obtains a durable owner through the same draft materialization as typed input. */
 	async prepareConversation(signal?: AbortSignal): Promise<{ readonly sessionId: SessionId; readonly threadId: ThreadId; }> {
@@ -1185,6 +1186,10 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private async _initialize(): Promise<void> {
+		if (this.selection.kind === 'untitled' && this.requestHandler) {
+			this.setState('ready');
+			return;
+		}
 		this.setState('loading');
 		if (this.selection.kind === 'untitled') {
 			await this.loadCatalogs();
@@ -1872,6 +1877,7 @@ export class ChatWidgetModel extends Disposable {
 	private async ensureActiveSession(signal?: AbortSignal, forVoice = false): Promise<IActiveSessionThread> {
 		this.assertWorkspaceSelected();
 		if (this.selection.kind === 'session') return this.selection.active;
+		if (this.requestHandler) throw canceled();
 		const untitledSession = this.selection.session;
 		const generation = this.composerGeneration;
 		return commitChatSession({

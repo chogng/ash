@@ -222,6 +222,7 @@ impl Fixture {
             instructions: crate::test_turn_instructions(),
             approval_mode: ApprovalMode::default(),
             tool_mode: ToolMode::Direct,
+            allowed_tools: None,
             activated_skills: vec![],
             input: vec![UserInput::Text { text: text.into() }],
         }

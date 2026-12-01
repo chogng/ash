@@ -25,7 +25,7 @@ fn repository_built_in_skills_form_a_valid_catalog() {
             .iter()
             .map(|entry| entry.id().name.as_str())
             .collect::<Vec<_>>(),
-        ["create-instructions", "skill-creator"]
+        ["code-review", "create-instructions", "skill-creator"]
     );
     assert!(
         snapshot

@@ -8,7 +8,7 @@ import { ISessionsChatViewStateService } from './chatViewStateService.js';
 import { Disposable, toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
-import { ChatWidgetModel, type ChatWidgetSelection } from '../../../browser/chatWidgetModel.js';
+import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
 import { SessionInfoRail } from '../../../browser/parts/sessionInfoRail.js';
 import type { ISessionChatView, ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
@@ -20,6 +20,7 @@ import { SessionEnvironmentActions } from './sessionEnvironmentActions.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import type { ChatWidget } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
+import type { SessionChatInputOptions } from './sharedChatInputComposer.js';
 
 interface IChatViewOptions {
 	readonly className?: string;
@@ -76,6 +77,8 @@ interface INewChatViewOptions {
 	readonly createNewSession: () => void;
 	readonly onDidChangeInfo: () => void;
 	readonly messagePresentation?: ChatMessagePresentation;
+	readonly requestHandler?: IChatWidgetRequestHandler;
+	readonly input?: SessionChatInputOptions;
 }
 
 /** Retains one Code surface and its provider scope when a draft acquires a durable Session identity. */
@@ -98,13 +101,13 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 				selection.kind === 'session' ? selection.active.session.sessionId : undefined,
 				selection.kind === 'untitled' ? selection.session.providerId : undefined,
 			));
-			const model = scope.createInstance(ChatWidgetModel, chatService, selection, sessions);
+			const model = scope.createInstance(ChatWidgetModel, chatService, { selection, requestHandler: options.requestHandler }, sessions);
 			try {
 				scope.registerInstance(ISessionContext, model);
 				const log = scope.getOptional(ILogService);
 				if (log) owner.add(logSessionHistoryBinding(log, model.onDidFinishHistoryBinding));
 				return scope.createInstance(model.isNestedDraft ? NewChatInSessionWidget : NewChatWidget,
-					element, { panelId, model, createNewSession, messagePresentation: options.messagePresentation });
+					element, { panelId, model, createNewSession, messagePresentation: options.messagePresentation, input: options.input });
 			} catch (error) {
 				model.dispose();
 				throw error;
