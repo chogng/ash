@@ -104,9 +104,21 @@ test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@el
 	await expect(sidebarPart.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
 	await expect(sidebarPart.locator('.ash-sidebar-title-label')).toHaveText('Bots');
 	await expect(sidebar.getByRole('heading', { name: 'Bots', exact: true })).toHaveCount(0);
-	const reviewer = page.locator('.ash-bots-page').getByRole('region', { name: 'Reviewer', exact: true });
+	const reviewer = page.getByRole('region', { name: 'Reviewer', exact: true });
 	await expect(reviewer.getByRole('textbox')).toBeVisible();
-	await expect(page.locator('.ash-bots-header:visible')).toHaveCount(0);
+	await bot.click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Change avatar', exact: true }).click();
+	await page.getByRole('dialog', { name: 'Change avatar' }).getByRole('button', { name: 'Panda' }).click();
+	await expect(reviewer.locator('.ash-bots-welcome .ash-bot-avatar')).toHaveAttribute('data-portrait', '🐼');
+	await expect(bot.locator('.ash-bot-avatar')).toHaveAttribute('data-portrait', '🐼');
+	await reviewer.getByRole('button', { name: 'Add context', exact: true }).press('Enter');
+	const addContext = page.getByRole('menu', { name: 'Add content or context' });
+	await expect(addContext.getByRole('menuitem', { name: 'Review current changes' })).toBeVisible();
+	await addContext.getByRole('menuitem', { name: 'Check test coverage' }).press('Enter');
+	const composer = new Editor(reviewer.locator('.ash-chat-input-part'));
+	await expect(composer.input).toBeFocused();
+	await composer.waitForEditorContents(text => text === 'Which tests are missing for these changes?');
+
 	await expect(sessionsView).toHaveCount(0);
 	await expect(botsButton).toHaveAttribute('aria-current', 'page');
 	await expect(navigation.getByRole('button', { name: 'Search', exact: true })).toBeVisible();

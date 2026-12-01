@@ -82,6 +82,7 @@ import './contrib/editor/browser/diffEditor.sessions.contribution.js';
 import './contrib/changes/browser/changes.contribution.js';
 import './contrib/bot/browser/bots.contribution.js';
 import './contrib/codeReview/browser/codeReview.contribution.js';
+import './contrib/codeReview/browser/reviewComparison.contribution.js';
 import './contrib/trace/browser/trace.contribution.js';
 import './contrib/artifact/browser/artifactCanvasEditor.contribution.js';
 import './contrib/artifact/browser/artifact.contribution.js';

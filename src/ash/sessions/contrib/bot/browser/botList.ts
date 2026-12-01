@@ -4,7 +4,10 @@ import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
+import { autorun, autorunWithStore, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
+import { ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { cancelOnDispose } from '../../../../base/common/cancellation.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
@@ -14,14 +17,14 @@ import { renderChatMarkdownPlaintext } from '../../../../workbench/contrib/chat/
 import { chatListItem, chatTranscriptListItems } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { IChatService, type ThreadRead, type ThreadSnapshotHistory } from '../../../../workbench/services/chat/common/chatService.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
-import { SessionLeadingIcon } from '../../../browser/ui/sessionLeadingIcon.js';
+import { showBotItemMenu, type IBotItemAction } from './botActions.js';
+import { renderBotAvatar } from './botAvatar.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import type { IBotThread } from './botRegistry.js';
-import { activeCodeThread, botsTitle } from './botWidgets.js';
-import { IBotsViewState, type BotsViewState, userBotConversation, userBotId } from './botsViewState.js';
+import { botsTitle, type IBotThread } from './botRegistry.js';
+import { activeCodeThread, IBotsViewState, type BotsViewState, roleConversation, userBotId } from './botsViewState.js';
 
 type BotTreeItem =
-	| { readonly kind: 'bot'; readonly id: string; readonly label: string; readonly icon: Icon; readonly preview?: string; }
+	| { readonly kind: 'bot'; readonly id: string; readonly label: string; readonly icon: Icon; readonly avatar?: string; readonly preview?: string; }
 	| { readonly kind: 'thread'; readonly id: string; readonly botId: string; readonly thread: IBotThread; };
 
 function treeItemLabel(item: BotTreeItem): string {
@@ -100,8 +103,10 @@ function threadNodeId(botId: string, { session, threadId }: IActiveSessionThread
 export class BotList extends Disposable {
 	constructor(
 		container: HTMLElement, visible: IObservable<boolean>,
+		runItemAction: (id: string, action: IBotItemAction, restoreFocus: () => void) => Promise<void>,
 		@IBotsViewState bots: BotsViewState,
 		@IConfigurationService configuration: IConfigurationService,
+		@IContextKeyService contexts: IContextKeyService,
 		@IInstantiationService instantiation: IInstantiationService,
 		@ISessionsManagementService sessions: ISessionsManagementService,
 		@IStorageService storage: IStorageService,
@@ -126,15 +131,16 @@ export class BotList extends Disposable {
 			if (visible.read(reader)) {
 				sessionsChanged.read(reader);
 				storageChanged.read(reader);
-				for (const bot of bots.contributed) {
-					const thread = bot.navigation.preview.read(reader);
+				for (const bot of bots.groups) {
+					const thread = bot.navigation?.preview.read(reader);
 					if (thread) addPreview(bot.id, thread);
 				}
 				const active = activeCodeThread(sessions);
 				if (active) addPreview('advisor', active);
-				for (const role of bots.userBots.read(reader)) {
-					const conversation = userBotConversation(sessions.sessions, storage, role.name);
-					if (conversation) addPreview(userBotId(role.name), conversation);
+				for (const bot of bots.entries.read(reader)) {
+					if (!bot.agent) continue;
+					const conversation = roleConversation(sessions.sessions, storage, bot);
+					if (conversation) addPreview(bot.id, conversation);
 				}
 			}
 			for (const [id] of previewLoads) {
@@ -143,10 +149,9 @@ export class BotList extends Disposable {
 			const previous = previews.get();
 			if (previous.size !== next.size || [...next].some(([id, preview]) => previous.get(id) !== preview)) previews.set(next);
 		}));
-		const leadingIcons = this._register(new DisposableMap<HTMLElement, SessionLeadingIcon>());
 		const tree = this._register(new WorkbenchObjectTree<BotTreeItem>(container, {
 			configurationService: configuration,
-			ariaLabel: botsTitle,
+			ariaLabel: botsTitle.value,
 			styles: {
 				...defaultListStyles,
 				listHoverBackground: 'var(--ash-sessions-sidebar-hover-background)',
@@ -169,19 +174,14 @@ export class BotList extends Disposable {
 				},
 			},
 			getHeight: item => item.kind === 'bot' ? 64 : 40,
-			onDidRemoveRow: row => {
-				const icon = row.querySelector<HTMLElement>('.ash-session-leading-icon');
-				if (icon) leadingIcons.deleteAndDispose(icon);
-			},
 			renderElement: item => {
 				const label = h(document, 'span', { className: 'ash-bots-tree-label' }, treeItemLabel(item));
 				if (item.kind === 'bot') {
-					const leading = instantiation.createInstance(SessionLeadingIcon, document, item.label, undefined);
-					leading.setRestingIcon(item.icon);
-					leadingIcons.set(leading.element, leading);
+					const leading = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
+					renderBotAvatar(leading, item.avatar, item.icon);
 					const labels = h(document, 'div', { className: 'ash-bots-tree-labels' }, label);
 					if (item.preview) labels.append(h(document, 'span', { className: 'ash-bots-message-preview', properties: { title: item.preview } }, item.preview));
-					return h(document, 'div', { className: 'ash-bots-tree-group' }, leading.element, labels);
+					return h(document, 'div', { className: 'ash-bots-tree-group' }, leading, labels);
 				}
 				const detail = h(document, 'span', { className: 'ash-bots-thread-detail', attributes: { 'aria-hidden': 'true' } }, item.thread.detail);
 				return h(document, 'span', { className: 'ash-bots-tree-thread' }, label, detail);
@@ -189,10 +189,37 @@ export class BotList extends Disposable {
 		}));
 		tree.domNode.classList.add('ash-bots-tree');
 
+		const menuContext = this._register(contexts.createScoped(tree.element));
+		this._register(autorunWithStore((reader, store) => {
+			if (!visible.read(reader)) return;
+			const token = cancelOnDispose(store);
+			store.add(tree.onContextMenu(({ element, anchor, browserEvent }) => {
+				if (element?.kind !== 'bot') return;
+				const bot = bots.entries.get().find(entry => entry.id === element.id);
+				if (!bot) return;
+				browserEvent.preventDefault();
+				browserEvent.stopPropagation();
+				const row = document.getElementById(tree.element.getAttribute('aria-activedescendant') ?? '');
+				const group = row?.querySelector<HTMLElement>('.ash-bots-tree-group');
+				const restoreFocus = () => {
+					if (token.isCancellationRequested) return;
+					const target = tree.isCollapsed(bot.id) === undefined ? bots.activeBot.get() : bot.id;
+					if (tree.isCollapsed(target) !== undefined) tree.setFocus(target);
+					tree.domFocus();
+				};
+				instantiation.invokeFunction(services => showBotItemMenu(services, menuContext, bot, async action => {
+					if (!token.isCancellationRequested) await runItemAction(bot.id, action, restoreFocus);
+				}, {
+					getAnchor: () => anchor, menuTarget: group ? { element: group } : undefined, cancellationToken: token,
+					onHide: (cancelled, reason) => { if (cancelled && (reason === undefined || reason === ContextViewHideReason.Escape)) restoreFocus(); },
+				}));
+			}));
+		}));
+
 		const syncSelection = (reader?: IReader): void => {
 			// Focus can move through the tree before the user opens a conversation.
 			const active = bots.activeBot.read(reader);
-			const navigation = bots.contributed.find(bot => bot.id === active)?.navigation;
+			const navigation = bots.groups.find(bot => bot.id === active)?.navigation;
 			const thread = navigation?.selection.read(reader);
 			const childId = thread && tree.isCollapsed(active) === false ? threadNodeId(active, thread) : undefined;
 			const selected = childId && tree.isCollapsed(childId) !== undefined ? childId : active;
@@ -200,7 +227,7 @@ export class BotList extends Disposable {
 		};
 		const open = (item: BotTreeItem): void => {
 			if (item.kind === 'thread') {
-				bots.contributed.find(bot => bot.id === item.botId)?.navigation.select(item.thread);
+				bots.groups.find(bot => bot.id === item.botId)?.navigation?.select(item.thread);
 				bots.activeBot.set(item.botId, undefined);
 			} else {
 				bots.activeBot.set(item.id, undefined);
@@ -219,13 +246,13 @@ export class BotList extends Disposable {
 		}));
 		this._register(autorun(reader => {
 			const messages = previews.read(reader);
-			const botItem = (id: string, label: string, icon: Icon): BotTreeItem => ({
-				kind: 'bot', id, label, icon, preview: messages.get(id)?.text.read(reader),
+			const botItem = (id: string, label: string, icon: Icon, fallback?: string): BotTreeItem => ({
+				kind: 'bot', id, label, icon, avatar: bots.readAvatar(id, reader) ?? fallback, preview: messages.get(id)?.text.read(reader),
 			});
 			const personalBots = bots.userBots.read(reader)
 				.map(role => ({ element: botItem(userBotId(role.name), role.name, Lxicon.bot) }));
 			const groups = bots.groups.map(bot => {
-				const element = botItem(bot.id, bot.title, bot.icon);
+				const element = botItem(bot.id, bot.title, bot.icon, bot.avatar);
 				if (bot.navigation) {
 					return {
 						element,

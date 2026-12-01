@@ -77,16 +77,49 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-bots-tree-group > .ash-session-leading-icon {
-	--ash-session-leading-icon-size: var(--ash-spacing-size400);
-	--ash-session-leading-glyph-size: var(--ash-spacing-size240);
-	box-sizing: border-box;
+.ash-bot-avatar {
+	display: inline-grid;
+	place-items: center;
 	flex: none;
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-	border-radius: var(--ash-cornerRadius-medium);
-	background: var(--ash-toolbar-hoverBackground);
-	color: var(--ash-description-foreground);
+	inline-size: var(--ash-spacing-size320);
+	block-size: var(--ash-spacing-size320);
+	border-radius: var(--ash-cornerRadius-circle);
+	overflow: hidden;
+	background: var(--ash-list-hoverBackground);
+	color: var(--ash-foreground);
+	font-size: var(--ash-lxiconFontSize-large);
+	line-height: 1;
+}
+
+.ash-bot-avatar[data-portrait]::before {
+	content: attr(data-portrait);
+}
+
+.ash-bot-avatar img {
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+}
+
+.ash-bots-tree-group > .ash-bot-avatar {
+	inline-size: var(--ash-spacing-size400);
+	block-size: var(--ash-spacing-size400);
+	font-size: var(--ash-spacing-size240);
+}
+
+.ash-user-bot-form > .ash-button {
+	justify-self: start;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-bot-avatar-choices {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-bot-avatar-choices .ash-bot-avatar-choice {
+	font-size: var(--ash-spacing-size240);
 }
 
 .ash-bots-tree-labels {
@@ -110,24 +143,19 @@
 }
 
 .ash-bots-sidebar [hidden],
-.ash-bots-header > [hidden],
-.ash-bots-content[hidden],
-.ash-bots-advisor-results[hidden],
 .ash-bots-page [hidden].ash-bots-welcome {
 	display: none;
 }
 
 .ash-bots-thread-detail,
-.ash-bots-message-preview,
-.ash-bots-heading p {
+.ash-bots-message-preview {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);
 }
 
 .ash-bots-tree-label,
 .ash-bots-message-preview,
-.ash-bots-thread-detail,
-.ash-bots-heading :is(h1, p) {
+.ash-bots-thread-detail {
 	max-width: 100%;
 	overflow: hidden;
 	white-space: nowrap;
@@ -141,42 +169,6 @@
 	min-block-size: 0;
 	container: ash-bots / inline-size;
 	color: var(--ash-foreground);
-}
-
-.ash-bots-content {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	min-height: 0;
-}
-
-.ash-bots-header {
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size120);
-	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
-	border-block-end: var(--ash-strokeThickness) solid var(--ash-widget-border);
-	flex-wrap: wrap;
-}
-
-.ash-bots-heading {
-	flex: 1;
-	min-width: 0;
-}
-
-.ash-bots-heading :is(h1, p) {
-	margin: 0;
-}
-
-.ash-bots-heading h1 {
-	font-size: var(--ash-fontSize-heading3);
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-
-.ash-bots-header-icon {
-	display: inline-flex;
-	flex: none;
-	font-size: var(--ash-lxiconFontSize-large);
 }
 
 .ash-bots-page .ash-chat-participant-avatar {
@@ -199,6 +191,7 @@
 }
 
 .ash-bots-conversation {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	flex: 1;
@@ -207,30 +200,33 @@
 }
 
 .ash-bots-welcome {
+	display: grid;
+	justify-items: center;
+	gap: var(--ash-spacing-size120);
+	max-width: 100%;
 	margin: auto;
 	padding: var(--ash-spacing-size240);
 	color: var(--ash-description-foreground);
 	text-align: center;
 }
 
-.ash-bots-advisor-results {
-	min-height: 0;
-	overflow: auto;
-	padding: var(--ash-spacing-size160);
+.ash-bots-welcome p {
+	margin: 0;
 }
 
-.ash-bots-advisor-results h2 {
-	font-size: var(--ash-fontSize-body2);
+.ash-bots-welcome .ash-bot-avatar {
+	inline-size: calc(var(--ash-spacing-size280) * 2);
+	block-size: calc(var(--ash-spacing-size280) * 2);
+	font-size: var(--ash-spacing-size320);
 }
 
-.ash-bots-advisor-results:focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
-}
-
-.ash-bots-advice {
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+.ash-bots-welcome.with-chat {
+	position: absolute;
+	inset-inline: 0;
+	inset-block-start: 40%;
+	transform: translateY(-50%);
+	z-index: 1;
+	pointer-events: none;
 }
 
 .ash-bots-page .ash-chat-participant {

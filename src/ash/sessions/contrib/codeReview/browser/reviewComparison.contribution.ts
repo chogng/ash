@@ -16,7 +16,7 @@ import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actio
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { codeReviewRequestPrefix, ICodeReviewService } from '../../codeReview/browser/codeReviewService.js';
+import { codeReviewRequestPrefix, ICodeReviewService } from './codeReviewService.js';
 import { ReviewComparisonEditor, reviewComparisonFocusedContext } from './reviewComparisonEditor.js';
 import { reviewComparisonResource, reviewComparisonScheme } from './reviewComparisonInput.js';
 

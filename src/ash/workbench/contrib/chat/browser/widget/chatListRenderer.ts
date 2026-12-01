@@ -1067,7 +1067,8 @@ export class ChatListItemRenderer extends Disposable {
 			if (participant) {
 				const document = article.ownerDocument;
 				const avatar = h(document, 'span', { className: 'ash-chat-participant-avatar', attributes: { 'aria-hidden': 'true' } });
-				if (participant.icon) appendIcon(participant.icon, avatar);
+				if (item.type === 'agentMessage' && presentation?.assistant.renderAvatar) disposables.add(presentation.assistant.renderAvatar(avatar));
+				else if (participant.icon) appendIcon(participant.icon, avatar);
 				article.append(h(document, 'header', { className: 'ash-chat-participant' }, avatar, h(document, 'span', participant.name)));
 			}
 		} else if (item.type !== 'reasoning' && item.type !== 'advisor' && !sentImage) {

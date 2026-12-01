@@ -83,7 +83,8 @@ export interface IChatWidgetRequestHandler {
 	/** Reject an unsupported request before the composer enters its submitting state. */
 	validate?(request: IChatWidgetRequest, thread: Thread | undefined): void;
 	submitFirstRequest(request: IChatWidgetRequest): Promise<{ readonly active: IActiveSessionThread; readonly firstRequestClientId?: string; }>;
-	submitFollowUp(thread: Thread, request: IChatWidgetRequest): Promise<void>;
+	/** Omit to use the normal Thread sender once the first request has bound a session. */
+	submitFollowUp?(thread: Thread, request: IChatWidgetRequest): Promise<void>;
 }
 
 interface IChatWidgetModelOptions {
@@ -108,13 +109,16 @@ export class ChatWidgetModel extends Disposable {
 	private materializingComposer: { readonly untitledSessionId: string; readonly generation: number; readonly threadId: ThreadId; } | undefined;
 	private voiceDraft: { readonly id: string; readonly generation: number; } | undefined;
 	// Promotion retires the draft before first send. Keep only that pending request's intent until Core accepts it.
-	private transcriptEntries: ThreadTranscriptEntry[] = [];
+	protected transcriptEntries: ThreadTranscriptEntry[] = [];
 	private transcriptRevision = 0;
 	private historyBoundary: ThreadHistoryBoundary | undefined;
 	private olderHistoryRequest: Promise<void> | undefined;
 	private olderHistoryError: string | undefined;
 	private selection: ChatWidgetSelection;
-	private readonly requestHandler: IChatWidgetRequestHandler | undefined;
+	private readonly requests: IChatWidgetRequestHandler | undefined;
+	private get requestHandler(): IChatWidgetRequestHandler | undefined {
+		return this.selection.kind === 'untitled' || this.requests?.submitFollowUp ? this.requests : undefined;
+	}
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
 	private comparableVersionTurns = new Set<string>();
@@ -203,7 +207,7 @@ export class ChatWidgetModel extends Disposable {
 		this.historyRedo = this._register(new ChatHistoryRedoModel(chatService, () => this._onDidChange.fire()));
 		this.sessionService = sessionService;
 		this.selection = selection;
-		this.requestHandler = requestHandler;
+		this.requests = requestHandler;
 		this.observeSessionArtifacts();
 		if (contextKeys) {
 			const keys = new Set([SessionsWorkspaceModeContext.key]);
@@ -878,10 +882,12 @@ export class ChatWidgetModel extends Disposable {
 					this.selection = { kind: 'session', active, firstRequestClientId };
 					operation.identity = active.threadId;
 					this.observeSessionArtifacts();
-					await this.subscribe(active);
+					// The bound thread now owns model and skill selection for a first-request-only host.
+					if (this.requestHandler) await this.subscribe(active);
+					else await Promise.all([this.subscribe(active), this.loadCatalogs()]);
 					return;
 				}
-				await this.requestHandler.submitFollowUp(thread, request);
+				await this.requestHandler.submitFollowUp!(thread, request);
 				if (this.isCurrentOperation(operation)) await this.refreshThread();
 				else this.recoverCancelledSubmission(operation, stateRequest);
 				return;

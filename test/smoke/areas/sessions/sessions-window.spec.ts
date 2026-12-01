@@ -182,7 +182,7 @@ test('Sessions Search opens categorized results and creates a new session', asyn
 	await expect(picker.getByRole('option')).toHaveAccessibleName('Advisor');
 	await input.press('Enter');
 	await expect(picker).toBeHidden();
-	await expect(page.locator('.ash-bots-page').getByRole('heading', { name: 'Advisor', exact: true })).toBeVisible();
+	await expect(page.locator('.ash-bots-page')).toHaveAccessibleName('Advisor');
 });
 
 test('Sessions keyboard layout commands inspect the active mapping and offer layout selection', async ({

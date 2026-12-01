@@ -53,6 +53,8 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 	private readonly sessionControls: ComposerSessionControls | undefined;
 	private readonly environmentSetup: HTMLElement | undefined;
 	private readonly codePresentation: IObservable<boolean>;
+	private conversationPresent = false;
+	get hasConversation(): boolean { return this.conversationPresent; }
 	private submittedInput = false;
 	private composerThreadId: string | undefined;
 
@@ -231,6 +233,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 
 	private updateComposer(): void {
 		const hasConversation = this.submittedInput || this.model.items.length > 0;
+		this.conversationPresent = hasConversation;
 		if (this.environmentSetup) this.environmentSetup.hidden = !this.codePresentation.get() || hasConversation || !this.model.untitledSessionId || this.model.inputState.aiDisabled === true;
 		this.input.element.setAttribute('aria-busy', String(this.model.inputState.phase === 'loading'));
 		this.input.element.classList.toggle('has-conversation', hasConversation);

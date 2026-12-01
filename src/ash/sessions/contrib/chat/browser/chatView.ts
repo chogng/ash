@@ -71,7 +71,8 @@ export class ChatView<TWidget extends ChatWidget = ChatWidget> extends Disposabl
 	}
 }
 
-interface INewChatViewOptions {
+export interface INewChatViewOptions {
+	readonly model?: typeof ChatWidgetModel;
 	readonly panelId: string;
 	readonly selection: ChatWidgetSelection;
 	readonly createNewSession: () => void;
@@ -85,6 +86,7 @@ interface INewChatViewOptions {
 export class NewChatView extends ChatView<NewChatWidget> implements ISessionsConversationPane {
 	private readonly info: SessionInfoRail;
 	private viewStateResource: URI | undefined;
+	private readonly presentationScope: string | undefined;
 
 	constructor(
 		container: HTMLElement,
@@ -101,7 +103,7 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 				selection.kind === 'session' ? selection.active.session.sessionId : undefined,
 				selection.kind === 'untitled' ? selection.session.providerId : undefined,
 			));
-			const model = scope.createInstance(ChatWidgetModel, chatService, { selection, requestHandler: options.requestHandler }, sessions);
+			const model = scope.createInstance(options.model ?? ChatWidgetModel, chatService, { selection, requestHandler: options.requestHandler }, sessions);
 			try {
 				scope.registerInstance(ISessionContext, model);
 				const log = scope.getOptional(ILogService);
@@ -114,6 +116,7 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 			}
 		});
 		const model = this.model;
+		this.presentationScope = options.input?.draftScope;
 		try {
 			this.info = this._register(scope.createInstance(SessionInfoRail, this.element, model, () => this.widget.focus(),
 				(container: HTMLElement) => scope.createInstance(SessionEnvironmentActions, container, model)));
@@ -136,6 +139,7 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 	}
 
 	public get infoVisible(): boolean { return this.info.visible; }
+	public get hasConversation(): boolean { return this.widget.hasConversation; }
 	public toggleInfo(): void { this.info.toggle(); }
 	public saveState(): Promise<void> { return this.widget.saveState(); }
 	public focusDraftPicker(picker: 'workspace' | 'environment'): void {
@@ -166,7 +170,8 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 		if (!sessionId || !threadId || thread?.threadId !== threadId) return;
 
 		// Only a bound transcript can restore a reading anchor or disclosure state.
-		const resource = this.viewStateResource = LocalChatSessionUri.forSession(sessionId, threadId);
+		const threadResource = LocalChatSessionUri.forSession(sessionId, threadId);
+		const resource = this.viewStateResource = this.presentationScope ? threadResource.with({ fragment: this.presentationScope }) : threadResource;
 		const state = this.viewStateService.get(resource);
 		if (state) this.widget.restoreViewState(state);
 	}

@@ -205,7 +205,7 @@ export interface IChatWidgetViewOptions {
 
 export interface ChatMessagePresentation {
 	readonly user: { readonly name: string; readonly icon?: Icon; };
-	readonly assistant: { readonly name: string; readonly icon?: Icon; };
+	readonly assistant: { readonly name: string; readonly icon?: Icon; readonly renderAvatar?: (element: HTMLElement) => IDisposable; };
 	readonly getReferences?: (item: IChatListItem) => readonly ChatMessageReference[];
 }
 

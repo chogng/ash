@@ -5,11 +5,14 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { isReservedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
+
+import { changeAvatarLabel, pickBotAvatar, renderBotAvatar } from './botAvatar.js';
 
 export const createUserBotLabel = localize('sessions.bots.createUserBot', 'Create Bot');
 export const editUserBotLabel = localize('sessions.bots.editUserBot', 'Edit Bot');
@@ -21,7 +24,7 @@ interface UserBotText {
 }
 
 export async function showUserBotDialog(container: HTMLElement, token: CancellationToken,
-	save: (definition: UserBotText) => Promise<void>, existing?: UserBotText,
+	save: (definition: UserBotText, avatar: string | null | undefined) => Promise<void>, existing?: UserBotText, currentAvatar?: string,
 ): Promise<string | undefined> {
 	if (token.isCancellationRequested) return undefined;
 	using store = new DisposableStore();
@@ -41,6 +44,20 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 		form.append(row);
 		return input;
 	};
+	let chosenAvatar: string | null | undefined;
+	const avatar = store.add(new Button(form, {
+		...defaultButtonStyles, label: changeAvatarLabel, presentation: 'quiet',
+		onClick: async () => {
+			const picked = await pickBotAvatar(container, token, chosenAvatar === undefined ? currentAvatar : chosenAvatar ?? undefined);
+			if (store.isDisposed || picked === undefined) return;
+			chosenAvatar = picked;
+			renderBotAvatar(portrait, picked ?? undefined, Lxicon.bot);
+			avatar.focus();
+		},
+	}));
+	const portrait = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
+	renderBotAvatar(portrait, currentAvatar, Lxicon.bot);
+	avatar.domNode.prepend(portrait);
 	const name = field(localize('sessions.bots.userBotName', 'Bot name'), false);
 	name.inputElement.maxLength = 64;
 	name.value = existing?.name ?? '';
@@ -59,7 +76,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	let savedName: string | undefined;
 	const dialog = store.add(new Dialog(container, existing ? editUserBotLabel : createUserBotLabel, [], createWorkbenchDialogOptions({
 		layout: 'form', disableDefaultAction: true, canClose: () => !saving,
-		shouldConfirmDiscard: () => savedName === undefined && (name.value !== (existing?.name ?? '')
+		shouldConfirmDiscard: () => savedName === undefined && (chosenAvatar !== undefined || name.value !== (existing?.name ?? '')
 			|| description.value !== (existing?.description ?? '') || prompt.value !== (existing?.prompt ?? '')),
 		renderBody: body => body.append(form), renderFooter: footer => footer.append(actions),
 	})));
@@ -91,9 +108,9 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 		error.textContent = '';
 		form.setAttribute('aria-busy', 'true');
 		for (const input of [name, description, prompt]) input.readOnly = true;
-		submit.enabled = cancel.enabled = false;
+		avatar.enabled = submit.enabled = cancel.enabled = false;
 		try {
-			await save({ name: handle, description: description.value.trim(), prompt: prompt.value.trim() });
+			await save({ name: handle, description: description.value.trim(), prompt: prompt.value.trim() }, chosenAvatar);
 			savedName = handle;
 			dialog.dispose();
 		} catch (failure) {
@@ -102,7 +119,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 			form.removeAttribute('aria-busy');
 			for (const input of [name, description, prompt]) input.readOnly = false;
 			name.readOnly = !!existing;
-			submit.enabled = cancel.enabled = true;
+			avatar.enabled = submit.enabled = cancel.enabled = true;
 			error.textContent = toErrorMessage(failure);
 			submit.focus();
 		}

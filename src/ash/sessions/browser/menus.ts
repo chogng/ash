@@ -10,6 +10,7 @@ export const Menus = {
 	CustomViewAutomations: new MenuId('CustomViewAutomations'),
 	CustomViewScheduled: new MenuId('CustomViewScheduled'),
 	CustomViewCanvas: new MenuId('CustomViewCanvas'),
+	SidebarBotContext: new MenuId('SidebarBotContext'),
 	SidebarChatSessionContext: new MenuId('SidebarChatSessionContext'),
 	SidebarCodeSessionContext: new MenuId('SidebarCodeSessionContext'),
 	SidebarChatProjectContext: new MenuId('SidebarChatProjectContext'),

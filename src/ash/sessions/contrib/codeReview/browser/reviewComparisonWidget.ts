@@ -24,7 +24,7 @@ import { createMultiDiffEditorInput, multiDiffEditorItemKey, type MultiDiffEdito
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import {
 	ICodeReviewService, codeReviewRepositoryId, type CodeReviewComment, type CodeReviewDraft, type CodeReviewTarget, type CodeReviewService,
-} from '../../codeReview/browser/codeReviewService.js';
+} from './codeReviewService.js';
 import { reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';
 import { compareReviewSymbols } from './reviewComparisonSymbols.js';
 import './media/reviewComparison.css';

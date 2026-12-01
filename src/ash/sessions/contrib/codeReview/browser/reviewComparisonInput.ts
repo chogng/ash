@@ -1,5 +1,5 @@
 import { URI } from '../../../../base/common/uri.js';
-import type { CodeReviewTarget } from '../../codeReview/browser/codeReviewService.js';
+import type { CodeReviewTarget } from './codeReviewService.js';
 
 export const reviewComparisonScheme = 'ash-code-review';
 

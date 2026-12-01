@@ -9,10 +9,12 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ViewPane, ViewPaneShowActions, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
+import type { IBotItemAction } from './botActions.js';
 import { BotList } from './botList.js';
-import { bindBotAccessibility, botsFocusContext, botsTitle } from './botWidgets.js';
+import { botsTitle } from './botRegistry.js';
+import { bindBotAccessibility, botsFocusContext } from './botsAccessibility.js';
 import { BotsEditor } from './botsEditor.js';
-import { createUserBotLabel } from './userBotDialog.js';
+import { createUserBotAction } from './userBot.js';
 
 export class BotView extends ViewPane {
 	private readonly toolbar: WorkbenchToolBar;
@@ -30,20 +32,20 @@ export class BotView extends ViewPane {
 		const root = this.contentElement;
 		root.classList.add('ash-bots-sidebar');
 		root.setAttribute('role', 'region');
-		root.setAttribute('aria-label', botsTitle);
+		root.setAttribute('aria-label', botsTitle.value);
 		bindBotAccessibility(root, this._store, contexts, accessibleViews, configuration);
 		// The sidebar projects title actions outside the view body.
 		this._register(contexts.createScoped(this.headerActionsElement)).createKey(botsFocusContext, true);
-		const createToolbar = this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, { ariaLabel: createUserBotLabel }));
+		const createToolbar = this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, { ariaLabel: createUserBotAction.label }));
 		const updateCreate = () => createToolbar.setActions([{
-			id: 'sessions.bots.create',
-			label: createUserBotLabel,
-			tooltip: createUserBotLabel,
+			id: createUserBotAction.id,
+			label: createUserBotAction.label,
+			tooltip: createUserBotAction.label,
 			icon: Lxicon.add,
 			enabled: !configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			run: async () => {
 				const pane = editors.activePane;
-				if (pane instanceof BotsEditor) await pane.createUserBot(() => createToolbar.focus());
+				if (pane instanceof BotsEditor) await pane.runItemAction('user', createUserBotAction, () => createToolbar.focus());
 			},
 		}]);
 		updateCreate();
@@ -51,7 +53,10 @@ export class BotView extends ViewPane {
 			if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateCreate();
 		}));
 		const visible = observableFromEvent(this, this.onDidChangeBodyVisibility, () => this.isBodyVisible());
-		this._register(instantiation.createInstance(BotList, root, visible));
+		this._register(instantiation.createInstance(BotList, root, visible, async (id: string, action: IBotItemAction, restoreFocus: () => void) => {
+			const pane = editors.activePane;
+			if (pane instanceof BotsEditor) await pane.runItemAction(id, action, restoreFocus);
+		}));
 	}
 
 	public override focus(): void { this.toolbar.focus(); }

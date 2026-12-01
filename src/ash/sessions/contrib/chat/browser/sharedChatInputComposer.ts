@@ -34,7 +34,11 @@ import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/brows
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
 import { agentBotHandle, qualifiedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
 
-export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly'>;
+export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly'> & Pick<NonNullable<ChatInputPartOptions['attachMenuHost']>, 'additionalActions'> & {
+	readonly draftScope?: string;
+	/** A pending draft for the same recipient, composed before a thread was selected. */
+	readonly initialUntitledId?: string;
+};
 
 /** Composes Sessions policy around the input owned by the Chat widget. */
 export class SharedChatInputComposer extends Disposable {
@@ -120,6 +124,7 @@ export class SharedChatInputComposer extends Disposable {
 			},
 			attachGitHubReference: (kind, signal) => attachSessionGitHubReference(kind, model, github, quickInput, signal),
 			attachMenuHost: {
+				additionalActions: options?.additionalActions,
 				getWorkspaceAction: () => openWorkspacePicker && model.untitledSessionId && !model.isNestedDraft
 					&& !model.inputState.aiDisabled && model.inputState.phase !== 'submitting' ? {
 					id: 'sessions.focusNewSessionWorkspacePicker',
@@ -143,9 +148,22 @@ export class SharedChatInputComposer extends Disposable {
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING)) updateHistoryScope();
 		}));
+		// A specialized conversation can share a thread while composing a different kind of request.
+		const draftKey = (identity: string) => options?.draftScope ? JSON.stringify([options.draftScope, identity]) : identity;
 		this.saveState = input.bindDraftStorage(model, {
-			read: identity => readNewChatDraftState(storage, identity),
-			write: (identity, draft) => writeNewChatDraftState(storage, draft, identity),
+			read: identity => {
+				const destination = draftKey(identity);
+				const existing = readNewChatDraftState(storage, destination);
+				if (existing || !options?.initialUntitledId || identity !== model.threadId) return existing;
+				const source = draftKey('untitled:' + options.initialUntitledId);
+				const pending = readNewChatDraftState(storage, source);
+				if (pending) {
+					writeNewChatDraftState(storage, pending, destination);
+					writeNewChatDraftState(storage, undefined, source);
+				}
+				return pending;
+			},
+			write: (identity, draft) => writeNewChatDraftState(storage, draft, draftKey(identity)),
 			flush: () => storage.flush(),
 		}, lifecycle.onWillShutdown);
 	}

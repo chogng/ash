@@ -23,7 +23,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { createTurnMultiDiffEditorInput } from '../../../browser/turnMultiDiffSource.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { ICodeReviewService, type CodeReviewComment, type CodeReviewTarget, type CodeReviewService } from '../../codeReview/browser/codeReviewService.js';
+import { ICodeReviewService, type CodeReviewComment, type CodeReviewTarget, type CodeReviewService } from './codeReviewService.js';
 import { readReviewComparisonTarget, reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';
 import { createReviewSnapshot, ReviewComparisonWidget, type ReviewComparison } from './reviewComparisonWidget.js';
 

@@ -37,10 +37,17 @@ policy. Opening the Thread does not change its kind or its default Chat link des
 
 Bots is the multi-Agent entry point for Code Chat. Agent Roles owns the identity,
 instruction and launch policy of each Agent. Bots owns the sidebar, Search entries
-and role-specific presentation, and reuses Chat for conversations. The Reviewer
-comparison editor opens from Reviewer, the command palette and a review reply.
+and conversation presentation. Each Bot contributes its profile, actions and
+session binding. The Bots editor owns the shared welcome, Chat transcript
+and composer. Every Bot page has a composer before a thread exists. Collection drafts choose a recipient on first send. An ordinary Bot registers its profile and `agent` with `BotRegistry`.
+Personal roles use this path automatically. A specialized Bot supplies `behavior`
+for request handling, message references or a detail pane. Bot item commands
+register in the sidebar context menu. The sidebar title also offers Create Bot.
+Bots contribute suggested prompts to the shared input’s Add context menu. Avatar preferences belong
+to the local profile and apply to the list, welcome and messages.
 
-Changes runs Code Review directly from its header. The Code Review service
+Code Review owns the comparison editor opened from Reviewer, the command palette
+and a review reply. Changes runs Code Review directly from its header. The Code Review service
 dispatches review requests and owns line comment drafts and saved comparisons.
 It records the source and request identities so references can reopen the exact
 comparison. A new review forks the source Thread when one exists. Reviewer can
