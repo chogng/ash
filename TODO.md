@@ -10,7 +10,7 @@
 
 ## CI · 远端矩阵验收
 
-- [ ] CI 修复已发布至 `4b932cd2db`；截图专项和 Linux Bazel TUI 场景已通过，本机 TUI、daemon、后端工具及警告检查通过。完整产品矩阵仍按[固定提交 CI](https://github.com/chogng/ash/actions/runs/43903186720)验收，当前后端、stdio／SSH、前端和 TUI 仍有失败。V8、LiveKit 生产工具已完全迁入独立仓库，Ash 仅消费固定产物；独立生产不再依赖 Ash checkout。证据和本机环境限制见 [CI 记录](ci-project-todo.md#2026-11-17-固定基线复验)。通过后删除本条。
+- [ ] [固定提交 `4b932cd2db` 的完整矩阵](https://github.com/chogng/ash/actions/runs/43903186720)仍有后端、macOS stdio／SSH、前端和 TUI 失败。[主线 `78f192f24f` 的运行](https://github.com/chogng/ash/actions/runs/46598950160)因 `curve25519-dalek` 安全公告中止，工作区已升级至 `5.1.0`，本机 `cargo-deny`、依赖检查及更新签名验证通过。待在包含修复的提交复跑完整矩阵。历史证据见 [CI 记录](ci-project-todo.md#2026-11-17-固定基线复验)。
 
 ## 沙箱 · macOS 与真实 Docker 验收
 
