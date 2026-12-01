@@ -70,6 +70,7 @@ async function installService(application: ElectronApplication, holdInitializati
 		let projectSummaryReads = 0;
 		let projectDetailsReads = 0;
 		let projectDetailsGate: { readonly promise: Promise<void>; readonly resolve: () => void; } | undefined;
+		let createdProject: { id: string; display: { name: string; }; instructions: string; memory_scope: string; } | undefined;
 		const now = Date.now;
 		const uploadedFiles: Record<string, string> = {};
 		const projectMemory = new Map<string, { file_id: string; name: string; body: string; }>();
@@ -331,9 +332,24 @@ async function installService(application: ElectronApplication, holdInitializati
 					return Response.json(catalog);
 				}
 				if (url.pathname.endsWith('/pins')) { return Response.json([{ item: { id: 'history-pin', title: 'Pinned native history' } }]); }
+				if (url.pathname === '/backend-api/projects' && init?.method === 'POST') {
+					const { name, instructions, memory_scope } = JSON.parse(String(init.body));
+					createdProject = { id: 'g-p-created-fixture', display: { name }, instructions, memory_scope };
+					return Response.json({ resource: { gizmo: createdProject } });
+				}
 				if (url.pathname.endsWith('/gizmos/snorlax/sidebar')) {
 					projectSummaryReads++;
-					return Response.json({ items: projectFiles ? [{ gizmo: { id: 'g-p-files-fixture', display: { name: 'File project fixture' } } }] : [], cursor: null });
+					const items = projectFiles ? [{ gizmo: { id: 'g-p-files-fixture', display: { name: 'File project fixture' } } }] : [];
+					if (createdProject) items.push({ gizmo: createdProject });
+					return Response.json({ items, cursor: null });
+				}
+				if (createdProject && url.pathname === '/backend-api/gizmos/g-p-created-fixture') {
+					projectDetailsReads++;
+					await projectDetailsGate?.promise;
+					return Response.json({ gizmo: createdProject, files: [] });
+				}
+				if (createdProject && url.pathname === '/backend-api/gizmos/g-p-created-fixture/conversations') {
+					return Response.json({ items: [], cursor: null });
 				}
 				if (projectFiles && url.pathname === '/backend-api/gizmos/g-p-files-fixture') {
 					projectDetailsReads++;
@@ -2321,6 +2337,41 @@ test.describe('Unified Chat sidebar', () => {
 
 test.describe('Ash project file copies', () => {
 	test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'zh-CN', 'sessions.chatgpt.defaultBackend': 'chatgptweb' } });
+
+	test('new empty ChatGPT project keeps its icon while project details load', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench }) => {
+		const application = browser as ElectronApplication;
+		await installService(application, false, '', false, true);
+		const page = await workbench.openAgentsWindow('electron');
+		await expect(page.locator('.ash-chat-navigation').getByRole('button', { name: 'File project fixture' })).toBeVisible();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '项目', exact: true }).click();
+		await page.getByRole('button', { name: '创建项目', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: '创建项目' });
+		await dialog.getByRole('combobox', { name: '项目来源' }).click();
+		await dialog.getByRole('option', { name: 'ChatGPT', exact: true }).click();
+		await dialog.getByRole('textbox', { name: '你正在做什么？' }).fill('空项目');
+		await application.evaluate(() => ashNativeFixture.holdProjectDetails(true));
+		try {
+			await dialog.getByRole('button', { name: '创建', exact: true }).click();
+			await expect(dialog).toHaveCount(0);
+			await expect.poll(() => application.evaluate(() => ashNativeFixture.projectDetailsReads)).toBe(1);
+			const project = page.locator('.ash-projects-view').getByRole('button', { name: '空项目', exact: true });
+			await project.hover();
+			expect(await project.evaluate(button => ({
+				expanded: button.getAttribute('aria-expanded'),
+				icon: getComputedStyle(button.querySelector('[data-ash-icon-id="projects"]')!).visibility,
+			}))).toEqual({ expanded: null, icon: 'visible' });
+			await expect(page.getByRole('button', { name: '添加项目资料' })).toHaveCount(0);
+		} finally {
+			await application.evaluate(() => ashNativeFixture.holdProjectDetails(false));
+		}
+		await expect(page.getByRole('button', { name: '添加项目资料' })).toBeEnabled();
+		await page.clock.setFixedTime(Date.now() + 61_000);
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '新建聊天', exact: true }).click();
+		const chatProject = page.locator('.ash-chat-navigation').getByRole('button', { name: '空项目', exact: true });
+		await chatProject.hover();
+		await expect(chatProject.locator('[data-ash-icon-id="projects"]')).toHaveCSS('visibility', 'visible');
+		await expect(chatProject).not.toHaveAttribute('aria-expanded');
+	});
 
 	test('checks ChatGPT project summaries once after restart and skips unchanged details', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, reloadWorkbench }, testInfo) => {
 		const filename = 'project-fixture.pdf';

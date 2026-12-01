@@ -887,6 +887,12 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await page.screenshot({ path: testInfo.outputPath('projects-create.png') });
 	await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 	await expect(dialog).toHaveCount(0);
+	const projectCard = page.locator('.ash-projects-view').getByRole('button', { name: 'Research workspace', exact: true });
+	await projectCard.hover();
+	expect(await projectCard.evaluate(button => ({
+		expanded: button.getAttribute('aria-expanded'),
+		icon: getComputedStyle(button.querySelector('[data-ash-icon-id="projects"]')!).visibility,
+	}))).toEqual({ expanded: null, icon: 'visible' });
 	await expect(projects.getByRole('heading', { level: 1 })).toHaveCount(0);
 	const projectTitle = page.locator('.ash-sessions-titlebar .ash-project-titlebar-name');
 	await expect(projectTitle).toHaveText('Research workspace');
@@ -897,10 +903,10 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: 'Projects', exact: true }).click();
 	await expect(page.locator('.ash-projects-breadcrumb')).toHaveCount(0);
 	await expect(projects.getByRole('heading', { name: 'No project selected', exact: true })).toBeVisible();
-	const projectCard = page.locator('.ash-projects-view').getByRole('button', { name: 'Research workspace', exact: true });
 	await expect(projectCard).toBeFocused();
 	await expect(projectCard.locator('time')).toHaveCount(0);
 	await projectCard.hover();
+	await expect(projectCard.locator('[data-ash-icon-id="projects"]')).toHaveCSS('visibility', 'visible');
 	const preview = page.getByRole('tooltip').locator('.ash-sessions-list-preview');
 	await expect(preview.locator('.ash-sessions-list-preview-heading time')).toBeVisible();
 	await expect(preview.getByText('Collect images, papers and working documents.', { exact: true })).toBeVisible();
@@ -1138,6 +1144,8 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	const project = sidebar.getByRole('button', { name: '资料整理', exact: true });
 	await project.press('ArrowLeft');
 	await expect(project).toHaveAttribute('aria-expanded', 'false');
+	await project.hover();
+	await expect(project.locator('[data-ash-icon-id="chevron-right"]')).toHaveCSS('visibility', 'visible');
 	await project.click();
 	await expect(project).toHaveAttribute('aria-expanded', 'true');
 	await expect(project).toHaveAttribute('aria-current', 'true');
@@ -1174,10 +1182,19 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	await expect(editor.getByRole('heading', { name: '未选择项目', exact: true })).toBeVisible();
 	await toolbar.getByRole('button', { name: '创建项目', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: '创建项目' });
-	await expect(dialog.getByRole('textbox', { name: '你正在做什么？' })).toBeFocused();
+	const projectName = dialog.getByRole('textbox', { name: '你正在做什么？' });
+	await expect(projectName).toBeFocused();
 	await expect(dialog.getByRole('textbox', { name: '指令' })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-chinese.png') });
-	await page.keyboard.press('Escape');
+	await projectName.fill('新项目');
+	await dialog.getByRole('button', { name: '创建', exact: true }).click();
+	await expect(dialog).toHaveCount(0);
+	const emptyProject = sidebar.getByRole('button', { name: '新项目', exact: true });
+	await emptyProject.hover();
+	await expect(emptyProject.locator('[data-ash-icon-id="projects"]')).toHaveCSS('visibility', 'visible');
+	await expect(emptyProject).not.toHaveAttribute('aria-expanded');
+	await emptyProject.press('Enter');
+	await expect(editor).toHaveAccessibleName('新项目');
 });
 
 for (const locale of ['en', 'zh-CN']) {

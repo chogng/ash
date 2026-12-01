@@ -576,7 +576,8 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		const listChanged = observableSignalFromEvent(this, list.onDidChange);
 		this.snapshot = derived(reader => {
 			listChanged.read(reader);
-			const projects = this.projects.state.read(reader).projects.filter(project => !project.archived);
+			const { projects: summaries, selected } = this.projects.state.read(reader);
+			const projects = summaries.filter(project => !project.archived);
 			this.membershipVersion.read(reader);
 			const snapshots = this.catalog.sources.map(source => {
 				const snapshot = source.snapshot.read(reader);
@@ -590,6 +591,10 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			const entries = snapshots.flatMap(snapshot => snapshot.entries);
 			const projectEntryIds = new Set<string>();
 			for (const project of projects) {
+				if (selected?.id === project.id && selected.revision === project.revision && this.membership.get(project.id)?.project !== selected) {
+					// The Projects view already has the saved details, including a confirmed empty file list.
+					this.membership.set(project.id, { revision: selected.revision, project: selected, read: Promise.resolve(selected), failed: false });
+				}
 				const membership = project.sessionIds ? project : project.sessionCount ? this.readProject(project).project : undefined;
 				const existing = projectGroups.get(project.id);
 				const rows = getProjectSessionRows(entries, membership?.sessionIds ?? [], membership?.externalConversationIds);

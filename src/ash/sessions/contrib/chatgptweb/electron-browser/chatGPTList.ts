@@ -128,11 +128,13 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 			const destinations = visibleProjects(state.projects).map(({ id, title }) => ({ id, title }));
 			const currentAccount = () => chat.state.get().catalogScope === state.catalogScope;
 			const accountPrefix = state.catalogScope && `${state.catalogScope}:`;
+			const projectsWithConversations = new Set<string>();
 			const entries = state.conversations.map((conversation): ChatListEntry => {
 				const { id, title, pinned, projectId } = conversation;
 				const selected = id === current;
 				// Custom GPT conversations also have gizmo IDs, but are not project members.
 				const currentProject = projectId && (projectId.startsWith('g-p-') || projects.has(projectId)) ? projectId : undefined;
+				if (currentProject) projectsWithConversations.add(currentProject);
 				const catalogId = this.conversationCatalogId(id);
 				const canManage = !id.startsWith('pending:') && (conversation.local || state.connected && state.networkAvailable);
 				const rename = canManage ? async (name: string) => {
@@ -237,7 +239,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 						title: project.title,
 						createdAt: project.createdAt,
 						updatedAt: project.updatedAt,
-						history: this.projectHistory(project.id, state),
+						history: this.projectHistory(project.id, state, projectsWithConversations.has(project.id)),
 						refreshHistory: online ? () => {
 							if (isCurrentAccount()) void this.chat.loadProjectConversations(project.id, 'refresh');
 						} : undefined,
@@ -317,10 +319,11 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		};
 	}
 
-	private projectHistory(projectId: string, state: ChatGPTState): ChatListProject['history'] {
+	private projectHistory(projectId: string, state: ChatGPTState, hasConversations: boolean): ChatListProject['history'] {
 		const page = state.projectHistory.get(projectId);
 		const online = state.connected && state.networkAvailable;
-		if (online && (!page || page.status === 'ready' && !isFreshProjectSnapshot(page.checkedAt))) {
+		// The project page can refresh a known-empty history without making the sidebar row expandable.
+		if (online && (!page || page.status === 'ready' && (page.cursor || hasConversations) && !isFreshProjectSnapshot(page.checkedAt))) {
 			return { state: 'idle', load: () => this.chat.loadProjectConversations(projectId) };
 		}
 		if (page && !page.cursor && (page.status === 'ready' || page.checkedAt !== undefined)) return { state: 'complete' };

@@ -1155,8 +1155,16 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		const created = this.model.get().networkAvailable && await this.manage(conversationId, async signal => {
 			const { memoryMode, ...project } = await this.client.createProject(details.name, details.description, signal, details.memoryMode);
 			signal.throwIfAborted();
+			const state = this.model.get();
+			const projectHistory = new Map(state.projectHistory);
+			if (!state.projects.some(item => item.id === project.id)) {
+				// Creation starts with no files or chats. Details still need a live read for write access.
+				this.projectDetails.set(new Map(this.projectDetails.get()).set(project.id, { description: details.description, files: [], memoryMode }));
+				projectHistory.set(project.id, { status: 'ready', checkedAt: Date.now() });
+			}
 			this.updateCatalog({
-				projects: [project, ...this.model.get().projects.filter(item => item.id !== project.id)],
+				projects: [project, ...state.projects.filter(item => item.id !== project.id)],
+				projectHistory,
 			});
 			if (details.memoryMode && details.memoryMode !== memoryMode) {
 				return {

@@ -2183,10 +2183,14 @@ suite('ChatGPT shared service', () => {
 		const originalProject = chat.state.get().conversations.find(item => item.id === 'one')?.projectId;
 		assert.deepEqual(await chat.createProject({ name: 'New project', description: '' }, 'one'), { id: 'g-p-new', moveFailed: true });
 		assert.ok(chat.state.get().projects.some(project => project.id === 'g-p-new'));
+		assert.equal(chat.state.get().projectHistory.get('g-p-new')?.status, 'ready');
+		assert.deepEqual(chat.projectDetails.get().get('g-p-new')?.files, []);
+		assert.equal(chat.projectDetails.get().get('g-p-new')?.canWrite, undefined);
 		assert.equal(chat.state.get().conversations.find(item => item.id === 'one')?.projectId, originalProject);
 		rejectMove = false;
 		await chat.moveToProject('one', 'g-p-new');
 		assert.equal(chat.state.get().conversations.find(item => item.id === 'one')?.projectId, 'g-p-new');
+		assert.equal(chat.state.get().projectHistory.has('g-p-new'), false);
 		assert.equal(creates, 1);
 	});
 
