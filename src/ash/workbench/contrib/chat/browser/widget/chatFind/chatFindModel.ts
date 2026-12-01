@@ -5,6 +5,8 @@ import type { IChatListItem } from '../../../common/model/chatViewModel.js';
 import { getChatFindTextParts, type IChatFindTextPart } from './chatFindContent.js';
 
 export const MAX_FIND_MATCHES = 9999;
+// Finding the newest occurrences requires a forward scan. Bound the work per text part as VS Code does.
+const MAX_SEGMENT_SCAN = 100_000;
 
 export interface IChatFindOptions {
 	readonly isRegex: boolean;
@@ -20,6 +22,22 @@ export interface IChatFindMatch {
 	readonly start: number;
 	readonly end: number;
 	readonly text: string;
+}
+
+/** Regex searches run forward. Retain only the newest occurrences and return them in navigation order. */
+export function findLatestTextMatches(text: string, pattern: RegExp, limit: number) {
+	const retained: Pick<IChatFindMatch, 'occurrenceIndex' | 'start' | 'end' | 'text'>[] = [];
+	let count = 0;
+	let scanned = 0;
+	for (const match of text.matchAll(pattern)) {
+		if (scanned++ === MAX_SEGMENT_SCAN) { break; }
+		if (!match[0].length) { continue; }
+		if (limit === 0) { return { matches: [], truncated: true }; }
+		retained[count % limit] = { occurrenceIndex: count, start: match.index, end: match.index + match[0].length, text: match[0] };
+		count++;
+	}
+	const matches = Array.from({ length: retained.length }, (_, i) => retained[(count - 1 - i) % limit]);
+	return { matches, truncated: count > limit };
 }
 
 /** Owns one presentation's query and derived matches; messages remain owned by the conversation model. */
@@ -93,8 +111,13 @@ export class ChatFindModel extends Disposable {
 		const matches: IChatFindMatch[] = [];
 		const live = new Set<string>();
 		this.truncated = false;
+		let nearestToViewport = -1;
 		if (this.pattern) {
-			outer: for (const item of this.getItems()) {
+			const items = this.getItems();
+			const anchor = this.getViewportAnchorItemId();
+			const anchorIndex = items.findIndex(item => item.id === anchor);
+			outer: for (let row = items.length - 1; row >= 0; row--) {
+				const item = items[row];
 				live.add(item.id);
 				// Markdown markers can stay the same when their referenced rich content changes.
 				const richContent = item.type === 'agentMessage' ? item.markdown?.richContent : undefined;
@@ -103,20 +126,16 @@ export class ChatFindModel extends Disposable {
 					cached = { text: item.text, type: item.type, richContent, parts: getChatFindTextParts(item) };
 					this.parts.set(item.id, cached);
 				}
-				for (const [partIndex, part] of cached.parts.entries()) {
-					this.pattern.lastIndex = 0;
-					let occurrenceIndex = 0;
-					let match: RegExpExecArray | null;
-					while ((match = this.pattern.exec(part.text))) {
-						if (!match[0].length) {
-							this.pattern.lastIndex += (part.text.codePointAt(this.pattern.lastIndex) ?? 0) > 0xffff ? 2 : 1;
-							continue;
-						}
-						if (matches.length === MAX_FIND_MATCHES) {
-							this.truncated = true;
-							break outer;
-						}
-						matches.push({ itemId: item.id, partIndex, codeBlockIndex: part.codeBlockIndex, occurrenceIndex: occurrenceIndex++, start: match.index, end: match.index + match[0].length, text: match[0] });
+				for (let partIndex = cached.parts.length - 1; partIndex >= 0; partIndex--) {
+					const part = cached.parts[partIndex];
+					const found = findLatestTextMatches(part.text, this.pattern, MAX_FIND_MATCHES - matches.length);
+					if (nearestToViewport < 0 && row <= anchorIndex && found.matches.length) { nearestToViewport = matches.length; }
+					for (const match of found.matches) {
+						matches.push({ ...match, itemId: item.id, partIndex, codeBlockIndex: part.codeBlockIndex });
+					}
+					if (found.truncated) {
+						this.truncated = true;
+						break outer;
 					}
 				}
 			}
@@ -127,8 +146,7 @@ export class ChatFindModel extends Disposable {
 		this.results = matches;
 		this.index = active ? matches.findIndex(match => match.itemId === active.itemId && match.partIndex === active.partIndex && match.start === active.start && match.end === active.end) : -1;
 		if (this.index < 0 && matches.length) {
-			const anchor = this.getViewportAnchorItemId();
-			this.index = Math.max(0, matches.findIndex(match => match.itemId === anchor));
+			this.index = Math.max(0, nearestToViewport);
 		}
 		this.changed.fire();
 	}

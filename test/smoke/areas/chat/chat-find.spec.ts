@@ -4,7 +4,7 @@ import { Workbench } from '../../../automation/workbench.js';
 import { APP_SERVER_METHODS as methods } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
-test.use({ gitRepository: true });
+test.use({ gitRepository: true, electronUserSettings: { 'workbench.colorTheme': 'ash-light', 'workbench.locale': 'en' } });
 
 for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 	const ashChat = surface === 'Ash Chat';
@@ -97,17 +97,39 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 				await expect(find).toHaveCSS('border-radius', '8px');
 				await expect(find.locator('.ash-input-box')).toHaveCSS('border-radius', '6px');
 			}
-			await query.fill('needle');
 			const status = find.getByRole('status');
+			const codeMatch = chat.locator('.ash-chat-find-code-current');
+			const activeText = () => page.evaluate(() => {
+				const highlights = (CSS as unknown as { highlights: Map<string, Set<Range>>; }).highlights;
+				return [...highlights.get('ash-chat-find-current-match') ?? []].map(range => range.toString());
+			});
+			const checkFindNavigation = async () => {
+				await query.fill('needle');
+				await expect(status).toHaveText('1 of 3 matches');
+				await expect(codeMatch).toBeVisible();
+				const codeLine = chat.locator('.ash-chat-code-block .view-line').filter({ hasText: 'old_code_needle' });
+				await expect(codeLine).toBeVisible();
+				const codeLineBounds = (await codeLine.boundingBox())!;
+				const highlighted = (await codeMatch.boundingBox())!;
+				expect(highlighted.y + highlighted.height / 2).toBeGreaterThanOrEqual(codeLineBounds.y);
+				expect(highlighted.y + highlighted.height / 2).toBeLessThanOrEqual(codeLineBounds.y + codeLineBounds.height);
+				await query.press('Enter');
+				await expect(status).toHaveText('2 of 3 matches');
+				await expect.poll(activeText).toEqual(['needle']);
+				await query.press('Shift+Enter');
+				await expect(status).toHaveText('1 of 3 matches');
+				await expect(codeMatch).toBeVisible();
+				await query.press('Shift+Enter');
+				await expect(status).toHaveText('3 of 3 matches');
+				await expect.poll(activeText).toEqual(['Needle']);
+				await query.press('Escape');
+				await expect(find).toBeHidden();
+				await expect(draft).toBeFocused();
+				await expect(composer.locator('.view-lines')).toContainText('Unsent needle draft');
+			};
+			await checkFindNavigation();
+			await page.keyboard.press('F3');
 			await expect(status).toHaveText('1 of 3 matches');
-			const controls = await find.boundingBox();
-			const firstMatch = await chat.getByText('Needle request', { exact: true }).boundingBox();
-			expect(firstMatch!.y).toBeGreaterThanOrEqual(controls!.y + controls!.height);
-			await query.press('Enter');
-			await expect(status).toHaveText('2 of 3 matches');
-			await query.press('Shift+Enter');
-			await expect(status).toHaveText('1 of 3 matches');
-			await draft.focus();
 			await page.keyboard.press('F3');
 			await expect(status).toHaveText('2 of 3 matches');
 			await page.keyboard.press('Shift+F3');
@@ -119,6 +141,10 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 			await expect(draft).toBeFocused();
 			await page.keyboard.press('F3');
 			await expect(status).toHaveText('3 of 3 matches');
+			await expect.poll(activeText).toEqual(['Needle']);
+			const controls = await find.boundingBox();
+			const requestMatch = await chat.locator('.ash-chat-find-active').getByText('Needle request', { exact: true }).boundingBox();
+			expect(requestMatch!.y).toBeGreaterThanOrEqual(controls!.y + controls!.height);
 			await expect(draft).toBeFocused();
 			await query.press('Escape');
 			await page.keyboard.press('Shift+F3');
@@ -157,9 +183,27 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 			await expect(help).not.toHaveValue(/<keybinding:/u);
 			await page.keyboard.press('Escape');
 			await expect(query).toBeFocused();
-			await testInfo.attach('chat-find-state.json', { body: JSON.stringify({ surface, sessionId, threadId, calls, sequence: before.sequence }), contentType: 'application/json' });
+			const theme = await page.locator('html').getAttribute('data-color-scheme');
+			if (target.kind === 'electron') expect(theme).toBe('light');
+			await testInfo.attach('chat-find-state.json', { body: JSON.stringify({ surface, sessionId, threadId, calls, sequence: before.sequence, theme }), contentType: 'application/json' });
 			await page.screenshot({ path: testInfo.outputPath('chat-find.png') });
 			await query.press('Escape');
+			if (target.kind === 'electron' && !agents) {
+				for (const [label, id] of [['Ash Dark', 'ash-dark'], ['Ash High Contrast Dark', 'ash-high-contrast-dark'], ['Ash High Contrast Light', 'ash-high-contrast-light']] as const) {
+					await window.quickaccess.runCommand('workbench.action.selectTheme');
+					await window.quickaccess.select(label);
+					await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
+					await draft.focus();
+					await page.keyboard.press('ControlOrMeta+f');
+					// Reveal the original response before repeating the same three-match search.
+					await query.fill('old_code_needle');
+					await expect(status).toHaveText('1 of 1 matches');
+					await expect(codeMatch).toBeVisible();
+					await checkFindNavigation();
+				}
+				expect(await read()).toEqual(before);
+				expect(calls).toBe(21);
+			}
 			if (!agents) {
 				await page.keyboard.press('ControlOrMeta+n');
 				const editor = window.editors.groupAt(0).editor;

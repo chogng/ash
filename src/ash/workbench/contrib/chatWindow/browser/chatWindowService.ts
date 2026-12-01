@@ -233,7 +233,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 		@ITitleService titleService: ITitleService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@ILifecycleService lifecycle: ILifecycleService,
+		@ILifecycleService private readonly lifecycle: ILifecycleService,
 		@INotificationService notifications: INotificationService,
 	) {
 		super();
@@ -278,12 +278,16 @@ class ChatWindow extends Disposable implements IChatWindow {
 			}));
 			this.titlebar.updateLayoutControls(false, false, this.grid.terminalPosition);
 			this._register(window.onBeforeUnload(event => {
-				if (lifecycle.willShutdown) return;
+				if (this.lifecycle.willShutdown) return;
 				const veto = this.getMoveVeto();
 				if (veto) event.veto(veto);
-				else if (this.tabs.size || this.hasEditors()) event.join(() => this.prepareReturn());
+				else if (this.hasEditors()) event.join(() => this.prepareReturn());
 			}));
-			this._register(window.onDidClose(() => this.close()));
+			this._register(window.onDidClose(() => {
+				// A chat-only window can return its active tab synchronously once the close is final.
+				if (!this.returned && !this.isDisposed && !this.lifecycle.willShutdown) this.selectReturnChat();
+				this.close();
+			}));
 			this._register(window.onWillLayout(size => this.grid.layout(new Dimension(size.width, Math.max(0, size.height - this.titlebar.header.offsetHeight)))));
 			this._register(this.chatPart.onDidChangeEditors(event => {
 				if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
@@ -497,6 +501,8 @@ class ChatWindow extends Disposable implements IChatWindow {
 	}
 
 	private async removeChat(input: ChatWindowEditorInput): Promise<void> {
+		// Shutdown disposes the whole window. Closing its last tab here would build an empty editor in a retiring host.
+		if (this.isDisposed || this.lifecycle.willShutdown) return;
 		await this.chatPart.activeGroup.closeEditor(input, { skipConfirmation: true });
 		this.closeWhenEmpty();
 	}

@@ -97,7 +97,7 @@ suite('ChatFindWidget', () => {
 		assert.equal(f.status(), '1 of 2 matches');
 		f.widget.previous();
 		assert.equal(f.status(), '2 of 2 matches');
-		assert.equal(f.revealed.at(-1), 'last');
+		assert.equal(f.revealed.at(-1), 'first');
 		f.widget.toggleRegex();
 		f.input().value = '[';
 		f.input().dispatchEvent(new f.document.defaultView!.Event('input', { bubbles: true }));
@@ -114,7 +114,7 @@ suite('ChatFindWidget', () => {
 		f.render([item('stream', 'needle')]);
 		f.widget.show('needle');
 		f.render([item('stream', 'needle needle')]);
-		await f.waitForStatus('1 of 2 matches');
+		await f.waitForStatus('2 of 2 matches');
 		f.widget.hide();
 		assert.equal(f.root.querySelectorAll('.ash-chat-find-active').length, 0);
 		f.render([item('stream', 'no match')]);
@@ -202,6 +202,8 @@ suite('ChatFindWidget', () => {
 			const root = dom.window.document.querySelector('main')!;
 			const ranges = findMatchRangesInDom(root, /hello world/gu, 100);
 			assert.deepEqual(ranges.map(range => range.toString()), ['hello world', 'hello world']);
+			const [newest] = findMatchRangesInDom(root, /hello world/gu, 1);
+			assert.equal(newest.startContainer.parentElement, root.querySelector('p:last-of-type'));
 			const original = root.innerHTML;
 			assert.equal(findMatchRangesInDom(root, /world\nnext/gu, 100).length, 1);
 			assert.equal(root.innerHTML, original);
@@ -362,6 +364,10 @@ suite('Chat Find browser presentation', () => {
 			await ime.detach();
 		}
 		await expect(find.getByRole('status')).toHaveText('第 1 个，共 2 个匹配');
+		await expect.poll(() => page.evaluate(() => {
+			const registry = CSS as unknown as { highlights: Map<string, Set<Range>>; };
+			return [...registry.highlights.get('ash-chat-find-current-match') ?? []].map(range => range.startOffset);
+		})).toEqual(['测试 中文 '.length]);
 		await find.getByRole('button', { name: '正则表达式', exact: true }).click();
 		await query.fill('[');
 		await expect(find.getByRole('status')).toHaveText('正则表达式无效');

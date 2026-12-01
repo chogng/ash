@@ -67,6 +67,62 @@ async function waitForRestoredChatWindow(application: ElectronApplication): Prom
 	return restored!;
 }
 
+for (const surface of ['IDE', 'Agents Code'] as const) {
+	test(`${surface} returns the same focused draft from a pinned chat window`, { tag: ['@electron-app-server'] }, async ({ application, workbench, target }, testInfo) => {
+		if (target.kind !== 'electron' || !('windows' in application)) return;
+		const ide = surface === 'IDE';
+		const page = ide ? workbench.page : await workbench.openAgentsWindow('electron');
+		if (ide) {
+			await workbench.quickaccess.runCommand('workbench.action.chat.newChat');
+		} else {
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			await page.locator('[data-action-id="sessions.newSession"] button').click();
+		}
+		const chat = page.locator(ide ? '.ash-chat-view-pane .ash-chat:visible' : '.ash-sessions-chat-slot.active:visible .ash-chat');
+		const composer = chat.locator('.stanza-editor-input');
+		await composer.focus();
+		await page.keyboard.insertText('Retained draft');
+		// The original JS handle can verify identity after the editor returns to its opener document.
+		const original = await composer.evaluateHandle(element => element);
+		try {
+			const open = async () => {
+				if (ide) {
+					const tab = page.locator('.ash-chat-view-tabs').getByRole('tab', { selected: true });
+					await workbench.menus.select(application, () => tab.press('Shift+F10'), ['Open in new window']);
+					return;
+				}
+				await page.locator('.ash-sessions-list:visible [data-item^="untitled:"] .ash-sessions-list-item').click({ button: 'right' });
+				await page.getByRole('menuitem', { name: 'Open in new window', exact: true }).click();
+			};
+			const [popup] = await Promise.all([application.waitForEvent('window'), open()]);
+			const editor = popup.locator('.ash-chat-window-editor:visible');
+			const input = editor.locator('.stanza-editor-input');
+			await expect(input).toBeFocused();
+			await expect(editor).toContainText('Retained draft');
+			await input.press('ControlOrMeta+End');
+			await popup.keyboard.insertText(' edited in popup');
+			const native = await application.browserWindow(popup);
+			try {
+				const pin = popup.getByRole('button', { name: 'Keep window on top', exact: true });
+				await pin.click();
+				await expect(pin).toHaveAttribute('aria-pressed', 'true');
+				await expect.poll(() => native.evaluate(window => window.isAlwaysOnTop())).toBe(true);
+				await popup.screenshot({ path: testInfo.outputPath('pinned-chat.png') });
+				const closed = popup.waitForEvent('close');
+				if (ide) await popup.getByRole('button', { name: 'Return to main window', exact: true }).click();
+				else await native.evaluate(window => window.close());
+				await closed;
+			} finally { await native.dispose(); }
+			await expect(composer).toBeFocused();
+			await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+			await expect(chat).toContainText('Retained draft edited in popup');
+			expect(await composer.evaluate((node, prior) => node === prior, original)).toBe(true);
+			await expect(chat.locator('.ash-chat-item')).toHaveCount(0);
+			await expect(page.locator('.ash-chat-detached-chat')).toHaveCount(0);
+		} finally { await original.dispose(); }
+	});
+}
+
 test('restores chat window edge editors, input-only layout, and terminal position after restarting Ash', { tag: ['@electron-app-server'] }, async ({ application, workbench, target, testWorkspace, restartWorkbench }, testInfo) => {
 	if (target.kind !== 'electron' || !('windows' in application)) return;
 	test.setTimeout(100_000);

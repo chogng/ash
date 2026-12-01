@@ -64,6 +64,12 @@
 
 ## 验证边界
 
+2026-12-01 在 macOS Electron＋App Server 验证独立窗口。IDE Chat 从当前标签菜单打开草稿，在弹窗编辑后用「返回主窗口」归还。Agents Code 从会话菜单打开草稿，经原生关窗归还。两端均校验原生窗口置顶、原输入节点身份、编辑后的草稿、主窗口焦点及占位移除。原生 Chat／Cowork 的会话菜单没有独立窗口入口。复测用例位于 `test/smoke/areas/sessions/chat-window.spec.ts`。
+
+2026-12-01 的 Find 对照使用同一份 21 轮会话和草稿 `Unsent needle draft`。首轮的提问、回复正文和代码第 70 行各有一个匹配。真实 VS Code 1.148.0（`661626d0e72f`）的浅色、深色和两种高对比主题均从代码开始，Enter 定位正文，Shift+Enter 返回代码，再向前循环到提问。Escape 关闭查找并将焦点还给原输入框，草稿保留。本地 VS Code 1.150.0（`8a54d5abd3a5`）的 `chatFindActions.ts` 和 `widget/chatFind/` 与实测版本一致。
+
+Ash 在 macOS 桌面用同一会话复测。IDE 覆盖浅色、深色和两种高对比主题，Agents Code 和 Chat 覆盖浅色。三处均按相同顺序命中代码第 70 行、正文和提问，用例检查编辑器行内高亮和实际高亮文字。Escape 后焦点回到草稿，整个查找过程没有新增模型请求或修改会话记录。桌面用例位于 `test/smoke/areas/chat/chat-find.spec.ts`。本批通过 31 项 Find 定向测试、6 项 Quick Chat 与独立窗口定向测试、7 项 Electron 场景。文本选区和换行仍待双端对照。
+
 命令测试覆盖实际注册入口、原有工具选择器、原生表单、重试模型、最终回复复制和文件读写／只读编辑器调用；延迟确认覆盖导航、提示替换、隐藏和 AI 禁用。Desktop 自托管场景覆盖 IDE、Agents Code 和 Cowork 的共享注册、工具选择器、代码块导航、剪贴板及记录导出／导入。具体通过结果以本轮最终执行记录为准。
 
 本轮定向回归为 89 项单测、IDE／Agent Code 两个 Electron/App Server 场景，七个环境的类型检查及分层检查通过。插件场景从真实本地安装目录开始，经标准 New Chat 命令创建并聚焦草稿，再验证 Plugins 的查询重置、搜索焦点、草稿保留和键盘详情；成功场景附带查询、焦点、草稿及主题证据。

@@ -19,7 +19,7 @@ suite('ChatFindModel', () => {
 		using model = new ChatFindModel(() => items);
 		model.setQuery('needle', defaults);
 		assert.deepEqual(model.matches.map(match => [match.itemId, match.codeBlockIndex, match.text]), [
-			['request', undefined, 'Needle'], ['reply', undefined, 'Needle'], ['reply', 0, 'needle'], ['voice', undefined, 'needle'],
+			['voice', undefined, 'needle'], ['reply', 0, 'needle'], ['reply', undefined, 'Needle'], ['request', undefined, 'Needle'],
 		]);
 		model.setQuery('needle.invalid', defaults);
 		assert.deepEqual(model.matches, []);
@@ -40,7 +40,7 @@ suite('ChatFindModel', () => {
 		model.setQuery('cat', { ...defaults, matchCase: true, wholeWord: true });
 		assert.deepEqual(model.matches.map(match => match.text), ['cat']);
 		model.setQuery('cat', { ...defaults, wholeWord: true });
-		assert.deepEqual(model.matches.map(match => match.text), ['cat', 'CAT']);
+		assert.deepEqual(model.matches.map(match => match.text), ['CAT', 'cat']);
 		model.setQuery('a.b', defaults);
 		assert.deepEqual(model.matches.map(match => match.text), ['a.b']);
 		model.setQuery('c[a-z]+', { ...defaults, isRegex: true, matchCase: true });
@@ -62,12 +62,20 @@ suite('ChatFindModel', () => {
 	});
 
 	test('navigation wraps and starts at the current reading row', () => {
-		using model = new ChatFindModel(() => [item('old', 'userMessage', 'term'), item('reading', 'agentMessage', 'term term')], () => 'reading');
+		const items = [item('old', 'userMessage', 'term'), item('reading', 'agentMessage', 'term term'),
+		item('gap', 'userMessage', 'unrelated'), item('latest', 'agentMessage', 'term')];
+		let anchor = 'reading';
+		using model = new ChatFindModel(() => items, () => anchor);
 		model.setQuery('term', defaults);
 		assert.equal(model.activeIndex, 1);
-		assert.equal(model.next()?.start, 5);
+		assert.equal(model.activeMatch?.start, 5);
+		assert.equal(model.next()?.start, 0);
 		assert.equal(model.next()?.itemId, 'old');
-		assert.equal(model.previous()?.start, 5);
+		assert.equal(model.next()?.itemId, 'latest');
+		assert.equal(model.previous()?.itemId, 'old');
+		anchor = 'gap';
+		model.setQuery('ter', defaults);
+		assert.equal(model.activeMatch?.itemId, 'reading');
 	});
 
 	test('streaming, corrections and prepended history retain a surviving match and retire removed rows', () => {
@@ -108,6 +116,8 @@ suite('ChatFindModel', () => {
 		model.setQuery('a', defaults);
 		assert.equal(model.matches.length, MAX_FIND_MATCHES);
 		assert.equal(model.isTruncated, true);
+		assert.equal(model.activeMatch?.occurrenceIndex, MAX_FIND_MATCHES + 1);
+		assert.equal(model.matches.at(-1)?.occurrenceIndex, 2);
 		model.next();
 		model.suspend();
 		assert.equal(model.query, 'a');
@@ -116,5 +126,13 @@ suite('ChatFindModel', () => {
 		assert.equal(model.matches.length, 0);
 		model.recompute();
 		assert.equal(model.activeIndex, 1);
+	});
+
+	test('bounds the forward scan for a single long message', () => {
+		using model = new ChatFindModel(() => [item('long', 'userMessage', 'x'.repeat(100_001))]);
+		model.setQuery('x', defaults);
+		assert.equal(model.isTruncated, true);
+		assert.equal(model.matches.length, MAX_FIND_MATCHES);
+		assert.equal(model.activeMatch?.start, 99_999);
 	});
 });

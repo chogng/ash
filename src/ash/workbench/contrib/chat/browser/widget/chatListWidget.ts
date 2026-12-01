@@ -242,7 +242,7 @@ export class ChatListWidget extends DomWidget {
 
 	public getItems(): readonly IChatListItem[] { return this.items; }
 	public getRowElement(id: string): HTMLElement | undefined { return this.renderedItems.get(id)?.element; }
-	public getViewportAnchorItemId(): string | undefined { return this.readingAnchor()?.id; }
+	public getViewportAnchorItemId(): string | undefined { return this.readingAnchor('bottom')?.id; }
 
 	public focusCodeBlock(reverse = false): void {
 		if (this.isDisposed || !this.visible) { return; }
@@ -1458,10 +1458,13 @@ export class ChatListWidget extends DomWidget {
 		}
 	}
 
-	private readingAnchor(): ReadingAnchor | undefined {
+	/** Scrolling preserves the top row. Find starts at the newest row the reader can see. */
+	private readingAnchor(edge: 'top' | 'bottom' = 'top'): ReadingAnchor | undefined {
 		if (this.virtualRows) {
-			const top = this.scrollable.scrollableElement.scrollTop - this.virtualPadding;
-			const index = Math.min(this.virtualRows.count - 1, this.virtualRows.indexAt(top));
+			const viewport = this.scrollable.scrollableElement;
+			const top = viewport.scrollTop - this.virtualPadding;
+			const offset = edge === 'top' ? top : top + Math.max(0, viewport.clientHeight - 1);
+			const index = Math.min(this.virtualRows.count - 1, this.virtualRows.indexAt(offset));
 			const item = this.virtualRows.itemAt(index);
 			return item && { id: item.id, viewportTop: this.virtualRows.positionAt(index) - top };
 		}
@@ -1476,15 +1479,17 @@ export class ChatListWidget extends DomWidget {
 			if (children[middle].getBoundingClientRect().bottom <= viewport.top) low = middle + 1;
 			else high = middle;
 		}
+		let anchor: ReadingAnchor | undefined;
 		for (let index = low; index < children.length; index++) {
 			const element = children[index];
 			const rect = element.getBoundingClientRect();
 			if (rect.top >= viewport.bottom) break;
 			if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
-				return { id: (element as HTMLElement).dataset.itemId!, viewportTop: rect.top - viewport.top };
+				anchor = { id: (element as HTMLElement).dataset.itemId!, viewportTop: rect.top - viewport.top };
+				if (edge === 'top') break;
 			}
 		}
-		return undefined;
+		return anchor;
 	}
 
 }

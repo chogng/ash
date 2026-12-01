@@ -20,7 +20,7 @@ import { SimpleFindWidget } from '../../../../codeEditor/browser/find/simpleFind
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import type { IChatFindController } from '../../chat.js';
 import type { IChatListItem } from '../../../common/model/chatViewModel.js';
-import { ChatFindModel, type IChatFindMatch, type IChatFindOptions, MAX_FIND_MATCHES } from './chatFindModel.js';
+import { ChatFindModel, findLatestTextMatches, type IChatFindMatch, type IChatFindOptions, MAX_FIND_MATCHES } from './chatFindModel.js';
 import { getChatFindHighlightRegistry, type IChatFindHighlightRegistry, type IChatFindHighlightWindow } from './chatFindHighlights.js';
 
 export interface IChatFindHost {
@@ -65,21 +65,16 @@ export function findMatchRangesInDom(root: HTMLElement, regex: RegExp, limit: nu
 	};
 	walk(root);
 	const ranges: Range[] = [];
-	for (const group of groups) {
-		regex.lastIndex = 0;
-		let match: RegExpExecArray | null;
-		while (ranges.length < limit && (match = regex.exec(group.text))) {
-			if (!match[0].length) {
-				regex.lastIndex += (group.text.codePointAt(regex.lastIndex) ?? 0) > 0xffff ? 2 : 1;
-				continue;
-			}
-			const end = match.index + match[0].length;
-			const first = group.nodes.find(node => node.end > match!.index);
-			const last = group.nodes.find(node => node.end >= end);
+	// Paint in model order, including when the result cap falls inside this row.
+	for (const group of groups.reverse()) {
+		const { matches } = findLatestTextMatches(group.text, regex, limit - ranges.length);
+		for (const match of matches) {
+			const first = group.nodes.find(node => node.end > match.start);
+			const last = group.nodes.find(node => node.end >= match.end);
 			if (!first || !last) { continue; }
 			const range = root.ownerDocument.createRange();
-			range.setStart(first.node, Math.max(0, match.index - first.start));
-			range.setEnd(last.node, Math.max(0, end - last.start));
+			range.setStart(first.node, Math.max(0, match.start - first.start));
+			range.setEnd(last.node, Math.max(0, match.end - last.start));
 			ranges.push(range);
 		}
 		if (ranges.length >= limit) { break; }
@@ -317,7 +312,8 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 		for (const [id, matches] of rows) {
 			const row = this.host.getRowElement(id);
 			if (!row) { continue; }
-			const body = row.querySelector<HTMLElement>('.ash-markdown') ?? row.querySelector<HTMLElement>(':scope > pre');
+			const body = row.querySelector<HTMLElement>('.ash-markdown')
+				?? row.querySelector<HTMLElement>(':scope > .ash-chat-request-bubble > pre, :scope > pre');
 			const textMatches = matches.filter(match => match.codeBlockIndex === undefined);
 			if (body) {
 				const found = findMatchRangesInDom(body, pattern, Math.min(MAX_FIND_MATCHES, textMatches.length));
