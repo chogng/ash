@@ -11,7 +11,10 @@ use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
 use ash_pdf_contract::MAX_PDF_REGION_EDGE;
 use ash_pdf_contract::PdfOutlineEntry;
 use ash_pdf_contract::PdfOutlineTarget;
+use image::ExtendedColorType;
 use image::ImageEncoder;
+use image::codecs::png::CompressionType;
+use image::codecs::png::FilterType;
 use image::codecs::png::PngEncoder;
 use pdfium_render::prelude::*;
 use sha2::Digest;
@@ -276,11 +279,13 @@ pub(super) fn execute(
             .set_origin(-(region.x as i32), -(region.y as i32))
             .limit_render_image_cache_size(true)
             .render_annotations(true);
+        // A fixed filter avoids testing several filters for every row while zoom is in flight.
         let (image_size, image_sha256) = write_raster(
             &page,
             config,
             region.width as i32,
             region.height as i32,
+            FilterType::Up,
             &request.image,
         )?;
         return Ok(PdfPage {
@@ -455,7 +460,14 @@ pub(super) fn execute(
         })
         .collect::<Result<Vec<_>, String>>()?;
     let (image_size, image_sha256) = if include_geometry {
-        write_raster(&page, config, width, height, &request.image)?
+        write_raster(
+            &page,
+            config,
+            width,
+            height,
+            FilterType::Adaptive,
+            &request.image,
+        )?
     } else {
         (0, format!("{:x}", Sha256::digest([])))
     };
@@ -492,6 +504,7 @@ fn write_raster(
     config: PdfRenderConfig,
     width: i32,
     height: i32,
+    filter: FilterType,
     path: &Path,
 ) -> Result<(usize, String), String> {
     // BGRA has no row padding. PDFium writes RGBA with reversed byte order.
@@ -503,16 +516,41 @@ fn write_raster(
         page.render_into_bitmap_with_config(&mut bitmap, &config)
             .map_err(pdf_error)?;
     }
+    // Region rasters trade bytes across the process boundary for sharper frames.
+    // Opaque pixels do not need an alpha channel, and equal RGB channels can
+    // use grayscale without altering the decoded colors.
+    let color = if filter == FilterType::Up {
+        compact_opaque_raster(&mut pixels)
+    } else {
+        ExtendedColorType::Rgba8
+    };
     let mut output = ArtifactWriter::new(path, MAX_PAGE_IMAGE_BYTES)?;
-    PngEncoder::new(&mut output)
-        .write_image(
-            &pixels,
-            width as u32,
-            height as u32,
-            image::ExtendedColorType::Rgba8,
-        )
+    PngEncoder::new_with_quality(&mut output, CompressionType::Fast, filter)
+        .write_image(&pixels, width as u32, height as u32, color)
         .map_err(|error| error.to_string())?;
     output.finish()
+}
+
+fn compact_opaque_raster(pixels: &mut Vec<u8>) -> ExtendedColorType {
+    let mut grayscale = true;
+    for [red, green, blue, alpha] in pixels.as_chunks::<4>().0 {
+        if *alpha != u8::MAX {
+            return ExtendedColorType::Rgba8;
+        }
+        grayscale &= red == green && green == blue;
+    }
+    let channels = if grayscale { 1 } else { 3 };
+    let pixel_count = pixels.len() / 4;
+    for index in 0..pixel_count {
+        let start = index * 4;
+        pixels.copy_within(start..start + channels, index * channels);
+    }
+    pixels.truncate(pixel_count * channels);
+    if grayscale {
+        ExtendedColorType::L8
+    } else {
+        ExtendedColorType::Rgb8
+    }
 }
 
 /// Writes worker artifacts within their disk budget and hashes them as they are written.

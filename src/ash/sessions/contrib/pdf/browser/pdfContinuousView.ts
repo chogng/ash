@@ -1,9 +1,10 @@
-import { getWindow } from '../../../../base/browser/dom.js';
+import { getWindow, runWhenWindowIdle } from '../../../../base/browser/dom.js';
 import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { ListView } from '../../../../base/browser/ui/list/listView.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import type { PdfPage } from '../../../../platform/pdf/common/pdfService.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { clamp } from '../../../../base/common/numbers.js';
+import type { PdfPage, PdfPoint } from '../../../../platform/pdf/common/pdfService.js';
 import { localize } from '../../../../nls.js';
 import { PdfPageView, type PdfThumbnail } from './pdfPageView.js';
 import '../../../../base/browser/ui/list/list.css';
@@ -27,6 +28,27 @@ interface ContinuousOptions {
 
 type PageSize = { readonly width: number; readonly height: number; };
 type PdfZoom = 'page' | 'width' | number;
+type ScrollPosition = { readonly left: number; readonly top: number; };
+type PreviewPage = PageSize & { readonly index: number; readonly top: number; readonly view: PdfPageView; };
+type WheelPreviewBase = {
+	readonly zoom: number;
+	readonly overflow: string;
+	readonly viewport: DOMRect;
+	readonly position: ScrollPosition;
+	readonly pages: readonly PreviewPage[];
+	readonly documentHeight: number;
+	readonly maximumPageWidth: number;
+};
+type WheelPreview = {
+	readonly base: WheelPreviewBase;
+	readonly zoom: number;
+	readonly point: PdfPoint;
+	readonly position: ScrollPosition;
+	readonly documentWidth: number;
+	readonly first: number;
+	readonly last: number;
+	readonly current: number;
+};
 const maxRetainedPages = 6;
 
 /** PDF geometry and raster loading over the shared virtual list and its scroll owner. */
@@ -48,6 +70,9 @@ export class PdfContinuousView extends Disposable {
 	private notifiedPage = 0;
 	private notifiedTop = -1;
 	private viewportTop = 0;
+	private zoomScroll: { readonly left: number; readonly top: number; readonly exactLeft: number; readonly exactTop: number; } | undefined;
+	private wheelPreview: WheelPreview | undefined;
+	private readonly wheelCommit = this._register(new MutableDisposable());
 	private scrollingDown = true;
 	private hiddenScrollTop: number | undefined;
 	private revealing: { readonly number: number; readonly restoreTop: number; } | undefined;
@@ -84,6 +109,9 @@ export class PdfContinuousView extends Disposable {
 				const entry = this.rows.get(row);
 				if (entry) {
 					entry.mounted = false;
+					entry.view.setWheelPreview(false);
+					entry.view.domNode.style.removeProperty('transform');
+					entry.view.domNode.style.removeProperty('visibility');
 					entry.view.clearDetails();
 					entry.view.releaseTextLayer();
 				}
@@ -117,6 +145,33 @@ export class PdfContinuousView extends Disposable {
 		}
 	}
 
+	public *rasterPages(): Iterable<PdfPageView> {
+		const preview = this.wheelPreview;
+		if (!preview) { yield* this.mountedPages(); return; }
+		for (let number = preview.first; number <= preview.last; number++) {
+			const entry = this.entries.get(number);
+			if (entry?.mounted) { yield entry.view; }
+		}
+	}
+
+	public rasterViewport(): DOMRect {
+		return this.wheelPreview?.base.viewport ?? this.viewport.getBoundingClientRect();
+	}
+
+	public rasterBounds(view: PdfPageView): DOMRect {
+		const preview = this.wheelPreview;
+		const page = preview?.base.pages.find(page => page.view === view);
+		if (!preview || !page) { return view.domNode.getBoundingClientRect(); }
+		const ratio = preview.zoom / preview.base.zoom;
+		const width = page.width * ratio;
+		const height = page.height * ratio;
+		const left = (preview.documentWidth - width) / 2 - preview.position.left;
+		const top = this.scaledRowTop(page.top, page.index, ratio) + this.inset - preview.position.top;
+		// Raster planning can use the same projected geometry as the visual
+		// transform without asking the browser to flush styles in this frame.
+		return new DOMRect(preview.base.viewport.left + left, preview.base.viewport.top + top, width, height);
+	}
+
 	/** Schedule from the current viewport after each load. Fast scrolling can skip intermediate pages. */
 	private updateViewport(): void {
 		if (this.hiddenScrollTop !== undefined) {
@@ -125,19 +180,24 @@ export class PdfContinuousView extends Disposable {
 			this.hiddenScrollTop = undefined;
 			this.layoutViewport(this.zoom, undefined, undefined, top);
 		}
-		const top = this.list.scrollTop;
+		const base = this.wheelPreview?.base;
+		if (base && (this.list.scrollTop !== base.position.top || this.viewport.scrollLeft !== base.position.left)) {
+			this.commitWheelZoom();
+		}
+		const preview = this.wheelPreview;
+		const top = preview?.position.top ?? this.list.scrollTop;
 		if (top !== this.viewportTop) {
 			this.scrollingDown = top > this.viewportTop;
 			this.viewportTop = top;
 		}
 		const bottom = top + this.list.renderHeight;
-		const first = this.list.indexAt(top) + 1;
-		const last = this.list.indexAt(Math.max(top, bottom - 1)) + 1;
+		const first = preview?.first ?? this.list.indexAt(top) + 1;
+		const last = preview?.last ?? this.list.indexAt(Math.max(top, bottom - 1)) + 1;
 		if (this.revealedPage?.top !== top) { this.revealedPage = undefined; }
 		const atEnd = top > 0 && bottom >= this.list.getElementTop(this.numbers.length) - 1;
 		const current = this.revealing?.number ?? this.revealedPage?.number ??
-			(atEnd ? last : this.list.indexAt(top + this.list.renderHeight * 0.35) + 1);
-		this.notifyCurrentPage(current);
+			preview?.current ?? (atEnd ? last : this.list.indexAt(top + this.list.renderHeight * 0.35) + 1);
+		if (!preview) { this.notifyCurrentPage(current); }
 		let next: PageEntry | undefined;
 		let bestDistance = Infinity;
 		const retained: PageEntry[] = [];
@@ -149,7 +209,8 @@ export class PdfContinuousView extends Disposable {
 				continue;
 			}
 			const visible = number >= first && number <= last;
-			if (visible) { entry.view.ensureTextLayer(); }
+			if (visible && !preview) { entry.view.ensureTextLayer(); }
+			if (!visible && preview) { continue; }
 			// Visible pages always win. Use the remaining prefetch work in the direction of travel first.
 			const side = this.scrollingDown ? number - last : first - number;
 			const distance = visible ? Math.abs(number - current) : last - first + 1 + Math.abs(side) + (side > 0 ? 0 : 2);
@@ -207,6 +268,7 @@ export class PdfContinuousView extends Disposable {
 	}
 
 	public scaleAt(clientY?: number): number {
+		if (this.wheelPreview) { return this.wheelPreview.zoom; }
 		if (typeof this.zoom === 'number') { return this.zoom; }
 		const y = clientY === undefined ? this.height / 2 : clientY - this.viewport.getBoundingClientRect().top;
 		const number = this.list.indexAt(this.viewport.scrollTop + y) + 1;
@@ -222,11 +284,15 @@ export class PdfContinuousView extends Disposable {
 	}
 
 	public retainViewport(): void {
+		this.commitWheelZoom();
 		// A hidden DOM viewport reports zero even though the reader is still open.
 		this.hiddenScrollTop ??= this.list.scrollTop;
 	}
 
-	public layout(zoom: PdfZoom, point?: { readonly x: number; readonly y: number; }, measured?: { number: number; geometry: PageSize; }): void {
+	public layout(zoom: PdfZoom, point?: PdfPoint, measured?: { number: number; geometry: PageSize; }): void {
+		const previewZoom = this.wheelPreview?.zoom;
+		if (measured && zoom === this.zoom && previewZoom !== undefined) { zoom = previewZoom; }
+		this.commitWheelZoom();
 		if (this.hiddenScrollTop !== undefined) {
 			if (measured) this.dimensions.set(measured.number, measured.geometry);
 			// Group visibility can change several times before the outer grid commits.
@@ -236,11 +302,156 @@ export class PdfContinuousView extends Disposable {
 		this.layoutViewport(zoom, point, measured);
 	}
 
+	/** Present numeric wheel zoom with transforms while the mounted rows cover the viewport. */
+	public previewWheelZoom(zoom: number, point: PdfPoint): void {
+		this.wheelCommit.clear();
+		// A fitted document can also use one common scale until mixed page sizes
+		// are known. Mixed fit sizes are committed before starting a preview.
+		let committed: number | undefined;
+		if (typeof this.zoom === 'number') { committed = this.zoom; }
+		else if (this.dimensions.size === 0) { committed = this.defaultSize.width / this.defaultGeometry.width; }
+		if (this.hiddenScrollTop !== undefined || committed === undefined) {
+			this.layout(zoom, point);
+			return;
+		}
+		const previous = this.wheelPreview;
+		const base = previous?.base ?? this.captureWheelBase(committed);
+		const next = this.projectWheelPreview(base, previous, point, zoom, committed);
+		if (!next) {
+			this.commitWheelZoom();
+			this.layoutViewport(zoom, point);
+			return;
+		}
+		const ratio = zoom / committed;
+		const documentHeight = this.scaledRowTop(base.documentHeight, this.numbers.length, ratio);
+		const top = next.position.top;
+		const bottom = Math.min(top + base.viewport.height, documentHeight);
+		const first = base.pages[0]!;
+		const last = base.pages[base.pages.length - 1]!;
+		const lastBottom = this.scaledRowTop(last.top, last.index, ratio) + last.height * ratio + this.inset * 2;
+		if (top < this.scaledRowTop(first.top, first.index, ratio) || bottom > lastBottom + 0.5
+			|| base.documentHeight - base.position.top + 0.5 < bottom - top
+			|| this.documentWidth - base.position.left + 0.5 < base.viewport.width) {
+			this.clearWheelPreview();
+			this.layoutViewport(zoom, point, undefined, undefined, next.position);
+			return;
+		}
+		if (!previous) {
+			// Clip visual overflow without changing the managed scroll extent.
+			this.list.element.style.overflow = 'clip';
+			this.list.element.classList.add('ash-sessions-pdf-zoom-preview');
+			for (const { view } of base.pages) { view.setWheelPreview(true); }
+		}
+		for (const page of base.pages) {
+			const style = page.view.domNode.style;
+			if (page.index + 1 < next.first || page.index + 1 > next.last) {
+				if (style.visibility !== 'hidden') { style.visibility = 'hidden'; }
+				continue;
+			}
+			if (style.visibility) { style.removeProperty('visibility'); }
+			const left = (next.documentWidth - page.width * ratio - this.documentWidth + page.width) / 2 + base.position.left - next.position.left;
+			const offset = this.scaledRowTop(page.top, page.index, ratio) - page.top + base.position.top - top;
+			style.transform = `translate(${left}px, ${offset}px) scale(${ratio})`;
+		}
+		this.wheelPreview = next;
+		if (!previous || next.first !== previous.first || next.last !== previous.last || next.current !== previous.current) { this.notify.schedule(); }
+	}
+
+	private captureWheelBase(zoom: number): WheelPreviewBase {
+		const pages: PreviewPage[] = [];
+		for (const [number, entry] of this.entries) {
+			if (!entry.mounted) { continue; }
+			const index = number - 1;
+			pages.push({ ...this.size(number), index, top: this.list.getElementTop(index), view: entry.view });
+		}
+		let maximumPageWidth = this.defaultGeometry.width;
+		for (const geometry of this.dimensions.values()) { maximumPageWidth = Math.max(maximumPageWidth, geometry.width); }
+		return {
+			zoom,
+			overflow: this.list.element.style.overflow,
+			viewport: this.viewport.getBoundingClientRect(),
+			position: { left: this.viewport.scrollLeft, top: this.list.scrollTop },
+			pages: pages.sort((a, b) => a.index - b.index),
+			documentHeight: this.list.getElementTop(this.numbers.length), maximumPageWidth,
+		};
+	}
+
+	private projectWheelPreview(base: WheelPreviewBase, previous: WheelPreview | undefined, point: PdfPoint, zoom: number, committed: number): WheelPreview | undefined {
+		const oldRatio = (previous?.zoom ?? committed) / committed;
+		const ratio = zoom / committed;
+		const x = point.x - base.viewport.left;
+		const y = point.y - base.viewport.top;
+		const old = previous?.position ?? {
+			left: this.zoomScroll?.left === base.position.left ? this.zoomScroll.exactLeft : base.position.left,
+			top: this.zoomScroll?.top === base.position.top ? this.zoomScroll.exactTop : base.position.top,
+		};
+		const anchor = this.previewPageAt(base.pages, old.top + y, oldRatio);
+		if (!anchor) { return; }
+		const oldWidth = previous?.documentWidth ?? this.documentWidth;
+		const fractionX = (old.left + x - (oldWidth - anchor.width * oldRatio) / 2) / (anchor.width * oldRatio);
+		const fractionY = (old.top + y - this.scaledRowTop(anchor.top, anchor.index, oldRatio) - this.inset) / (anchor.height * oldRatio);
+		const documentWidth = Math.max(base.viewport.width, base.maximumPageWidth * zoom + this.inset * 2);
+		const documentHeight = this.scaledRowTop(base.documentHeight, this.numbers.length, ratio);
+		const left = clamp((documentWidth - anchor.width * ratio) / 2 + fractionX * anchor.width * ratio - x, 0, Math.max(0, documentWidth - base.viewport.width));
+		const top = clamp(this.scaledRowTop(anchor.top, anchor.index, ratio) + this.inset + fractionY * anchor.height * ratio - y, 0, Math.max(0, documentHeight - base.viewport.height));
+		const bottom = Math.min(top + base.viewport.height, documentHeight);
+		const first = (this.previewPageAt(base.pages, top, ratio)?.index ?? anchor.index) + 1;
+		const last = (this.previewPageAt(base.pages, Math.max(top, bottom - 1), ratio)?.index ?? anchor.index) + 1;
+		const current = top > 0 && bottom >= documentHeight - 1 ? last
+			: (this.previewPageAt(base.pages, top + base.viewport.height * 0.35, ratio)?.index ?? anchor.index) + 1;
+		return { base, zoom, point, position: { left, top }, documentWidth, first, last, current };
+	}
+
+	private scaledRowTop(top: number, index: number, ratio: number): number {
+		// Page heights scale, while the padding on either side of each row stays fixed.
+		const padding = index * this.inset * 2;
+		return (top - padding) * ratio + padding;
+	}
+
+	private previewPageAt(pages: readonly PreviewPage[], offset: number, ratio: number): PreviewPage | undefined {
+		return pages.find(page => {
+			const top = this.scaledRowTop(page.top, page.index, ratio);
+			return offset >= top && offset < top + page.height * ratio + this.inset * 2;
+		});
+	}
+
+	public commitWheelZoom(): void {
+		this.wheelCommit.clear();
+		const preview = this.wheelPreview;
+		if (!preview) { return; }
+		const position = {
+			left: preview.position.left + this.viewport.scrollLeft - preview.base.position.left,
+			top: preview.position.top + this.list.scrollTop - preview.base.position.top,
+		};
+		this.clearWheelPreview();
+		this.layoutViewport(preview.zoom, preview.point, undefined, undefined, position);
+	}
+
+	public settleWheelZoom(): void {
+		if (this.wheelPreview) {
+			this.wheelCommit.value = runWhenWindowIdle(getWindow(this.domNode), () => this.commitWheelZoom(), 80);
+		}
+	}
+
+	private clearWheelPreview(): void {
+		const preview = this.wheelPreview;
+		if (!preview) { return; }
+		for (const { view } of preview.base.pages) {
+			view.setWheelPreview(false);
+			view.domNode.style.removeProperty('transform');
+			view.domNode.style.removeProperty('visibility');
+		}
+		this.wheelPreview = undefined;
+		this.list.element.style.overflow = preview.base.overflow;
+		this.list.element.classList.remove('ash-sessions-pdf-zoom-preview');
+	}
+
 	private layoutViewport(
 		zoom: PdfZoom,
 		point?: { readonly x: number; readonly y: number; },
 		measured?: { number: number; geometry: PageSize; },
 		hiddenScrollTop?: number,
+		position?: ScrollPosition,
 	): void {
 		const width = this.container.clientWidth;
 		const height = this.container.clientHeight;
@@ -248,16 +459,23 @@ export class PdfContinuousView extends Disposable {
 			if (measured) this.dimensions.set(measured.number, measured.geometry);
 			return;
 		}
-		if (zoom === this.zoom && width === this.width && height === this.height && !measured && hiddenScrollTop === undefined) { return; }
+		if (zoom === this.zoom && width === this.width && height === this.height && !measured && hiddenScrollTop === undefined && !position) { return; }
 		const viewport = this.viewport;
 		const bounds = viewport.getBoundingClientRect();
 		const x = point ? point.x - bounds.left : bounds.width / 2;
 		const y = point ? point.y - bounds.top : 0;
-		const scrollTop = hiddenScrollTop ?? viewport.scrollTop;
+		const measuredTop = hiddenScrollTop ?? viewport.scrollTop;
+		const measuredLeft = viewport.scrollLeft;
+		const previous = point && this.zoomScroll;
+		// Native scrolling rounds at every step. Keep the fraction until something
+		// else scrolls the viewport or the zoom reaches a scroll boundary.
+		const scrollTop = previous && previous.top === measuredTop ? previous.exactTop : measuredTop;
+		const scrollLeft = previous && previous.left === measuredLeft ? previous.exactLeft : measuredLeft;
+		this.zoomScroll = undefined;
 		const index = Math.max(0, this.list.indexAt(scrollTop + y));
 		const oldSize = this.size(index + 1);
 		const fractionY = (scrollTop + y - this.list.getElementTop(index) - this.inset) / oldSize.height;
-		const fractionX = (viewport.scrollLeft + x - (this.documentWidth - oldSize.width) / 2) / oldSize.width;
+		const fractionX = (scrollLeft + x - (this.documentWidth - oldSize.width) / 2) / oldSize.width;
 		const resize = this.height !== height;
 		this.zoom = zoom;
 		this.width = width;
@@ -281,11 +499,18 @@ export class PdfContinuousView extends Disposable {
 			}
 		}
 		const size = this.size(index + 1);
-		this.list.updateElementHeights({
-			index,
-			offset: this.inset + fractionY * size.height - y,
-			left: (this.documentWidth - size.width) / 2 + fractionX * size.width - x,
-		});
+		const offset = position?.top ?? this.inset + fractionY * size.height - y;
+		const exactLeft = position?.left ?? (this.documentWidth - size.width) / 2 + fractionX * size.width - x;
+		const anchorIndex = position ? 0 : index;
+		const scroll = this.list.updateElementHeights({ index: anchorIndex, offset, left: exactLeft });
+		if (point && scroll) {
+			const exactTop = this.list.getElementTop(anchorIndex) + offset;
+			this.zoomScroll = {
+				left: scroll.left, top: scroll.top,
+				exactLeft: clamp(exactLeft, 0, scroll.maximumLeft),
+				exactTop: clamp(exactTop, 0, scroll.maximumTop),
+			};
+		}
 		if (hiddenScrollTop !== undefined && this.revealedPage?.top === hiddenScrollTop) {
 			this.revealedPage = { ...this.revealedPage, top: this.list.scrollTop };
 		}
@@ -293,6 +518,7 @@ export class PdfContinuousView extends Disposable {
 
 	public async reveal(number: number, top?: number, thumbnail?: PdfThumbnail, signal?: AbortSignal): Promise<PdfPageView> {
 		signal?.throwIfAborted();
+		this.commitWheelZoom();
 		const target = this.revealing = { number, restoreTop: this.revealing?.restoreTop ?? this.list.scrollTop };
 		try {
 			if (thumbnail) { this.measurePage(number, thumbnail); }

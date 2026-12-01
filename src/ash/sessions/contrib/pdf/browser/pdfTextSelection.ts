@@ -19,7 +19,7 @@ export class PdfTextSelection extends Disposable {
 
 	constructor(
 		private readonly page: PdfPage,
-		private readonly stage: HTMLElement,
+		private readonly getRasterImage: () => HTMLImageElement | undefined,
 		private readonly content: HTMLElement,
 		private readonly highlight: HTMLElement,
 		private readonly positions: readonly PdfTextPosition[],
@@ -98,7 +98,7 @@ export class PdfTextSelection extends Disposable {
 	}
 
 	private readRaster(): ImageData | null {
-		const image = this.stage.querySelector<HTMLImageElement>(':scope > img');
+		const image = this.getRasterImage();
 		if (!image?.naturalWidth) { return null; }
 		// Sampling is lazy and bounded. A raster sharpen can reuse the normalized line alignment.
 		const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));

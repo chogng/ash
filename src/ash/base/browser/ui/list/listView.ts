@@ -297,9 +297,7 @@ export class ListView<T> extends Disposable {
 					this.updateRowHeight(row, item, itemId);
 				} else if (this.options.getHeight) {
 					// Reuse the splice's measured geometry; retained items can change height too.
-					const bottom = index + 1 === this.rangeMap.count ? this.rangeMap.size : this.rangeMap.positionAt(index + 1);
-					const height = `${bottom - this.rangeMap.positionAt(index)}px`;
-					if (row.style.height !== height) row.style.height = height;
+					this.updateMeasuredRowHeight(row, index, this.rangeMap.positionAt(index));
 				}
 			} else {
 				if (existing) {
@@ -394,6 +392,12 @@ export class ListView<T> extends Disposable {
 		} else {
 			row.style.height = `${height}px`;
 		}
+	}
+
+	private updateMeasuredRowHeight(row: HTMLElement, index: number, top: number): void {
+		const bottom = index + 1 === this.rangeMap.count ? this.rangeMap.size : this.rangeMap.positionAt(index + 1);
+		const height = `${bottom - top}px`;
+		if (row.style.height !== height) row.style.height = height;
 	}
 
 	private removeRenderedRow(itemId: string, rendered: ListRow<T>): void {
@@ -495,14 +499,24 @@ export class ListView<T> extends Disposable {
 	}
 
 	/** Reflow a virtual list around a row without replacing its items, DOM or focus. */
-	updateElementHeights(anchor: { index: number; offset: number; left: number; }): void {
+	updateElementHeights(anchor: { index: number; offset: number; left: number; }): ScrollableElement['state'] | undefined {
 		if (!this.isVirtualized || !this.scrollable) return;
 		this.rangeMap.remeasure(index => this.itemHeight(this._items[index]!, index));
 		this.element.style.height = `${this.rangeMap.size}px`;
-		// Commit the new extent and anchor together, so virtualization sees the destination rows.
+		// Write the geometry before scrollTo forces layout. Attached rows can
+		// keep their content and focus through the resulting viewport update.
+		for (const { row, index } of this.renderedRows.values()) {
+			const top = this.rangeMap.positionAt(index);
+			this.updateMeasuredRowHeight(row, index, top);
+			row.style.top = `${top}px`;
+		}
+		const previous = this.scrollable.state;
 		this.scrollElement.scrollTo(anchor.left, this.getElementTop(anchor.index) + anchor.offset);
 		this.scrollable.layout();
-		this.renderRows();
+		const state = this.scrollable.state;
+		// A position change already rendered rows through onDidScroll.
+		if (state.left === previous.left && state.top === previous.top) { this.renderRows('viewport'); }
+		return state;
 	}
 
 	updateElementHeight(index: number, height: number | undefined): void {

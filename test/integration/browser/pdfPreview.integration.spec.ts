@@ -238,7 +238,9 @@ test('PDF thumbnails open beside the document and follow page navigation', async
 	await expect(input).toHaveValue('3');
 	await expect(viewer.getByRole('status')).toHaveText('第 3 页，共 24 页');
 	await expect(option(3)).toHaveAttribute('aria-selected', 'true');
-	await reader.locator('> .ash-scrollbar-viewport').evaluate(element => { element.scrollTop = 0; });
+	const viewport = reader.locator('> .ash-scrollbar-viewport');
+	await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+	await viewport.evaluate(element => { element.scrollTop = 0; });
 	await expect(input).toHaveValue('1');
 	await expect(option(1)).toHaveAttribute('aria-selected', 'true');
 	await expect(option(3)).toHaveAttribute('aria-selected', 'false');
@@ -379,7 +381,7 @@ for (const mode of ['continuous', 'paged']) {
 			await expect(preview).toBeInViewport();
 		} finally { release(); }
 		await expect(status).toHaveText('Page 9 of 16');
-		const full = readingArea.locator('[data-page-number="9"] > img');
+		const full = readingArea.locator('[data-page-number="9"] .ash-sessions-pdf-rasters > img').first();
 		await expect(full).toHaveJSProperty('naturalWidth', 1600);
 		await expect(full).toBeInViewport();
 		await expect(preview).toHaveCount(0);
@@ -1192,6 +1194,47 @@ test('PDF wheel zoom preserves neighboring rasters and text selection, including
 	expect(renders.filter(number => number === 39)).toHaveLength(previousRenders);
 });
 
+test('PDF continuous wheel zoom holds the anchor while deferring list reflow', async ({ page }) => {
+	await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	const stage = page.locator('.ash-sessions-pdf-continuous .ash-sessions-pdf-stage[data-page-number="1"]');
+	await expect(stage).toBeVisible();
+	const preview = await stage.evaluate(async (element: HTMLElement) => {
+		const viewport = element.closest<HTMLElement>('.ash-scrollbar-viewport')!;
+		const list = element.closest<HTMLElement>('.ash-list')!;
+		const row = element.parentElement!;
+		const before = element.getBoundingClientRect();
+		const viewportBounds = viewport.getBoundingClientRect();
+		const clientX = before.left + before.width / 2;
+		const clientY = viewportBounds.top + viewportBounds.height * 0.54;
+		const initialRowHeight = row.style.height;
+		const initialListHeight = list.style.height;
+		for (let index = 0; index < 5; index++) {
+			viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -35, clientX, clientY, bubbles: true, cancelable: true }));
+			await new Promise(resolve => requestAnimationFrame(resolve));
+		}
+		const bounds = element.getBoundingClientRect();
+		return {
+			initialWidth: before.width, initialRowHeight, initialListHeight,
+			rowHeight: row.style.height, listHeight: list.style.height, transform: element.style.transform,
+			width: bounds.width, left: bounds.left, top: bounds.top,
+			anchorError: Math.abs(bounds.top + (clientY - before.top) * bounds.height / before.height - clientY),
+		};
+	});
+	expect(preview.transform).toContain('scale');
+	expect(preview.width).toBeGreaterThan(preview.initialWidth * 1.25);
+	expect(preview.rowHeight).toBe(preview.initialRowHeight);
+	expect(preview.listHeight).toBe(preview.initialListHeight);
+	expect(preview.anchorError).toBeLessThan(1);
+	await expect.poll(() => stage.evaluate((element: HTMLElement) => element.style.transform)).toBe('');
+	const committed = (await stage.boundingBox())!;
+	expect(Math.abs(committed.width - preview.width)).toBeLessThan(1);
+	expect(Math.abs(committed.x - preview.left)).toBeLessThan(1);
+	expect(Math.abs(committed.y - preview.top)).toBeLessThan(1);
+	await expect.poll(() => stage.evaluate(element => element.parentElement!.style.height)).not.toBe(preview.initialRowHeight);
+});
+
 test('PDF reuses recently visited pages across distant scrolls and releases older rasters', async ({ page }) => {
 	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(60), contentType: 'application/pdf' }));
 	const renders: number[] = [];
@@ -1353,7 +1396,7 @@ for (const mode of ['continuous', 'paged']) {
 		await expect.poll(() => page.evaluate(() => window.aspdfTest.errors())).toEqual(['无法完成 PDF 操作：PdfNotFound']);
 		await expect(viewer.locator('.ash-sessions-pdf-page-number')).toHaveValue('1');
 		await expect(viewer.getByRole('alert')).toHaveCount(0);
-		await expect(viewer.locator('.ash-sessions-pdf-reading-area [data-page-number="1"] > img:visible')).toBeInViewport();
+		await expect(viewer.locator('.ash-sessions-pdf-reading-area [data-page-number="1"] .ash-sessions-pdf-rasters > img:visible').first()).toBeInViewport();
 		await expect(viewer.locator('.ash-sessions-pdf-page-thumbnail')).toHaveCount(0);
 		await revealThumbnail();
 		await target.click();
@@ -1509,7 +1552,7 @@ test('PDF clips high zoom refinement to the viewport and cancels stale detail on
 	const reader = page.locator('.ash-sessions-pdf-page');
 	const viewport = reader.locator('> .ash-scrollbar-viewport');
 	const stage = reader.locator('.ash-sessions-pdf-stage');
-	const base = stage.locator('> img:not(.ash-sessions-pdf-page-detail)');
+	const base = stage.locator('.ash-sessions-pdf-rasters > img').first();
 	const details = stage.locator('.ash-sessions-pdf-page-detail');
 	const topLeft = stage.locator('.ash-sessions-pdf-page-detail[style*="top: 0%"][style*="left: 0%"]');
 	const rasterUrl = await base.getAttribute('src');
@@ -1555,38 +1598,172 @@ test('PDF clips high zoom refinement to the viewport and cancels stale detail on
 	await expect(details).toHaveCount(0);
 });
 
-test('PDF paints a small tile at the zoom anchor before a sustained wheel zoom ends', async ({ page }) => {
+test('PDF follows the scale and anchor of a Chromium touchpad pinch', async ({ page }) => {
 	await page.goto('/pdfPreview.html?scrollMode=paged&regions=1');
 	await page.waitForFunction(() => !!window.aspdfTest);
 	await page.evaluate(() => window.aspdfTest.open(true));
-	const stage = page.locator('.ash-sessions-pdf-stage');
 	const reader = page.locator('.ash-sessions-pdf-page');
-	const firstEdge = await reader.evaluate(element => new Promise<number | undefined>(resolve => {
-		const bounds = element.querySelector('.ash-sessions-pdf-stage')!.getBoundingClientRect();
-		const clientX = bounds.left + bounds.width * 0.28;
-		const clientY = bounds.top + bounds.height * 0.38;
+	const viewport = reader.locator('> .ash-scrollbar-viewport');
+	const stage = reader.locator('.ash-sessions-pdf-stage');
+	for (let index = 0; index < 5; index++) { await reader.press('Control+='); }
+	const before = (await stage.boundingBox())!;
+	const bounds = (await viewport.boundingBox())!;
+	const anchor = { x: bounds.x + bounds.width * 0.5, y: bounds.y + bounds.height * 0.43 };
+	const fraction = { x: (anchor.x - before.x) / before.width, y: (anchor.y - before.y) / before.height };
+	const hostScale = await page.evaluate(() => visualViewport!.scale);
+	const cdp = await page.context().newCDPSession(page);
+	try {
+		await cdp.send('Input.synthesizePinchGesture', { ...anchor, scaleFactor: 2, relativeSpeed: 800, gestureSourceType: 'mouse' });
+		await expect.poll(async () => (await stage.boundingBox())!.width / before.width).toBeCloseTo(2, 1);
+		const after = (await stage.boundingBox())!;
+		expect(Math.abs(after.x + after.width * fraction.x - anchor.x)).toBeLessThan(2);
+		expect(Math.abs(after.y + after.height * fraction.y - anchor.y)).toBeLessThan(2);
+		expect(await page.evaluate(() => visualViewport!.scale)).toBe(hostScale);
+	} finally {
+		await cdp.detach();
+	}
+});
+
+for (const input of ['pinch', 'Control+wheel']) {
+	test(`PDF requests the next ${input} raster while the previous raster decodes`, async ({ page }) => {
+		let regions = 0;
+		await page.route('**/__aspdf_rpc', async route => {
+			const { method, params } = route.request().postDataJSON();
+			if (method === 'pdf/renderPage' && params.region) { regions++; }
+			await route.fallback();
+		});
+		await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');
+		await page.waitForFunction(() => !!window.aspdfTest);
+		await page.evaluate(() => window.aspdfTest.open(true));
+		const stage = page.locator('.ash-sessions-pdf-continuous .ash-sessions-pdf-stage[data-page-number="1"]');
+		await stage.evaluate(element => {
+			const decode = HTMLImageElement.prototype.decode;
+			const pause = new Promise<void>(resolve => {
+				element.addEventListener('test-resume-decode', () => {
+					HTMLImageElement.prototype.decode = decode;
+					resolve();
+				}, { once: true });
+			});
+			HTMLImageElement.prototype.decode = function () {
+				HTMLImageElement.prototype.decode = decode;
+				element.setAttribute('data-test-decode-paused', '');
+				return pause.then(() => decode.call(this));
+			};
+		});
+		const before = (await stage.boundingBox())!;
+		const anchor = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+		const cdp = input === 'pinch' ? await page.context().newCDPSession(page) : undefined;
+		const zoom = async (): Promise<void> => {
+			if (cdp) {
+				await cdp.send('Input.synthesizePinchGesture', { ...anchor, scaleFactor: 3, relativeSpeed: 400, gestureSourceType: 'mouse' });
+				return;
+			}
+			await page.mouse.move(anchor.x, anchor.y);
+			await page.keyboard.down('Control');
+			try {
+				for (let index = 0; index < 6; index++) {
+					await page.mouse.wheel(0, -92);
+				}
+			} finally {
+				await page.keyboard.up('Control');
+			}
+		};
+		try {
+			await Promise.all([
+				zoom(),
+				expect(stage).toHaveAttribute('data-test-decode-paused', ''),
+				expect.poll(() => regions).toBeGreaterThanOrEqual(2),
+			]);
+			await expect.poll(async () => (await stage.boundingBox())!.width / before.width).toBeCloseTo(3, 1);
+		} finally {
+			await stage.dispatchEvent('test-resume-decode');
+			await cdp?.detach();
+		}
+	});
+}
+
+test('PDF reuses a wider raster during a pinch out before new rendering finishes', async ({ page }) => {
+	let shrinking = false;
+	let release!: () => void;
+	const held = new Promise<void>(resolve => { release = resolve; });
+	await page.route('**/__aspdf_rpc', async route => {
+		const { method, params } = route.request().postDataJSON();
+		if (shrinking && method === 'pdf/renderPage' && params.region) { await held; }
+		await route.fallback();
+	});
+	await page.goto('/pdfPreview.html?scrollMode=paged&regions=1');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	const reader = page.locator('.ash-sessions-pdf-page');
+	const details = reader.locator('.ash-sessions-pdf-page-detail');
+	for (let index = 0; index < 7; index++) { await reader.press('Control+='); }
+	await expect(details.first()).toBeVisible();
+	const source = (await details.first().getAttribute('src'))!;
+	const previous = details.locator(`xpath=self::img[@src="${source}"]`);
+	for (let index = 0; index < 3; index++) { await reader.press('Control+='); }
+	await expect(previous).toHaveCount(0);
+	await expect(details.first()).toBeVisible();
+	const bounds = (await reader.locator('> .ash-scrollbar-viewport').boundingBox())!;
+	const cdp = await page.context().newCDPSession(page);
+	try {
+		shrinking = true;
+		await Promise.all([
+			cdp.send('Input.synthesizePinchGesture', {
+				x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
+				scaleFactor: 0.58, relativeSpeed: 1100, gestureSourceType: 'mouse',
+			}),
+			expect(previous).toBeVisible(),
+		]);
+	} finally {
+		release();
+		await cdp.detach();
+	}
+});
+
+test('PDF sharpens across the viewport before a sustained wheel zoom ends', async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 1000 });
+	await page.goto('/pdfPreview.html?scrollMode=paged&regions=1');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(async () => {
+		await window.aspdfTest.open(true);
+		window.aspdfTest.resize(1220, 940);
+	});
+	const viewport = page.locator('.ash-sessions-pdf-page > .ash-scrollbar-viewport');
+	const sharpWhileZooming = await viewport.evaluate(element => new Promise<boolean>(resolve => {
+		const stage = element.querySelector('.ash-sessions-pdf-stage')!;
+		const viewport = element.getBoundingClientRect();
+		const initial = stage.getBoundingClientRect();
+		const clientX = initial.left + initial.width * 0.4;
+		const clientY = initial.top + initial.height * 0.45;
 		let ticks = 0;
 		const timer = setInterval(() => {
 			element.dispatchEvent(new WheelEvent('wheel', {
-				bubbles: true, cancelable: true, ctrlKey: true, deltaY: -56,
+				bubbles: true, cancelable: true, ctrlKey: true, deltaY: -64,
 				clientX, clientY,
 			}));
-			const atAnchor = Array.from(element.querySelectorAll<HTMLImageElement>('.ash-sessions-pdf-page-detail')).find(image => {
+			const page = stage.getBoundingClientRect();
+			const left = Math.max(page.left, viewport.left);
+			const top = Math.max(page.top, viewport.top);
+			const right = Math.min(page.right, viewport.right);
+			const bottom = Math.min(page.bottom, viewport.bottom);
+			const tiles = Array.from(stage.querySelectorAll<HTMLImageElement>('.ash-sessions-pdf-page-detail'), image => {
 				const bounds = image.getBoundingClientRect();
-				return bounds.left <= clientX && clientX <= bounds.right && bounds.top <= clientY && clientY <= bounds.bottom;
+				return { bounds, sharp: image.naturalWidth + 0.5 >= bounds.width * devicePixelRatio && image.naturalHeight + 0.5 >= bounds.height * devicePixelRatio };
+			}).reverse();
+			const covered = page.width > viewport.width && page.height > viewport.height && [0.05, 0.5, 0.95].every(column => {
+				return [0.05, 0.5, 0.95].every(row => {
+					const x = left + (right - left) * column;
+					const y = top + (bottom - top) * row;
+					return tiles.find(({ bounds }) => bounds.left <= x && x <= bounds.right && bounds.top <= y && y <= bounds.bottom)?.sharp;
+				});
 			});
-			if (atAnchor || ++ticks === 16) {
+			if (covered || ++ticks === 18) {
 				clearInterval(timer);
-				resolve(atAnchor && Math.max(atAnchor.naturalWidth, atAnchor.naturalHeight));
+				resolve(covered);
 			}
 		}, 42);
 	}));
-	expect(firstEdge).toBeGreaterThan(0);
-	expect(firstEdge).toBeLessThanOrEqual(1024);
-	await expect.poll(() => stage.locator('.ash-sessions-pdf-page-detail').evaluateAll(tiles => tiles.some(element => {
-		const tile = element as HTMLImageElement;
-		return Math.max(tile.naturalWidth, tile.naturalHeight) > 1024;
-	}))).toBe(true);
+	expect(sharpWhileZooming).toBe(true);
 });
 
 test('PDF keeps the visible raster until the zoomed tile is ready', async ({ page }) => {
@@ -1610,12 +1787,8 @@ test('PDF keeps the visible raster until the zoomed tile is ready', async ({ pag
 	const reader = page.locator('.ash-sessions-pdf-page');
 	const stage = reader.locator('.ash-sessions-pdf-stage');
 	await reader.evaluate(element => {
-		const bounds = element.getBoundingClientRect();
-		for (let step = 0; step < 3; step++) {
-			element.dispatchEvent(new WheelEvent('wheel', {
-				bubbles: true, cancelable: true, ctrlKey: true, deltaY: -10000,
-				clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2
-			}));
+		for (let step = 0; step < 8; step++) {
+			element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: '=' }));
 		}
 	});
 	const details = stage.locator('.ash-sessions-pdf-page-detail');

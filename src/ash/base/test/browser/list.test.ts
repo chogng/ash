@@ -36,6 +36,36 @@ suite('List splice lifecycle', () => {
 		} finally { dom.window.close(); }
 	});
 
+	test('ListView publishes an anchored reflow after updating attached rows', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			let rowHeight = 24;
+			using view = new ListView<number>(dom.window.document.body, {
+				scrolling: 'managed', getHeight: () => rowHeight,
+				renderItem: item => h(dom.window.document, 'button', undefined, String(item)),
+			});
+			const viewport = view.scrollElement;
+			Object.defineProperties(viewport, {
+				clientWidth: { value: 200 }, clientHeight: { value: 60 },
+				scrollHeight: { get: () => parseFloat(view.element.style.height) || 0 },
+				scrollTo: { value: (left: number, top: number) => { viewport.scrollLeft = left; viewport.scrollTop = top; } },
+			});
+			view.items = Array.from({ length: 20 }, (_, index) => index);
+			view.layout(60);
+			const row = view.row(2)!;
+			const button = row.querySelector('button')!;
+			button.focus();
+			let observed: { top: number; height: string; rowTop: string; } | undefined;
+			using subscription = view.onDidScroll(top => { observed = { top, height: row.style.height, rowTop: row.style.top }; });
+			rowHeight = 36;
+			const state = view.updateElementHeights({ index: 2, offset: 4, left: 0 });
+			assert.equal(state?.top, 76);
+			assert.deepEqual(observed, { top: 76, height: '36px', rowTop: '72px' });
+			assert.equal(view.row(2), row);
+			assert.equal(dom.window.document.activeElement, button);
+		} finally { dom.window.close(); }
+	});
+
 	test('ListView recycled templates reset selection for their new item', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

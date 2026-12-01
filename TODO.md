@@ -1,5 +1,9 @@
 # 待办
 
+## PDF 连续滚动 · 缩放验收
+
+- [ ] **验收** · 等用户使用 MacBook Pro。当前 Mac Studio 上的 Ash 与 Edge 对照未采集到真实触控板输入。届时在两边打开同一份 PDF，用内建触控板连续三次快速放大、缩小，记录视口清晰度、锚点跟随和帧间隔。Chromium 捏合回放的连续滚动覆盖率已达到 100%，帧间隔 P95 约 7 ms。[回放记录](.build/pdf-grow/verification.md) · [实机采集入口](.build/ash-playwright-mcp/pdf-trackpad-manual.cjs)。验收后移除本条。
+
 ## Dev Container · Windows 桌面验收
 
 - [ ] 在 Windows 上用 Ash Desktop 和 Docker Desktop 实测。打开含 Dev Container 配置的项目，切换 Docker context，再修改当前 context 的 endpoint，确认旧状态失效、菜单自动更新、旧目标状态变化不再触发探测。反复开菜单和切项目时确认没有新增 `docker info`，关闭最后一个观察窗口后确认监听释放。停止并重启 Docker Desktop，确认命名管道走 30 秒健康探测。macOS 桌面回归和 Windows GNU 交叉编译已通过，Windows 桌面尚未实测。验收后删除本条。

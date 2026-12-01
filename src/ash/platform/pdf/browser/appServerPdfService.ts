@@ -7,6 +7,9 @@ import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
 import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfOutlineEntry, PdfPage, PdfRasterRegion } from '../common/pdfService.js';
 
+const pdfChunkBytes = 192 * 1024;
+const concurrentRegionReads = 4;
+
 /** Generated transport values stay at this adapter; viewers consume only PDF domain values. */
 export class AppServerPdfService implements IPdfService {
 	constructor(private readonly connection: AppServerProtocolClient, private readonly resource?: IResourceApi) { }
@@ -43,7 +46,7 @@ export class AppServerPdfService implements IPdfService {
 			await appServerRequest(this.connection, 'pdf/open', { documentId: id, size: bytes.length });
 			for (let offset = 0; offset < bytes.length;) {
 				signal.throwIfAborted();
-				const end = Math.min(offset + 192 * 1024, bytes.length);
+				const end = Math.min(offset + pdfChunkBytes, bytes.length);
 				const chunk = bytes.buffer instanceof ArrayBuffer
 					? new Uint8Array(bytes.buffer, bytes.byteOffset + offset, end - offset)
 					: bytes.slice(offset, end);
@@ -100,7 +103,7 @@ class AppServerPdfDocument implements IPdfDocument {
 
 	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array> {
 		const raster = await this.requestPage(page, dimension, signal, undefined, region);
-		return this.image(raster, signal);
+		return this.read(raster, true, signal, concurrentRegionReads);
 	}
 
 	private async requestPage(page: number, dimension: number, signal: AbortSignal, edit?: PdfAnnotationEdit, region?: PdfRasterRegion): Promise<PdfPage> {
@@ -134,18 +137,27 @@ class AppServerPdfDocument implements IPdfDocument {
 	public image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, true, signal); }
 	public export(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, false, signal); }
 
-	private async read(page: PdfPage, image: boolean, signal: AbortSignal): Promise<Uint8Array> {
+	private async read(page: PdfPage, image: boolean, signal: AbortSignal, concurrentReads = 1): Promise<Uint8Array> {
 		this.check(signal);
 		const bytes = new Uint8Array(image ? page.imageSize : page.fileSize);
-		for (let offset = 0; offset < bytes.length;) {
-			this.check(signal);
-			const result = await appServerRequest(this.connection, 'pdf/read', { documentId: this.id, revision: page.revision, image, imageSha256: image ? page.imageSha256 : null, offset, maxBytes: Math.min(192 * 1024, bytes.length - offset) });
-			const chunk = decodeBase64(result.dataBase64).buffer;
-			if (!chunk.length || chunk.length > bytes.length - offset || result.eof !== (offset + chunk.length === bytes.length)) {
-				throw new Error(localize('pdf.invalidResponse', 'The PDF service returned inconsistent content.'));
+		const readRange = async (start: number): Promise<void> => {
+			const end = Math.min(start + pdfChunkBytes, bytes.length);
+			for (let offset = start; offset < end;) {
+				this.check(signal);
+				const result = await appServerRequest(this.connection, 'pdf/read', { documentId: this.id, revision: page.revision, image, imageSha256: image ? page.imageSha256 : null, offset, maxBytes: end - offset });
+				const chunk = decodeBase64(result.dataBase64).buffer;
+				if (!chunk.length || chunk.length > end - offset || result.eof !== (offset + chunk.length === bytes.length)) {
+					throw new Error(localize('pdf.invalidResponse', 'The PDF service returned inconsistent content.'));
+				}
+				bytes.set(chunk, offset);
+				offset += chunk.length;
 			}
-			bytes.set(chunk, offset);
-			offset += chunk.length;
+		};
+		// A detailed scan can require dozens of round trips. Bound the in-flight
+		// ranges so an obsolete tile only leaves a small batch to drain.
+		for (let offset = 0; offset < bytes.length; offset += pdfChunkBytes * concurrentReads) {
+			const count = Math.min(concurrentReads, Math.ceil((bytes.length - offset) / pdfChunkBytes));
+			await Promise.all(Array.from({ length: count }, (_, index) => readRange(offset + index * pdfChunkBytes)));
 		}
 		return bytes;
 	}
