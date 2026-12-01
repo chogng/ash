@@ -1314,6 +1314,8 @@ fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
         .unwrap();
     assert!(init.status.success());
     std::fs::write(root.path().join("fresh.txt"), "fresh\n").unwrap();
+    std::fs::write(root.path().join(".git/info/exclude"), "*.log\n").unwrap();
+    std::fs::write(root.path().join("ignored.log"), "ignored\n").unwrap();
     let authorization = Grant::for_environment(
         Dir::open_local(root.path()).unwrap(),
         GrantSource::HostConfiguration,
@@ -1367,40 +1369,54 @@ fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
             "git/changeFile",
             json!({"path":"fresh.txt","comparison":"unstaged"}),
         );
-        let first = received.recv_timeout(Duration::from_secs(3));
-        let second = received.recv_timeout(Duration::from_secs(3));
+        dispatch(
+            4,
+            "git/checkIgnore",
+            json!({"repositoryId":repository_id,"operationId":"ignore-first","paths":["ignored.log","fresh.txt"]}),
+        );
+        let observations = [(); 3].map(|_| received.recv_timeout(Duration::from_secs(3)));
         // Record before releasing, but release on the failure path before joining workers.
-        let shared_completed = first.is_ok() && second.is_ok();
+        let shared_completed = observations.iter().all(Result::is_ok);
         if shared_completed {
-            dispatch(4, "git/stage", json!({"paths":["fresh.txt"]}));
+            dispatch(5, "git/stage", json!({"paths":["fresh.txt"]}));
             let deadline = Instant::now() + Duration::from_secs(3);
             while server.request_scheduler.waiting_count() != 1 && Instant::now() < deadline {
                 thread::sleep(Duration::from_millis(5));
             }
-            dispatch(5, "git/changesSummary", json!({}));
+            dispatch(6, "git/changesSummary", json!({}));
+            dispatch(
+                7,
+                "git/checkIgnore",
+                json!({"operationId":"ignore-after-stage","paths":["ignored.log"]}),
+            );
         }
         let overtook_write = received.recv_timeout(Duration::from_millis(100)).is_ok();
         drop(held);
-        let writer = received.recv_timeout(Duration::from_secs(3));
-        let later = received.recv_timeout(Duration::from_secs(3));
+        let completed = [(); 3].map(|_| received.recv_timeout(Duration::from_secs(3)));
         requests.finish().unwrap();
         assert!(
             shared_completed,
             "observations queued behind another shared observation"
         );
         assert!(!overtook_write, "read overtook the queued stage operation");
-        let mut observations = [first.unwrap(), second.unwrap()];
+        let mut observations = observations.map(Result::unwrap);
         observations.sort_by_key(|response| response["id"].as_u64());
         assert_eq!(observations[0]["result"]["files"], 1);
         assert_eq!(observations[0]["result"]["statistics"]["additions"], 1);
         assert_eq!(observations[1]["result"]["modified"]["text"], "fresh\n");
-        let completed = [writer.unwrap(), later.unwrap()];
+        assert_eq!(
+            observations[2]["result"]["ignoredPaths"],
+            json!(["ignored.log"])
+        );
+        let completed = completed.map(Result::unwrap);
         assert!(
             completed
                 .iter()
                 .all(|response| response["result"].is_object()),
             "{completed:?}"
         );
+        assert!(completed.iter().any(|response| response["id"] == 7
+            && response["result"]["ignoredPaths"] == json!(["ignored.log"])));
         let staged = std::process::Command::new("git")
             .args(["show", ":fresh.txt"])
             .current_dir(root.path())

@@ -415,7 +415,6 @@ fn git_operations_declare_repository_access_and_validate_selectors() {
         "git/pull",
         "git/push",
         "git/stage",
-        "git/checkIgnore",
         "git/worktree/create",
     ] {
         assert_eq!(
@@ -1057,6 +1056,7 @@ fn git_installation_distinguishes_missing_launch_failed_supported_and_upgrade_re
 fn git_observations_share_admission_but_status_publication_and_writes_remain_exclusive() {
     for (method, access) in [
         ("git/changesSummary", SerializationAccess::SharedRead),
+        ("git/checkIgnore", SerializationAccess::SharedRead),
         ("git/status", SerializationAccess::Exclusive),
         ("git/textDiff", SerializationAccess::Exclusive),
         ("git/stage", SerializationAccess::Exclusive),

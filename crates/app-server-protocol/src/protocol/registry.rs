@@ -5860,10 +5860,11 @@ client_methods! {
         response: GitStagedCommitPreviewResult,
         serialization: RepositoryExclusive,
     },
+    // Ignore queries read the index and rules. Keep them ordered with repository writes.
     GitCheckIgnore => "git/checkIgnore" {
         params: GitCheckIgnoreParams,
         response: GitCheckIgnoreResult,
-        serialization: RepositoryExclusive,
+        serialization: RepositorySharedRead,
         cancellation: "operationId",
     },
     GitCheckIgnoreCancel => "git/checkIgnore/cancel" {
