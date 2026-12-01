@@ -695,6 +695,31 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	popup.focused = true;
 	publishActivity(Date.now() + 60_000);
 	assert.equal(viewService.getLastViewedAt(entry), lastViewedAfterClose);
+
+	const conversations = ['a', 'b', 'c', 'd'].map(id => ({
+		kind: 'session' as const,
+		active: {
+			threadId: id,
+			session: { ...session, sessionId: id, chats: [{ ...session.chats[0], threadId: id }] },
+		},
+	}));
+	catalog = conversations.map(selection => selection.active.session);
+	const show = (selection: typeof conversations[number]) => {
+		part.updateVisibleSessions([selection], selection);
+		const slot = part.domNode.querySelector('.ash-sessions-chat-slot.active');
+		assert.ok(slot);
+		return slot;
+	};
+	const [firstSession, secondSession, thirdSession, fourthSession] = conversations;
+	const firstSlot = show(firstSession);
+	const secondSlot = show(secondSession);
+	assert.ok(!firstSlot.isConnected);
+	assert.equal(show(firstSession), firstSlot);
+	show(thirdSession);
+	show(fourthSession);
+	// Three displaced sessions exceed the cache. The least recently viewed one is rebuilt.
+	assert.notEqual(show(secondSession), secondSlot);
+	assert.notEqual(show(firstSession), firstSlot);
 });
 
 test('Sessions draft state restores text and images while isolating Threads and workspaces', async () => {

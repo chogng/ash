@@ -44,6 +44,10 @@ pub struct ClientCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub scoped_queue_notifications: Option<bool>,
+    /// Accepts revisioned text appends in place of complete transient agent messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub transcript_text_appends: Option<bool>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub agent_interactions: Option<AgentInteractionCapability>,

@@ -2134,6 +2134,42 @@ fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history(
                 .unwrap();
         }
     }
+    // The session list subscribes to the last Turn of every Thread, including its
+    // current stream. Full subscribers still receive the historical replay.
+    let mut observer = server.connection();
+    crate::tests::initialize(&server, &mut observer);
+    for limit in [Some(1), None, Some(0), Some(100_001)] {
+        let mut params = serde_json::json!({ "sessionId": session_id });
+        if let Some(limit) = limit {
+            params["threadTurnLimit"] = limit.into();
+        }
+        let response = call(&server, &mut observer, "session/subscribe", params);
+        if matches!(limit, Some(0 | 100_001)) {
+            assert_eq!(response["error"]["code"], -32602);
+            continue;
+        }
+        let projection = &response["result"]["threadProjections"][0];
+        let turns = projection["thread"]["turns"].as_array().unwrap();
+        assert_eq!(turns.len(), if limit.is_some() { 1 } else { 2 });
+        assert_eq!(turns.last().unwrap()["turnId"], turn_ids[1].as_str());
+        assert_eq!(
+            projection["updates"].as_array().unwrap().is_empty(),
+            limit.is_some()
+        );
+        let entries = projection["transcript"]["entries"].as_array().unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["item"]["text"] == "partial-1")
+        );
+        if limit.is_some() {
+            assert!(
+                entries
+                    .iter()
+                    .all(|entry| entry["turnId"] != turn_ids[0].as_str())
+            );
+        }
+    }
     let mut request_id = 10;
     for method in ["session/thread/read", "session/thread/subscribe"] {
         for history in [

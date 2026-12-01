@@ -2232,6 +2232,7 @@ use crate::protocol::model::ModelListParams;
 use crate::protocol::model::ModelListResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::model::ModelPreferencesUpdateParams;
+use crate::protocol::notification::ThreadTranscriptTextAppend;
 use crate::protocol::notification::ThreadTranscriptUpdateEnvelope;
 use crate::protocol::notification::ThreadUpdateEnvelope;
 #[cfg(any(test, feature = "export"))]
@@ -6640,6 +6641,9 @@ server_notifications! {
         params: ThreadUpdateEnvelope,
         storage: boxed,
     },
+    SessionThreadTranscriptTextAppend => "session/thread/transcript/textAppend" {
+        params: ThreadTranscriptTextAppend,
+    },
     SessionThreadTranscriptUpdate => "session/thread/transcript/update" {
         params: ThreadTranscriptUpdateEnvelope,
     },
@@ -7826,6 +7830,7 @@ typescript_bindings! {
     ThreadTranscriptEntry,
     ThreadTranscriptSnapshot,
     ThreadTranscriptChange,
+    ThreadTranscriptTextAppend,
     ThreadTranscriptUpdateEnvelope,
     InputItem,
     TurnStartResult,

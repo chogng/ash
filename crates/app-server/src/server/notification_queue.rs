@@ -417,11 +417,17 @@ impl NotificationListener {
     }
 }
 
+pub(super) fn is_transcript_notification(value: &Value) -> bool {
+    matches!(
+        value.get("method").and_then(Value::as_str),
+        Some("session/thread/transcript/update" | "session/thread/transcript/textAppend")
+    )
+}
+
 fn is_transient_notification(value: &Value) -> bool {
     let method = value.get("method").and_then(Value::as_str);
     method == Some("language/diagnostics")
-        || method == Some("session/thread/transcript/update")
-            && value.pointer("/params/streamCursor").is_some()
+        || is_transcript_notification(value) && value.pointer("/params/streamCursor").is_some()
         || method == Some("session/thread/update")
             && value
                 .pointer("/params/update/type")
@@ -434,9 +440,7 @@ fn transcript_resets_for_dropped_notifications(
 ) -> Vec<Value> {
     let mut scopes = BTreeMap::<(String, String), (u64, u64)>::new();
     for value in values {
-        if value.get("method").and_then(Value::as_str) != Some("session/thread/transcript/update")
-            || value.pointer("/params/streamCursor").is_none()
-        {
+        if !is_transcript_notification(value) || value.pointer("/params/streamCursor").is_none() {
             continue;
         }
         let Some(session_id) = value.pointer("/params/sessionId").and_then(Value::as_str) else {

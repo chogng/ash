@@ -52,8 +52,7 @@ import { IsSessionsWindowContext } from '../../workbench/common/contextkeys.js';
 import { chatAgentForRole, type AgentBot } from '../services/bot/common/agentBot.js';
 import { agentBotMessage, resolveAgentBotMention, submitAgentBotRequest } from '../services/bot/browser/agentBotRequest.js';
 import { createUuid } from '../../base/common/uuid.js';
-
-const historyPageTurns = 20;
+import { CHAT_HISTORY_PAGE_TURNS } from './chatPresentation.js';
 
 export type ChatWidgetState =
 	| 'loading'
@@ -186,7 +185,7 @@ export class ChatWidgetModel extends Disposable {
 	get commandInterpretation(): 'literal' | undefined { return this.requestHandler ? 'literal' : undefined; }
 	protected get useSkillSelectors(): boolean { return this.commandInterpretation !== 'literal'; }
 	protected get snapshotHistory(): ThreadSnapshotHistory | undefined {
-		return { type: 'latest', turnLimit: historyPageTurns, previewToolResults: true };
+		return { type: 'latest', turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true };
 	}
 	protected get submissionApprovalMode(): ApprovalMode | undefined {
 		return this.selectedApprovalModes.get().get(this.composerIdentity) ?? this._thread?.turns.at(-1)?.approvalMode;
@@ -353,7 +352,7 @@ export class ChatWidgetModel extends Disposable {
 		if (!active || !boundary?.hasOlderTurns || !boundary.oldestTurnId || this.hasFirstPresentedRequest) return Promise.resolve();
 		const cursor = boundary.oldestTurnId;
 		const generation = this.generation;
-		const readPage = (turnId: string) => this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'before', turnId, turnLimit: historyPageTurns, previewToolResults: true });
+		const readPage = (turnId: string) => this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'before', turnId, turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true });
 		this.olderHistoryError = undefined;
 		const pending = Promise.resolve().then(async () => {
 			let pageBoundary = boundary;
@@ -672,6 +671,8 @@ export class ChatWidgetModel extends Disposable {
 		if (!current || active.session.sessionId !== current.session.sessionId) {
 			throw new Error(`ChatWidgetModel cannot select a Thread from another Session: ${active.session.sessionId}`);
 		}
+		// Remounting an unchanged catalog entry already has the right model and rows.
+		if (current.threadId === active.threadId && current.session === active.session) return;
 		const previousThreadId = current.threadId;
 		const previousModel = current.session.model;
 		if (previousThreadId !== active.threadId) {
@@ -1655,15 +1656,27 @@ export class ChatWidgetModel extends Disposable {
 		let streamingResponse: ChatStreamingResponseUpdate | undefined;
 		for (const change of update.changes) {
 			switch (change.type) {
+				case 'appendAgentText':
 				case 'upsert': {
-					const index = findLastIdx(this.transcriptEntries, entry => entry.entryId === change.entry.entryId);
-					const entry = cloneTranscriptEntry(change.entry);
+					const entryId = change.type === 'upsert' ? change.entry.entryId : change.entryId;
+					const index = findLastIdx(this.transcriptEntries, entry => entry.entryId === entryId);
+					const previous = this.transcriptEntries[index];
+					let entry: ThreadTranscriptEntry;
+					if (change.type === 'upsert') {
+						entry = cloneTranscriptEntry(change.entry);
+					} else {
+						if (previous?.type !== 'item' || !previous.transient || previous.item.type !== 'agentMessage') {
+							this.scheduleRefresh();
+							return;
+						}
+						entry = { ...previous, item: { ...previous.item, text: previous.item.text + change.text } };
+					}
 					if (index < 0) this.transcriptEntries.push(entry);
 					else {
 						if (update.changes.length === 1) {
 							const turn = this._thread?.turns.at(-1);
 							const workspace = turn && turn.turnId === entry.turnId ? agentHostTurnDirectory(update.sessionId, turn.directory) : undefined;
-							streamingResponse = chatStreamingResponseUpdate(this.transcriptEntries[index], entry, workspace);
+							streamingResponse = chatStreamingResponseUpdate(previous, entry, workspace);
 						}
 						this.transcriptEntries[index] = entry;
 					}
@@ -1837,7 +1850,7 @@ export class ChatWidgetModel extends Disposable {
 		while (existing.size && oldest.history?.hasOlderTurns && oldest.history.oldestTurnId
 			&& !oldest.thread.turns.some(turn => existing.has(turn.turnId))) {
 			const cursor = oldest.history.oldestTurnId;
-			const page = await this.chatService.readThread(snapshot.thread.sessionId, snapshot.thread.threadId, { type: 'before', turnId: cursor, turnLimit: historyPageTurns, previewToolResults: true });
+			const page = await this.chatService.readThread(snapshot.thread.sessionId, snapshot.thread.threadId, { type: 'before', turnId: cursor, turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true });
 			if (this.isDisposed || generation !== this.generation) return snapshot;
 			if (page.thread.sequence < snapshot.thread.sequence || page.history?.oldestTurnId === cursor) {
 				throw new Error(localize('chat.history.changed', 'Chat history changed. Try loading again.'));

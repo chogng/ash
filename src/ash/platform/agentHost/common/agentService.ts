@@ -188,7 +188,7 @@ export interface IAgentSessionService {
 	/** Each consumer releases only its own interest in the connection's catalog. */
 	subscribeCatalog(owner: object): Promise<Agent.SessionListResult>;
 	unsubscribeCatalog(owner: object): Promise<void>;
-	subscribe(params: Agent.SessionReadParams): Promise<Agent.SessionSubscribeResult>;
+	subscribe(params: Agent.SessionReadParams & { readonly threadTurnLimit?: number; }): Promise<Agent.SessionSubscribeResult>;
 	unsubscribe(params: Agent.SessionReadParams): Promise<void>;
 	createThread(params: Agent.SessionOperationInput<'createThread'>): Promise<Agent.SessionThreadResult>;
 	archive(params: Agent.SessionOperationInput<'archive'>): Promise<Agent.SessionResult>;

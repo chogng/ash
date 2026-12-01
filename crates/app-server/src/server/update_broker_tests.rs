@@ -548,24 +548,29 @@ fn thread_update_publishes_backend_assembled_transcript_entry() {
     broker.register(1, false, &queue);
     broker.subscribe_session_thread(1, session_id.clone(), thread_id.clone(), 0);
 
-    broker.publish_thread_update(ThreadUpdateEnvelope {
-        session_id,
-        thread_id,
-        durable_sequence: 0,
-        recorded_at_unix_ms: None,
-        stream_cursor: Some(StreamCursor {
-            stream_instance_id: StreamInstanceId::new("stream_1").unwrap(),
-            sequence: 1,
-        }),
-        update: ThreadUpdate::ItemDelta {
-            turn_id: TurnId::new("turn_1").unwrap(),
-            item_id: ItemId::new("item_1").unwrap(),
-            delta: ItemDelta::AgentMessage {
-                text: "Hello".into(),
-            },
-        },
-    });
+    let compact = NotificationQueue::default();
+    broker.register(2, false, &compact);
+    broker.enable_transcript_text_appends(2);
+    broker.subscribe_session_thread(2, session_id.clone(), thread_id.clone(), 0);
 
+    let publish = |sequence, text: &str| {
+        broker.publish_thread_update(ThreadUpdateEnvelope {
+            session_id: session_id.clone(),
+            thread_id: thread_id.clone(),
+            durable_sequence: 0,
+            recorded_at_unix_ms: None,
+            stream_cursor: Some(StreamCursor {
+                stream_instance_id: StreamInstanceId::new("stream_1").unwrap(),
+                sequence,
+            }),
+            update: ThreadUpdate::ItemDelta {
+                turn_id: TurnId::new("turn_1").unwrap(),
+                item_id: ItemId::new("item_1").unwrap(),
+                delta: ItemDelta::AgentMessage { text: text.into() },
+            },
+        });
+    };
+    publish(1, "Hello");
     let notifications = queue.drain();
     assert_eq!(notifications.len(), 2);
     assert_eq!(notifications[0]["method"], "session/thread/update");
@@ -576,6 +581,21 @@ fn thread_update_publishes_backend_assembled_transcript_entry() {
     assert_eq!(
         notifications[1]["params"]["changes"][0]["entry"]["item"]["text"],
         "Hello"
+    );
+    assert_eq!(compact.drain(), notifications);
+    publish(2, " 世界");
+    let full = queue.drain();
+    let appends = compact.drain();
+    assert_eq!(
+        full[1]["params"]["changes"][0]["entry"]["item"]["text"],
+        "Hello 世界"
+    );
+    assert_eq!(appends[1]["method"], "session/thread/transcript/textAppend");
+    assert_eq!(appends[1]["params"]["text"], " 世界");
+    assert_eq!(appends[1]["params"]["entryId"], "item:item_1");
+    assert_eq!(
+        appends[1]["params"]["revision"],
+        full[1]["params"]["revision"]
     );
 }
 

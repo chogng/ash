@@ -367,7 +367,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._activeUntitledSessionId = undefined;
 		this._error = undefined;
 		this._onDidChange.fire();
-		if (!session.agentTree) void this.hydrateSession(sessionId).catch(error => this.setError(error));
+		if (!session.agentTree) void this.hydrateSession(sessionId, 'afterNavigation').catch(error => this.setError(error));
 	}
 
 	async interruptThread(sessionId: SessionId, threadId: ThreadId): Promise<void> {
@@ -1004,11 +1004,17 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 	}
 
-	private hydrateSession(sessionId: SessionId): Promise<void> {
+	private hydrateSession(sessionId: SessionId, timing: 'immediate' | 'afterNavigation' = 'immediate'): Promise<void> {
 		const pending = this.hydrating.get(sessionId);
 		if (pending) return pending;
 		const generation = this.catalogGeneration;
 		const hydrate = (async () => {
+			if (timing === 'afterNavigation') {
+				// Register this pending read immediately so catalog invalidations wait for it.
+				// Send it after navigation has mounted the Chat and requested its visible history.
+				await Promise.resolve();
+				if (this.isDisposed || generation !== this.catalogGeneration) return;
+			}
 			const current = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
 			if (!current || current.agentTree && current.chats.every(chat => chat.status !== 'active' || chat.workspace !== undefined)) return;
 			const session = await this.subscribe(current);

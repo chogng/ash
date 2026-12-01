@@ -461,6 +461,10 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 		})),
 		onDidUpdateThreadTranscript: Event.any<ThreadTranscriptUpdateEnvelope>((listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'session/thread/transcript/update') listener.call(thisArgs, toThreadTranscriptUpdate(event.params));
+			else if (event.method === 'session/thread/transcript/textAppend') {
+				const { sessionId, threadId, durableSequence, revision, entryId, text } = event.params;
+				listener.call(thisArgs, { sessionId, threadId, durableSequence, revision, changes: [{ type: 'appendAgentText', entryId, text }] });
+			}
 		})),
 		onDidUpdateGoal: Event.any<ThreadGoalUpdate>((listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'thread/goal/updated') listener.call(thisArgs, { threadId: event.params.threadId, goal: { ...event.params.goal } });

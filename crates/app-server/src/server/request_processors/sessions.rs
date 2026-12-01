@@ -937,12 +937,23 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: SessionSubscribeParams = decode(params)?;
-        let session = self.context.session_view(&params.session_id)?;
+        if params.thread_turn_limit.is_some_and(|limit| {
+            !(1..=ash_app_server_protocol::protocol::session::MAX_THREAD_SNAPSHOT_TURNS)
+                .contains(&limit)
+        }) {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
         let view = self
             .context
             .agent_runtime()
             .read_session(&params.session_id)
             .map_err(core_error)?;
+        let session = self
+            .context
+            .session_catalog_view(&params.session_id)?
+            .ok_or_else(|| {
+                core_error(core_api::CoreError::NotFound(params.session_id.to_string()))
+            })?;
         let thread_snapshots = view.threads;
         let registrations = thread_snapshots
             .iter()
@@ -959,11 +970,17 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         let thread_projections = thread_snapshots
             .iter()
             .map(|thread| {
-                let thread = thread.public_thread();
+                let (thread, replay_after) = match params.thread_turn_limit {
+                    Some(limit) => (
+                        thread.public_thread_with_latest_turns(limit as usize),
+                        thread.sequence,
+                    ),
+                    None => (thread.public_thread(), 0),
+                };
                 let updates = self
                     .context
                     .agent_runtime()
-                    .thread_updates_after(&thread.thread_id, 0)
+                    .thread_updates_after(&thread.thread_id, replay_after)
                     .map_err(core_error)?;
                 let metadata = self
                     .context

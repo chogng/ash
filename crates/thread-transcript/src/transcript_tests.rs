@@ -369,6 +369,39 @@ fn terminal_turns_reject_late_streams_without_disturbing_the_next_turn() {
 }
 
 #[test]
+fn compact_text_reconstructs_bounded_unicode_and_resets_on_a_new_stream() {
+    let mut accumulator = TranscriptAccumulator::new(session_id(), thread_id());
+    let delta = |stream, sequence, text: String| {
+        transient_for_stream(
+            stream,
+            sequence,
+            ThreadUpdate::ItemDelta {
+                turn_id: turn_id(),
+                item_id: item_id("reply"),
+                delta: ItemDelta::AgentMessage { text },
+            },
+        )
+    };
+    let (initial, append) = accumulator.apply_with_text_append(&delta("a", 1, "开始".into()));
+    assert!(append.is_none());
+    let mut reconstructed = entry_text(&initial).to_owned();
+    for (sequence, text) in [(2, "界".repeat(100_000)), (3, "尾".into())] {
+        let (full, append) = accumulator.apply_with_text_append(&delta("a", sequence, text));
+        reconstructed.push_str(&append.unwrap().text);
+        assert_eq!(reconstructed, entry_text(&full));
+    }
+    let (restart, append) = accumulator.apply_with_text_append(&delta("b", 1, "新".into()));
+    assert!(append.is_none());
+    let TranscriptApplyResult::Applied(update) = restart else {
+        panic!("expected stream reset")
+    };
+    assert!(matches!(
+        update.changes[0],
+        ThreadTranscriptChange::ClearTransient
+    ));
+}
+
+#[test]
 fn stream_gap_clears_transient_entries_instead_of_emitting_partial_text() {
     let mut accumulator = TranscriptAccumulator::new(session_id(), thread_id());
     apply(

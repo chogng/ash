@@ -8,6 +8,7 @@ pub use accumulator::TranscriptApplyResult;
 pub use model::ThreadTranscriptChange;
 pub use model::ThreadTranscriptEntry;
 pub use model::ThreadTranscriptSnapshot;
+pub use model::ThreadTranscriptTextAppend;
 pub use model::ThreadTranscriptUpdateEnvelope;
 
 #[cfg(test)]

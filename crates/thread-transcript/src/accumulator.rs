@@ -40,8 +40,8 @@ pub enum TranscriptApplyResult {
 
 /// Collects internal Thread deltas and emits complete transcript entry mutations.
 ///
-/// App Server owns one accumulator per active Thread. Consumers never receive token fragments:
-/// every `Upsert` contains the complete text accumulated so far for that entry.
+/// App Server owns one accumulator per active Thread. Each upsert carries complete text.
+/// A client holding the previous revision can also apply a pure text append.
 #[derive(Clone, Debug)]
 pub struct TranscriptAccumulator {
     session_id: SessionId,
@@ -76,6 +76,65 @@ impl TranscriptAccumulator {
             terminal_turn_ids: BTreeSet::new(),
             terminal_turn_order: VecDeque::new(),
         }
+    }
+
+    /// Also projects an append for clients holding the preceding revision. Full mutations
+    /// remain available for snapshots, legacy subscribers and message-display hooks.
+    pub fn apply_with_text_append(
+        &mut self,
+        update: &ThreadUpdateEnvelope,
+    ) -> (
+        TranscriptApplyResult,
+        Option<crate::ThreadTranscriptTextAppend>,
+    ) {
+        let previous_len = match &update.update {
+            ThreadUpdate::ItemDelta {
+                item_id,
+                delta: ItemDelta::AgentMessage { .. },
+                ..
+            } => match self.transient_entries.get(&item_entry_id(item_id.as_str())) {
+                Some(ThreadTranscriptEntry::Item {
+                    item: ThreadItem::AgentMessage { text, .. },
+                    ..
+                }) if text.len() <= MAX_TRANSIENT_TEXT_BYTES - TRUNCATION_MARKER.len()
+                    || text.ends_with(TRUNCATION_MARKER) =>
+                {
+                    Some(text.len())
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let result = self.apply(update);
+        let append = previous_len.and_then(|start| {
+            let TranscriptApplyResult::Applied(envelope) = &result else {
+                return None;
+            };
+            // A new stream can clear the old item and upsert its replacement in one revision.
+            let [
+                ThreadTranscriptChange::Upsert {
+                    entry:
+                        ThreadTranscriptEntry::Item {
+                            entry_id,
+                            item: ThreadItem::AgentMessage { text, .. },
+                            ..
+                        },
+                },
+            ] = envelope.changes.as_slice()
+            else {
+                return None;
+            };
+            Some(crate::ThreadTranscriptTextAppend {
+                session_id: envelope.session_id.clone(),
+                thread_id: envelope.thread_id.clone(),
+                durable_sequence: envelope.durable_sequence,
+                revision: envelope.revision,
+                stream_cursor: envelope.stream_cursor.clone()?,
+                entry_id: entry_id.clone(),
+                text: text.get(start..)?.to_owned(),
+            })
+        });
+        (result, append)
     }
 
     pub fn apply(&mut self, update: &ThreadUpdateEnvelope) -> TranscriptApplyResult {

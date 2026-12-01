@@ -209,6 +209,11 @@ pub struct SessionCatalogReadResult {
 #[serde(rename_all = "camelCase")]
 pub struct SessionSubscribeParams {
     pub session_id: SessionId,
+    /// Send only the latest N Turns per Thread and updates committed after that snapshot.
+    /// Omission includes the full Thread and replays its updates from the beginning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thread_turn_limit: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

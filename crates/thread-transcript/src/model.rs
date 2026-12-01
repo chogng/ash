@@ -229,6 +229,21 @@ pub enum ThreadTranscriptChange {
     ClearTransient,
 }
 
+/// A single contiguous revision which only appends text to an existing transient agent item.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadTranscriptTextAppend {
+    pub session_id: SessionId,
+    pub thread_id: ThreadId,
+    #[ts(type = "number")]
+    pub durable_sequence: u64,
+    #[ts(type = "number")]
+    pub revision: u64,
+    pub stream_cursor: StreamCursor,
+    pub entry_id: String,
+    pub text: String,
+}
+
 /// One backend-assembled transcript update delivered through App Server.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -161,6 +161,7 @@ fn embedded_session_delivers_idle_notifications_without_a_polling_request() {
     client
         .subscribe_session(SessionSubscribeParams {
             session_id: created_session.session.session_id.clone(),
+            thread_turn_limit: None,
         })
         .unwrap();
     client

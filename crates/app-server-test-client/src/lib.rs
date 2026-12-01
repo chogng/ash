@@ -246,7 +246,10 @@ impl Client {
                         &self
                             .request(
                                 ClientMethod::SessionSubscribe.as_str(),
-                                serde_json::to_value(SessionSubscribeParams { session_id })?,
+                                serde_json::to_value(SessionSubscribeParams {
+                                    session_id,
+                                    thread_turn_limit: None,
+                                })?,
                             )
                             .await?,
                     )?;

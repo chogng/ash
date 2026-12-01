@@ -11,6 +11,7 @@ pub use crate::protocol::registry::ServerNotification;
 pub use crate::protocol::registry::decode_server_notification;
 pub use crate::protocol::skills::SkillsChanged;
 pub use ash_protocol::ThreadUpdateEnvelope;
+pub use ash_thread_transcript::ThreadTranscriptTextAppend;
 pub use ash_thread_transcript::ThreadTranscriptUpdateEnvelope;
 
 #[cfg(test)]

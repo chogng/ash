@@ -1,4 +1,5 @@
 export const SESSIONS_COMPACT_INPUT_HEIGHT = Object.freeze({ minimum: 0, maximum: 240 });
 
-// A 20-turn history page can already contain 60 prompt, tool and reply rows.
-export const CHAT_HISTORY_VIRTUALIZE_FROM = 48;
+export const CHAT_HISTORY_PAGE_TURNS = 20;
+// A full page of plain prompt/reply pairs should mount only the rows near the viewport.
+export const CHAT_HISTORY_VIRTUALIZE_FROM = 2 * CHAT_HISTORY_PAGE_TURNS;

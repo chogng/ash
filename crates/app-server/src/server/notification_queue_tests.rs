@@ -68,7 +68,7 @@ fn assembled_transcript_stream_updates_are_droppable() {
     for sequence in 1..=MAX_NOTIFICATION_QUEUE_LEN {
         queue.push(serde_json::json!({
             "jsonrpc":"2.0",
-            "method":"session/thread/transcript/update",
+            "method": if sequence == 1 { "session/thread/transcript/update" } else { "session/thread/transcript/textAppend" },
             "params":{
                 "sessionId":"session-1",
                 "threadId":"thread-1",

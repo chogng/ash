@@ -74,6 +74,9 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 	private readonly grid: SessionGridLayout;
 	private readonly empty: SessionsChatEmptyView;
 	private readonly entries = new Map<string, AgentSessionView>();
+	// Keep only the last two displaced, materialized conversations. Their hidden lists
+	// retain rendered rows and reading position until remounted or evicted.
+	private readonly recentViews = new Map<string, AgentSessionView>();
 	private activeAgentView: AgentSessionView | undefined;
 	private readonly splitActive: IContextKey<boolean>;
 	private readonly infoAvailable: IContextKey<boolean>;
@@ -212,6 +215,8 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 					view.dispose();
 				}
 				this.entries.clear();
+				for (const view of this.recentViews.values()) view.dispose();
+				this.recentViews.clear();
 			}),
 		);
 		this.updateVisibleSessions([], undefined);
@@ -449,9 +454,16 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 			this.entries.set(destination, view);
 		}
 		this.empty.update(this.sessionService.state, this.sessionService.error);
+		const replaced = this.mainKeys.length === 1 && selections.length === 1 && selections[0].kind === 'session' ? this.mainKeys[0] : undefined;
 		this.mainKeys = selections.map(sessionViewSelectionKey);
 		const desired = new Set(this.mainKeys);
 		const removed: AgentSessionView[] = [];
+		for (const [key, view] of this.recentViews) {
+			if (!this.canRetainView(view)) {
+				this.recentViews.delete(key);
+				removed.push(view);
+			}
+		}
 		for (const [key, view] of this.entries) {
 			if (desired.has(key)) continue;
 			const popup = this.detachedViews.get(view)?.mount;
@@ -494,14 +506,18 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 					continue;
 			}
 			this.entries.delete(key);
-			removed.push(view);
+			if (key === replaced && !popup && this.canRetainView(view)) {
+				view.setVisible(false);
+				this.recentViews.set(key, view);
+			} else {
+				removed.push(view);
+			}
 		}
 		for (const selection of selections) {
 			const id = sessionViewSelectionKey(selection);
 			const view = this.getOrCreateView(selection);
 			view.openSession(selection);
 			const popup = this.detachedViews.get(view)?.mount;
-			if (!popup) view.setVisible(this.agentViewsVisible);
 			if (popup) {
 				const title = selection.kind === 'session' ? selection.active.session.title : selection.session.title;
 				popup.setTitle(title);
@@ -510,16 +526,43 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 		}
 		this.activeAgentView = active ? this.entries.get(sessionViewSelectionKey(active)) : undefined;
 		this.reconcileGrid();
+		for (const key of desired) {
+			const view = this.entries.get(key)!;
+			if (!this.detachedViews.has(view)) view.setVisible(this.agentViewsVisible);
+		}
+		while (this.recentViews.size > 2) {
+			const [key, view] = this.recentViews.entries().next().value!;
+			this.recentViews.delete(key);
+			removed.push(view);
+		}
 		for (const view of removed) {
 			this.detachedViews.get(view)?.mount.close();
 			view.dispose();
 		}
 	}
 
+	private canRetainView(view: AgentSessionView): boolean {
+		const selection = view.currentSelection;
+		if (selection.kind !== 'session') return false;
+		const { session, threadId } = selection.active;
+		return this.sessionService.sessions.some(current => current.sessionId === session.sessionId && current.status === 'active'
+			&& current.chats.some(chat => chat.threadId === threadId && chat.status === 'active'));
+	}
+
 	private getOrCreateView(selection: SessionsViewSelection): AgentSessionView {
 		const id = sessionViewSelectionKey(selection);
 		const existing = this.entries.get(id);
 		if (existing) return existing;
+		const recent = this.recentViews.get(id);
+		if (recent) {
+			this.recentViews.delete(id);
+			if (recent.currentSelection.kind === 'session' && selection.kind === 'session' && recent.currentSelection.active.threadId === selection.active.threadId) {
+				recent.setConversationKind(this.kind);
+				this.entries.set(id, recent);
+				return recent;
+			}
+			recent.dispose();
+		}
 		const view = new SessionView(this.content, {
 			selection,
 			kind: this.kind,

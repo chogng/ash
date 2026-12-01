@@ -563,8 +563,12 @@ export class GitHubService extends Disposable implements IGitHubService {
 			for (const request of recorded) {
 				values.set(linkKey(request.uri.toString()), request);
 			}
-			this.requests.set(session.sessionId, { directory, values: [...values.values()] });
 			this.branches.set(session.sessionId, branches);
+			const previous = this.requests.get(session.sessionId);
+			// Watched sidebar rows are refreshed on navigation. An already empty
+			// association in the same directory has no change for those rows to render.
+			if (!values.size && previous?.directory === directory && !previous.values.length) return;
+			this.requests.set(session.sessionId, { directory, values: [...values.values()] });
 			this.changed.fire();
 		} catch (error) {
 			if (!token.isCancellationRequested && !isCancellationError(error)) {
@@ -629,6 +633,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 			values = this.getSessionIssues(sessionId).map(entry => ({ ...entry, issue: undefined }));
 		}
 		if (token.isCancellationRequested || this.isDisposed) { return; }
+		if (!values.length && this.issues.get().get(sessionId)?.length === 0) return;
 		const state = new Map(this.issues.get());
 		state.set(sessionId, values);
 		this.issues.set(state, undefined);

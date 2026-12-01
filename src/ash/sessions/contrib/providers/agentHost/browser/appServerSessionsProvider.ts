@@ -209,7 +209,8 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (!this.connectionReady) await this.initialConnectionState;
 		this.assertCurrentConnection(generation, epoch);
 		if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
-		const result = await this.sessionApi.subscribe({ sessionId: session.sessionId });
+		// The Session list uses the latest Turn status. Each open Chat loads its own history window.
+		const result = await this.sessionApi.subscribe({ sessionId: session.sessionId, threadTurnLimit: 1 });
 		if ((this.isDisposed || (this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision)
 			&& generation === this.appServer.connectionGeneration && epoch === this.connectionEpoch) {
 			await this.sessionApi.unsubscribe({ sessionId: session.sessionId });

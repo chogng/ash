@@ -969,6 +969,7 @@ export interface ThreadTranscriptSnapshot {
 }
 
 export type ThreadTranscriptChange =
+	| { readonly type: 'appendAgentText'; readonly entryId: string; readonly text: string; }
 	| { readonly type: 'upsert'; readonly entry: ThreadTranscriptEntry; }
 	| { readonly type: 'remove'; readonly entryIds: readonly string[]; }
 	| { readonly type: 'clearTransient'; };

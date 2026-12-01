@@ -7,6 +7,7 @@ import { createDisconnectedLocalGitService } from '../../../platform/git/browser
 import { ISessionFolderAuthorizationService } from '../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { IBrowserViewWorkbenchService } from '../../../workbench/contrib/browserView/common/browserView.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults } from '../../common/codeConversationDefaults.js';
+import { AccessibilitySupport, IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { BrowserLayoutService, ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ILocalGitService } from '../../../platform/git/common/localGitService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
@@ -1003,6 +1004,12 @@ test('Chat title and history switching retain conversations and drafts', async (
 				enabled: true,
 				icon: Lxicon.settings,
 			},
+			{
+				id: 'workbench.action.chat.playPetJumpGame',
+				label: 'Play Mossball Jump',
+				enabled: true,
+				icon: undefined,
+			},
 		],
 	);
 	assert.deepEqual(menuService.getMenuActions(MenuId.ChatTitle).find(([group]) => group === 'layout')?.[1].map(action => action.label), ['Session display']);
@@ -1353,8 +1360,11 @@ async function sessionsWidgetFixture(send: (text: string, signal?: AbortSignal) 
 	} catch (error) { fixture[Symbol.dispose](); throw error; }
 }
 
-test('Sessions Chat and Code both virtualize retained long history', async () => {
-	const history = Array.from({ length: 80 }, (_, index) => chatListItem({ type: 'agentMessage', itemId: `reply-${index}`, turnId: `turn-${index}`, text: `Reply ${index}` }));
+test('Sessions Chat and Code virtualize the first full page of prompt and reply pairs', async () => {
+	const history = Array.from({ length: 20 }, (_, index) => [
+		chatListItem({ type: 'userMessage', itemId: `prompt-${index}`, turnId: `turn-${index}`, text: `Prompt ${index}` }),
+		chatListItem({ type: 'agentMessage', itemId: `reply-${index}`, turnId: `turn-${index}`, text: `Reply ${index}` }),
+	]).flat();
 	using fixture = await sessionsWidgetFixture(undefined, undefined, history);
 	const virtualized = () => fixture.widget.element.querySelector('.ash-chat-transcript-virtualized');
 	assert.ok(virtualized());
@@ -1365,6 +1375,15 @@ test('Sessions Chat and Code both virtualize retained long history', async () =>
 		assert.equal(fixture.widget.element.querySelector('[role="log"]')!.getAttribute('aria-live'), 'off');
 	}
 	mode.reset();
+
+	const accessibility = fixture.services.get(IAccessibilityService);
+	const previous = accessibility.getAccessibilitySupport();
+	accessibility.setAccessibilitySupport(AccessibilitySupport.Enabled);
+	assert.equal(virtualized(), null);
+	assert.equal(fixture.widget.element.querySelectorAll('[role="log"] [data-item-id]').length, history.length);
+	assert.equal(fixture.widget.element.querySelector('[role="log"]')!.getAttribute('aria-live'), 'polite');
+	accessibility.setAccessibilitySupport(previous);
+	assert.ok(virtualized());
 });
 
 for (const surface of ['chat', 'cowork'] as const) test(`Sessions ${surface} receives source drops through shared snapshot and undo owners`, async () => {
@@ -2894,7 +2913,22 @@ test('ChatWidgetModel mechanically clears and replaces transient transcript entr
 
 	emitChanges([item('old-item')]);
 	assert.deepEqual(model.items.map((item) => item.text), ['old-item']);
+	const append = (entryId: string, revision: number) => fake.emit({
+		method: 'session/thread/transcript/textAppend',
+		params: {
+			sessionId: 'session-1', threadId: 'thread-1', durableSequence: 1, revision,
+			streamCursor: { streamInstanceId: 'stream-1', sequence: revision }, entryId, text: ' 世界'
+		},
+	});
+	append('item:old-item', ++transcriptRevision);
+	append('item:old-item', transcriptRevision);
+	assert.deepEqual(model.items.map(item => item.text), ['old-item 世界']);
 	emitChanges([{ type: 'clearTransient' }]);
+	assert.equal(model.items.length, 0);
+
+	// A queue reset can be followed by an append to the discarded item.
+	append('item:old-item', transcriptRevision + 1);
+	await nextTask();
 	assert.equal(model.items.length, 0);
 
 	emitChanges([item('new-item')]);

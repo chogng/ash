@@ -97,6 +97,10 @@ impl AppServer {
             self.updates
                 .enable_scoped_queue_notifications(connection.connection_id);
         }
+        if params.capabilities.transcript_text_appends == Some(true) {
+            self.updates
+                .enable_transcript_text_appends(connection.connection_id);
+        }
         self.updates.set_agent_interaction_capability(
             connection.connection_id,
             params.capabilities.agent_interactions,

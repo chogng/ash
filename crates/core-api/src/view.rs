@@ -101,6 +101,11 @@ impl ThreadView {
         self.agent.as_ref()
     }
     pub fn public_thread(&self) -> Thread {
+        self.public_thread_with_latest_turns(self.turns.len())
+    }
+
+    /// Projects the latest Turns while keeping the identity, sequence and totals of the whole Thread.
+    pub fn public_thread_with_latest_turns(&self, limit: usize) -> Thread {
         Thread {
             agent_id: self.agent_id.clone(),
             origin: self.origin.clone(),
@@ -116,8 +121,7 @@ impl ThreadView {
             goal: self.goal.clone(),
             advisor: self.advisor.clone(),
             hook_runs: self.hook_runs.clone(),
-            turns: self
-                .turns
+            turns: self.turns[self.turns.len().saturating_sub(limit)..]
                 .iter()
                 .map(|turn| Turn {
                     turn_id: turn.turn_id.clone(),

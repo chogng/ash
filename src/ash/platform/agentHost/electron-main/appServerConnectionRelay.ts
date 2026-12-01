@@ -14,6 +14,8 @@ import type { AppServerConnectionState } from '../common/appServerApi.js';
 import type { AppServerConnectionLauncher } from './appServerProcessLauncher.js';
 import { ChildProcessJsonlTransport, DEFAULT_MAX_JSONL_FRAME_BYTES } from '../node/childProcessJsonlTransport.js';
 
+const readWindowBytes = 1024 * 1024;
+
 /** Owns one renderer's connection carrier; the carrier connects to the shared profile daemon. */
 export class AppServerConnectionRelay extends Disposable {
 	private connectionOptions: { readonly enabled: false; } | { readonly enabled: true; readonly processLauncher: AppServerConnectionLauncher; };
@@ -280,7 +282,10 @@ export class AppServerConnectionRelay extends Disposable {
 			sent.push(size);
 			bytes += size;
 			port1.postMessage({ data: new Uint8Array(chunk) });
-			if (sent.length >= 4) { transport.pause(); }
+			// A JSONL reply can span many pipe reads. Let the reader finish a modest
+			// frame while the renderer is busy, then apply backpressure at its newline.
+			// Both limits also bound a fragmented or unterminated frame.
+			if ((sent.length >= 4 && chunk.includes(10)) || sent.length >= 64 || bytes >= readWindowBytes) { transport.pause(); }
 		});
 		const ended = transport.onClose(error => {
 			if (closed) { return; }
@@ -301,7 +306,7 @@ export class AppServerConnectionRelay extends Disposable {
 				const size = sent.shift();
 				if (size === undefined) { close(); return; }
 				bytes -= size;
-				if (sent.length < 4) { transport.resume(); }
+				if (sent.length < 4 && bytes < readWindowBytes) { transport.resume(); }
 				return;
 			}
 			if (!(value.data instanceof Uint8Array) || writes >= 128) { close(); return; }

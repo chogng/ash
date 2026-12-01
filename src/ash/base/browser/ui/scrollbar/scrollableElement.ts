@@ -10,7 +10,7 @@ import { FastDomNode } from '../../fastDomNode.js';
 import { GlobalPointerMoveMonitor } from '../../globalPointerMoveMonitor.js';
 import { StandardWheelEvent } from '../../mouseEvent.js';
 import { observeResize } from '../../observer.js';
-import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
+import { AnimationFrameScheduler, disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { Emitter, type Event } from '../../../common/event.js';
 import { Disposable, MutableDisposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
 import type { ScrollbarAxis } from './abstractScrollbar.js';
@@ -204,7 +204,9 @@ export class ScrollableElement extends Disposable {
 		}
 		this._register(addDisposableListener(ownerWindow(element), 'blur', () => this.smoothScroll.clear()));
 
-		this._register(observeResize([element, content], () => this.layout()));
+		// Scroll listeners can resize the observed content while updating the viewport.
+		const resizeLayout = this._register(new AnimationFrameScheduler(ownerWindow(element), () => this.layout()));
+		this._register(observeResize([element, content], () => resizeLayout.schedule()));
 		this._register(defaultScrollbarSizeChanged.event(size => {
 			if (this.explicitScrollbarSize) return;
 			this.options = { ...this.options, scrollbarSize: size };

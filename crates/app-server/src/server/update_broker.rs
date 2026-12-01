@@ -48,6 +48,7 @@ use ash_protocol::ThreadUpdateEnvelope;
 use ash_protocol::TurnId;
 use ash_thread_transcript::ThreadTranscriptChange;
 use ash_thread_transcript::ThreadTranscriptEntry;
+use ash_thread_transcript::ThreadTranscriptTextAppend;
 use ash_thread_transcript::ThreadTranscriptUpdateEnvelope;
 use ash_thread_transcript::TranscriptAccumulator;
 use ash_thread_transcript::TranscriptApplyResult;
@@ -131,6 +132,7 @@ struct Subscriber {
     product_host: bool,
     artifact_catalog: Option<bool>,
     scoped_queue_notifications: bool,
+    transcript_text_appends: bool,
     chat_project_memories: bool,
     collaboration_rooms: BTreeSet<String>,
     catalog: bool,
@@ -359,6 +361,7 @@ impl UpdateBroker {
                     product_host,
                     artifact_catalog: None,
                     scoped_queue_notifications: false,
+                    transcript_text_appends: false,
                     chat_project_memories: false,
                     collaboration_rooms: BTreeSet::new(),
                     catalog: false,
@@ -386,6 +389,14 @@ impl UpdateBroker {
             && let Some(subscriber) = state.subscribers.get_mut(&connection_id)
         {
             subscriber.chat_project_memories = true;
+        }
+    }
+
+    pub(super) fn enable_transcript_text_appends(&self, connection_id: u64) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(subscriber) = state.subscribers.get_mut(&connection_id)
+        {
+            subscriber.transcript_text_appends = true;
         }
     }
 
@@ -832,7 +843,7 @@ impl UpdateBroker {
                 if subscription.session_owners.insert(pending.session_id) {
                     let mut delivered_sequence = sequence;
                     buffer.forward_to(&queue, |value| {
-                        if value["method"] == "session/thread/transcript/update" {
+                        if super::notification_queue::is_transcript_notification(value) {
                             return value["params"]["revision"]
                                 .as_u64()
                                 .is_some_and(|revision| revision > transcript_revision);
@@ -1054,15 +1065,18 @@ impl UpdateBroker {
             | ThreadUpdate::ItemDelta { .. }
             | ThreadUpdate::ToolOutputDelta { .. } => self.publish_thread_transient(&update),
         }
-        if let Some(transcript) = transcript {
-            self.publish_thread_transcript(&transcript);
+        if let Some((transcript, append)) = transcript {
+            self.publish_thread_transcript(&transcript, append.as_ref());
         }
     }
 
     fn assemble_transcript_update(
         &self,
         update: &ThreadUpdateEnvelope,
-    ) -> Option<ThreadTranscriptUpdateEnvelope> {
+    ) -> Option<(
+        ThreadTranscriptUpdateEnvelope,
+        Option<ThreadTranscriptTextAppend>,
+    )> {
         let Ok(mut transcripts) = self.transcripts.lock() else {
             return None;
         };
@@ -1071,9 +1085,9 @@ impl UpdateBroker {
             .or_insert_with(|| {
                 TranscriptAccumulator::new(update.session_id.clone(), update.thread_id.clone())
             });
-        let result = accumulator.apply(update);
+        let (result, append) = accumulator.apply_with_text_append(update);
         match result {
-            TranscriptApplyResult::Applied(update) => Some(update),
+            TranscriptApplyResult::Applied(update) => Some((update, append)),
             TranscriptApplyResult::Ignored => None,
         }
     }
@@ -1096,7 +1110,11 @@ impl UpdateBroker {
             .with_voice_transcripts(voice_transcripts)
     }
 
-    fn publish_thread_transcript(&self, update: &ThreadTranscriptUpdateEnvelope) {
+    fn publish_thread_transcript(
+        &self,
+        update: &ThreadTranscriptUpdateEnvelope,
+        append: Option<&ThreadTranscriptTextAppend>,
+    ) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -1108,14 +1126,17 @@ impl UpdateBroker {
             let Some(subscription) = subscriber.threads.get(&update.thread_id) else {
                 return true;
             };
-            subscription.publish(
-                &update.session_id,
-                notification(
+            let value = match append.filter(|_| subscriber.transcript_text_appends) {
+                Some(append) => notification(
+                    ServerNotificationMethod::SessionThreadTranscriptTextAppend,
+                    append,
+                ),
+                None => notification(
                     ServerNotificationMethod::SessionThreadTranscriptUpdate,
                     update,
                 ),
-                &queue,
-            );
+            };
+            subscription.publish(&update.session_id, value, &queue);
             delivered |= subscription.session_owners.contains(&update.session_id);
             true
         });

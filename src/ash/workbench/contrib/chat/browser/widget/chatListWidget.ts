@@ -669,11 +669,15 @@ export class ChatListWidget extends DomWidget {
 
 	/** Updates the one existing row identified by a text-only model notification. */
 	public tryQueueStreamingResponse({ item, previousText }: ChatStreamingResponseUpdate): boolean {
-		if (!this.visible) return false;
-		const row = this.renderedItems.get(item.id);
-		if (row?.item.text !== previousText) return false;
 		const index = findLastIdx(this.items, candidate => candidate.id === item.id);
-		if (index < 0 || !row.tryQueuePlainResponse(item)) return false;
+		if (index < 0 || this.items[index].text !== previousText) return false;
+		if (this.visible) {
+			const row = this.renderedItems.get(item.id);
+			if (row?.item.text !== previousText || !row.tryQueuePlainResponse(item)) return false;
+		} else {
+			// Hidden rows catch up once on show, including appends received while detached.
+			this.pendingItems = this.items;
+		}
 		this.items[index] = item;
 		return true;
 	}
