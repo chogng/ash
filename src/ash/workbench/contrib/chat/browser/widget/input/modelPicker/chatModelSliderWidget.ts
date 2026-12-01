@@ -266,7 +266,7 @@ export class ChatModelSliderWidget extends Disposable {
 				ariaLabel: localize('chat.modelPicker.models', 'Models'),
 				buttonStyles: defaultButtonStyles,
 				className: 'ash-chat-slider-model-menu',
-				iconPlacement: 'trailing',
+				iconPlacement: 'leading-with-trailing-check',
 				getCheckedActionsRepresentation: () => 'radio',
 			}, defaultMenuStyles));
 			root.append(drawer);

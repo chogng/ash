@@ -3,6 +3,7 @@ import {
 	type ContextViewHideReason,
 	type ContextViewOptions,
 } from '../../../base/browser/ui/contextview/contextview.js';
+import type { IMenuOptions } from '../../../base/browser/ui/menu/menu.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import type { ILayoutService } from '../../layout/browser/layoutService.js';
 import type { IContextViewService } from './contextView.js';
@@ -16,7 +17,7 @@ export class BrowserContextViewService
 	readonly container: HTMLElement;
 	private readonly contextView: ContextView;
 
-	constructor(container: HTMLElement, private readonly layoutService?: ILayoutService) {
+	constructor(container: HTMLElement, private readonly layoutService?: ILayoutService, readonly menuIconPlacement?: IMenuOptions['iconPlacement']) {
 		super();
 		this.container = container;
 		this.contextView = this._register(new ContextView(container));

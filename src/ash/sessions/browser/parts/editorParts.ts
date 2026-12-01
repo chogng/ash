@@ -6,7 +6,6 @@ import { SessionSideChatEditorInput } from '../../contrib/chat/browser/sessionSi
 import { Emitter } from '../../../base/common/event.js';
 import { CancellationError, isCancellationError } from '../../../base/common/errors.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import type { IObservable } from '../../../base/common/observable.js';
 import type { SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
 import type { IDimension } from '../../../base/browser/dom.js';
 import { isRecord } from '../../../base/common/types.js';
@@ -149,7 +148,6 @@ export class EditorParts extends WorkbenchEditorParts {
 	constructor(
 		container: HTMLElement,
 		options: IEditorPartOptions,
-		flatLayout: IObservable<boolean>,
 		@IAuxiliaryWindowService windows: IAuxiliaryWindowService,
 		@IAccessibilityService accessibility: IAccessibilityService,
 		@IStorageService storage: IStorageService,
@@ -194,19 +192,10 @@ export class EditorParts extends WorkbenchEditorParts {
 		try {
 			for (const tool of desktopEditorTools) {
 				if (tool === 'files') continue;
-				const toolTitleActions: IEditorPartOptions['titleActions'] = titleActions && tool === 'terminal' ? {
-					menuService: titleActions.menuService,
-					contextMenuProvider: {
-						showContextMenu: delegate =>
-							titleActions.contextMenuProvider.showContextMenu(
-								flatLayout.get() ? { ...delegate, iconPlacement: 'trailing' } : delegate,
-							),
-					},
-				} : titleActions;
 				hosts.set(tool, createTool(DesktopToolEditorPart, tool, {
 					...toolOptions,
 					canDropEditor: input => (tool === 'search') === isSearchEditorInput(input),
-					titleActions: toolTitleActions,
+					titleActions,
 				}));
 			}
 			for (const [tool, part] of hosts) {

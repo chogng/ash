@@ -210,6 +210,7 @@ export class ActionWidgetDropdown extends Disposable {
 				},
 			}, this.options.getAnchor?.() ?? this.element, {
 				...this.options.listOptions,
+				presentation: this.options.listOptions?.presentation ?? 'menu',
 				focusItemOnOpen: options.focusItemOnOpen ?? this.options.listOptions?.focusItemOnOpen,
 				onDidChangeFilter: text => {
 					this.options.listOptions?.onDidChangeFilter?.(text);

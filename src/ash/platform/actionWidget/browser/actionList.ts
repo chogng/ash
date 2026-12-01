@@ -129,7 +129,7 @@ class ActionListAction extends ActionViewItem {
 	private button: Button | undefined;
 	private toggleIndicator: HTMLElement | undefined;
 
-	constructor(action: IAction, private readonly entry: IActionListItem<unknown>, private readonly options: IActionListOptions) {
+	constructor(action: IAction, private readonly entry: IActionListItem<unknown>, private readonly options: IActionListOptions, private readonly reserveLeadingIcon: boolean) {
 		super(action, { buttonStyles: defaultButtonStyles, buttonPresentation: 'quiet' });
 	}
 
@@ -179,7 +179,7 @@ class ActionListAction extends ActionViewItem {
 			const commandIcon = appendIcon(icon, button);
 			commandIcon.classList.add('ash-action-widget-command-icon');
 			if (this.action.iconColor) commandIcon.style.color = this.action.iconColor;
-		} else if (trailingCheck) {
+		} else if (trailingCheck && this.reserveLeadingIcon) {
 			button.append(h(ownerDocument, 'span', { className: 'ash-action-widget-command-icon', attributes: { 'aria-hidden': 'true' } }));
 		}
 		button.append(h(ownerDocument, 'span', { className: 'ash-action-widget-label' }, this.action.label));
@@ -464,6 +464,7 @@ export class ActionList<T> extends Disposable {
 			};
 		};
 		const actions = visible.map((entry, index) => toAction(entry, `${this.user}.${index}`));
+		const reserveLeadingIcon = this.options.menuIconPlacement === 'leading-with-trailing-check' && actions.some(action => !!action.icon);
 		this.menuResources.clear();
 		this.visibleItems = visible;
 		const menu = this.menu = this.menuResources.add(new Menu(this.itemsDomNode, actions, {
@@ -487,7 +488,7 @@ export class ActionList<T> extends Disposable {
 				const customRow = entry.standaloneToggle || this.options.presentation === 'details' || this.options.ariaMultiselectable
 					|| (this.options.showRowTooltips && (entry.tooltip || entry.description));
 				if (!customRow) return undefined;
-				const row = new ActionListAction(action, entry, this.options);
+				const row = new ActionListAction(action, entry, this.options, reserveLeadingIcon);
 				if (entry.standaloneToggle) this.toggleRows.set(entry, row);
 				return row;
 			}

@@ -260,6 +260,16 @@
 	padding-block: var(--ash-spacing-size60);
 }
 
+.ash-action-widget-menu.ash-menu
+	.ash-action-widget-detail-row.ash-action-widget-check-trailing:not(
+		:has(> .ash-action-widget-command-icon)
+	) {
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	grid-template-areas:
+		"label accessory badge"
+		"summary accessory badge";
+}
+
 .ash-action-widget-detail-row
 	> :is(.ash-action-widget-command-icon, .ash-action-widget-selection) {
 	grid-area: icon;

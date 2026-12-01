@@ -4,8 +4,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { test as browserTest } from '@playwright/test';
 import { QuickAccess } from '../../../automation/quickaccess.js';
-import { Workbench } from '../../../automation/workbench.js';
-import { Menus } from '../../../automation/menus.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
 import { readUserSettings } from '../../../automation/settings.js';
 import type { IBrowserViewInfo } from '../../../../src/ash/platform/browserView/common/browserView.js';
@@ -516,7 +514,7 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	await page.keyboard.press('ControlOrMeta+Shift+E');
 	await expect(auxiliary.getByRole('tree')).toBeFocused();
 	await page.keyboard.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Files and Changes are separate tabs in the same editor group/u);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Add Tab opens a tool in the current editor group/u);
 	await page.keyboard.press('Escape');
 	await expect(auxiliary.getByRole('tree')).toBeFocused();
 	// This empty, disconnected embedder uses the host's bootstrap palette.
@@ -527,7 +525,6 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	] as const) {
 		await page.emulateMedia({ colorScheme, forcedColors });
 		await page.goto('/browser/workbench/workbench.html');
-		await new Workbench(page).waitForReady();
 		await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', scheme);
 		await page.goto('/browser/sessions/sessions.html');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
@@ -544,10 +541,11 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 	const comparison = page.locator('.ash-sessions-changes-editor');
-	await expect(comparison.getByRole('status')).toHaveText('Changes appear after the agent edits files.');
+	await expect(comparison).toBeVisible();
+	await expect(comparison.getByRole('status')).toHaveCount(0);
 	await comparison.focus();
 	await page.keyboard.press('Alt+F2');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Changes appear after the agent edits files\./u);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue('No changes in this conversation.');
 	await page.keyboard.press('Escape');
 	await expect(comparison).toBeFocused();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
@@ -679,8 +677,9 @@ test('The empty Code editor area opens Files and Browser through their own actio
 	await addTab.click();
 	await expect(page.getByRole('menuitem', { name: 'Terminal', exact: true }).locator(terminalIcon)).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'iOS Simulator', exact: true })).toBeDisabled();
-	await page.getByRole('menuitem', { name: 'Browser: New Tab', exact: true }).click();
-	await expect(page.locator('[data-editor-tool="browser"] .ash-browser-welcome')).toBeVisible();
+	await page.getByRole('menuitem', { name: 'Browser', exact: true }).click();
+	await expect(page.getByRole('tab', { name: 'Browser', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByRole('tabpanel', { name: 'Browser', exact: true }).getByRole('heading', { name: 'Browser', exact: true })).toBeVisible();
 	await expect(files).toBeVisible();
 	await expect(empty).toHaveCount(0);
 
@@ -718,25 +717,48 @@ test('Files, Changes and a document share one editor group', async ({ target, wo
 	await testInfo.attach('shared-editor-tabs', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
-test('Changes editor exposes diff view modes and review help in Chinese', async ({ target, application, workbench, restartWorkbench }) => {
+test('Changes editor places dropdown checks after the labels and exposes review help in Chinese', async ({ target, workbench, restartWorkbench }) => {
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
 	await language.fill('简体中文');
 	await language.press('Enter');
-	({ application, workbench } = await restartWorkbench());
+	({ workbench } = await restartWorkbench());
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 	const editor = page.locator('[data-editor-tool="files"]');
 	const changesPane = editor.locator('.ash-sessions-changes-editor');
 	await expect(changesPane).toBeVisible();
+	await expect(changesPane.getByRole('status')).toHaveCount(0);
 	await expect(editor.getByRole('button', { name: /预览提交/u })).toHaveCount(0);
-	await changesPane.focus();
+	const scope = editor.locator('[data-action-id="submenu.SessionsChangesScope"]').getByRole('button', { name: '更改', exact: true });
+	await scope.press('Enter');
+	const scopes = page.getByRole('menu').filter({ has: page.getByRole('menuitemcheckbox', { name: '全部更改', exact: true }) });
+	const selectedScope = scopes.getByRole('menuitemcheckbox', { name: '全部更改', checked: true });
+	const otherScope = scopes.getByRole('menuitemcheckbox', { name: '选择回合更改', checked: false });
+	const assertTrailingCheck = async (row: typeof selectedScope) => {
+		const check = row.locator('[data-ash-icon-id="check"]');
+		await expect(check).toBeVisible();
+		await expect(row.locator('.ash-menu-leading-slot')).toBeHidden();
+		const [labelBounds, checkBounds] = await Promise.all([row.locator('.ash-button-label').boundingBox(), check.boundingBox()]);
+		expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(checkBounds!.x);
+	};
+	await assertTrailingCheck(selectedScope);
+	await expect(otherScope.locator('[data-ash-icon-id="check"]')).toBeHidden();
+	await page.keyboard.press('Escape');
+	await expect(scope).toBeFocused();
 	const moreActions = editor.locator('.ash-editor-title-actions').getByRole('button', { name: '更多操作', exact: true });
-	const menus = new Menus(page);
-	await menus.select(application, () => moreActions.click(), ['差异视图', '行内']);
-	await expect.poll(async () => (await menus.inspect(application, () => moreActions.click(), ['差异视图']))
-		.filter(item => item.checked).map(item => item.label)).toEqual(['行内']);
+	const diffView = page.getByRole('menuitem', { name: '差异视图', exact: true });
+	const inline = page.getByRole('menuitemcheckbox', { name: '行内', exact: true });
+	await moreActions.click();
+	await diffView.press('ArrowRight');
+	await inline.click();
+	await moreActions.click();
+	await diffView.press('ArrowRight');
+	await expect(inline).toHaveAttribute('aria-checked', 'true');
+	await assertTrailingCheck(inline);
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
 	await changesPane.focus();
 	await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/如果“全部更改”或回合更改中有可提交的文件，可以使用“预览提交”/u);

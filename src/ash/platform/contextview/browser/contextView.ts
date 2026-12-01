@@ -5,6 +5,7 @@ import type {
 import type {
 	IContextViewProvider,
 } from '../../../base/browser/ui/contextview/contextview.js';
+import type { IMenuOptions } from '../../../base/browser/ui/menu/menu.js';
 import type { IAction } from '../../../base/common/actions.js';
 import type { Event } from '../../../base/common/event.js';
 import type {
@@ -24,6 +25,8 @@ import {
  */
 export interface IContextViewService extends IContextViewProvider {
 	readonly container: HTMLElement;
+	/** Default icon placement for menus opened in this host. */
+	readonly menuIconPlacement?: IMenuOptions['iconPlacement'];
 }
 
 export const IContextViewService =

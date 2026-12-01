@@ -1,6 +1,5 @@
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { Dimension } from '../../../base/browser/dom.js';
-import { constObservable } from '../../../base/common/observable.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -45,7 +44,7 @@ export function createDesktopEditorTestServices(services: InstantiationService, 
 			root, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService),
 		})));
 	}
-	const editor = resources.add(services.createInstance(EditorParts, root, options, constObservable(false)));
+	const editor = resources.add(services.createInstance(EditorParts, root, options));
 	const area = editor.area;
 	const contextKeys = services.get(IContextKeyService);
 	const tools = new Map<Exclude<DesktopEditorTool, 'files'>, DesktopToolEditorPart>();

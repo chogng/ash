@@ -32,7 +32,7 @@ declare global {
 			showSubmenu(): void;
 			showToggle(): void;
 			mountSelect(): void;
-			mountDropdown(): void;
+			mountDropdown(listOptions?: IActionListOptions): void;
 			update(labels: string[]): void;
 			showMulti(options?: { searchable?: boolean; sections?: readonly IMultiSelectDropdownSection[]; selectedIds?: readonly string[]; width?: number; contextViewLayer?: number; }): void;
 			hideMulti(): void;
@@ -43,7 +43,8 @@ declare global {
 
 const resources = new DisposableStore();
 const services = resources.add(new InstantiationService());
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+const trailingChecks = new URLSearchParams(location.search).has('trailingChecks');
+services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body, undefined, trailingChecks ? 'leading-with-trailing-check' : undefined)));
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
 const theme = resources.add(new TestThemeService(darkColorTheme));
@@ -85,10 +86,11 @@ window.ashActionWidgetIntegration = {
 	update(labels): void {
 		widget.updateItems(createItems(labels));
 	},
-	mountDropdown(): void {
+	mountDropdown(listOptions): void {
 		resources.add(services.createInstance(ActionWidgetDropdown, document.body, {
 			label: 'Choose action', ariaLabel: 'Choose action',
-			actions: [{ id: 'run', label: 'Run', enabled: true, run: () => { document.querySelector('output')!.textContent = 'Run'; } }],
+			listOptions,
+			actions: [{ id: 'run', label: 'Run', enabled: true, checked: listOptions ? true : undefined, tooltip: 'Run the action', run: () => { document.querySelector('output')!.textContent = 'Run'; } }],
 		}));
 	},
 	show(labels, options, description): void {

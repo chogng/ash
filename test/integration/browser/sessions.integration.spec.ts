@@ -644,12 +644,12 @@ test('Sessions can directly dispose and recreate a restored window without captu
 	page,
 }) => {
 	const code = page.getByRole('toolbar', { name: 'Workspace mode', exact: true }).getByRole('button', { name: 'Code', exact: true });
-	const changes = page.getByRole('region', { name: 'Editor', exact: true }).getByText('Changes appear after the agent edits files.', { exact: true });
+	const changes = page.locator('[data-editor-tool="files"] .ash-sessions-changes-editor');
 	for (let attempt = 0; attempt < 2; attempt++) {
 		await code.click();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
 		if (!await changes.isVisible()) {
-			await page.getByRole('toolbar', { name: 'Code layout', exact: true }).getByRole('button', { name: 'Changes', exact: true }).click();
+			await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 		}
 		await expect(changes).toBeVisible();
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());

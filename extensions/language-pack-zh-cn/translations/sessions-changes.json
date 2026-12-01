@@ -165,7 +165,6 @@
     "sessions.changes.title": "更改",
     "sessions.changes.truncated": "此更改过大，无法完整比较。",
     "sessions.changes.review": "查看全部更改",
-    "sessions.changes.draft": "智能体修改文件后，更改会显示在这里。",
     "sessions.changes.loading": "正在加载更改…",
     "sessions.changes.count": "{0} 个更改的文件",
     "sessions.changes.empty": "当前对话没有更改。",

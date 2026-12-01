@@ -669,6 +669,9 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			const share = conversationActions.getByRole('button', { name: shareName, exact: true });
 			const toggle = sidePane.getByRole('button', { name: chinese ? '切换侧面板' : 'Toggle Side Panel', exact: true });
 			const editor = page.locator('[data-part="editor"]');
+			const browserName = chinese ? '浏览器' : 'Browser';
+			const add = page.getByRole('button', { name: chinese ? '添加标签页' : 'Add Tab', exact: true });
+			const browserItem = page.getByRole('menuitem', { name: browserName, exact: true });
 			const expectShareInsetFromDivider = async (): Promise<void> => {
 				await expect(share).toBeVisible();
 				await expect(sidePane.getByRole('button', { name: shareName, exact: true })).toHaveCount(0);
@@ -712,6 +715,13 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await toggle.press('Enter');
 			await expect(editor).toBeVisible();
 			await expectShareInsetFromDivider();
+			const browserCard = editor.locator('.ash-empty-editor-group-add-tab').getByRole('button', { name: browserName, exact: true });
+			await expect(browserCard).toBeVisible();
+			await add.press('Enter');
+			await expect(browserItem).toBeVisible();
+			await expect(browserItem.locator('.ash-button-label')).toHaveText(await browserCard.innerText());
+			await page.keyboard.press('Escape');
+			await expect(add).toBeFocused();
 			const split = (await editor.boundingBox())!;
 			const dividerY = split.y + split.height / 2;
 			await page.mouse.move(split.x, dividerY);
@@ -733,10 +743,9 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await expect(editor).toBeHidden();
 			await toggle.press('Enter');
 			await expect(tab).toHaveAttribute('aria-selected', 'true');
-			const add = page.getByRole('button', { name: chinese ? '添加标签页' : 'Add Tab', exact: true });
 			await add.press('Enter');
-			await page.getByRole('menuitem', { name: chinese ? '浏览器：新建标签页' : 'Browser: New Tab', exact: true }).press('Enter');
-			await expect(page.getByRole('tab', { name: chinese ? '浏览器' : 'Browser', exact: true })).toHaveAttribute('aria-selected', 'true');
+			await browserItem.press('Enter');
+			await expect(page.getByRole('tab', { name: browserName, exact: true })).toHaveAttribute('aria-selected', 'true');
 			await sidePane.getByRole('button', { name: chinese ? '最大化侧面板' : 'Maximize Side Panel', exact: true }).press('Enter');
 			await expect(share).toHaveCount(0);
 			await sidePane.getByRole('button', { name: chinese ? '还原侧面板大小' : 'Restore Side Panel Size', exact: true }).press('Enter');

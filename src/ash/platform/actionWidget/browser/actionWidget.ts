@@ -64,6 +64,12 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 		const ariaHint = this.configurationService.getValue<boolean>(AccessibilityVerbositySettingId.ActionWidget)
 			? localize('actionWidget.helpHint', 'Press Alt+F1 for action menu accessibility help.')
 			: undefined;
+		// Search pickers choose their own layout. Menus inherit the window's icon placement.
+		const menuIconPlacement = this.contextViewService.menuIconPlacement;
+		const isMenu = !listOptions.ariaMultiselectable && !listOptions.filterAsCombobox && (listOptions.presentation !== undefined || !listOptions.showFilter);
+		if (isMenu && menuIconPlacement && !listOptions.menuIconPlacement) {
+			listOptions = { ...listOptions, menuIconPlacement };
+		}
 		const list = lifetime.add(this.instantiationService.createInstance(ActionList<T>, user, items, delegate, this.contextViewService.container, ariaHint, supportsPreview, listOptions));
 		this.list = list as ActionList<unknown>;
 		lifetime.add(toDisposable(() => { this.list = undefined; }));

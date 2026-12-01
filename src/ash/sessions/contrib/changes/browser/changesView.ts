@@ -480,7 +480,8 @@ export class ChangesViewPane extends ViewPane {
 			this.loading = false;
 			this.changesetPicker.disabled = false;
 			this.tree.domNode.removeAttribute('aria-busy');
-			this.statusDomNode.textContent = localize('sessions.changes.draft', 'Changes appear after the agent edits files.');
+			this.statusDomNode.textContent = '';
+			this.statusDomNode.hidden = true;
 			return;
 		}
 		this.statusDomNode.textContent = localize('sessions.changes.loading', 'Loading changes…');

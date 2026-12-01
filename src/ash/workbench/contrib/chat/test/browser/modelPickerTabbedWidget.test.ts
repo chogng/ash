@@ -108,6 +108,16 @@ suite('model picker browser component', () => {
 		});
 
 		await modelButton.click();
+		const currentModel = picker.getByRole('menuitemradio', { name: 'Test Model', exact: true, checked: true });
+		const providerIcon = currentModel.locator('.ash-menu-action-icon');
+		const check = currentModel.locator('[data-ash-icon-id="check"]');
+		await expect(providerIcon).toBeVisible();
+		await expect(check).toBeVisible();
+		const [iconBounds, labelBounds, checkBounds] = await Promise.all([
+			providerIcon.boundingBox(), currentModel.locator('.ash-button-label').boundingBox(), check.boundingBox(),
+		]);
+		expect(iconBounds!.x + iconBounds!.width).toBeLessThanOrEqual(labelBounds!.x);
+		expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(checkBounds!.x);
 		await picker.getByRole('menuitemradio', { name: 'Standard model' }).click();
 		await expect(fast).toHaveCount(0);
 		await expect(ultra).toHaveCount(0);

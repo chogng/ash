@@ -720,12 +720,10 @@ suite('actionWidget browser component', () => {
 			}
 		});
 
-		test(`action widget ${presentation} rows keep their action icon when the trailing check is shown`, async function () {
+		test(`action widget ${presentation} rows inherit trailing checks and keep their leading action icon`, async function () {
 			const { page } = browserTests;
-			await page.goto('/actionWidget.html');
-			await page.evaluate(presentation => window.ashActionWidgetIntegration.show(
-				['First', 'Second'], { presentation, menuIconPlacement: 'leading-with-trailing-check' }, 'Description',
-			), presentation);
+			await page.goto('/actionWidget.html?trailingChecks');
+			await page.evaluate(presentation => window.ashActionWidgetIntegration.show(['First', 'Second'], { presentation }, 'Description'), presentation);
 			const row = page.getByRole('menuitemradio', { name: 'First', checked: true });
 			const icon = row.locator('[data-ash-icon-id="unlimited"]');
 			const check = row.locator('[data-ash-icon-id="check"]');
@@ -737,6 +735,33 @@ suite('actionWidget browser component', () => {
 			expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(checkBounds!.x);
 			await row.press('ArrowDown');
 			await expect(page.getByRole('menuitemradio', { name: 'Second', checked: false })).toBeFocused();
+		});
+	}
+
+	for (const presentation of [undefined, 'details'] as const) {
+		test(`a filtered ${presentation ?? 'standard'} dropdown puts the check at the end without a leading icon column`, async function () {
+			const { page } = browserTests;
+			await page.goto('/actionWidget.html?trailingChecks');
+			await page.evaluate(presentation => window.ashActionWidgetIntegration.mountDropdown({ showFilter: true, presentation }), presentation);
+			const trigger = page.getByRole('button', { name: 'Choose action', exact: true });
+			await trigger.press('Enter');
+			const row = page.getByRole('menuitemradio', { name: 'Run', checked: true });
+			const label = row.locator(presentation === 'details' ? '.ash-action-widget-label' : '.ash-button-label');
+			const check = row.locator('[data-ash-icon-id="check"]');
+			await expect(check).toBeVisible();
+			await expect(row.locator('.ash-menu-leading-slot, .ash-action-widget-command-icon')).toBeHidden();
+			const bounds = await label.evaluate(element => {
+				const button = element.closest('button')!;
+				return {
+					leftInset: element.getBoundingClientRect().left - button.getBoundingClientRect().left,
+					padding: parseFloat(getComputedStyle(button).paddingInlineStart),
+				};
+			});
+			expect(bounds.leftInset).toBeCloseTo(bounds.padding, 0);
+			const [labelBounds, checkBounds] = await Promise.all([label.boundingBox(), check.boundingBox()]);
+			expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(checkBounds!.x);
+			await page.keyboard.press('Escape');
+			await expect(trigger).toBeFocused();
 		});
 	}
 

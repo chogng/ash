@@ -209,7 +209,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		return this.comparisonInput?.items.map(item => item.unavailableMessage
 			? `${item.label}\n${item.unavailableMessage}`
 			: localize('sessions.changes.editorComparison', '{0}\nBefore:\n{1}\nAfter:\n{2}', item.label, item.original.initialText ?? '', item.modified.initialText ?? '')).join('\n\n')
-			?? this.messageDomNode.textContent;
+			?? (this.messageDomNode.hidden ? localize('sessions.changes.empty', 'No changes in this conversation.') : this.messageDomNode.textContent);
 	}
 
 	public override setVisible(visibility: boolean): void {
@@ -521,7 +521,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		if (!background) this.changesService.setChangesCount(input.resource, undefined);
 		const threadId = new URLSearchParams(input.resource.query).get('thread');
 		if (!threadId) {
-			this.messageDomNode.textContent = localize('sessions.changes.draft', 'Changes appear after the agent edits files.');
+			this.messageDomNode.textContent = '';
+			this.messageDomNode.hidden = true;
 			this.layout(this.dimension);
 			return;
 		}

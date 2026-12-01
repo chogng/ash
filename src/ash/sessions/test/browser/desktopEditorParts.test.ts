@@ -4,7 +4,6 @@ import { suite, test } from 'mocha';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { Direction, Orientation, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
 import { URI } from '../../../base/common/uri.js';
-import { constObservable } from '../../../base/common/observable.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { browserEnvironment } from '../../../editor/test/browser/testEditorDom.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
@@ -162,7 +161,7 @@ suite('Desktop tool EditorParts', () => {
 		incompleteServices.registerInstance(IConfigurationService, services.get(IConfigurationService));
 		incompleteServices.registerInstance(IStorageService, services.get(IStorageService));
 		const before = hosts.area.domNode.childElementCount;
-		assert.throws(() => incompleteServices.createInstance(EditorParts, hosts.area.domNode, {}, constObservable(false)), /Unknown service: contextKeyService/);
+		assert.throws(() => incompleteServices.createInstance(EditorParts, hosts.area.domNode, {}), /Unknown service: contextKeyService/);
 		assert.equal(hosts.area.domNode.childElementCount, before);
 	});
 

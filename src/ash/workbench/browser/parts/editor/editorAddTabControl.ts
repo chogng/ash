@@ -24,7 +24,10 @@ export class EditorAddTabControl extends Disposable {
 		}));
 		this.element = toolbar.element;
 		this.element.classList.add('ash-editor-add-tab');
-		const menuEntries = () => getFlatContextMenuActions(menu.getActions(groupId === undefined ? undefined : { arg: { groupId } }));
+		const menuEntries = () => getFlatContextMenuActions(menu.getActions({
+			arg: groupId === undefined ? undefined : { groupId },
+			renderShortTitle: true,
+		}));
 		const render = () => {
 			const entries = menuEntries();
 			toolbar.setActions(entries.length ? [new SubmenuAction('workbench.editor.addTab', label, entries, Lxicon.add)] : []);
