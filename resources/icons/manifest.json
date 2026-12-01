@@ -1157,6 +1157,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "new-chat",
+      "file": "new-chat.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "new-chat-session",
       "file": "new-chat-session.svg",
       "rendering": "symbolic"
