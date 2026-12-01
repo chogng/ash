@@ -32,7 +32,9 @@ test('blank rich Docs synchronizes first input and IME and retains document stat
 		await application.evaluate(({ dialog }, filePath) => {
 			dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 		}, output);
-		await page.locator('.ash-docs-workspace:visible').getByRole('button', { name: 'Save document', exact: true }).click();
+		await page.keyboard.press('ControlOrMeta+s');
+		await page.getByRole('button', { name: 'Export', exact: true }).press('Enter');
+		await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
 		await expect.poll(() => readFile(output, 'utf8').catch(() => '')).toBe('中文 retained');
 		page = await workbench.reopenAgentsWindow(application, page);
 		await expect(richInput()).toHaveText('中文 retained');
