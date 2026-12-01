@@ -85,6 +85,8 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 	private switching = Promise.resolve();
 	private readonly detachedViews = new WeakMap<AgentSessionView, { readonly placeholder: IView; readonly mount: IChatWindowMount; }>();
 
+	isDraftMounted(draftId: string): boolean { return this.entries.has(`untitled:${draftId}`); }
+
 	override get minimumWidth(): number {
 		return 400;
 	}

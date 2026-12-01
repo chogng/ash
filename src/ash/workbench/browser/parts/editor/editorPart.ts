@@ -429,6 +429,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return source.group;
 	}
 
+	/** Checks for open editors and in-flight opens before a layout owner releases a group. */
+	public isGroupEmpty(id: EditorGroupId): boolean {
+		const group = this.groupHosts.get(id)?.group;
+		return !!group && group.inputs.length === 0 && !group.isOpening && !this.openingIdentities.has(id);
+	}
+
 	public async removeGroup(group: IEditorGroupView | EditorGroupId): Promise<boolean> {
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id);
 		if (!host || this._groups.length === 1) return true;
@@ -1537,7 +1543,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 
 	protected removeEmptyGroup(group: EditorGroupView): void {
 		// Sessions owns its fixed single-editor grid; only ordinary tab groups collapse.
-		if (this.isDisposed || this.groupOptions.editorLimit === 1 || this._groups.length === 1 || group.inputs.length > 0 || group.isOpening || this.openingIdentities.has(group.id) || this.groupOptions.configurationService?.getValue<boolean>(EditorCloseEmptyGroupsConfiguration) === false) return;
+		if (this.isDisposed || this.groupOptions.editorLimit === 1 || this._groups.length === 1 || !this.isGroupEmpty(group.id) || this.groupOptions.configurationService?.getValue<boolean>(EditorCloseEmptyGroupsConfiguration) === false) return;
 		const host = this._groups.find(candidate => candidate.group === group);
 		if (!host) return;
 		const focused = this.domNode.ownerDocument.activeElement;

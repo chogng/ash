@@ -226,6 +226,22 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(hosts.editor.isGroupVisible(browser.id), true);
 	});
 
+	test('matches hidden empty tool groups for reuse without transferring a visible or locked group', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		await editor.applyWorkingSet('empty');
+		const saved = editor.saveWorkingSet('new-session', [editor.pageGroupId]);
+		const ids = saved.groups.map(group => group.id!);
+		assert.deepEqual(editor.matchEmptyWorkingSetGroups(saved, ids), ids);
+
+		const fileGroup = hosts.files.resolveDefaultGroup();
+		editor.setGroupVisible(fileGroup.id, true);
+		assert.equal(editor.matchEmptyWorkingSetGroups(saved, ids), undefined);
+		editor.setGroupVisible(fileGroup.id, false);
+		fileGroup.setLocked(true);
+		assert.equal(editor.matchEmptyWorkingSetGroups(saved, ids), undefined);
+	});
+
 	test('restores legacy terminal splits as tabs with the saved selection', async () => {
 		using hosts = fixture();
 		const { editor, area } = hosts;

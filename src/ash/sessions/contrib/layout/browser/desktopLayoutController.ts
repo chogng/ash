@@ -29,6 +29,7 @@ export interface IDesktopLayoutContext {
 	readonly isDocumentContent: boolean;
 	readonly documentContent: IObservable<boolean>;
 	readonly isChangingContent: boolean;
+	isDraftMounted(draftId: string): boolean;
 	isConversationEditorGroup(id: number): boolean;
 	isActiveConversationEditorGroup(id: number): boolean;
 	runOperation(operation: () => Promise<void>): Promise<void>;
@@ -207,21 +208,21 @@ export class DesktopLayoutController extends BaseLayoutController {
 			});
 			saved = editor.migrateWorkingSet({ ...saved, groups });
 		}
-		const previous = editor.mainWindowGroups.map(group => group.id);
-		let incoming = this.liveGroups.get(key)?.filter(id => previous.includes(id));
+		const previous = new Set(editor.mainWindowGroups.map(group => group.id));
+		let incoming: readonly number[] | undefined = this.liveGroups.get(key)?.filter(id => previous.has(id));
+		if (!incoming?.length && saved !== 'empty' && this.currentWorkingSet) {
+			incoming = editor.matchEmptyWorkingSetGroups(saved, this.liveGroups.get(this.currentWorkingSet) ?? []);
+		}
 		const reused = !!incoming?.length;
 		if (!incoming?.length) {
-			await this.editor.applyWorkingSet(saved, { preserveFocus: true, preserveGroups: previous });
-			incoming = editor.mainWindowGroups.filter(group => !previous.includes(group.id)).map(group => group.id);
-			const owned = new Set([...this.liveGroups.values()].flat());
-			for (const group of editor.mainWindowGroups) {
-				if (group.id !== this.pageGroupId && !this.context.isConversationEditorGroup(group.id)
-					&& previous.includes(group.id) && !owned.has(group.id) && group.inputs.length === 0) await this.editor.removeGroup(group);
-			}
+			await this.editor.applyWorkingSet(saved, { preserveFocus: true, preserveGroups: [...previous] });
+			incoming = editor.mainWindowGroups.filter(group => !previous.has(group.id)).map(group => group.id);
 		}
 		if (this.isDisposed) { return; }
 		this.liveGroups.set(key, incoming);
 		this.currentWorkingSet = key;
+		await this.releaseInactiveEmptyGroups(editor, previous);
+		if (this.isDisposed) { return; }
 		if (saved !== 'empty' && reused) {
 			const mapping = new Map(saved.groups.flatMap((group, index) => incoming[index] === undefined || group.id === undefined ? [] : [[group.id, incoming[index]!] as const]));
 			(this.editor as EditorParts).restoreWorkingSetLayout(saved, mapping);
@@ -241,6 +242,38 @@ export class DesktopLayoutController extends BaseLayoutController {
 			this.editor.activateGroup(active);
 		}
 	}
+	private async releaseInactiveEmptyGroups(editor: EditorParts, previous: ReadonlySet<number>): Promise<void> {
+		const groups = editor.mainWindowGroups;
+		const existing = new Set(groups.map(group => group.id));
+		const releasedDrafts: string[] = [];
+		for (const [key, ids] of this.liveGroups) {
+			// Empty inactive sets can restore from their serialized layout. A set with an
+			// open or opening editor keeps all of its groups so its live layout stays intact.
+			if (key !== this.currentWorkingSet && ids.every(id => !existing.has(id) || editor.isGroupEmpty(id))) {
+				this.liveGroups.delete(key);
+				if (key.startsWith('untitled:')) {
+					releasedDrafts.push(key.slice('untitled:'.length));
+				}
+			}
+		}
+		const owned = new Set([...this.liveGroups.values()].flat());
+		for (const group of groups) {
+			if (this.isDisposed) return;
+			if (previous.has(group.id) && !owned.has(group.id) && group.id !== this.pageGroupId
+				&& !this.context.isConversationEditorGroup(group.id) && editor.isGroupEmpty(group.id)) {
+				await editor.removeGroup(group);
+			}
+		}
+		if (this.isDisposed || !this.context.isDocumentContent) {
+			return;
+		}
+		for (const draftId of releasedDrafts) {
+			if (!this.context.isDraftMounted(draftId)) {
+				this.sessions.discardUnusedCloseDraft(draftId);
+			}
+		}
+	}
+
 	protected override onSessionIdentityChanged(from: string, to: string): void {
 		const groups = this.liveGroups.get(from);
 		if (groups) { this.liveGroups.delete(from); this.liveGroups.set(to, groups); }

@@ -316,12 +316,17 @@ test('Code tools own independent EditorParts and tool movement and hiding retain
 	const mixed = { resource: URI.file('/fixture/mixed.txt') };
 	await editor.openEditor(mixed, { pinned: true }, { groupId: terminalGroup.id });
 	await editor.toggleFileEditors();
-	assert.equal(editor.isGroupVisible(fileGroup.id), false);
+	assert.equal(editor.isGroupVisible(fileGroup.id), true);
 	assert.equal(editor.isGroupVisible(terminalGroup.id), true);
 	assert.equal(terminalGroup.activeInput, terminal);
-	assert.ok(fileGroup.inputs.includes(mixed));
-	assert.ok(!terminalGroup.inputs.includes(mixed));
+	assert.ok(!fileGroup.inputs.includes(mixed));
+	assert.ok(terminalGroup.inputs.includes(mixed));
 	assert.ok(otherGroups.every(group => editor.isGroupVisible(group.id)));
+	await editor.toggleFileEditors();
+	assert.equal(terminalGroup.activeInput, mixed);
+	editor.activateGroup(fileGroup.id);
+	await editor.toggleFileEditors();
+	assert.equal(editor.isGroupVisible(fileGroup.id), false);
 
 	// The editor region respects the minimum width of the arranged tools.
 	const parts = createParts(browserEnvironment.window.document);
@@ -1348,7 +1353,7 @@ test('session working sets reuse live groups and preserve hidden entry geometry 
 	services.registerInstance(ILayoutService, {} as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);
 	using notifications = new TestNotificationService();
 	services.registerInstance(INotificationService, notifications);
-	using controller = services.createInstance(Controller, editor.pageGroupId, { isSessionContent: true, sessionEditorRestorationEnabled: observableValue('restoreEditors', true), isDocumentContent: true, documentContent: observableValue('Code', true), isChangingContent: false, isConversationEditorGroup: () => false, runOperation: (operation: () => Promise<void>) => operation() });
+	using controller = services.createInstance(Controller, editor.pageGroupId, { isSessionContent: true, sessionEditorRestorationEnabled: observableValue('restoreEditors', true), isDocumentContent: true, documentContent: observableValue('Code', true), isChangingContent: false, isDraftMounted: () => false, isConversationEditorGroup: () => false, runOperation: (operation: () => Promise<void>) => operation() });
 	const file = { resource: URI.file('/fixture/a.txt') };
 	await editor.openEditor(file, { pinned: true });
 	const first = editor.activeGroup, firstPane = first.activePane;

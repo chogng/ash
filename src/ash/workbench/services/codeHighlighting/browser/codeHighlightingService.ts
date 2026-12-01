@@ -1,5 +1,5 @@
-import type { IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
-import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { IdleWebWorkerClient, type IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { posix } from '../../../../base/common/path.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import type { SyntaxProvider } from '../../../../editor/common/languages.js';
@@ -43,17 +43,14 @@ export function createCodeHighlightingProvider(highlighter: ICodeHighlightingSer
 /** A window shares one lazy highlighter across its text editors and code blocks. */
 export class CodeHighlightingService extends Disposable implements ICodeHighlightingService {
 	declare readonly _serviceBrand: undefined;
-	private readonly worker = this._register(new MutableDisposable<IWebWorkerClient<object>>());
-	private readonly failure = this._register(new MutableDisposable());
-	private requestId = 0;
+	private readonly worker = this._register(new IdleWebWorkerClient(() => this.createWorker(), 60_000));
 
 	constructor(@IWebWorkerService private readonly workers: IWebWorkerService, @IThemeService private readonly themes: IThemeService) { super(); }
 
 	async highlight(language: string, text: string, signal: AbortSignal): Promise<LanguageTokenResult> {
 		const id = language.trim().split(/\s+/u, 1)[0]!.toLowerCase();
 		if (!id || id === 'plaintext' || !text.length || text.length > maximumChatHighlightLength) return { tokens: [] };
-		const worker = this.worker.value ?? this.createWorker();
-		const result = await worker.request(++this.requestId, { language: editorLanguageAliases.get(id) ?? id, text }, signal);
+		const result = await this.worker.request({ language: editorLanguageAliases.get(id) ?? id, text }, signal);
 		const theme = this.themes.getColorTheme();
 		if (!Array.isArray(result)) throw new TypeError('Invalid chat highlight result');
 		const tokens: LanguageToken[] = [];
@@ -74,13 +71,10 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 	}
 
 	private createWorker(): IWebWorkerClient<object> {
-		const worker = this.workers.createWorkerClient(new WebWorkerDescriptor({
+		return this.workers.createWorkerClient(new WebWorkerDescriptor({
 			label: 'ash-chat-highlighting',
 			channel: chatHighlightChannel,
 			createWorker: () => new Worker(new URL('./chatHighlightWorker.ts', import.meta.url), { type: 'module', name: 'ash-chat-highlighting' }),
 		}));
-		this.worker.value = worker;
-		this.failure.value = worker.onDidFail(() => { this.failure.clear(); this.worker.clear(); });
-		return worker;
 	}
 }

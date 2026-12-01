@@ -450,17 +450,22 @@ test('cancelling container materialization preserves its draft and never creates
 	using management = createManagement(fake, containers);
 	const draft = management.createUntitledSession('Keep me', { type: 'local', root: '/source' });
 	management.setUntitledSessionWorkspace(draft.untitledSessionId, draft.workspace, { devContainer: true });
+	management.discardUntitledSession(draft.untitledSessionId, { onlyIfParked: true });
+	assert.equal(management.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
 	const cancellation = new AbortController();
 	const pending = management.materializeUntitledSession(draft.untitledSessionId, cancellation.signal);
 	const rejected = assert.rejects(pending, isCancellationError);
 	await entered.p;
+	const next = management.createUntitledSession('Other draft');
+	management.discardUntitledSession(draft.untitledSessionId, { onlyIfParked: true });
+	assert.equal(management.activeUntitledSession?.untitledSessionId, next.untitledSessionId);
+	assert.ok(management.untitledSessions.some(session => session.untitledSessionId === draft.untitledSessionId));
 	cancellation.abort();
 	await rejected;
 	await waitFor(() => signal?.aborted === true);
 	await reply.complete({ type: 'target', target: { type: 'provider', providerId: 'ash.dev-containers', workspace: '/source', root: '/workspace' } });
 	assert.equal(creates, 0);
-	assert.equal(management.untitledSessions[0]?.untitledSessionId, draft.untitledSessionId);
-	assert.equal(management.untitledSessions[0]?.devContainer, true);
+	assert.equal(management.untitledSessions.find(session => session.untitledSessionId === draft.untitledSessionId)?.devContainer, true);
 	assert.equal(management.materializedSessions.get().size, 0);
 });
 

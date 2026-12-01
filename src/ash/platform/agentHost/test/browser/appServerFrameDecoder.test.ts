@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { AppServerFrameDecoder } from '../../browser/appServerFrameDecoder.js';
@@ -21,6 +22,34 @@ test('small frames decode synchronously and the Worker is lazy and reused for la
 		assert.equal(ports.length, 1);
 		await ports[0].release();
 		assert.deepEqual(await result, decodeAppServerFrame(response, context));
+	}
+});
+
+test('the decoder releases its Worker after the last request and recreates it on demand', async () => {
+	const ports: TestAppServerDecodePort[] = [];
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using decoder = new AppServerFrameDecoder(() => { const port = new TestAppServerDecodePort(); ports.push(port); return port; });
+		const first = decoder.decode(response, 256 * 1024, context);
+		const second = decoder.decode(response, 256 * 1024, context);
+
+		await ports[0]!.release();
+		await first;
+		mock.timers.tick(120_000);
+		assert.equal(ports[0]!.isDisposed, false);
+		await ports[0]!.release();
+		await second;
+
+		mock.timers.tick(59_999);
+		assert.equal(ports[0]!.isDisposed, false);
+		mock.timers.tick(1);
+		assert.equal(ports[0]!.isDisposed, true);
+		const resumed = decoder.decode(response, 256 * 1024, context);
+		assert.equal(ports.length, 2);
+		await ports[1]!.release();
+		assert.deepEqual(await resumed, decodeAppServerFrame(response, context));
+	} finally {
+		mock.timers.reset();
 	}
 });
 

@@ -101,6 +101,7 @@ test('Sessions layout commands update menu state from their owners and release w
 		openNewSession() { throw new Error('This scenario does not create sessions'); },
 		activateSelection() { },
 		closeVisibleSelection() { },
+		discardUnusedCloseDraft() { },
 		async reopenLastClosedItem() { },
 		recordEntryNavigation() { },
 		async openPreviousSession() { historyIndex = 0; changed.fire(); },

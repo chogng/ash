@@ -1,12 +1,13 @@
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { equals } from '../../../../base/common/objects.js';
 import { localize } from '../../../../nls.js';
 import { autorun, observableFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { canOpenThreadInCode, type IUntitledChatSession, type ModelRef, type SessionWorkspaceSelection, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../common/welcome.js';
@@ -52,6 +53,8 @@ export interface ISessionsService {
 	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: IUntitledChatSession['forkSource']; }): IUntitledChatSession;
 	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
 	closeVisibleSelection(selection: SessionsViewSelection): void;
+	/** Release a placeholder after its composer and empty editor working set are gone. */
+	discardUnusedCloseDraft(draftId: string): void;
 	reopenLastClosedItem(): Promise<void>;
 	openPreviousSession(): Promise<void>;
 	openNextSession(): Promise<void>;
@@ -71,6 +74,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private workspaceMode: 'chat' | 'code' = 'chat';
 	private readonly recency: SessionsRecencyHistory;
 	private readonly closedItems = new ClosedItemHistory();
+	private readonly closeDrafts = new Map<string, IUntitledChatSession>();
 	private readonly navigation = new SessionsNavigation<NavigationEntry>(
 		navigationKey,
 		entry => entry.kind === 'customView' || entry.kind === 'entry' || this.resolve(entry) !== undefined,
@@ -330,6 +334,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (wasActive && replacement) this.activate(replacement, 'focus', 'automatic');
 		else if (wasActive) {
 			const session = this.sessionService.createUntitledSession();
+			if (this.workspaceMode === 'code') {
+				this.closeDrafts.set(session.untitledSessionId, session);
+			}
 			this.select({ kind: 'untitled', session }, 'open', 'automatic');
 		}
 		this.slots.publish(this.catalogUnavailable);
@@ -340,6 +347,39 @@ export class SessionsService extends Disposable implements ISessionsService {
 			writeNewChatDraftState(this.storage, undefined, `untitled:${selection.session.untitledSessionId}`);
 		}
 	}
+
+	discardUnusedCloseDraft(draftId: string): void {
+		const initial = this.closeDrafts.get(draftId);
+		const compact = this.chatSelection.get();
+		if (!initial || compact?.kind === 'draft' && compact.id === draftId
+			|| this.slots.find(reference => reference.kind === 'untitled' && reference.untitledSessionId === draftId)) {
+			return;
+		}
+		this.closeDrafts.delete(draftId);
+		const draft = this.sessionService.untitledSessions.find(session => session.untitledSessionId === draftId);
+		if (!draft) {
+			return;
+		}
+		// The composer can resolve automatic model defaults without a user edit.
+		const { model: _model, modelDefaults: _modelDefaults, ...configuration } = draft;
+		const { model: _initialModel, modelDefaults: _initialDefaults, ...initialConfiguration } = initial;
+		if (!equals(configuration, initialConfiguration)) {
+			return;
+		}
+		const key = `untitled:${draftId}`;
+		try {
+			if (readNewChatDraftState(this.storage, key)) {
+				return;
+			}
+		} catch {
+			return; // Preserve unreadable user input for the composer to report.
+		}
+		this.sessionService.discardUntitledSession(draftId, { onlyIfParked: true });
+		if (!this.sessionService.untitledSessions.some(session => session.untitledSessionId === draftId)) {
+			this.navigation.remove(key);
+		}
+	}
+
 	async reopenLastClosedItem(): Promise<void> {
 		const item = this.closedItems.lastClosedItem;
 		if (!item) {
@@ -381,6 +421,14 @@ export class SessionsService extends Disposable implements ISessionsService {
 	async openNextSession(): Promise<void> { await this.navigation.goForward(); }
 
 	private syncFromSessionService(): void {
+		if (this.closeDrafts.size) {
+			const live = new Set(this.sessionService.untitledSessions.map(draft => draft.untitledSessionId));
+			for (const id of this.closeDrafts.keys()) {
+				if (!live.has(id)) {
+					this.closeDrafts.delete(id);
+				}
+			}
+		}
 		const chat = this.chatSelection.get();
 		const promoted = chat?.kind === 'draft' ? this.sessionService.materializedSessions.get().get(chat.id) : undefined;
 		if (promoted) this.setChatSelection({ kind: 'thread', sessionId: promoted.sessionId, threadId: promoted.threadId, model: chat?.model, effort: chat?.effort });

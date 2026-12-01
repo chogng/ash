@@ -491,7 +491,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 	}
 
-	discardUntitledSession(untitledSessionId: string): void {
+	discardUntitledSession(untitledSessionId: string, options?: { readonly onlyIfParked: true; }): void {
+		if (options?.onlyIfParked && (this._activeUntitledSessionId === untitledSessionId || this.materializations.has(untitledSessionId))) {
+			return;
+		}
 		const sessions = this._untitledSessions.filter(session => session.untitledSessionId !== untitledSessionId);
 		if (sessions.length === this._untitledSessions.length) return;
 		this.materializations.get(untitledSessionId)?.cancellation.cancel();

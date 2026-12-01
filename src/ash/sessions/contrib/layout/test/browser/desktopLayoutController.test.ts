@@ -450,7 +450,7 @@ suite('DesktopLayoutController', () => {
 		assert.throws(() => services.createInstance(DesktopLayoutController, 'pages', {
 			isSessionContent: true, sessionEditorRestorationEnabled: observableValue('restoreEditors', true),
 			isDocumentContent: true, documentContent: observableValue('documents', true), isChangingContent: false,
-			isConversationEditorGroup: () => false, isActiveConversationEditorGroup: () => false,
+			isDraftMounted: () => false, isConversationEditorGroup: () => false, isActiveConversationEditorGroup: () => false,
 			runOperation: async (operation: () => Promise<void>) => operation(),
 		}), /sessionsService/);
 	});

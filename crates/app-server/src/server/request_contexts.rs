@@ -1016,7 +1016,9 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Option<ash_protocol::SessionExecutionTarget>, super::RpcError> {
-        let directory = self.bound_turn_directory(thread_id);
+        let Some(directory) = self.bound_turn_directory(thread_id) else {
+            return Ok(None);
+        };
         let record = self
             .threads
             .thread_catalog_record(thread_id)
@@ -1027,7 +1029,7 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         if record.directory_configured {
             return Ok(None);
         }
-        Ok(directory)
+        Ok(Some(directory))
     }
 }
 

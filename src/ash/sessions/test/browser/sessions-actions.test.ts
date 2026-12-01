@@ -102,6 +102,7 @@ test('Sessions owns its New Session command and routes explicit provider choices
 		},
 		activateSelection() { },
 		closeVisibleSelection() { },
+		discardUnusedCloseDraft() { },
 		async reopenLastClosedItem() { },
 		recordEntryNavigation() { },
 		async openPreviousSession() { },

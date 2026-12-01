@@ -8,6 +8,7 @@ export type SessionsConversationKind = 'code' | 'chat';
 export interface ISessionsConversationService {
 	readonly newDraftVisible: IObservable<boolean>;
 	readonly hasDesktopChatSource: IObservable<boolean>;
+	isDraftMounted(draftId: string): boolean;
 	openInNewWindow(selection: { readonly kind: 'session'; readonly active: IActiveSessionThread; } | { readonly kind: 'untitled'; readonly session: IUntitledChatSession; }): Promise<void>;
 	setConversationKind(kind: SessionsConversationKind): Promise<void>;
 	/** Select the desktop Chat source in the session grid. */

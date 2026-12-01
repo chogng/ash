@@ -144,6 +144,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 		get isDocumentContent() { return documentContent.get(); },
 		documentContent,
 		isChangingContent: false,
+		isDraftMounted: () => false,
 		isConversationEditorGroup: () => false,
 		isActiveConversationEditorGroup: () => false,
 		runOperation(operation) {

@@ -49,7 +49,8 @@ export interface ISessionsManagementService {
 	resolveNewSessionTarget(): Promise<{ readonly providerId: string; readonly workspace: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; }>;
 	restoreUntitledSession(session: IUntitledChatSession): void;
 	selectUntitledSession(untitledSessionId: string): void;
-	discardUntitledSession(untitledSessionId: string): void;
+	/** Automatic release leaves a foreground draft or pending first materialization alone. */
+	discardUntitledSession(untitledSessionId: string, options?: { readonly onlyIfParked: true; }): void;
 	setUntitledSessionCreationKind(untitledSessionId: string, kind: ChatCreationKind | undefined): void;
 	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined): void;
 	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<IUntitledChatSession['modelDefaults']>, unavailableModel?: ModelRef): void;

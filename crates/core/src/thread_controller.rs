@@ -77,6 +77,7 @@ use ash_thread_store::ThreadCatalogRecord;
 use ash_thread_store::ThreadStoreError;
 use ash_thread_store::session_from_catalog;
 use ash_thread_store::validate_append_batch;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -1911,7 +1912,7 @@ impl ThreadController {
     }
 
     pub fn get_goal(&self, thread_id: &ThreadId) -> Result<Option<ThreadGoal>, CoreError> {
-        Ok(self.read_thread(thread_id)?.goal)
+        self.with_thread_snapshot(thread_id, |snapshot| Ok(snapshot.goal.clone()))
     }
 
     /// Creates or updates the single Goal owned by a Thread. Explicit client objective and status
@@ -2397,8 +2398,7 @@ impl ThreadController {
         command_id: &CommandId,
         transcript: &str,
     ) -> Result<Option<(TurnId, TurnStatus, Option<String>)>, CoreError> {
-        self.with_loaded_thread(thread_id, |loaded| {
-            let snapshot = &loaded.snapshot;
+        self.with_thread_snapshot(thread_id, |snapshot| {
             let turn_id = snapshot.items.iter().rev().find_map(|item| match item {
                 ThreadItem::UserContext {
                     turn_id,
@@ -2455,10 +2455,17 @@ impl ThreadController {
                 })
                 .collect(),
         };
-        if let Some(current) = self.with_loaded_thread(&thread.thread_id, |loaded| {
-            Ok((loaded.snapshot.sequence == thread.sequence).then(|| metadata(&loaded.snapshot)))
-        })? {
-            return Ok(current);
+        if let Some(slot) = self.loaded_threads.existing_slot(&thread.thread_id)? {
+            let loaded = slot
+                .loaded
+                .lock()
+                .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))?;
+            if let Some(current) = loaded
+                .as_ref()
+                .filter(|state| state.snapshot.sequence == thread.sequence)
+            {
+                return Ok(metadata(&current.snapshot));
+            }
         }
         Ok(metadata(&self.load_snapshot_at_sequence(
             &thread.thread_id,
@@ -2538,10 +2545,10 @@ impl ThreadController {
         turn_id: &TurnId,
         call_id: &ToolCallId,
     ) -> Result<Option<ThreadItem>, CoreError> {
-        self.with_loaded_thread(thread_id, |loaded| {
-            let turn = loaded.snapshot.turns.iter().find(|turn| &turn.turn_id == turn_id).ok_or_else(|| CoreError::NotFound(turn_id.to_string()))?;
+        self.with_thread_snapshot(thread_id, |snapshot| {
+            let turn = snapshot.turns.iter().find(|turn| &turn.turn_id == turn_id).ok_or_else(|| CoreError::NotFound(turn_id.to_string()))?;
             match turn.status {
-                TurnStatus::Completed => loaded.snapshot.items.iter().find(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, turn_id: owner, .. } if tool_call_id == call_id && owner == turn_id)).cloned().map(Some).ok_or_else(|| CoreError::Journal("completed Tool Turn has no result".into())),
+                TurnStatus::Completed => snapshot.items.iter().find(|item| matches!(item, ThreadItem::ToolResult { tool_call_id, turn_id: owner, .. } if tool_call_id == call_id && owner == turn_id)).cloned().map(Some).ok_or_else(|| CoreError::Journal("completed Tool Turn has no result".into())),
                 TurnStatus::Failed => Err(CoreError::Execution("Tool Turn failed".into())),
                 TurnStatus::Interrupted => Err(CoreError::Cancelled("Tool Turn interrupted".into())),
                 TurnStatus::Created | TurnStatus::Running | TurnStatus::WaitingForApproval | TurnStatus::WaitingForUserInput | TurnStatus::WaitingForCapability | TurnStatus::Cancelling => Ok(None),
@@ -2604,9 +2611,8 @@ impl ThreadController {
         request: &ResolveTurnInteractionRequest,
     ) -> Result<Option<u64>, CoreError> {
         validate_command_id(&request.command_id)?;
-        self.with_loaded_thread(thread_id, |loaded| {
-            let Some(entry) = loaded
-                .snapshot
+        self.with_thread_snapshot(thread_id, |snapshot| {
+            let Some(entry) = snapshot
                 .commands
                 .iter()
                 .find(|entry| entry.receipt.command_id == request.command_id)
@@ -2998,7 +3004,7 @@ impl ThreadController {
     }
 
     pub fn read_thread(&self, thread_id: &ThreadId) -> Result<ThreadSnapshot, CoreError> {
-        self.with_loaded_thread(thread_id, |loaded| Ok(loaded.snapshot.clone()))
+        self.with_thread_snapshot(thread_id, |snapshot| Ok(snapshot.into_owned()))
     }
 
     /// Keeps the execution target stable while the host retires an old directory binding.
@@ -3007,8 +3013,8 @@ impl ThreadController {
         thread_id: &ThreadId,
         apply: impl FnOnce(Option<&ash_protocol::SessionExecutionTarget>),
     ) -> Result<(), CoreError> {
-        self.with_loaded_thread(thread_id, |loaded| {
-            apply(loaded.snapshot.execution_target.as_ref());
+        self.with_thread_snapshot(thread_id, |snapshot| {
+            apply(snapshot.execution_target.as_ref());
             Ok(())
         })
     }
@@ -3027,8 +3033,7 @@ impl ThreadController {
             }
             Err(error) => return Err(error.into()),
         }
-        self.with_loaded_thread(thread_id, |loaded| {
-            let snapshot = &loaded.snapshot;
+        self.with_thread_snapshot(thread_id, |snapshot| {
             let end = match window {
                 ash_thread_store::ThreadHistoryWindow::Latest { .. } => snapshot.turns.len(),
                 ash_thread_store::ThreadHistoryWindow::Before { turn_id, .. } => snapshot
@@ -3068,8 +3073,7 @@ impl ThreadController {
         {
             return Ok(item);
         }
-        self.with_loaded_thread(thread_id, |loaded| {
-            let snapshot = &loaded.snapshot;
+        self.with_thread_snapshot(thread_id, |snapshot| {
             if snapshot.session_id != *session_id {
                 return Ok(None);
             }
@@ -3090,8 +3094,7 @@ impl ThreadController {
         thread_id: &ThreadId,
         accept: impl FnOnce(&SessionId, &TurnId) -> Result<R, CoreError>,
     ) -> Result<Option<R>, CoreError> {
-        self.with_loaded_thread(thread_id, |loaded| {
-            let snapshot = &loaded.snapshot;
+        self.with_thread_snapshot(thread_id, |snapshot| {
             if snapshot.status == ThreadStatus::Archived {
                 return Ok(None);
             }
@@ -3132,9 +3135,8 @@ impl ThreadController {
             if !record.requires_startup_recovery {
                 continue;
             }
-            if self.with_loaded_thread(&record.thread.thread_id, |loaded| {
-                Ok(loaded
-                    .snapshot
+            if self.with_thread_snapshot(&record.thread.thread_id, |snapshot| {
+                Ok(snapshot
                     .turns
                     .iter()
                     .any(|turn| is_interruptible_turn(turn.status)))
@@ -3215,18 +3217,17 @@ impl ThreadController {
         }
     }
 
-    /// Reads only histories already recovered for startup or opened by a caller.
+    /// Reads the histories currently loaded for execution, recovery, or mutation.
     pub fn list_loaded_threads(&self) -> Result<Vec<ThreadSnapshot>, CoreError> {
         self.loaded_threads.snapshots()
     }
 
-    /// Builds the durable catalog record for one loaded or newly read Thread.
+    /// Builds a durable catalog record without retaining a cold Thread's history.
     pub fn thread_catalog_record(
         &self,
         thread_id: &ThreadId,
     ) -> Result<ThreadCatalogRecord, CoreError> {
-        self.read_thread(thread_id)
-            .map(|snapshot| thread_catalog_record(&snapshot))
+        self.with_thread_snapshot(thread_id, |snapshot| Ok(thread_catalog_record(&snapshot)))
     }
 
     /// Reads the Threads that currently share one Session tree identity.
@@ -3750,6 +3751,32 @@ impl ThreadController {
             .execution_binding(thread_id)?
             .apply(&mut snapshot.execution_target);
         mutation(snapshot)
+    }
+
+    /// Borrows a live projection or replays a cold history for this operation alone.
+    /// Read-only callers have no execution mailbox to evict an installed projection.
+    fn with_thread_snapshot<R>(
+        &self,
+        thread_id: &ThreadId,
+        operation: impl FnOnce(Cow<'_, ThreadSnapshot>) -> Result<R, CoreError>,
+    ) -> Result<R, CoreError> {
+        let slot = self.loaded_threads.slot(thread_id)?;
+        let mut loaded = slot
+            .loaded
+            .lock()
+            .map_err(|_| CoreError::Journal("loaded Thread state lock poisoned".into()))?;
+        let snapshot = if let Some(state) = loaded.as_mut() {
+            self.store
+                .execution_binding(thread_id)?
+                .apply(&mut state.snapshot.execution_target);
+            Cow::Borrowed(&state.snapshot)
+        } else {
+            Cow::Owned(
+                crate::history::HistoryReader::new(self.store.as_ref(), &[])
+                    .load_thread(thread_id)?,
+            )
+        };
+        operation(snapshot)
     }
 
     fn with_loaded_thread<R>(

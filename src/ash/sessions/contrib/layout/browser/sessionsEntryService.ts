@@ -113,6 +113,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		return !this.customViews.activeCustomView.read(reader) && entry?.content !== 'editor' && !entry?.chatSource;
 	});
 	public get isDocumentContent(): boolean { return this.documentContent.get(); }
+	public isDraftMounted(draftId: string): boolean { return this.conversation.isDraftMounted(draftId); }
 	public get newSessionCommand(): string | undefined { return this.customViews.activeCustomView.get() ? undefined : this.activeEntry.get()?.newSessionCommand; }
 	private conversationGroupKey(tool: 'browser' | 'files'): string | undefined {
 		const entry = this.activeEntry.get();

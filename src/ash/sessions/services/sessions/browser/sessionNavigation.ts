@@ -32,6 +32,17 @@ export class SessionsNavigation<T> {
 		return true;
 	}
 
+	remove(key: string): void {
+		const index = this.entries.findIndex(entry => this.key(entry) === key);
+		if (index < 0) {
+			return;
+		}
+		this.entries.splice(index, 1);
+		if (index <= this.index) {
+			this.index--;
+		}
+	}
+
 	restorePreviousVisits(entries: readonly T[], current: T): boolean {
 		if (this.entries.length !== 0) return false;
 		const index = entries.findIndex(entry => this.key(entry) === this.key(current));

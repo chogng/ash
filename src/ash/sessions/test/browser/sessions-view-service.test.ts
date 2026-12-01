@@ -721,6 +721,39 @@ test('closing the last draft does not reopen a previously closed durable Session
 	assert.equal(readNewChatDraftState(storage, 'thread-1')?.text, 'Durable conversation draft');
 });
 
+test('Code releases unused close placeholders without discarding explicit or edited drafts', async () => {
+	using sessions = new FakeSessionService([session('session-1', 'thread-1')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	view.setWorkspaceMode('code');
+	const explicit = view.openNewSession();
+
+	const closeSession = async (): Promise<IUntitledChatSession> => {
+		await view.openSession('session-1', 'thread-1');
+		view.closeVisibleSelection(view.activeSelection!);
+		const selection = view.activeSelection;
+		assert.ok(selection?.kind === 'untitled');
+		return selection.session;
+	};
+
+	const unused = await closeSession();
+	view.discardUnusedCloseDraft(unused.untitledSessionId);
+	assert.equal(view.activeSelection?.kind, 'untitled');
+	await view.openSession('session-1', 'thread-1');
+	view.discardUnusedCloseDraft(unused.untitledSessionId);
+	view.discardUnusedCloseDraft(explicit.untitledSessionId);
+	assert.deepEqual(sessions.untitledSessions, [explicit]);
+
+	const edited = await closeSession();
+	writeNewChatDraftState(storage, { text: 'Unsent draft', contexts: [] }, `untitled:${edited.untitledSessionId}`);
+	await view.openSession('session-1', 'thread-1');
+	view.discardUnusedCloseDraft(edited.untitledSessionId);
+	assert.deepEqual(sessions.untitledSessions, [edited, explicit]);
+	await view.openPreviousSession();
+	assert.equal(selectionId(view.activeSelection), `untitled:${edited.untitledSessionId}`);
+});
+
 test('an explicit draft chosen during catalog loading remains active', async () => {
 	const pending = new DeferredPromise<void>();
 	using sessions = new class extends FakeSessionService {

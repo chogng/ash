@@ -1,6 +1,7 @@
+import { RunOnceScheduler } from '../async.js';
 import { Emitter, Event } from '../event.js';
 import { toError } from '../errors.js';
-import { Disposable, type IDisposable, toDisposable } from '../lifecycle.js';
+import { Disposable, type IDisposable, MutableDisposable, toDisposable } from '../lifecycle.js';
 
 export interface WebWorkerPort extends IDisposable {
 	readonly onMessage: Event<unknown>;
@@ -35,6 +36,46 @@ export interface IWebWorkerClient<T> extends IDisposable {
 export interface IWebWorkerServer {
 	setChannel<T extends object>(channel: string, handler: T): void;
 	getChannel<T extends object>(channel: string): Proxied<T>;
+}
+
+/** Reuses a stateless request worker while busy and releases its isolate after idle. */
+export class IdleWebWorkerClient extends Disposable {
+	private readonly client = this._register(new MutableDisposable<IWebWorkerClient<object>>());
+	private readonly failure = this._register(new MutableDisposable());
+	private readonly idle: RunOnceScheduler;
+	private nextRequest = 0;
+	private pending = 0;
+
+	constructor(private readonly createClient: () => IWebWorkerClient<object>, idleTimeoutMs: number) {
+		super();
+		this.idle = this._register(new RunOnceScheduler(() => this.reset(), idleTimeoutMs));
+	}
+
+	public async request(data: object, signal: AbortSignal): Promise<unknown> {
+		this.assertNotDisposed();
+		signal.throwIfAborted();
+		this.idle.cancel();
+		if (!this.client.value) {
+			const client = this.createClient();
+			this.client.value = client;
+			this.failure.value = client.onDidFail(() => this.reset());
+		}
+		this.pending++;
+		try {
+			return await this.client.value.request(++this.nextRequest, data, signal);
+		} finally {
+			this.pending--;
+			if (this.pending === 0 && this.client.value) {
+				this.idle.schedule();
+			}
+		}
+	}
+
+	public reset(): void {
+		this.idle.cancel();
+		this.failure.clear();
+		this.client.clear();
+	}
 }
 
 const rpcChannel: WebWorkerChannel = { protocol: 'ash.worker.rpc', version: 1 };

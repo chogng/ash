@@ -317,6 +317,13 @@ export class EditorParts extends WorkbenchEditorParts {
 		return [...this.hosts].find(([, part]) => part === host)![0];
 	}
 
+	public isGroupEmpty(id: number): boolean {
+		for (const part of this.hosts.values()) {
+			if (part.isGroupEmpty(id)) return true;
+		}
+		return false;
+	}
+
 	public override setGroupVisible(id: number, visible: boolean): void {
 		super.setGroupVisible(id, visible);
 		this.syncArea();
@@ -737,6 +744,31 @@ export class EditorParts extends WorkbenchEditorParts {
 			this.applying = false;
 			this.syncArea();
 		}
+	}
+
+	/** Hidden, empty tool groups have no live state to transfer between working sets. */
+	public matchEmptyWorkingSetGroups(saved: EditorWorkingSet, outgoing: readonly number[]): readonly number[] | undefined {
+		if (outgoing.length !== this.hosts.size || saved.groups.length !== this.hosts.size
+			|| saved.groups.some(group => group.locked || group.editors.length)) {
+			return undefined;
+		}
+		const metadata = this.readParts(saved);
+		if (metadata?.version !== 2) {
+			return undefined;
+		}
+		const ids = new Map<number, number>();
+		for (const [tool, part] of this.hosts) {
+			const state = metadata.parts[tool];
+			const groups = part.groups.filter(group => outgoing.includes(group.id));
+			const group = groups[0];
+			if (state.groups.length !== 1 || state.layout?.type !== 'leaf' || state.layout.visible
+				|| groups.length !== 1 || !group || group.isLocked || part.isGroupVisible(group.id)
+				|| part.isModalEditorVisible || !part.isGroupEmpty(group.id)) {
+				return undefined;
+			}
+			ids.set(state.groups[0]!, group.id);
+		}
+		return saved.groups.map(group => ids.get(group.id!)!);
 	}
 
 	public restoreWorkingSetLayout(saved: EditorWorkingSet, groupIds: ReadonlyMap<number, number>): void {

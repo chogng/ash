@@ -104,10 +104,9 @@ pub(super) fn resolve_chat_references<'a>(
                     thread_id,
                 } => {
                     let mut content = chat_reference_source(session_id, thread_id);
-                    let excerpt = controller.with_loaded_thread(thread_id, |loaded| {
-                        let snapshot = &loaded.snapshot;
+                    let excerpt = controller.with_thread_snapshot(thread_id, |snapshot| {
                         Ok((&snapshot.session_id == session_id)
-                            .then(|| recent_chat_excerpt(snapshot)))
+                            .then(|| recent_chat_excerpt(&snapshot)))
                     });
                     match excerpt {
                         Ok(Some(excerpt)) if !excerpt.is_empty() => content.push_str(&excerpt),

@@ -1128,6 +1128,7 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(ISessionsConversationService, {
 			newDraftVisible: this.conversationDraft,
 			hasDesktopChatSource: constObservable(false),
+			isDraftMounted: () => false,
 			setChatSource: content => { this.chatSource.push(content); },
 			focus: () => { this.focused = 'conversation'; },
 			openInNewWindow: async () => { throw new Error('Unexpected popup'); },

@@ -273,6 +273,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 		openNewSession() { throw new Error('This scenario does not create sessions'); },
 		activateSelection() { },
 		closeVisibleSelection() { },
+		discardUnusedCloseDraft() { },
 		async reopenLastClosedItem() { },
 		recordEntryNavigation() { },
 		async openPreviousSession() { },

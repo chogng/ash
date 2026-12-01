@@ -1894,6 +1894,177 @@ fn rejected_thread_subscription_does_not_deliver_or_cancel_a_pending_interaction
 }
 
 #[test]
+fn browsing_completed_threads_does_not_retain_execution_histories() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = Arc::new(
+        ash_state::SqliteThreadStore::open(&directory.path().join("history.sqlite3")).unwrap(),
+    );
+    let writer = ThreadController::with_store(store.clone());
+    let mut histories = Vec::new();
+    for index in 0..12 {
+        let id = format!("cold-history-{index}");
+        let session_id = ash_protocol::SessionId::new(id.clone()).unwrap();
+        let thread_id = ThreadId::new(id).unwrap();
+        let created = writer
+            .create_thread(ash_core::CreateThreadRequest {
+                agent_id: ash_protocol::AgentId::new(format!("cold-agent-{index}")).unwrap(),
+                origin: ash_protocol::ThreadOrigin::Root,
+                agent: None,
+                session_id: session_id.clone(),
+                thread_id: thread_id.clone(),
+                title: "Completed history".into(),
+                execution_target: None,
+            })
+            .unwrap();
+        let mut sequence = created.sequence;
+        let mut first_turn = None;
+        for turn in 0..2 {
+            let started = writer
+                .start_turn(
+                    &thread_id,
+                    ash_core::StartTurnRequest {
+                        context_policy: Default::default(),
+                        advisor: None,
+                        command_id: CommandId::new(format!("cold-history-{index}-{turn}")).unwrap(),
+                        expected_sequence: core_api::SequenceExpectation::Exact(sequence),
+                        model: None,
+                        reasoning_effort: None,
+                        kind: ash_protocol::TurnKind::Coding,
+                        instructions: ash_protocol::TurnInstructions::new(
+                            "fixture",
+                            "cold-history",
+                            "1",
+                            "Return a test answer.",
+                        )
+                        .unwrap(),
+                        policy_revision: "test-policy".into(),
+                        approval_mode: ash_protocol::ApprovalMode::Manual,
+                        tool_mode: ash_protocol::ToolMode::Direct,
+                        tool_profile: None,
+                        activated_skills: Vec::new(),
+                        input: vec![ash_protocol::UserInput::Text {
+                            text: format!("input-{turn}"),
+                        }],
+                    },
+                )
+                .unwrap();
+            let answer = if turn == 0 {
+                "x".repeat(512 * 1024)
+            } else {
+                "Latest answer".into()
+            };
+            sequence = writer
+                .complete_turn(&thread_id, &started.turn_id, answer)
+                .unwrap()
+                .sequence;
+            if turn == 0 {
+                first_turn = Some(started.turn_id);
+            }
+        }
+        writer
+            .record_voice_transcript(
+                &thread_id,
+                ash_core::RecordVoiceTranscriptRequest {
+                    voice_session_id: "fixture-voice".into(),
+                    media_epoch: 1,
+                    speaker: ash_protocol::VoiceTranscriptSpeaker::User,
+                    text: "Durable voice transcript".into(),
+                    start_ms: 0,
+                    end_ms: 100,
+                },
+            )
+            .unwrap();
+        histories.push((session_id, thread_id, first_turn.unwrap()));
+    }
+    drop(writer);
+
+    let (sender, _) = mpsc::channel();
+    let server = AppServer::new(
+        Arc::new(ThreadController::with_store(store)),
+        Arc::new(CaptureModel(sender)),
+        ash_app_server_diff::compute,
+    );
+    let mut connection = server.connection();
+    let initialized = call(
+        &server,
+        &mut connection,
+        "initialize",
+        serde_json::json!({"clientInfo":{"name":"cold-history","version":"1"}}),
+    );
+    assert_eq!(initialized["result"]["capabilities"]["sessions"], true);
+    assert!(server.threads().list_loaded_threads().unwrap().is_empty());
+    for (session_id, thread_id, first_turn) in histories {
+        let subscribed = call(
+            &server,
+            &mut connection,
+            "session/thread/subscribe",
+            serde_json::json!({
+                "sessionId":session_id,"threadId":thread_id,"afterSequence":0,"history":{"type":"latest","turnLimit":1}
+            }),
+        );
+        assert!(subscribed.get("error").is_none(), "{}", subscribed["error"]);
+        let result = &subscribed["result"];
+        assert_eq!(result["thread"]["turns"].as_array().unwrap().len(), 1);
+        assert_eq!(result["history"]["hasOlderTurns"], true);
+        let entries = result["transcript"]["entries"].as_array().unwrap();
+        let answer = entries
+            .iter()
+            .find(|entry| entry["item"]["text"] == "Latest answer")
+            .unwrap();
+        assert!(answer["timestamp"].as_u64().is_some());
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry["transcript"]["text"] == "Durable voice transcript")
+        );
+
+        let older = call(
+            &server,
+            &mut connection,
+            "session/thread/read",
+            serde_json::json!({
+                "sessionId":session_id,"threadId":thread_id,
+                "history":{"type":"before","turnId":result["history"]["oldestTurnId"],"turnLimit":1}
+            }),
+        );
+        assert!(older.get("error").is_none(), "{}", older["error"]);
+        let turn = &older["result"]["thread"]["turns"][0];
+        assert_eq!(turn["turnId"], first_turn.as_str());
+        assert!(turn["items"].as_array().unwrap().iter().any(|item| {
+            item["text"]
+                .as_str()
+                .is_some_and(|text| text.len() == 512 * 1024)
+        }));
+        let unsubscribed = call(
+            &server,
+            &mut connection,
+            "session/thread/unsubscribe",
+            serde_json::json!({
+                "sessionId":session_id,"threadId":thread_id
+            }),
+        );
+        assert!(unsubscribed.get("result").is_some(), "{unsubscribed}");
+    }
+    let loaded = server.threads().list_loaded_threads().unwrap();
+    let retained_reply_bytes: usize = loaded
+        .iter()
+        .flat_map(|snapshot| &snapshot.items)
+        .filter_map(|item| {
+            if let ash_protocol::ThreadItem::AgentMessage { text, .. } = item {
+                Some(text.len())
+            } else {
+                None
+            }
+        })
+        .sum();
+    assert!(
+        loaded.is_empty(),
+        "retained {} inactive execution histories with {retained_reply_bytes} reply bytes",
+        loaded.len()
+    );
+}
+
+#[test]
 fn thread_read_and_subscribe_keep_transients_within_the_visible_running_history() {
     let server = crate::tests::server();
     let mut connection = server.connection();
