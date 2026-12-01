@@ -1,6 +1,6 @@
 //! Cargo chooses the exact library invocation; warm checks still run rustc on
 //! the complete original crate. Dependency sources, artifacts and declared build
-//! inputs must remain unchanged. Owner build scripts retain the Cargo gate.
+//! inputs must remain unchanged, including those of the owner's build script.
 
 use crate::reload::digest;
 use crate::workspace::Package;
@@ -398,18 +398,7 @@ impl Checker {
         let executable = std::env::current_exe().map_err(|error| error.to_string())?;
         let can_capture = executable
             .file_stem()
-            .is_some_and(|name| name == "ash-build")
-            && !package.directory.join("build.rs").is_file()
-            && !std::fs::read_to_string(package.directory.join("Cargo.toml"))
-                .ok()
-                .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
-                .and_then(|manifest| {
-                    manifest
-                        .get("package")
-                        .and_then(|package| package.get("build"))
-                        .cloned()
-                })
-                .is_some_and(|build| build.as_bool() != Some(false));
+            .is_some_and(|name| name == "ash-build");
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -712,6 +701,8 @@ fn prepare(
         toolchain,
     };
     let mut roots = BTreeMap::new();
+    let mut owner_script = None;
+    let mut owner_output_seen = false;
     for message in messages {
         if message["reason"] != "compiler-artifact" {
             continue;
@@ -724,7 +715,25 @@ fn prepare(
             .and_then(Value::as_str)
             .ok_or("missing artifact source")?;
         let root = package_root(Path::new(source))?;
+        if let Some(manifest) = message["manifest_path"].as_str()
+            && Path::new(manifest)
+                .parent()
+                .and_then(|path| path.canonicalize().ok())
+                .as_deref()
+                != Some(root.as_path())
+        {
+            return Err("artifact source and Cargo package have different roots".into());
+        }
         if root == package.directory {
+            // The owner library is rechecked on every replay. Its build script is
+            // a separate compiled target whose executable and sources must match.
+            if message["target"]["kind"] == serde_json::json!(["custom-build"]) {
+                artifact_inputs(message, repository, &mut inputs)?;
+                if owner_script.replace(id).is_some() {
+                    return Err("ambiguous owner build script".into());
+                }
+                roots.insert(id.to_owned(), root);
+            }
             continue;
         }
         if !(id.starts_with("registry+") || id.starts_with("path+") || id.starts_with("git+")) {
@@ -747,10 +756,25 @@ fn prepare(
         if message["reason"] != "build-script-executed" {
             continue;
         }
+        let id = message["package_id"]
+            .as_str()
+            .ok_or("missing build script package")?;
         let root = roots
-            .get(message["package_id"].as_str().unwrap_or_default())
-            .ok_or("owner or unsupported build script requires Cargo")?;
+            .get(id)
+            .ok_or("build script has no matching Cargo artifact")?;
         let out = PathBuf::from(message["out_dir"].as_str().ok_or("missing build output")?);
+        if owner_script == Some(id) {
+            let captured_out = invocation
+                .environment
+                .get("OUT_DIR")
+                .and_then(Option::as_deref)
+                .map(Path::new);
+            if captured_out != Some(&out) {
+                return Err("build script output differs from the owner rustc invocation".into());
+            }
+            owner_script = None;
+            owner_output_seen = true;
+        }
         let output = out.parent().ok_or("invalid build output")?.join("output");
         let text = std::fs::read_to_string(&output).map_err(|error| error.to_string())?;
         let mut declared = false;
@@ -796,6 +820,15 @@ fn prepare(
         }
         inputs.trees.insert(out);
         inputs.files.insert(output);
+    }
+    if owner_script.is_some()
+        || (invocation
+            .environment
+            .get("OUT_DIR")
+            .is_some_and(Option::is_some)
+            && !owner_output_seen)
+    {
+        return Err("owner build script did not report its outputs".into());
     }
     for ancestor in repository.ancestors() {
         for name in [".cargo/config", ".cargo/config.toml"] {

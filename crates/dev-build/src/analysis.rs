@@ -177,7 +177,12 @@ impl Client {
             serde_json::from_value(report).map_err(|error| error.to_string())?;
         if let ash_rust_build_ir::Lowered::Available { program } = &mut lowered {
             ash_rust_build_ir::validate(program)?;
-            if program.sources.is_empty() || program.crate_root.is_empty() {
+            if program.sources.is_empty()
+                || !program
+                    .units
+                    .iter()
+                    .any(|unit| unit.root == program.crate_root)
+            {
                 return Err("analysis omitted semantic source provenance".into());
             }
             // Only private helpers whose complete reference set lies within the

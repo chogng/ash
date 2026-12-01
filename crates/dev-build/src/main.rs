@@ -3,6 +3,20 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if std::env::args_os()
+        .next()
+        .as_deref()
+        .and_then(|path| std::path::Path::new(path).file_stem())
+        .is_some_and(|name| name == "ash-caller-guard")
+    {
+        return match ash_dev_build::guarded_rustc(&args) {
+            Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+            Err(error) => {
+                eprintln!("[ash-build] {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if std::env::var_os("ASH_RUST_CHECK_CAPTURE").is_some() {
         return match ash_dev_build::rustc_wrapper(&args) {
             Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
@@ -11,6 +25,12 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
+    }
+    if args.len() == 3 && args[0] == "--prepare-diff-guard" {
+        return outcome(ash_dev_build::prepare_diff_guard(
+            &PathBuf::from(&args[1]),
+            &PathBuf::from(&args[2]),
+        ));
     }
     if args.len() == 4 && args[0] == "--serve-functions" {
         return outcome(ash_dev_build::serve_functions(

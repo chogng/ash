@@ -27,7 +27,7 @@ from build.prepare import (
     prepare_development_package,
 )
 from build.lib.targets import TARGETS, default_target
-from build.desktop.live import build_live, live_directory
+from build.desktop.live import build_live, live_directory, select_native_host
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,8 +81,6 @@ def build_development_server(
                     development_root(root, spec.target, "host-provided-node")
                 )
             )
-            if live_directory() is not None:
-                build_live(root, protocol_prepared=protocol_prepared)
             binaries = (
                 {}
                 if prepare
@@ -101,6 +99,18 @@ def build_development_server(
             # Cargo outputs are mutable until publication freezes them. Keep the
             # build lock through selection so another watcher cannot overtake us.
             binaries.update(replacements)
+            live = live_directory()
+            namespace = None
+            if live is not None:
+                host = binaries.get(
+                    "ash-app-server",
+                    package
+                    / "bin"
+                    / ("ash-app-server.exe" if spec.is_windows else "ash-app-server"),
+                )
+                namespace = build_live(
+                    root, protocol_prepared=protocol_prepared, native_host=host
+                )
             if os.environ.get("ASH_DEV_SUBSECOND") == "1" and not prepare:
                 # Even a build identical to the prepared binaries must replace the
                 # externally started Subsecond process on the first fallback.
@@ -110,6 +120,8 @@ def build_development_server(
             result = publish_generation(
                 package, binaries, directory, publication=publication
             )
+            if live is not None and namespace is not None:
+                select_native_host(live, namespace)
         print(
             f"[app-server] {'Published' if result[0] else 'Unchanged'} {result[1]}",
             flush=True,

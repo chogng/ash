@@ -113,6 +113,28 @@ impl Module {
         })
     }
 
+    #[cfg(feature = "compiler")]
+    pub(crate) fn verify_diff_identity(&self, expected: &str) -> Result<(), String> {
+        let Storage::Library { _library: library } = &self._storage else {
+            return Err("diff publication requires a native library".into());
+        };
+        type MatchesIdentity = unsafe extern "C" fn(*const u8, usize) -> u32;
+        // SAFETY: this symbol belongs to the loaded development ABI. The module and
+        // the expected bytes remain live until its synchronous comparison returns.
+        let matches = unsafe {
+            let check = library
+                .get::<MatchesIdentity>(b"ash_dev_diff_identity_v1\0")
+                .map_err(|error| error.to_string())?;
+            check(expected.as_ptr(), expected.len())
+        };
+        if matches != 1 {
+            return Err(
+                "compiled diff module has a different protocol or function generation".into(),
+            );
+        }
+        Ok(())
+    }
+
     fn call(&self, input: &[u8]) -> Result<Vec<u8>, String> {
         let Entry::Json(invoke) = self.entry else {
             return Err("development module does not accept JSON".into());

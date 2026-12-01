@@ -532,12 +532,24 @@ fn flatten(
         if let Some(section) = symbol.section_index()
             && let Some(&base) = sections.get(&section)
         {
-            let offset = base + symbol.address() as usize;
-            if offset >= text.len() {
+            let section = object
+                .section_by_index(section)
+                .map_err(|error| error.to_string())?;
+            let relative = symbol
+                .address()
+                .checked_sub(section.address())
+                .ok_or("symbol precedes its section")?;
+            if relative >= section.size() {
                 return Err("native symbol is outside text".into());
             }
+            let offset = base + relative as usize;
             symbols.insert(symbol.index(), offset);
             if let Ok(name) = symbol.name() {
+                let name = if object.format() == object::BinaryFormat::MachO {
+                    name.strip_prefix('_').unwrap_or(name)
+                } else {
+                    name
+                };
                 names.insert(name.to_owned(), offset);
             }
         }
@@ -553,7 +565,40 @@ fn flatten(
             let target = *symbols
                 .get(&symbol)
                 .ok_or("external symbols require the Cargo path")? as i64;
+            if offset.checked_add(4).is_none_or(|end| end > section.size()) {
+                return Err("relocation exceeds its text section".into());
+            }
             let place = base + offset as usize;
+            if object.architecture() == object::Architecture::Aarch64 {
+                if relocation.encoding() != object::RelocationEncoding::AArch64Call
+                    || relocation.size() != 26
+                    || relocation.kind() != object::RelocationKind::PltRelative
+                    || relocation.addend() != 0
+                    || !place.is_multiple_of(4)
+                {
+                    return Err("unsupported AArch64 relocation".into());
+                }
+                let bytes = text
+                    .get_mut(place..place.checked_add(4).ok_or("invalid branch offset")?)
+                    .ok_or("branch lies outside native code")?;
+                let word = u32::from_le_bytes(
+                    (&*bytes)
+                        .try_into()
+                        .map_err(|_| "invalid branch instruction")?,
+                );
+                // BRANCH26 is a signed, word-scaled displacement from B/BL itself.
+                // Cranelift's direct calls have no implicit instruction addend.
+                let distance = target - place as i64;
+                if word & 0x7fff_ffff != 0x1400_0000
+                    || distance % 4 != 0
+                    || !(-(1 << 27)..(1 << 27)).contains(&distance)
+                {
+                    return Err("unsupported native branch relocation".into());
+                }
+                bytes
+                    .copy_from_slice(&(word | ((distance / 4) as u32 & 0x03ff_ffff)).to_le_bytes());
+                continue;
+            }
             if relocation.size() != 32
                 || !matches!(
                     relocation.kind(),

@@ -149,6 +149,7 @@ fn a_stale_module_baseline_preserves_the_current_module_and_function_namespace()
         &source,
         &digest(b"old"),
         b"old module",
+        None,
     )
     .unwrap();
     let baseline = std::fs::read(directory.join("baseline.json")).unwrap();
@@ -159,7 +160,8 @@ fn a_stale_module_baseline_preserves_the_current_module_and_function_namespace()
             &directory,
             &source,
             &digest(b"new"),
-            b"pending module"
+            b"pending module",
+            None
         )
         .is_err()
     );
@@ -184,6 +186,7 @@ fn native_function_updates_without_rebuilding_module_and_retains_failed_generati
         &snapshot(root.path()).unwrap(),
         &generation,
         module_manifest,
+        None,
     )
     .unwrap();
     let function_directory = directory.join("functions").join(&generation).join(FUNCTION);
@@ -291,6 +294,7 @@ fn dependent_body_edits_require_an_exclusive_graph_and_preserve_other_native_con
         body_start: 1,
         body_end: 2,
         parameters: vec![],
+        borrowed_parameters: Vec::new(),
         result: ir::Scalar::Unit,
         locals: vec![ir::Scalar::Unit],
         blocks: vec![],
@@ -301,6 +305,7 @@ fn dependent_body_edits_require_an_exclusive_graph_and_preserve_other_native_con
         version: ir::VERSION,
         root: 0,
         crate_root: String::new(),
+        units: Vec::new(),
         functions: vec![
             definition(FUNCTION, root_path),
             definition("index", helper_path),

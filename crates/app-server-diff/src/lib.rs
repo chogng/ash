@@ -19,6 +19,10 @@ use ash_diff::InlineChange;
 use serde_json::Value;
 use std::ops::Range;
 
+/// The guarded development compiler binds this adapter to its dependency's caller proof.
+#[doc(hidden)]
+pub const NATIVE_CALLER_COVERAGE: Option<&str> = None;
+
 const MAX_DIFF_INPUT_BYTES_PER_SIDE: usize = 512 * 1024;
 
 /// Decodes one diff request, applies its input budget, and encodes editor UTF-16 ranges.

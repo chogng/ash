@@ -8,9 +8,13 @@ mod analysis;
 #[cfg(feature = "compiler")]
 mod build;
 #[cfg(feature = "compiler")]
+mod caller_coverage;
+#[cfg(feature = "compiler")]
 mod check;
 #[cfg(feature = "compiler")]
 mod codegen;
+#[cfg(feature = "compiler")]
+mod cross_crate;
 #[cfg(feature = "compiler")]
 mod function;
 #[cfg(feature = "compiler")]
@@ -26,6 +30,8 @@ mod workspace;
 
 #[cfg(feature = "compiler")]
 pub use build::build_diff;
+#[cfg(feature = "compiler")]
+pub use caller_coverage::{guarded_rustc, prepare_diff_guard};
 #[cfg(feature = "compiler")]
 pub use check::rustc_wrapper;
 #[cfg(feature = "compiler")]
@@ -50,6 +56,28 @@ pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// may publish a new protocol while an older host is still serving requests.
 pub fn contract_directory(directory: &Path, contract: &str) -> PathBuf {
     directory.join(reload::digest(contract.as_bytes()))
+}
+
+/// A host compiled with a closed native caller set reads only its own publications.
+pub fn diff_directory(directory: &Path, contract: &str, coverage: Option<&str>) -> PathBuf {
+    let base = contract_directory(directory, contract);
+    match coverage {
+        Some(key) => base.join("native").join(key),
+        None => base,
+    }
+}
+
+/// Bind an ordinary native host to its executable as well. During a full
+/// rebuild, the old process must keep its old module until its last RPC ends.
+pub fn native_diff_namespace(coverage: Option<&str>) -> std::io::Result<String> {
+    if let Some(coverage) = coverage {
+        return Ok(coverage.to_owned());
+    }
+    use sha2::Digest;
+    let mut binary = std::io::BufReader::new(std::fs::File::open(std::env::current_exe()?)?);
+    let mut hash = sha2::Sha256::new();
+    std::io::copy(&mut binary, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 /// The caller copies the bytes synchronously; their allocation stays in the module.

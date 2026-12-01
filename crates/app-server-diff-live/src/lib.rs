@@ -18,6 +18,28 @@ pub extern "C" fn ash_dev_abi_version() -> u32 {
     ash_dev_build::ABI_VERSION
 }
 
+/// Checks the protocol and function namespace actually linked into this image.
+///
+/// # Safety
+/// `expected` must point to `length` readable bytes for the duration of the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ash_dev_diff_identity_v1(expected: *const u8, length: usize) -> u32 {
+    let Some(generation) = option_env!("ASH_DIFF_LIVE_GENERATION") else {
+        return 0;
+    };
+    let identity = format!(
+        "{}\n{generation}\n{}\n{}",
+        ash_app_server_protocol::schema_hash(),
+        option_env!("ASH_DIFF_HOST_NAMESPACE").unwrap_or(""),
+        ash_app_server_diff::NATIVE_CALLER_COVERAGE.unwrap_or("")
+    );
+    if expected.is_null() || length != identity.len() {
+        return 0;
+    }
+    // SAFETY: the publisher owns the input slice for this synchronous call.
+    u32::from(unsafe { std::slice::from_raw_parts(expected, length) } == identity.as_bytes())
+}
+
 /// Copies a serialized domain result to the host without sharing Rust allocations.
 ///
 /// # Safety
@@ -72,9 +94,10 @@ fn line_index_function() -> Option<UsizeFunction> {
             let generation = option_env!("ASH_DIFF_LIVE_GENERATION")?;
             let directory =
                 std::env::var_os("ASH_RUST_LIVE_DIRECTORY").filter(|path| !path.is_empty())?;
-            let directory = ash_dev_build::contract_directory(
+            let directory = ash_dev_build::diff_directory(
                 std::path::Path::new(&directory),
                 &ash_app_server_protocol::schema_hash(),
+                option_env!("ASH_DIFF_HOST_NAMESPACE").filter(|key| !key.is_empty()),
             );
             Some(ReloadableModule::new_usize(
                 directory

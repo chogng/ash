@@ -39,6 +39,8 @@ struct Baseline {
     module_manifest: Vec<u8>,
     native_configuration: bool,
     #[serde(default)]
+    covered_helper: Option<String>,
+    #[serde(default)]
     files: BTreeMap<String, String>,
 }
 
@@ -58,6 +60,20 @@ fn sources(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
 pub(crate) fn snapshot(repository: &Path) -> Result<Snapshot, String> {
     let mut files = Vec::new();
     sources(&repository.join(SOURCE), &mut files)?;
+    // The registered adapter can call this workspace dependency. Keep its bytes
+    // in the module baseline so an edited shared implementation never qualifies
+    // as an edit confined to the registered caller.
+    for package in [
+        "crates/diff",
+        "crates/app-server-diff-live",
+        "crates/app-server-host",
+    ] {
+        let manifest = repository.join(package).join("Cargo.toml");
+        if manifest.is_file() {
+            files.push(manifest);
+            sources(&repository.join(package).join("src"), &mut files)?;
+        }
+    }
     // Changes to these inputs also prevent reusing the native host configuration.
     files.extend(
         [
@@ -253,6 +269,7 @@ pub(crate) fn save_baseline(
     source: &Snapshot,
     generation: &str,
     module_manifest: &[u8],
+    covered_helper: Option<String>,
 ) -> Result<(), String> {
     if let Some(context) = &source.context {
         let baseline = Baseline {
@@ -261,6 +278,7 @@ pub(crate) fn save_baseline(
             compiler: compiler()?,
             module_manifest: module_manifest.to_owned(),
             native_configuration: native_configuration(),
+            covered_helper,
             files: source.files.clone(),
         };
         // Publication is still pending: a rejected snapshot must leave both the
@@ -275,6 +293,20 @@ pub(crate) fn save_baseline(
         .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+pub(crate) fn dependency_changed(directory: &Path, source: &Snapshot) -> bool {
+    let baseline = std::fs::read(directory.join("baseline.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Baseline>(&bytes).ok());
+    baseline.is_some_and(|baseline| {
+        let is_dependency = |path: &str| path.starts_with("crates/diff/");
+        baseline
+            .files
+            .iter()
+            .filter(|(path, _)| is_dependency(path))
+            .ne(source.files.iter().filter(|(path, _)| is_dependency(path)))
+    })
 }
 
 pub(crate) fn native_configuration() -> bool {
@@ -320,7 +352,12 @@ pub(crate) fn build(
         return Ok(false);
     }
     if let Err(reason) = (crate::workspace::Snapshot {
-        files: source.files.clone(),
+        files: source
+            .files
+            .iter()
+            .filter(|(path, _)| path.starts_with(SOURCE))
+            .map(|(path, text)| (path.clone(), text.clone()))
+            .collect(),
     })
     .verify_configuration()
     {
@@ -353,8 +390,28 @@ pub(crate) fn build(
     )
     .map_err(|error| error.to_string())?;
     if let Some(program) = analysis.get("program") {
-        let program: ash_rust_build_ir::Program =
+        let mut program: ash_rust_build_ir::Program =
             serde_json::from_value(program.clone()).map_err(|error| error.to_string())?;
+        if program.units.len() > 1 {
+            if program
+                .units
+                .iter()
+                .any(|unit| !source.files.contains_key(&unit.root))
+            {
+                return Ok(false);
+            }
+            if !same_context {
+                let Some(helper) = &baseline.covered_helper else {
+                    return Ok(false);
+                };
+                // Only the direct, compiler-certified definition may change.
+                // Other reachable helpers can have independent native callers.
+                for function in &mut program.functions {
+                    function.exclusive = function.source_path == crate::caller_coverage::DEPENDENCY
+                        && function.name == *helper;
+                }
+            }
+        }
         if !same_context && !graph_context_matches(&baseline.files, &source.files, &program)? {
             return Ok(false);
         }

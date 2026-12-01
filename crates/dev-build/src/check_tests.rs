@@ -237,6 +237,39 @@ fn dependency_inputs_cover_path_git_sources_artifacts_and_external_build_inputs(
     );
     let owner_script = serde_json::json!({"reason":"build-script-executed","package_id":"path+file:///owner#fixture@0.0.0","out_dir":out});
     assert!(prepare(root.path(), &package, &[owner_script], &invocation).is_err());
+
+    // Cargo may compile a custom owner script outside src/. Its dep-info,
+    // declared inputs and generated output must all invalidate replay.
+    let script_source = owner.join("build/custom.rs");
+    std::fs::create_dir_all(script_source.parent().unwrap()).unwrap();
+    std::fs::write(&script_source, "fn main() {}").unwrap();
+    let build = root.path().join("build/fixture-abcd");
+    std::fs::create_dir_all(&build).unwrap();
+    let binary = build.join("build-script-custom");
+    std::fs::write(&binary, "executable").unwrap();
+    std::fs::write(
+        build.join("build_script_custom-abcd.d"),
+        format!("script: {}\n", script_source.display()),
+    )
+    .unwrap();
+    let artifact = serde_json::json!({"reason":"compiler-artifact","package_id":"owner","target":{"kind":["custom-build"],"name":"build-script-custom","src_path":script_source},"filenames":[binary]});
+    let executed = serde_json::json!({"reason":"build-script-executed","package_id":"owner","out_dir":out,"linked_paths":[]});
+    let messages = [artifact, executed];
+    assert!(prepare(root.path(), &package, &messages, &invocation).is_err());
+    let mut invocation = invocation;
+    invocation
+        .environment
+        .insert("OUT_DIR".into(), Some(out.to_str().unwrap().into()));
+    let inputs = prepare(root.path(), &package, &messages, &invocation).unwrap();
+    let before = inputs.fingerprint().unwrap();
+    std::fs::write(&script_source, "fn main(){ println!(); }").unwrap();
+    assert_ne!(before, inputs.fingerprint().unwrap());
+    let before = inputs.fingerprint().unwrap();
+    std::fs::write(&external, "regenerate").unwrap();
+    assert_ne!(before, inputs.fingerprint().unwrap());
+    let before = inputs.fingerprint().unwrap();
+    std::fs::write(out.join("generated.rs"), "different output").unwrap();
+    assert_ne!(before, inputs.fingerprint().unwrap());
 }
 
 #[test]

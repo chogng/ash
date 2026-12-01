@@ -5,6 +5,7 @@ fn fixture() -> Program {
         version: VERSION,
         root: 0,
         crate_root: String::new(),
+        units: Vec::new(),
         sources: vec![],
         check: CheckMode::Standalone,
         functions: vec![Function {
@@ -18,6 +19,7 @@ fn fixture() -> Program {
             body_start: 30,
             body_end: 39,
             parameters: vec![1],
+            borrowed_parameters: Vec::new(),
             result: Scalar::U32,
             locals: vec![Scalar::U32; 3],
             blocks: vec![Block {
@@ -118,6 +120,13 @@ fn source_origins_reject_path_escape_and_ranges_from_a_different_revision() {
     function.name_start = 3;
     function.body_start = function.source.find('{').unwrap() as u32;
     function.body_end = function.source.len() as u32;
+    program.crate_root = function.source_path.clone();
+    program.units = vec![CrateUnit {
+        root: program.crate_root.clone(),
+        edition: "2024".into(),
+        cfg: vec![],
+        dependencies: Default::default(),
+    }];
     program.sources = vec![Source {
         path: function.source_path.clone(),
         text: function.source.clone(),

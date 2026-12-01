@@ -72,11 +72,11 @@ Cranelift 分析前同步适配器的全部 Rust 文件，依靠 RA 的函数身
 
 ## 标量 MIR 与本机代码边界
 
-`ash-rust-build-ir` 拥有版本 2 的标量控制流 IR。支持 `bool`、8／16／32／64 位有符号和无符号整数、`usize`／`isize`、unit；支持局部变量与遮蔽、赋值、整数算术／比较／转换、短路逻辑、`if`、`while`、无标签 break／continue、return、同 crate 跨文件普通函数调用、模块级字面量标量常量、整数 wrapping／saturating add／sub／mul，以及无符号 `div_ceil`。RA 的绑定身份用于解析变量、常量和直接被调用函数，读取局部变量时立即复制值以保留 Rust 求值顺序。单个程序最多 32 个函数，每函数 256 个 locals、512 个 blocks、8 个参数，总计 8192 条赋值；校验类型、跳转、调用签名、确定初始化和无递归调用图。
+`ash-rust-build-ir` 拥有版本 3 的标量控制流 IR。支持 `bool`、8／16／32／64 位有符号和无符号整数、`usize`／`isize`、unit；支持局部变量与遮蔽、赋值、整数算术／比较／转换、短路逻辑、`if`、`while`、无标签 break／continue、return、同 crate 跨文件普通函数调用、模块级字面量标量常量、整数 wrapping／saturating add／sub／mul，以及无符号 `div_ceil`。RA 的绑定身份用于解析变量、常量和直接被调用函数，读取局部变量时立即复制值以保留 Rust 求值顺序。单个程序最多 32 个函数，每函数 256 个 locals、512 个 blocks、8 个参数，总计 8192 条赋值；校验类型、跳转、调用签名、确定初始化和无递归调用图。
 
-IR 带 library 根、检查模式、每个函数的源路径／名称／函数体字节范围，以及函数、常量和模块声明的完整源码快照。路径统一为工作区相对的正斜杠路径，拒绝路径穿越、重复和不匹配的源范围；单图最多 64 个源文件、每个 2 MiB、总计 4 MiB。同名函数按 RA 身份区分，不按函数名合并图。进程协议仍为 1，ready 另行公布 `scalar_ir_version: 2`；版本不同的编译器拒绝消费图。
+IR 记录参与图的 library 根、edition、RA cfg、extern 别名及对应 library 根、共享借用参数和检查模式、每个函数的源路径／名称／函数体字节范围，以及函数、常量和模块声明的完整源码快照。路径统一为工作区相对的正斜杠路径，拒绝路径穿越、重复和不匹配的源范围；单图最多 64 个源文件、每个 2 MiB、总计 4 MiB。同名函数按 RA 身份区分，不按函数名合并图。进程协议仍为 1，ready 另行公布 `scalar_ir_version: 3`；版本不同的编译器拒绝消费图。
 
-当前不支持引用／指针、堆对象和结构体、浮点、宏、泛型与单态化、闭包／间接调用、跨 crate 调用、drop／unwind、async、unsafe 或函数属性。普通函数执行验证可使用开发工具：
+跨 crate 直接调用支持 Cargo 和 RA 能匹配的顶层普通函数。共享标量引用可以按值传入，支持显式读取。rustc 在原包内检查借用。可变借用、地址身份、指针、堆对象、结构体、浮点、宏展开、泛型、间接调用、drop／unwind、async 和 unsafe 仍走 Cargo。普通函数执行验证可使用开发工具：
 
 ```text
 ash-build --evaluate <workspace> <analysis-executable> <source.rs> <UTF-8-byte-offset> [u64-bits ...]
@@ -84,13 +84,47 @@ ash-build --evaluate <workspace> <analysis-executable> <source.rs> <UTF-8-byte-o
 
 参数和结果使用标量的低位比特；有符号值采用相应位宽的二进制补码，bool 只接受 0／1。偏移必须从实际落盘字节计算，Windows CRLF 也占字节。此入口保存 `lowered.json` 和独立 rustc 校验源，执行一次后退出；其新建 RA 时间不代表热更新成本。跨模块图检查原 Cargo library，不生成扁平化的替代检查 crate。
 
-Cranelift 只生成闭合的标量函数图，COFF／ELF 内部相对重定位合并成代码镜像；外部符号或其他重定位回退 Cargo。当前实现允许 x64 MSVC Windows 和 x64 GNU Linux，实测仅覆盖 Windows。宿主用 `memmap2` 从可写内存切换为只读可执行内存，装载前检查目标、版本、大小、入口和 SHA-256。缓存不要求断电持久化；当前指针原子替换，每次请求持有旧映射的 Arc，跨越新镜像发布也可继续运行。既有 Rustc DLL 可与新 `usize_code` 镜像互换。
+Cranelift 只生成闭合的标量函数图，COFF／ELF 内部相对重定位和 Apple Silicon Mach-O 的直接分支合并成代码镜像；外部符号或其他重定位回退 Cargo。支持 x64 MSVC Windows、x64 GNU Linux 和 arm64 macOS。Windows 与 macOS 已有实测。Apple Silicon 在公布入口前同步指令缓存。宿主用 `memmap2` 从可写内存切换为只读可执行内存，装载前检查目标、版本、大小、入口和 SHA-256。缓存不要求断电持久化；当前指针原子替换，每次请求持有旧映射的 Arc，跨越新镜像发布也可继续运行。既有 Rustc DLL 可与新 `usize_code` 镜像互换。
 
 本机调用使用 C ABI、标量参数及输出指针／状态码，不传递 Rust 对象或分配器所有权。除零、带检查的溢出和无效移位返回失败状态，宿主重新执行整份完整模块投影。每次生成新代码仍执行 rustc 检查；没有将 RA 推断当作 rustc 正确性检查。Cranelift 使用快速无优化代码生成，完整模块保持现有 `dev-small` 优化；构建加速不能解释为运行速度相同。
 
 App Server 热更新入口仍只有显式注册的 `zero_based_line_index(usize) -> usize`，其闭合标量图可以跨文件，满足独占条件的 helper 本体修改可直接更新函数镜像。尚无一般函数自动插桩或布局迁移。新增注册项需有实际宿主调用者和明确 ABI，不能仅凭分析器能读 MIR 宣称任意函数可热替换。
 
 编译器在包源码中发现 `cfg`／`cfg_attr` 时保守拒绝本机函数路径，注册入口退回 Cargo；非 test library 中必定失活的 `#[cfg(test)] mod tests` 整体除外。这也覆盖条件导入、类型别名和其他条件调用者，避免 RA 工作区 feature 合并与 Cargo owner 默认 features 不同而错误选择定义。准确产物配置绑定尚未实现，不能只以 Cargo 检查成功掩盖此差异。
+
+### 2026-12-01 跨 crate 热更新验收
+
+**修复前的基线。** 在 `bb7cae1117`、macOS arm64、Rust 1.99.1 上，最小双 crate 用例通过普通 Cargo 编译和执行。Ash 分析桥对同 crate 标量对照返回 `available`，对调用路径依赖的标量函数返回 `unsupported: cross-crate calls require Cargo`。两组 Cargo feature 分别返回预期值 25 和 15；Ash 函数构建器遇到该条件源码时要求显式产物配置。引用、堆对象、结构体、泛型实例、函数指针、显式 drop 和捕获 unwind 的用例均在 lowering 阶段被拒绝。
+
+在隔离目录复制当前 diff 适配器和依赖源码，让注册入口 `zero_based_line_index` 调用 `ash-diff` 的独占标量 helper。对依赖文件的真实保存使 Desktop watcher 选择 `runtime`，实验在路由确定后停止 watcher。随后直接向常驻 `ash-build` 请求 Cranelift 函数构建，用启用了 `rust-live` 的真实 App Server 经 stdio 调用 `diff/compute`。每个阶段逐行核对 60 行的原文和修改后索引。
+
+| 依赖 helper 的修改     | 构建与 RPC 结果                                  |
+| ---------------------- | ------------------------------------------------ |
+| 从减 1 改成减 2        | 返回 `kind: module`，模块指针更新，60 行符合减 2 |
+| 将返回值改成 `true`    | rustc 报 E0308，模块指针与 60 行结果均保留上一版 |
+| 修复为减 3，再恢复减 1 | 两次均发布完整模块，两组 60 行分别符合对应减数   |
+
+App Server PID 57514 保持不变，所有阶段的函数发布指针数量均为 0。另用带自身 `build.rs` 的 owner 连续请求两次检查，均进入 Cargo；将脚本生成的常量改为错误类型时，rustc 报 E0308。修复后完整检查通过，本机标量机器码仍受 x64 MSVC／GNU 平台限制。
+
+分析桥进程回归 4 项、watcher 与 LiveBuilder 回归 38 项通过。原始构建响应、RPC 结果、源码夹具和日志位于 `.build/build-health/rust-function-acceptance-20261201.97oP35/`。本次未在 Windows 或 Linux x64 复测。
+
+### 修复后复验
+
+macOS arm64 上，保留依赖 crate 的行号函数，修改已注册的 `zero_based_line_index` 调用者。实际文件保存经过 Desktop watcher、LiveBuilder、Cranelift 和 App Server。两次改值和一次恢复均只更新函数指针。同一 App Server PID 的每组 60 行原始与修改行号全部匹配。插入类型错误时，模块指针、函数行为和上一版结果均保留。夹具使用真实 diff crate 和 App Server。构建器另核对模块内实际链接的协议哈希和函数代际。将夹具 metadata 与外部协议库故意错配时，发布失败，原模块指针和函数基线摘要均保持不变。将协议源码和生成的 metadata 固定在同一夹具后重跑 watcher。[协议错配记录](../.build/build-health/rust-desktop-fixes-20261201.kghODT/schema-rejected.log)
+
+普通多入口执行宿主中，两个入口通过 Cargo 的依赖别名调用同一 helper。只改 helper 时，两个入口一起从 9 变为 8。非法返回值保留 8，修复后一起变为 7，再恢复 9。标量参数和显式读取的 `&usize` 均通过。同一进程内，带自身 build script 的包首次使用 Cargo，稳定输入的第二次检查复用了 rustc。生成错误类型时拒绝更新。
+
+上一轮的 App Server 构建器只能核对 diff 模块自身。修改依赖时，watcher 重建后端，单独调用编译器则发布整个模块。历史记录保留了[依赖单独修改](../.build/build-health/rust-desktop-fixes-20261201.kghODT/dependency-rpc-results.json)和[两处原生调用](../.build/build-health/rust-desktop-fixes-20261201.kghODT/shared-rpc-results.json)的结果。
+
+### App Server 依赖函数的原生调用检查
+
+启用 Rust live 的 Desktop 在完整构建时先检查原源码。对于注册入口通过 `ash_diff::函数名` 直接调用的单个顶层标量函数，构建器在私有源码副本里给函数和适配器入口增加一个无法推断的 const 参数，只在已注册的调用位置补充实参。Cargo 使用实际宿主和动态库各自的 target、feature 与 extern 编译。其他位置通过别名、宏、函数指针或公开的 `compute` 入口绕行时，rustc 会在该调用位置报错，构建器自动改用原源码完成后端构建。分组构建的其他可执行文件依赖 `ash-diff` 时也使用完整发布。
+
+宿主报告编译时的调用检查标识，普通宿主报告可执行文件的 SHA-256。配套模块写入该宿主的专属目录。只有模块和宿主都通过同一项调用检查，函数基线才会记录可直接更新的依赖函数。编译器对共享依赖返回 `runtime`，watcher 关闭该分析会话，等待完整后端发布。旧进程仍使用原目录。
+
+macOS arm64 的真实 watcher 在独占用例中连续五次只收到 `crates/diff/src/lib.rs` 的保存事件，五次都发布函数镜像。App Server PID 保持 38047，每次 `diff/compute` 的 60 行原文和修改侧索引均符合预期。首次保存包含工具准备和语义数据库加载，耗时 146 秒。随后四次保存到 RPC 的中位数为 1.56 秒。非法返回类型保留上一次的函数和 RPC 结果，修复和恢复原值后继续在同一进程生效。[逐次保存和 RPC 结果](../.build/build-health/native-caller-coverage.omZiae/final/exclusive/watch-rpc-results.json)
+
+共享调用用例让 Git 的原生代码也引用该函数。只保存同一个依赖文件后，watcher 完整重建后端。同一文件的 `git/textDiff` 在旧进程中始终返回新增 9 行，新进程返回新增 8 行。新旧进程的 `diff/compute` 各有 60 行符合相应版本。单独尝试发布共享依赖的动态库也被拒绝，原模块指针保持不变。移除夹具后，从原源码重新构建的宿主两侧行号均恢复为 0 至 59。[后端发布记录](../.build/build-health/native-caller-coverage.omZiae/final/shared/watch-rpc-results.json) · [Git RPC 结果](../.build/build-health/native-caller-coverage.omZiae/final/shared/git-results.json) · [单独发布结果](../.build/build-health/native-caller-coverage.omZiae/manual-publication.json) · [恢复后复验](../.build/build-health/native-caller-coverage.omZiae/final/restored/rpc.json)
 
 ## 多入口依赖失效与执行验证
 
@@ -123,7 +157,7 @@ ash-build --serve-functions <workspace> <image-directory> <analysis-executable>
 
 依赖 build script 按 [Cargo 的 rerun 契约](https://doc.rust-lang.org/cargo/reference/build-scripts.html#rerun-if-changed)跟踪：支持相对路径、`../`、绝对路径、目录及尚不存在的文件，未声明 rerun 输入时核对整个包；核对生成目录、脚本输出和声明的 native search 目录。环境变化由父进程环境摘要与原 Cargo 环境差异共同失效。App Server 协议包读取仓库级 `.build/protocol/metadata.json` 的真实构建输入已纳入此链路；不能用仅核对包内 Rust 文件代替它。过程宏／build script 未声明的任意外部 I/O 仍受 Cargo 自身的跟踪契约限制。
 
-检查前后都核对依赖；同一请求在 RA 分析前形成的检查票据可复用一次，避免重复扫描。最多四个线程交错分配文件元数据读取和内容摘要，避免排序后的大产物集中在单个线程；每个线程复用 256 KiB 读取缓冲区，逐字节计算 SHA-256，并拒绝读取期间长度变化；不缓存内容摘要或以 mtime 代替源码／产物内容核对。工具链安装以路径、文件长度和修改时间核对，不在每次保存时读取全部标准库二进制。变更或无法验证时重新交给 Cargo；上下文失效或 Cargo 实际重编依赖时，旧 RA 上下文不能授权发布，App Server 退回完整模块后重新启动未修改的分析桥。owner build script、符号链接、未知依赖来源／产物、无法读取的 dep-info 或预算超限继续走 Cargo。
+检查前后都核对依赖；同一请求在 RA 分析前形成的检查票据可复用一次，避免重复扫描。最多四个线程交错分配文件元数据读取和内容摘要，避免排序后的大产物集中在单个线程；每个线程复用 256 KiB 读取缓冲区，逐字节计算 SHA-256，并拒绝读取期间长度变化；不缓存内容摘要或以 mtime 代替源码／产物内容核对。工具链安装以路径、文件长度和修改时间核对，不在每次保存时读取全部标准库二进制。变更或无法验证时重新交给 Cargo；上下文失效或 Cargo 实际重编依赖时，旧 RA 上下文不能授权发布，App Server 退回完整模块后重新启动未修改的分析桥。owner 自身有 build script 时，匹配脚本可执行文件、dep-info、Cargo 声明的输入、输出目录和 owner 调用的 `OUT_DIR` 后可复用检查。脚本上下文不匹配、符号链接、未知依赖来源／产物、无法读取的 dep-info 或预算超限继续走 Cargo。
 
 依赖内容读取上限为 16384 文件／512 MiB；工具链与依赖合计条目上限 16384。owner 文件集合、manifest、锁文件、profile、配置或父进程环境变化会使检查上下文失效。分析期间依赖变化使本次请求失败，旧发布指针不变；后续请求重新加载。现有 cfg／类型／ABI 限制继续生效，不能将命令复用视为通用 Rust JIT 的正确性证明。
 

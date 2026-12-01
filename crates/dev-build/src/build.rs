@@ -1,5 +1,5 @@
 use crate::ABI_VERSION;
-use crate::contract_directory;
+use crate::diff_directory;
 use crate::function;
 use crate::reload::ImageKind;
 use crate::reload::Manifest;
@@ -19,11 +19,11 @@ use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-/// Only watcher batches confined to the adapter may request function compilation.
-/// Initial preparation and dependency changes must refresh the complete module.
+/// Dependency edits require host publication if a function cannot cover the edit.
 pub enum BuildMode {
     Module,
     Functions,
+    Dependency,
 }
 
 /// Builds the stateless diff module with Cargo's full input and borrow checking.
@@ -40,7 +40,10 @@ pub fn build_diff(repository: &Path, directory: &Path) -> Result<(), String> {
         &mut crate::check::Checker::default(),
         &mut |_| Ok(None),
     )
-    .map(|_| ())
+    .and_then(|kind| match kind {
+        "runtime" => Err("shared dependency changed; a paired App Server build is required".into()),
+        _ => Ok(()),
+    })
 }
 
 pub(crate) fn build(
@@ -58,7 +61,28 @@ pub(crate) fn build(
     let contract = protocol["schemaHash"]
         .as_str()
         .ok_or("protocol metadata has no schema hash")?;
-    let directory = contract_directory(directory, contract);
+    let live_root = directory;
+    let paired = std::env::var("ASH_DIFF_HOST_NAMESPACE");
+    let module_only = matches!(mode, BuildMode::Module) && paired.is_err();
+    let selected = match paired {
+        Ok(value) => value,
+        Err(_) => match std::fs::read_to_string(live_root.join("native-host")) {
+            Ok(value) => value,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error.to_string()),
+        },
+    };
+    let selected = selected.trim();
+    if !selected.is_empty()
+        && (selected.len() != 64 || !selected.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("invalid native caller namespace".into());
+    }
+    let directory = diff_directory(
+        directory,
+        contract,
+        (!selected.is_empty()).then_some(selected),
+    );
     let directory = directory.as_path();
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let lock = OpenOptions::new()
@@ -69,7 +93,7 @@ pub(crate) fn build(
         .open(directory.join("build.lock"))
         .map_err(|error| error.to_string())?;
     lock.lock().map_err(|error| error.to_string())?;
-    if matches!(mode, BuildMode::Functions)
+    if !matches!(mode, BuildMode::Module)
         && function::build(repository, directory, compiler, verify, checker)?
     {
         eprintln!(
@@ -79,6 +103,13 @@ pub(crate) fn build(
         return Ok("function");
     }
     let source = function::snapshot(repository)?;
+    if matches!(mode, BuildMode::Dependency)
+        || (matches!(mode, BuildMode::Functions) || module_only)
+            && function::dependency_changed(directory, &source)
+    {
+        check_unmodified_module(repository)?;
+        return Ok("runtime");
+    }
     // Each full module owns a distinct function namespace. An older in-flight
     // module must never select replacements compiled for a newer baseline.
     let generation = digest(
@@ -92,19 +123,44 @@ pub(crate) fn build(
         )
         .as_bytes(),
     );
-    let mut command = Command::new("cargo");
-    command.current_dir(repository).args([
-        "build",
-        "--locked",
-        "--package",
-        "ash-app-server-diff-live",
-        "--lib",
-        "--profile",
-        "dev-small",
-        "--message-format=json-render-diagnostics",
-    ]);
-    command.env("ASH_DIFF_LIVE_GENERATION", &generation);
-    let artifact = compile(command, "ash_app_server_diff_live")?;
+    let guard = if selected.is_empty() {
+        None
+    } else {
+        crate::caller_coverage::prepare(repository, live_root, &source)?
+            .filter(|guard| guard.key == selected)
+    };
+    let compile_module = |guard: Option<&crate::caller_coverage::Guard>| {
+        let mut command = Command::new("cargo");
+        command.current_dir(repository).args([
+            "build",
+            "--locked",
+            "--package",
+            "ash-app-server-diff-live",
+            "--lib",
+            "--profile",
+            "dev-small",
+            "--message-format=json-render-diagnostics",
+        ]);
+        command
+            .env("ASH_DIFF_LIVE_GENERATION", &generation)
+            .env("ASH_DIFF_HOST_NAMESPACE", selected);
+        if let Some(guard) = guard {
+            command
+                .env("RUSTC_WORKSPACE_WRAPPER", &guard.wrapper)
+                .env("ASH_DIFF_GUARD_INPUTS", &guard.inputs)
+                .env("ASH_DIFF_GUARD_KEY", &guard.key);
+        }
+        compile(command, "ash_app_server_diff_live")
+    };
+    let (artifact, guard) = if let Some(guard) = guard {
+        check_unmodified_module(repository)?;
+        match compile_module(Some(&guard)) {
+            Ok(image) => (image, Some(guard)),
+            Err(_) => (compile_module(None)?, None),
+        }
+    } else {
+        (compile_module(None)?, None)
+    };
     if std::fs::read(metadata_path).map_err(|error| error.to_string())? != metadata {
         return Err("protocol changed during module compilation; retry the build".into());
     }
@@ -112,13 +168,22 @@ pub(crate) fn build(
     if function::snapshot(repository)?.full != source.full {
         return Err("adapter changed during module compilation; retry the build".into());
     }
-    let publication = prepare_publication(directory, &bytes, ImageKind::Json)?;
+    let publication = prepare_publication(
+        directory,
+        &bytes,
+        ImageKind::Json,
+        Some(&format!(
+            "{contract}\n{generation}\n{selected}\n{}",
+            guard.as_ref().map(|guard| guard.key.as_str()).unwrap_or("")
+        )),
+    )?;
     function::save_baseline(
         repository,
         directory,
         &source,
         &generation,
         &publication.manifest,
+        guard.map(|guard| guard.helper),
     )?;
     // The RPC consumer may observe current.json immediately. Finish every
     // fallible baseline check before making this generation visible.
@@ -128,6 +193,31 @@ pub(crate) fn build(
         started.elapsed().as_secs_f64()
     );
     Ok("module")
+}
+
+// The proof cannot legitimize an invalid edit. In particular, a turbofish at
+// another caller must also be valid against the original non-generic API.
+fn check_unmodified_module(repository: &Path) -> Result<(), String> {
+    let live = crate::workspace::Package::for_source(
+        repository,
+        "crates/app-server-diff-live/src/lib.rs",
+    )?;
+    let output = live
+        .check_command(repository)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if let Ok(message) = serde_json::from_str::<Value>(line)
+            && let Some(rendered) = message.pointer("/message/rendered").and_then(Value::as_str)
+        {
+            eprint!("{rendered}");
+        }
+    }
+    Err("rustc rejected dependency edit; previous generation retained".into())
 }
 
 pub(crate) fn compile(mut command: Command, target: &str) -> Result<PathBuf, String> {
@@ -168,7 +258,7 @@ pub(crate) fn compile(mut command: Command, target: &str) -> Result<PathBuf, Str
 }
 
 pub(crate) fn publish(directory: &Path, bytes: &[u8], kind: ImageKind) -> Result<(), String> {
-    prepare_publication(directory, bytes, kind)?.commit()
+    prepare_publication(directory, bytes, kind, None)?.commit()
 }
 
 struct Publication<'a> {
@@ -181,6 +271,7 @@ fn prepare_publication<'a>(
     directory: &'a Path,
     bytes: &[u8],
     kind: ImageKind,
+    identity: Option<&str>,
 ) -> Result<Publication<'a>, String> {
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let sha256 = digest(bytes);
@@ -200,7 +291,10 @@ fn prepare_publication<'a>(
         kind,
     };
     // Refuse unloadable images or broken exports before advancing the pointer.
-    drop(Module::load(directory, &manifest)?);
+    let module = Module::load(directory, &manifest)?;
+    if let Some(identity) = identity {
+        module.verify_diff_identity(identity)?;
+    }
     let manifest = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
     Ok(Publication {
         directory,

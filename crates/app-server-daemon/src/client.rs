@@ -260,6 +260,12 @@ pub(crate) fn launch_web(
 ) -> Result<(), String> {
     use std::io::Write;
     use std::sync::mpsc;
+
+    enum LeaseEvent {
+        InputClosed,
+        BackendClosed,
+    }
+
     run_lifecycle(LifecycleCommand::Start, options.clone(), backend_executable)?;
     let endpoint = EndpointPaths::prepare(options.profile_root())?;
     let workspace = dunce::canonicalize(
@@ -280,14 +286,14 @@ pub(crate) fn launch_web(
         .name("ash-web-lease-input".into())
         .spawn(move || {
             let _ = io::stdin().lock().read(&mut [0_u8; 1]);
-            let _ = input_events.send(true);
+            let _ = input_events.send(LeaseEvent::InputClosed);
         })
         .map_err(io_error)?;
     let mut published = false;
-    loop {
+    let released = loop {
         match receiver.recv_timeout(Duration::from_millis(250)) {
-            Ok(true) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            _ => {}
+            Ok(LeaseEvent::InputClosed) | Err(mpsc::RecvTimeoutError::Disconnected) => break Ok(()),
+            Ok(LeaseEvent::BackendClosed) | Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         // Attach to one managed generation while lifecycle commands hold off replacement.
         // Release before waiting on the lease so stop/restart can close its connection.
@@ -331,7 +337,7 @@ pub(crate) fn launch_web(
         web.port = port;
         drop(operation);
         reader.get_mut().clear_deadline().map_err(io_error)?;
-        let shutdown = reader.get_ref().try_clone().map_err(io_error)?;
+        let mut lease = reader.get_ref().try_clone().map_err(io_error)?;
         if !published {
             io::stdout()
                 .lock()
@@ -344,19 +350,31 @@ pub(crate) fn launch_web(
         let closed = thread::Builder::new()
             .name("ash-web-lease-backend".into())
             .spawn(move || {
-                let _ = reader.read(&mut [0_u8; 1]);
-                let _ = closed_events.send(false);
+                let _ = io::copy(&mut reader, &mut io::sink());
+                let _ = closed_events.send(LeaseEvent::BackendClosed);
             })
             .map_err(io_error)?;
-        let stopping = receiver.recv().unwrap_or(true);
-        let _ = shutdown.shutdown(Shutdown::Both);
+        let stopping = matches!(receiver.recv(), Ok(LeaseEvent::InputClosed) | Err(_));
+        let release = if stopping {
+            // Any byte ends this lease. Keep the read half open: the managed
+            // worker drops the connection after it shuts down its HTTP listeners.
+            // The backend may already have disconnected during a restart.
+            let _ = lease.write_all(b"\n");
+            receiver
+                .recv_timeout(STOP_TIMEOUT)
+                .map(|_| ())
+                .map_err(|_| "Timed out waiting for the Web listener to close".to_string())
+        } else {
+            Ok(())
+        };
+        let _ = lease.shutdown(Shutdown::Both);
         closed
             .join()
             .map_err(|_| "Web lease reader panicked".to_string())?;
         if stopping {
-            break;
+            break release;
         }
-    }
+    };
     if published {
         match std::fs::remove_file(directory.join(format!("{}.session", web.port))) {
             Ok(()) => {}
@@ -364,7 +382,7 @@ pub(crate) fn launch_web(
             Err(error) => return Err(error.to_string()),
         }
     }
-    Ok(())
+    released
 }
 
 fn start_unlocked(

@@ -161,8 +161,25 @@ def build_binaries(
             groups.append(media)
         local_hosts -= media_hosts
     groups.extend([name] for name in missing if name in local_hosts)
+    # Host and module cover only the units compiled under the caller guard.
+    # A separately built consumer of ash-diff must keep full runtime publication.
+    certify = True
+    if "ash-app-server/rust-live" in command:
+        certify = not outputs and all(
+            "ash-diff"
+            not in cargo_command_packages(
+                cargo,
+                _build_command(
+                    repository_root, spec, group, cargo, cargo_profile, host_build
+                )[1:],
+                repository_root,
+            )
+            for group in groups
+            if "ash-app-server" not in group
+        )
     for group in groups:
-        reused = plan.reuse(group) if plan else None
+        ordinary_host = "ash-app-server" in group and not certify
+        reused = plan.reuse(group) if plan and not ordinary_host else None
         if reused is not None:
             outputs.update(reused)
             continue
@@ -177,6 +194,7 @@ def build_binaries(
             environment,
             on_rebuilt_binary,
             messages,
+            certify_native_callers=not ordinary_host,
         )
         outputs.update(built)
         if plan:
@@ -239,6 +257,8 @@ def _build_group(
     environment: dict[str, str],
     on_rebuilt_binary: Callable[[str, Path], None] | None,
     build_messages: list[dict] | None = None,
+    *,
+    certify_native_callers: bool = True,
 ) -> dict[str, Path]:
     command = _build_command(
         repository_root, spec, missing, cargo, cargo_profile, host_build
@@ -249,14 +269,19 @@ def _build_group(
         profile="debug" if cargo_profile == "dev" else cargo_profile,
         target_triple=target,
     ):
-        result = subprocess.run(
-            command,
-            cwd=repository_root,
-            env=environment,
-            stdout=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
+        if certify_native_callers and "ash-app-server/rust-live" in command:
+            from build.desktop.live import build_native_group
+
+            result = build_native_group(repository_root, command, environment)
+        else:
+            result = subprocess.run(
+                command,
+                cwd=repository_root,
+                env=environment,
+                stdout=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
     executables = {}
     artifacts = []
     for line in result.stdout.splitlines():

@@ -107,7 +107,7 @@
 
 ## Rust 函数级增量编译
 
-- [ ] **后端前置 · 跨 crate／非标量函数热更新**：先闭合准确的 artifact target／feature／cfg 与实例身份，再处理一般语义依赖／布局失效、泛型单态化、引用／堆对象、drop／unwind、间接调用和更多实际注册入口；完整检查上下文复用还缺 owner 自身 build script。当前源码明确拒绝跨 crate 调用，现有同 crate 标量链路不能视为通用 Rust JIT。已完成范围与测量见 [标量 MIR 边界](docs/rust-analysis.md#标量-mir-与本机代码边界) 和 [App Server 实测](docs/build.md#2026-10-21路径依赖检查复用与-app-server-真实热更新)。
+- [ ] **扩展 Rust 函数热更新范围**。泛型实例、布局失效、堆对象、可变借用、drop／unwind、间接调用和其他注册入口仍待实现。[App Server 依赖函数的已验收范围](docs/rust-analysis.md#app-server-依赖函数的原生调用检查)
 
 ## Remote / Browser 多根工作区 · TODO
 

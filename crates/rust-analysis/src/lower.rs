@@ -20,6 +20,7 @@ use ra_ap_syntax::ast::HasAttrs;
 use ra_ap_syntax::ast::HasLoopBody;
 use ra_ap_syntax::ast::HasName;
 use ra_ap_syntax::ast::HasVisibility as HasAstVisibility;
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 
 pub(crate) fn program<'db>(
@@ -52,12 +53,56 @@ pub(crate) fn program<'db>(
         let id = context.pending[functions.len()];
         functions.push(Builder::lower(&mut context, id)?);
     }
+    let mut units = BTreeMap::new();
+    for i in 0..context.pending.len() {
+        let krate = context.pending[i].module(db).krate(db);
+        let root = context.record(krate.root_file(db))?;
+        if let Some((other, _)) = units.get(&root) {
+            if *other != krate {
+                return Err("multiple semantic instances of one crate root".into());
+            }
+            continue;
+        }
+        let mut dependencies = BTreeMap::new();
+        for dependency in krate.dependencies(db) {
+            if context
+                .pending
+                .iter()
+                .any(|function| function.module(db).krate(db) == dependency.krate)
+            {
+                dependencies.insert(
+                    dependency.name.as_str().to_owned(),
+                    resolve_source(dependency.krate.root_file(db))?.path,
+                );
+            }
+        }
+        let mut cfg: Vec<_> = krate
+            .cfg(db)
+            .clone()
+            .into_iter()
+            .map(|atom| atom.to_string())
+            .collect();
+        cfg.sort_unstable();
+        units.insert(
+            root.clone(),
+            (
+                krate,
+                ir::CrateUnit {
+                    root,
+                    dependencies,
+                    edition: krate.edition(db).to_string(),
+                    cfg,
+                },
+            ),
+        );
+    }
     let mut sources: Vec<_> = context.sources.into_values().collect();
     sources.sort_by(|left, right| left.path.cmp(&right.path));
     let program = ir::Program {
         version: ir::VERSION,
         root: 0,
         crate_root,
+        units: units.into_values().map(|(_, unit)| unit).collect(),
         functions,
         sources,
         check: if context.standalone {
@@ -81,9 +126,6 @@ struct Context<'a, 'db> {
 
 impl Context<'_, '_> {
     fn function(&mut self, id: Function) -> Result<u32, String> {
-        if id.module(self.db).krate(self.db) != self.pending[0].module(self.db).krate(self.db) {
-            return Err("cross-crate calls require Cargo".into());
-        }
         if id.module(self.db) != self.pending[0].module(self.db) {
             self.standalone = false;
         }
@@ -133,6 +175,7 @@ struct Builder<'a, 'b, 'db> {
     context: &'a mut Context<'b, 'db>,
     locals: Vec<ir::Scalar>,
     bindings: HashMap<Local<'db>, u32>,
+    borrowed: HashMap<Local<'db>, u32>,
     blocks: Vec<PendingBlock>,
     current: Option<usize>,
     loops: Vec<(u32, u32)>,
@@ -222,6 +265,7 @@ impl<'a, 'b, 'db> Builder<'a, 'b, 'db> {
             context,
             locals: vec![result],
             bindings: HashMap::new(),
+            borrowed: HashMap::new(),
             blocks: Vec::new(),
             current: None,
             loops: Vec::new(),
@@ -229,12 +273,32 @@ impl<'a, 'b, 'db> Builder<'a, 'b, 'db> {
         let entry = builder.block()?;
         builder.current = Some(entry as usize);
         let mut parameters = Vec::new();
+        let mut borrowed_parameters = Vec::new();
         for (pattern, parameter) in patterns.iter().zip(params.iter()) {
             let ast::Pat::IdentPat(pattern) = pattern.pat().ok_or("missing parameter pattern")?
             else {
                 return Err("destructured parameters require Cargo".into());
             };
-            parameters.push(builder.bind(&pattern, scalar(parameter.ty())?)?);
+            if let Some((inner, ra_ap_hir::Mutability::Shared)) = parameter.ty().as_reference() {
+                // A shared borrow of a primitive can be copied for a direct call.
+                // Only explicit reads may observe this binding. Rustc checks the
+                // original borrow across argument evaluation and the complete call.
+                let local = builder
+                    .context
+                    .sema
+                    .to_def(&pattern)
+                    .ok_or("unresolved borrowed parameter")?;
+                if local.ty(builder.context.db) != *parameter.ty() {
+                    return Err("destructured borrowed bindings require Cargo".into());
+                }
+                let index = builder.local(scalar(&inner)?)?;
+                borrowed_parameters.push(index);
+                builder.borrowed.insert(local, index);
+                builder.context.standalone = false;
+                parameters.push(index);
+            } else {
+                parameters.push(builder.bind(&pattern, scalar(parameter.ty())?)?);
+            }
         }
         let value = builder.body(&body)?;
         if builder.current.is_some() {
@@ -259,6 +323,7 @@ impl<'a, 'b, 'db> Builder<'a, 'b, 'db> {
             body_start: body_range.start().into(),
             body_end: body_range.end().into(),
             parameters,
+            borrowed_parameters,
             result,
             locals: builder.locals,
             blocks: builder
@@ -465,6 +530,28 @@ impl<'a, 'b, 'db> Builder<'a, 'b, 'db> {
             ast::Expr::BlockExpr(block) => self.body(&block),
             ast::Expr::PrefixExpr(unary) => {
                 let input = unary.expr().ok_or("missing unary operand")?;
+                if unary.op_kind() == Some(ast::UnaryOp::Deref) {
+                    let ast::Expr::PathExpr(path) = input else {
+                        return Err("only borrowed scalar parameters can be read".into());
+                    };
+                    let Some(PathResolution::Local(local)) = self
+                        .context
+                        .sema
+                        .resolve_path(&path.path().ok_or("missing borrowed parameter")?)
+                    else {
+                        return Err("unresolved dereference".into());
+                    };
+                    let index = *self
+                        .borrowed
+                        .get(&local)
+                        .ok_or("dereference needs a borrowed scalar parameter")?;
+                    return self.value(
+                        ty,
+                        ir::Rvalue::Use {
+                            operand: ir::Operand::Local { index },
+                        },
+                    );
+                }
                 let value = self.expr(input.clone())?;
                 let op = match unary.op_kind().ok_or("missing unary operator")? {
                     ast::UnaryOp::Neg => {
@@ -576,10 +663,34 @@ impl<'a, 'b, 'db> Builder<'a, 'b, 'db> {
                     .resolve_expr_as_callable(&callee)
                     .and_then(|callable| callable.as_function())
                     .ok_or("indirect calls require Cargo")?;
+                let params = function.params_without_self(self.context.db);
                 let function = self.context.function(function)?;
+                let args = call.arg_list().ok_or("missing arguments")?;
+                if args.args().count() != params.len() {
+                    return Err("call argument count differs".into());
+                }
                 let mut arguments = Vec::new();
-                for argument in call.arg_list().ok_or("missing arguments")?.args() {
-                    arguments.push(self.expr(argument)?);
+                for (argument, param) in args.args().zip(params) {
+                    let value = if let Some((inner, ra_ap_hir::Mutability::Shared)) =
+                        param.ty().as_reference()
+                    {
+                        let ast::Expr::RefExpr(reference) = argument else {
+                            return Err(
+                                "borrowed arguments require an explicit shared borrow".into()
+                            );
+                        };
+                        if reference.mut_token().is_some() || reference.raw_token().is_some() {
+                            return Err("mutable and raw borrows require Cargo".into());
+                        }
+                        let value = reference.expr().ok_or("missing borrow operand")?;
+                        if self.ty(&value)? != scalar(&inner)? {
+                            return Err("borrowed scalar type differs".into());
+                        }
+                        value
+                    } else {
+                        argument
+                    };
+                    arguments.push(self.expr(value)?);
                 }
                 let destination = self.local(ty)?;
                 let target = self.block()?;

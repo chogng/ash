@@ -44,6 +44,7 @@ fn module_changes_refresh_semantics_and_configuration_changes_require_a_new_data
         version: ash_rust_build_ir::VERSION,
         root: 0,
         crate_root: "src/lib.rs".into(),
+        units: Vec::new(),
         functions: vec![],
         sources: vec![],
         check: ash_rust_build_ir::CheckMode::Package,

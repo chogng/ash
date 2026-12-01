@@ -189,8 +189,7 @@ export async function watchAppServer(options: {
 					log('Using normal App Server publication for this development session', context);
 				}
 				fullBuildRequired ||= sources.length === 0 || !liveDirectory || sources.some(source => {
-					const file = relativeWatchedDirectory(resolve(sharedRustSource, 'app-server-diff/src'), source);
-					return file === undefined || !file.endsWith('.rs');
+					return !['app-server-diff/src', 'diff/src'].some(directory => relativeWatchedDirectory(resolve(sharedRustSource, directory), source)?.endsWith('.rs'));
 				});
 				let needsProtocol = protocolRequested || sources.some(source => source.endsWith(`${sep}Cargo.toml`) || source.endsWith(`${sep}Cargo.lock`));
 				protocolRequested = false;
@@ -212,19 +211,28 @@ export async function watchAppServer(options: {
 						needsProtocol = false;
 					}
 					cancellation.signal.throwIfAborted();
-					// Only the stateless adapter has a live producer. Shared algorithms,
-					// manifests and protocols may affect other consumers and still rebuild.
-					const liveOnly = !fullBuildRequired;
+					const dependency = files.some(file => file.startsWith('crates/diff/src/'));
+					if (!fullBuildRequired && liveBuilder) {
+						const kind = await liveBuilder.build(dependency ? 'dependency' : 'functions');
+						cancellation.signal.throwIfAborted();
+						if (kind !== 'runtime') {
+							log('Build completed', { ...context, mode: 'live', kind, durationMillis: Math.round(performance.now() - started) });
+							continue;
+						}
+						fullBuildRequired = true;
+						log('Full backend build required', context);
+						await liveBuilder.stop();
+					}
 					// A temporary diagnostic context avoids OS command/environment size limits
 					// and is removed after the publisher has copied it into its publication record.
 					contextDirectory = await mkdtemp(join(tmpdir(), 'ash-development-build-'));
 					const contextFile = join(contextDirectory, 'context.json');
 					await writeFile(contextFile, JSON.stringify(context));
-					await runBackendBuild(liveOnly, contextFile);
-					if (!liveOnly) fullBuildRequired = false;
+					await runBackendBuild(contextFile);
+					fullBuildRequired = false;
 					cancellation.signal.throwIfAborted();
-					log('Build completed', { ...context, mode: liveOnly ? 'live' : 'runtime', durationMillis: Math.round(performance.now() - started) });
-					if (!liveOnly) await options.onDidBuild?.();
+					log('Build completed', { ...context, mode: 'runtime', durationMillis: Math.round(performance.now() - started) });
+					await options.onDidBuild?.();
 				} catch (error) {
 					// A failed export must be retried before the next backend build, even for a business save.
 					protocolRequested ||= needsProtocol || protocolDirectories === undefined || protocolManifestRevision !== manifestRevision;
@@ -238,8 +246,7 @@ export async function watchAppServer(options: {
 		}
 	}
 
-	async function runBackendBuild(liveOnly: boolean, contextFile: string): Promise<void> {
-		if (liveOnly && liveBuilder) return liveBuilder.build();
+	async function runBackendBuild(contextFile: string): Promise<void> {
 		// Web owns a packaged Node runtime; Electron supplies Node from its host.
 		const buildArguments = options.javascriptRuntime === 'packaged-node'
 			? ['-B', 'build/prepare.py', '--javascript-runtime', 'packaged-node']

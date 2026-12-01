@@ -25,6 +25,21 @@ impl Package {
         repository: &Path,
         program: &ash_rust_build_ir::Program,
     ) -> Result<(), String> {
+        if program
+            .units
+            .iter()
+            .any(|unit| unit.root != program.crate_root)
+        {
+            return Err("cross-crate graph needs matching Cargo compilation units".into());
+        }
+        self.verify_library_root(repository, &program.crate_root)
+    }
+
+    pub(crate) fn verify_library_root(
+        &self,
+        repository: &Path,
+        expected: &str,
+    ) -> Result<(), String> {
         let text = std::fs::read_to_string(self.directory.join("Cargo.toml"))
             .map_err(|error| error.to_string())?;
         let manifest: toml::Value = toml::from_str(&text).map_err(|error| error.to_string())?;
@@ -46,7 +61,7 @@ impl Package {
             .map_err(|_| "library root escapes workspace")?
             .to_string_lossy()
             .replace('\\', "/");
-        if relative != program.crate_root {
+        if relative != expected {
             return Err("analysis target differs from the Cargo library target".into());
         }
         Ok(())

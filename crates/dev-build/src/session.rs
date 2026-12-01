@@ -169,11 +169,24 @@ impl Session {
                     entry.function
                 ));
             };
-            snapshot.verify_program(&program)?;
-            package.verify_library(repository, &program)?;
+            package.verify_library_root(repository, &program.crate_root)?;
             programs.push(program);
         }
         let analyzed = started.elapsed();
+        let cross = if programs.iter().any(|program| program.units.len() > 1) {
+            // Dependency edits and changes in Cargo resolution must load a fresh
+            // semantic database on the next build, including after a failed check.
+            self.client = None;
+            self.checker = Default::default();
+            Some(crate::cross_crate::Inputs::bind(
+                repository, &package, &programs,
+            )?)
+        } else {
+            for program in &programs {
+                snapshot.verify_program(program)?;
+            }
+            None
+        };
         let keys: Vec<_> = programs
             .iter()
             .map(|program| {
@@ -187,6 +200,7 @@ impl Session {
             .enumerate()
             .filter_map(|(index, key)| {
                 (reset
+                    || cross.is_some()
                     || self
                         .compiled
                         .get(index)
@@ -196,27 +210,36 @@ impl Session {
             .collect();
         // Recheck the complete crate even on cache hits; dependency changes must
         // not hide behind an unchanged scalar graph.
-        let report = self.checker.check(
-            repository,
-            &package,
-            &snapshot,
-            &directory.join("check"),
-            check,
-        )?;
-        if report.invalidated && !reset {
-            self.client = None;
-            return Err("check dependencies changed during analysis; retry".into());
-        }
-        if !report.success {
-            return Err("rustc rejected the package; previous generation retained".into());
-        }
+        let check_backend = if cross.is_some() {
+            // Binding already checked the complete native Cargo target.
+            crate::check::Backend::Cargo
+        } else {
+            let report = self.checker.check(
+                repository,
+                &package,
+                &snapshot,
+                &directory.join("check"),
+                check,
+            )?;
+            if report.invalidated && !reset {
+                self.client = None;
+                return Err("check dependencies changed during analysis; retry".into());
+            }
+            if !report.success {
+                return Err("rustc rejected the package; previous generation retained".into());
+            }
+            report.backend
+        };
         if dirty.is_empty() {
+            if let Some(inputs) = &cross {
+                inputs.verify_current(repository)?;
+            }
             if package.snapshot(repository)?.digest() != snapshot.digest() {
                 return Err("package changed during analysis; retry".into());
             }
             self.previous = Some(snapshot);
             return Ok(
-                json!({"generation":self.generation,"compiled":[],"reused":entries.len(),"check_backend":report.backend,"elapsed_ms":started.elapsed().as_secs_f64()*1000.0}),
+                json!({"generation":self.generation,"compiled":[],"reused":entries.len(),"check_backend":check_backend,"elapsed_ms":started.elapsed().as_secs_f64()*1000.0}),
             );
         }
         // Checking the real owner preserves imports, module visibility, constants,
@@ -229,7 +252,10 @@ impl Session {
             let candidate = if dirty.contains(&index) {
                 let image = crate::codegen::compile(
                     program,
-                    crate::jit::overflow_checks(repository, &package.name)?,
+                    match &cross {
+                        Some(inputs) => inputs.overflow_checks,
+                        None => crate::jit::overflow_checks(repository, &package.name)?,
+                    },
                 )?;
                 let code = Arc::new(Code::load(&image)?);
                 let sha256 = digest(&image);
@@ -269,6 +295,9 @@ impl Session {
             compiled.push(candidate);
         }
         let generated = started.elapsed();
+        if let Some(inputs) = &cross {
+            inputs.verify_current(repository)?;
+        }
         if snapshot.digest() != package.snapshot(repository)?.digest() {
             return Err("package changed during compilation; retry".into());
         }
@@ -294,7 +323,7 @@ impl Session {
         self.generation = generation;
         self.previous = Some(snapshot);
         Ok(
-            json!({"generation":generation,"compiled":dirty,"reused":self.entries.len()-dirty.len(),"check_backend":report.backend,"analysis_ms":analyzed.as_secs_f64()*1000.0,"rustc_check_ms":(checked-analyzed).as_secs_f64()*1000.0,"codegen_and_image_ms":(generated-checked).as_secs_f64()*1000.0,"elapsed_ms":started.elapsed().as_secs_f64()*1000.0}),
+            json!({"generation":generation,"compiled":dirty,"reused":self.entries.len()-dirty.len(),"check_backend":check_backend,"analysis_ms":analyzed.as_secs_f64()*1000.0,"rustc_check_ms":(checked-analyzed).as_secs_f64()*1000.0,"codegen_and_image_ms":(generated-checked).as_secs_f64()*1000.0,"elapsed_ms":started.elapsed().as_secs_f64()*1000.0}),
         )
     }
 }

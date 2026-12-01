@@ -576,9 +576,7 @@ pub(super) fn serve(
         writer.flush()?;
         // A launcher is a lease, never a carrier for browser business messages.
         let mut reader = connection.reader;
-        tokio::task::spawn_blocking(move || reader.read(&mut [0_u8; 1]))
-            .await
-            .map_err(io::Error::other)??;
+        let release = tokio::task::spawn_blocking(move || reader.read(&mut [0_u8; 1])).await;
         *workspaces
             .active
             .lock()
@@ -594,7 +592,11 @@ pub(super) fn serve(
             server.close_web_workspace();
             child.shutdown().await?;
         }
-        listener.shutdown().await
+        listener.shutdown().await?;
+        // Closing the lease confirms that all its ports are free. A native
+        // workspace prompt may still be unwinding on the blocking thread pool.
+        writer.shutdown_handle().close();
+        release.map_err(io::Error::other)?.map(|_| ())
     })
 }
 

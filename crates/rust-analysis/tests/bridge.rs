@@ -66,7 +66,7 @@ fn main() {
     .unwrap();
     std::fs::write(
         root.path().join("dependency/src/lib.rs"),
-        "#[repr(C)] pub struct Pair { pub a: u8, pub b: u32 }\n",
+        "#[repr(C)] pub struct Pair { pub a: u8, pub b: u32 }\npub fn read_value(value: &usize) -> usize { *value }\n",
     )
     .unwrap();
     std::fs::write(root.path().join("macros/Cargo.toml"), "[package]\nname = \"macros\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[lib]\nproc-macro = true\n").unwrap();
@@ -315,6 +315,7 @@ pub fn ordinary(mut count: u32, enabled: bool) -> i64 {
 }
 
 
+pub fn borrowed_call(value: usize) -> usize { dependency::read_value(&value) }
 fn recursive(value: usize) -> usize { recursive(value) }
 "#;
     let text = format!("{SOURCE}{extra}");
@@ -331,6 +332,19 @@ fn recursive(value: usize) -> usize { recursive(value) }
     assert_eq!(program.functions.len(), 2);
     assert_eq!(program.functions[1].name, "helper");
     assert!(program.functions[0].blocks.len() > 8);
+    let borrowed = lower(&mut bridge, "borrowed_call");
+    assert_eq!(borrowed["result"]["status"], "available", "{borrowed}");
+    let cross: ash_rust_build_ir::Program =
+        serde_json::from_value(borrowed["result"]["program"].clone()).unwrap();
+    ash_rust_build_ir::validate(&cross).unwrap();
+    assert_eq!(cross.units.len(), 2);
+    let owner = cross
+        .units
+        .iter()
+        .find(|unit| unit.root == cross.crate_root)
+        .unwrap();
+    assert_eq!(owner.dependencies["dependency"], "dependency/src/lib.rs");
+    assert_eq!(cross.check, ash_rust_build_ir::CheckMode::Package);
     let leaf = lower(&mut bridge, "leaf");
     assert_eq!(leaf["result"]["status"], "available", "{leaf}");
     for name in ["caller", "layout", "borrow_error"] {

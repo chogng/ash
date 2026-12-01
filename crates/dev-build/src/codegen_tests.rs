@@ -99,6 +99,7 @@ fn program(ty: mir::Scalar, op: mir::Binary) -> mir::Program {
         version: mir::VERSION,
         root: 0,
         crate_root: String::new(),
+        units: Vec::new(),
         sources: vec![],
         check: mir::CheckMode::Standalone,
         functions: vec![mir::Function {
@@ -112,6 +113,7 @@ fn program(ty: mir::Scalar, op: mir::Binary) -> mir::Program {
             body_start: 1,
             body_end: 2,
             parameters: vec![1, 2],
+            borrowed_parameters: Vec::new(),
             result,
             locals: vec![result, ty, ty],
             blocks: vec![mir::Block {
@@ -317,4 +319,21 @@ fn direct_function_relocations_work_and_images_remain_callable_across_replacemen
     assert_eq!(next.call(&[20, 2]).unwrap(), 18);
     assert_eq!(first.call(&[20, 22]).unwrap(), 42);
     assert!(next.call(&[1, 2]).is_err());
+}
+
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+#[test]
+fn native_arm_entries_must_name_complete_aligned_instructions() {
+    let mut image = crate::machine::Image {
+        version: crate::ABI_VERSION,
+        target: "aarch64-apple-darwin".into(),
+        text: vec![0; 7],
+        generic_entry: 0,
+        usize_entry: Some(4),
+        arity: 1,
+    };
+    assert!(crate::machine::Code::load(&serde_json::to_vec(&image).unwrap()).is_err());
+    image.usize_entry = None;
+    image.generic_entry = 1;
+    assert!(crate::machine::Code::load(&serde_json::to_vec(&image).unwrap()).is_err());
 }

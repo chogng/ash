@@ -7,7 +7,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const MAX_FUNCTIONS: usize = 32;
 pub const MAX_LOCALS: usize = 256;
 pub const MAX_BLOCKS: usize = 512;
@@ -70,10 +70,22 @@ pub struct Program {
     pub version: u32,
     pub root: u32,
     pub crate_root: String,
+    /// Semantic compilation units used to resolve this graph, keyed by their library roots.
+    pub units: Vec<CrateUnit>,
     pub functions: Vec<Function>,
     /// Exact semantic inputs; empty only for compiler-owned synthetic IR.
     pub sources: Vec<Source>,
     pub check: CheckMode,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrateUnit {
+    pub root: String,
+    pub edition: String,
+    /// Extern names that resolve to another unit in this graph.
+    pub dependencies: std::collections::BTreeMap<String, String>,
+    pub cfg: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -106,6 +118,8 @@ pub struct Function {
     pub body_start: u32,
     pub body_end: u32,
     pub parameters: Vec<u32>,
+    /// Parameter locals that receive the value of a shared primitive borrow.
+    pub borrowed_parameters: Vec<u32>,
     pub result: Scalar,
     pub locals: Vec<Scalar>,
     pub blocks: Vec<Block>,
@@ -317,6 +331,25 @@ pub fn validate(program: &Program) -> Result<(), String> {
             return Err("invalid MIR source snapshot".into());
         }
     }
+    let mut roots = std::collections::HashSet::new();
+    if program.units.len() > program.functions.len()
+        || program.units.iter().any(|unit| {
+            !source_paths.contains(&unit.root)
+                || !roots.insert(&unit.root)
+                || !matches!(unit.edition.as_str(), "2015" | "2018" | "2021" | "2024")
+                || unit.cfg.len() > 4096
+                || unit.cfg.iter().any(|cfg| cfg.len() > 4096)
+                || unit.dependencies.len() > MAX_FUNCTIONS
+        })
+        || (!program.sources.is_empty() && !roots.contains(&program.crate_root))
+        || program.units.iter().any(|unit| {
+            unit.dependencies
+                .iter()
+                .any(|(name, root)| name.is_empty() || name.len() > 256 || !roots.contains(root))
+        })
+    {
+        return Err("invalid semantic crate units".into());
+    }
     let mut edges = vec![Vec::new(); program.functions.len()];
     let mut total_source = 0;
     let mut total_statements = 0;
@@ -360,6 +393,19 @@ pub fn validate(program: &Program) -> Result<(), String> {
                 return Err("duplicate or return parameter local".into());
             }
             *slot = true;
+        }
+        if function.borrowed_parameters.len() > function.parameters.len()
+            || function
+                .borrowed_parameters
+                .iter()
+                .any(|p| !function.parameters.contains(p))
+            || !function
+                .borrowed_parameters
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+            || (!function.borrowed_parameters.is_empty() && program.check != CheckMode::Package)
+        {
+            return Err("invalid borrowed parameter locals".into());
         }
         let mut predecessors = vec![Vec::new(); function.blocks.len()];
         let mut reads = vec![Vec::new(); function.blocks.len()];

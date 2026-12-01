@@ -139,14 +139,14 @@ function mockSourceChanges(t: TestContext) {
 	};
 }
 
-function liveChild(reply: (id: number) => object): ChildProcess {
+function liveChild(reply: (id: number, mode: string) => object): ChildProcess {
 	const child = new ChildProcess();
 	const stdin = new PassThrough();
 	const stdout = new PassThrough();
 	Object.assign(child, { stdin, stdout });
 	stdin.on('data', (chunk: Buffer) => {
 		const request = JSON.parse(chunk.toString());
-		stdout.write(`${JSON.stringify({ protocol_version: 1, id: request.id, ...reply(request.id) })}\n`);
+		stdout.write(`${JSON.stringify({ protocol_version: 1, id: request.id, ...reply(request.id, request.mode) })}\n`);
 	});
 	stdin.on('finish', () => setImmediate(() => child.emit('close', 0, null)));
 	setImmediate(() => stdout.write(`${JSON.stringify({ protocol_version: 1, id: null, result: { event: 'ready' } })}\n`));
@@ -210,7 +210,7 @@ test('app-server watcher selects Rust sources and Cargo manifests', () => {
 
 for (const [source, javascriptRuntime, expected] of [
 	['app-server-diff/src/lib.rs', 'host-provided-node', 'build/desktop/live.py'],
-	['diff/src/lib.rs', 'host-provided-node', 'build/desktop/develop.py'],
+	['diff/src/lib.rs', 'host-provided-node', 'build/desktop/live.py'],
 	['app-server-diff/Cargo.toml', 'host-provided-node', 'build/desktop/develop.py'],
 	['app-server-diff/src/lib.rs', 'packaged-node', 'build/prepare.py'],
 ] as const) {
@@ -223,7 +223,8 @@ for (const [source, javascriptRuntime, expected] of [
 		t.mock.method(childProcess, 'spawn', (_command: string, args: readonly string[]) => {
 			commands.push(args[1]!);
 			assert.equal(args.includes('--serve'), args[1] === 'build/desktop/live.py');
-			if (args[1] === 'build/desktop/live.py') return liveChild(() => {
+			if (args[1] === 'build/desktop/live.py') return liveChild((_id, mode) => {
+				assert.equal(mode, source === 'diff/src/lib.rs' ? 'dependency' : 'functions');
 				setImmediate(() => completed.resolve());
 				return { result: { kind: 'function' } };
 			});
@@ -317,9 +318,9 @@ test('a dependency save retires the live session before rebuilding the backend',
 	t.mock.method(childProcess, 'spawn', (_command: string, args: readonly string[]) => {
 		commands.push(args[1]!);
 		if (args[1] === 'build/desktop/live.py') {
-			session = liveChild(() => {
+			session = liveChild((_id, mode) => {
 				setImmediate(() => served.resolve());
-				return { result: { kind: 'function' } };
+				return { result: { kind: mode === 'dependency' ? 'runtime' : 'function' } };
 			});
 			session.once('close', () => { retired = true; });
 			return session;
@@ -364,7 +365,7 @@ test('saves consumed by a queued live batch cannot later trigger an empty backen
 		environment: { ASH_RUST_LIVE_DIRECTORY: resolve(repositoryRoot, '.build/test-live') }
 	});
 	t.after(stop);
-	save('diff/src/lib.rs');
+	save('app-server/src/server.rs');
 	t.mock.timers.tick(250);
 	const backend = await firstBuild.promise;
 	save('app-server-diff/src/lib.rs');

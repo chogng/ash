@@ -540,7 +540,14 @@ fn web_launch_reuses_the_managed_process_and_releases_its_listener() {
     }
     drop(launch.0.stdin.take());
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while launch.0.try_wait().unwrap().is_none() {
+    loop {
+        if let Some(status) = launch.0.try_wait().unwrap() {
+            assert!(
+                status.success(),
+                "Web launcher failed to release its listener: {status}"
+            );
+            break;
+        }
         assert!(
             std::time::Instant::now() < deadline,
             "Web launcher did not exit after stdin closed"

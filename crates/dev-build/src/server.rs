@@ -36,6 +36,7 @@ enum Backend {
 enum Mode {
     Module,
     Functions,
+    Dependency,
 }
 
 fn respond(writer: &mut impl Write, response: Value) -> Result<(), String> {
@@ -84,6 +85,7 @@ pub fn serve_diff(repository: &Path, directory: &Path, bridge: &Path) -> Result<
                 let mode = match request.mode {
                     Mode::Module => BuildMode::Module,
                     Mode::Functions => BuildMode::Functions,
+                    Mode::Dependency => BuildMode::Dependency,
                 };
                 crate::build::build(repository, directory, mode, &compiler, &mut checker, &mut |source| {
                     let began = Instant::now();
@@ -102,7 +104,7 @@ pub fn serve_diff(repository: &Path, directory: &Path, bridge: &Path) -> Result<
                                 Ok(supports(&evidence["report"]).then_some(evidence))
                             }
                             Backend::Cranelift => {
-                                let files: Vec<_> = source.files.iter().filter(|(path, _)| path.ends_with(".rs")).map(|(path, text)| ash_rust_build_ir::Source { path: path.clone(), text: text.clone() }).collect();
+                                let files: Vec<_> = source.files.iter().filter(|(path, _)| path.ends_with(".rs") && (path.starts_with("crates/app-server-diff/src/") || path.starts_with("crates/diff/src/"))).map(|(path, text)| ash_rust_build_ir::Source { path: path.clone(), text: text.clone() }).collect();
                                 client.sync(&files)?;
                                 let (lowered, revision) = client.graph(crate::analysis::SOURCE, *offset)?;
                                 match lowered {
@@ -128,7 +130,7 @@ pub fn serve_diff(repository: &Path, directory: &Path, bridge: &Path) -> Result<
                     }
                 })
             });
-        if matches!(result, Ok("module")) {
+        if matches!(result, Ok("module" | "runtime")) {
             // A module build may include new files or changed declarations that
             // the bridge's single-file overlay did not update.
             client = None;

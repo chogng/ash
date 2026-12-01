@@ -9,7 +9,7 @@ export class LiveBuilder {
 	private ready: Promise<void> | undefined;
 	private exited: Promise<void> | undefined;
 	private sequence = 0;
-	private pending: { id: number; resolve: () => void; reject: (error: Error) => void; } | undefined;
+	private pending: { id: number; mode: 'functions' | 'dependency'; resolve: (kind: 'function' | 'module' | 'runtime') => void; reject: (error: Error) => void; } | undefined;
 	private readonly root: string;
 	private readonly environment: NodeJS.ProcessEnv;
 
@@ -18,15 +18,15 @@ export class LiveBuilder {
 		this.environment = environment;
 	}
 
-	async build(): Promise<void> {
+	async build(mode: 'functions' | 'dependency' = 'functions'): Promise<'function' | 'module' | 'runtime'> {
 		if (!this.child) this.start();
 		await this.ready;
 		const child = this.child;
 		if (!child?.stdin || this.pending) throw new Error('live build session is unavailable or busy');
 		const id = ++this.sequence;
-		return new Promise<void>((resolve, reject) => {
-			this.pending = { id, resolve, reject };
-			child.stdin!.write(`${JSON.stringify({ protocol_version: 1, id, mode: 'functions' })}\n`, error => {
+		return new Promise<'function' | 'module' | 'runtime'>((resolve, reject) => {
+			this.pending = { id, mode, resolve, reject };
+			child.stdin!.write(`${JSON.stringify({ protocol_version: 1, id, mode })}\n`, error => {
 				if (error) this.rejectPending(error);
 			});
 		});
@@ -77,10 +77,11 @@ export class LiveBuilder {
 					}
 					if (!this.pending || frame.id !== this.pending.id) throw new Error('mismatched live build response');
 					if ('error' in frame) { this.rejectPending(new Error(String(frame.error))); continue; }
-					if (!('result' in frame) || !frame.result || typeof frame.result !== 'object' || !('kind' in frame.result) || !['function', 'module'].includes(String(frame.result.kind))) throw new Error('invalid live build result');
+					if (!('result' in frame) || !frame.result || typeof frame.result !== 'object' || !('kind' in frame.result) || (frame.result.kind !== 'function' && frame.result.kind !== 'module' && frame.result.kind !== 'runtime')) throw new Error('invalid live build result');
 					const pending = this.pending;
+					if (pending.mode === 'dependency' && frame.result.kind === 'module') throw new Error('dependency edit requires native caller coverage');
 					this.pending = undefined;
-					pending.resolve();
+					pending.resolve(frame.result.kind);
 				} catch (error) {
 					fail(error instanceof Error ? error : new Error(String(error)));
 					return;

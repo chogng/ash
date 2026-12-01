@@ -92,28 +92,51 @@ pub(crate) fn build(
     let root = &program.functions[program.root as usize];
     if root.name != "zero_based_line_index"
         || root.result != ir::Scalar::Usize
+        || !root.borrowed_parameters.is_empty()
         || root.parameters.len() != 1
         || root.locals[root.parameters[0] as usize] != ir::Scalar::Usize
     {
         return Ok(false);
     }
-    crate::workspace::Package::for_source(repository, &root.source_path)?
-        .verify_library(repository, program)?;
+    let owner = crate::workspace::Package::for_source(repository, &root.source_path)?;
+    owner.verify_library_root(repository, &program.crate_root)?;
     let started = Instant::now();
-    if !check(repository, directory, program, checker)? {
-        return Ok(false);
-    }
-    let checked = started.elapsed();
-    let image =
-        match crate::codegen::compile(program, overflow_checks(repository, "ash-app-server-diff")?)
-        {
-            Ok(image) => image,
-            Err(error) => {
-                eprintln!("[ash-build] Native code generation requires Cargo: {error}");
+    let cross = if program.units.len() > 1 {
+        // Match the library Cargo actually links into this generation, including
+        // feature unification contributed by the live module itself.
+        let live = crate::workspace::Package::for_source(
+            repository,
+            "crates/app-server-diff-live/src/lib.rs",
+        )?;
+        match crate::cross_crate::Inputs::bind(repository, &live, std::slice::from_ref(program)) {
+            Ok(inputs) => Some(inputs),
+            Err(reason) => {
+                eprintln!("[ash-build] Cross-crate graph requires Cargo: {reason}");
                 return Ok(false);
             }
-        };
+        }
+    } else {
+        if !check(repository, directory, program, checker)? {
+            return Ok(false);
+        }
+        None
+    };
+    let checked = started.elapsed();
+    let overflow = match &cross {
+        Some(inputs) => inputs.overflow_checks,
+        None => overflow_checks(repository, "ash-app-server-diff")?,
+    };
+    let image = match crate::codegen::compile(program, overflow) {
+        Ok(image) => image,
+        Err(error) => {
+            eprintln!("[ash-build] Native code generation requires Cargo: {error}");
+            return Ok(false);
+        }
+    };
     let generated = started.elapsed();
+    if let Some(inputs) = &cross {
+        inputs.verify_current(repository)?;
+    }
     if crate::function::snapshot(repository)?.full != source.full {
         return Err("adapter changed during native code generation; retry the build".into());
     }
@@ -237,6 +260,9 @@ pub fn evaluate(
         .to_str()
         .ok_or("non-UTF-8 source path")?
         .replace('\\', "/");
+    if !crate::function::native_configuration() {
+        return Err("custom compiler or target configuration requires Cargo".into());
+    }
     let package = crate::workspace::Package::for_source(&repository, &path)?;
     let snapshot = package.snapshot(&repository)?;
     snapshot.verify_configuration()?;
@@ -250,8 +276,17 @@ pub fn evaluate(
     let ir::Lowered::Available { program } = lowered else {
         return Err("function is outside the scalar MIR subset".into());
     };
-    snapshot.verify_program(&program)?;
-    package.verify_library(&repository, &program)?;
+    package.verify_library_root(&repository, &program.crate_root)?;
+    let cross = if program.units.len() > 1 {
+        Some(crate::cross_crate::Inputs::bind(
+            &repository,
+            &package,
+            std::slice::from_ref(&program),
+        )?)
+    } else {
+        snapshot.verify_program(&program)?;
+        None
+    };
     let directory = repository.join(".build/jit-evaluate").join(format!(
         "{}-{}-{offset}",
         crate::reload::digest(text.as_bytes()),
@@ -263,15 +298,24 @@ pub fn evaluate(
         serde_json::to_vec_pretty(&program).map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
-    if !check(
-        &repository,
-        &directory,
-        &program,
-        &mut crate::check::Checker::default(),
-    )? {
+    if cross.is_none()
+        && !check(
+            &repository,
+            &directory,
+            &program,
+            &mut crate::check::Checker::default(),
+        )?
+    {
         return Err("rustc rejected the function graph".into());
     }
-    let image = crate::codegen::compile(&program, overflow_checks(&repository, &package.name)?)?;
+    let overflow = match &cross {
+        Some(inputs) => inputs.overflow_checks,
+        None => overflow_checks(&repository, &package.name)?,
+    };
+    let image = crate::codegen::compile(&program, overflow)?;
+    if let Some(inputs) = &cross {
+        inputs.verify_current(&repository)?;
+    }
     if package.snapshot(&repository)?.digest() != snapshot.digest() {
         return Err("package changed during evaluation; retry".into());
     }

@@ -71,3 +71,17 @@ test('a stale reply retires the worker instead of acknowledging the new edit', a
 	await builder.stop();
 	assert.equal(children[0]!.input.writableEnded, true);
 });
+
+test('a dependency probe accepts a full-runtime handoff and rejects a partial module publication', async t => {
+	const { builder, children } = worker(t);
+	const first = builder.build('dependency');
+	const child = children[0]!;
+	await requested(child.requests, 1);
+	assert.deepEqual(child.requests[0], { protocol_version: 1, id: 1, mode: 'dependency' });
+	child.output.write('{"protocol_version":1,"id":1,"result":{"kind":"runtime"}}\n');
+	assert.equal(await first, 'runtime');
+	const second = builder.build('dependency');
+	await requested(child.requests, 2);
+	child.output.write('{"protocol_version":1,"id":2,"result":{"kind":"module"}}\n');
+	await assert.rejects(second, /native caller coverage/);
+});

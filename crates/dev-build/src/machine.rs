@@ -39,8 +39,10 @@ pub(crate) fn target() -> Result<&'static str, String> {
         target_env = "gnu"
     )) {
         Ok("x86_64-unknown-linux-gnu")
+    } else if cfg!(all(target_arch = "aarch64", target_os = "macos")) {
+        Ok("aarch64-apple-darwin")
     } else {
-        Err("native scalar code images are only implemented for x64 MSVC/GNU hosts".into())
+        Err("unsupported native scalar code target".into())
     }
 }
 
@@ -50,23 +52,38 @@ impl Code {
             return Err("code image exceeds byte budget".into());
         }
         let image: Image = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        let valid_entry = |offset: usize| {
+            if cfg!(target_arch = "aarch64") {
+                offset.is_multiple_of(4)
+                    && offset
+                        .checked_add(4)
+                        .is_some_and(|end| end <= image.text.len())
+            } else {
+                offset < image.text.len()
+            }
+        };
         if image.version != crate::ABI_VERSION
             || image.target != target()?
             || image.text.is_empty()
             || image.text.len() > 1024 * 1024
-            || image.generic_entry >= image.text.len()
-            || image
-                .usize_entry
-                .is_some_and(|offset| offset >= image.text.len())
+            || !valid_entry(image.generic_entry)
+            || image.usize_entry.is_some_and(|offset| !valid_entry(offset))
             || image.arity > 8
         {
             return Err("invalid native code image contract".into());
         }
         let mut memory = MmapMut::map_anon(image.text.len()).map_err(|error| error.to_string())?;
         memory.copy_from_slice(&image.text);
-        // x86 has coherent instruction/data caches. Other architectures require
-        // a separate cache-maintenance implementation before being admitted.
         let memory = memory.make_exec().map_err(|error| error.to_string())?;
+        #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+        {
+            unsafe extern "C" {
+                fn sys_icache_invalidate(start: *const u8, length: usize);
+            }
+            // SAFETY: the mapping is live and immutable. Synchronize instructions
+            // on Apple Silicon before any thread can obtain an entry address.
+            unsafe { sys_icache_invalidate(memory.as_ptr(), memory.len()) };
+        }
         Ok(Self {
             memory,
             #[cfg(feature = "compiler")]

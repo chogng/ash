@@ -5,6 +5,24 @@ fn main() -> ExitCode {
         eprintln!("process hardening failed: {error}");
         return ExitCode::FAILURE;
     }
+    #[cfg(feature = "rust-live")]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--print-diff-caller-coverage")])
+    {
+        return match ash_dev_build::native_diff_namespace(
+            ash_app_server_diff::NATIVE_CALLER_COVERAGE,
+        ) {
+            Ok(key) => {
+                println!("{key}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("could not identify the native diff host: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let _package_lease = match std::env::current_exe()
         .and_then(ash_package_store::acquire_package_lease_for_executable)
     {

@@ -40,6 +40,79 @@ class LiveBuildTests(unittest.TestCase):
                 )
                 self.assertEqual("ash-app-server/rust-live" in command, enabled)
 
+    def test_uncertified_native_caller_retries_original_build_in_same_feature_group(
+        self,
+    ):
+        root = Path.cwd()
+        command = [
+            "cargo",
+            "build",
+            "--package",
+            "ash-app-server",
+            "--features",
+            "rust-live",
+        ]
+        env = {"ASH_RUST_LIVE_DIRECTORY": str(root)}
+        calls = []
+
+        def run(args, *, env, **kwargs):
+            calls.append((args, env))
+            if args[0] == "ash-build":
+                return subprocess.CompletedProcess(
+                    args,
+                    0,
+                    json.dumps(
+                        {"wrapper": "wrapper", "inputs": "sources", "key": "guard-key"}
+                    ),
+                )
+            return subprocess.CompletedProcess(
+                args, int("RUSTC_WORKSPACE_WRAPPER" in env), ""
+            )
+
+        with (
+            patch.object(live, "build_tool", return_value="ash-build"),
+            patch.object(live.subprocess, "run", side_effect=run),
+        ):
+            self.assertEqual(live.build_native_group(root, command, env).returncode, 0)
+        self.assertEqual(
+            [args[1] for args, _ in calls],
+            ["--prepare-diff-guard", "check", "build", "build"],
+        )
+        self.assertEqual(calls[2][1]["ASH_DIFF_GUARD_KEY"], "guard-key")
+        self.assertEqual(calls[3], (command, env))
+
+    def test_separately_built_diff_consumer_requires_ordinary_native_host(self):
+        groups = []
+
+        def build(_root, _spec, names, *_args, certify_native_callers):
+            groups.append((names, certify_native_callers))
+            return {}
+
+        with (
+            patch.object(live, "live_directory", return_value=Path.cwd()),
+            patch.object(
+                package_binaries, "cargo_command_packages", return_value={"ash-diff"}
+            ),
+            patch.object(package_binaries, "cargo_environment", return_value={}),
+            patch.object(package_binaries, "_build_group", side_effect=build),
+        ):
+            package_binaries.build_binaries(
+                Path.cwd(),
+                TARGETS["x86_64-pc-windows-msvc"],
+                dict.fromkeys(["ash-app-server", "ash-computer-use"]),
+                cargo="cargo",
+                cargo_profile="dev-small",
+                host_build=True,
+                protocol_prepared=True,
+            )
+        self.assertIn((["ash-app-server"], False), groups)
+
+    def test_invalid_host_identity_cannot_select_a_module(self):
+        result = subprocess.CompletedProcess([], 0, "../invalid", "")
+        with patch.object(live.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(ValueError, "invalid native caller namespace"):
+                live.host_namespace(Path("ash-app-server"))
+
     def test_failed_tool_build_never_invokes_publisher(self):
         failure = subprocess.CalledProcessError(101, ["cargo"])
         with (
