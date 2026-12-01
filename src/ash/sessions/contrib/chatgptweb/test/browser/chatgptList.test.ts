@@ -1524,19 +1524,40 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await card.press('Shift+F10');
 			await page.getByRole('menuitem', { name: zh ? '编辑详情' : 'Edit details', exact: true }).click();
 			const dialog = page.getByRole('dialog');
-			await new Editor(dialog.locator('.ash-project-instructions-editor')).waitForEditorContents(text => text === 'Saved notes');
+			const instructions = new Editor(dialog.locator('.ash-project-instructions-editor'));
+			await instructions.waitForEditorContents(text => text === 'Saved notes');
 			await expect(dialog.getByRole('button', { name: zh ? '更改项目外观' : 'Change project appearance' })).toBeVisible();
+			const save = dialog.getByRole('button', { name: zh ? '保存更改' : 'Save changes', exact: true });
+			const cancel = dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true });
+			const form = dialog.locator('form');
+			await instructions.input.focus();
+			expect(await form.evaluate(element => ({
+				vertical: element.scrollHeight - element.clientHeight,
+				horizontal: element.scrollWidth - element.clientWidth,
+			}))).toEqual({ vertical: 0, horizontal: 0 });
+			await expect(save).toBeInViewport({ ratio: 1 });
+			await expect(cancel).toBeInViewport({ ratio: 1 });
+			await expect(dialog.getByRole('button', { name: zh ? '重载并合并' : 'Reload and merge', exact: true, includeHidden: true })).toBeHidden();
+
+			const viewport = page.viewportSize()!;
+			await page.setViewportSize({ width: viewport.width, height: 310 });
+			await expect(save).toBeInViewport({ ratio: 1 });
+			await expect(cancel).toBeInViewport({ ratio: 1 });
+			const saveBounds = await save.boundingBox();
 			await dialog.getByRole('textbox').first().fill('Updated research');
 			const memoryMode = dialog.getByRole('combobox', { name: zh ? '项目记忆' : 'Project memory', exact: true });
 			await expect(memoryMode).toHaveText(zh ? '默认记忆' : 'Default memory');
-			await memoryMode.click();
+			await memoryMode.press('Enter');
 			await dialog.getByRole('option', { name: zh ? /仅限项目的记忆/u : /Project-only memory/u }).click();
+			expect(await form.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+			expect(await save.boundingBox()).toEqual(saveBounds);
 			const [write] = await Promise.all([
 				page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith('/projects/g-p-research')),
-				dialog.getByRole('button', { name: zh ? '保存更改' : 'Save changes', exact: true }).click(),
+				save.click(),
 			]);
 			expect(write.postDataJSON()).toEqual({ name: 'Updated research', instructions: 'Saved notes', emoji: '🧪', theme: 'blue', memory_scope: 'project_v2' });
 			await expect(dialog).toHaveCount(0);
+			await page.setViewportSize(viewport);
 			const updated = projectsSidebar(page).getByRole('button', { name: 'Updated research', exact: true });
 			await expect(updated).toBeVisible();
 			await updated.hover();

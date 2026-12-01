@@ -57,13 +57,11 @@ function createProjectFormDialog(
 	title: string,
 	form: HTMLFormElement,
 	actions: HTMLElement,
-	options: { canClose: () => boolean; shouldConfirmDiscard: () => boolean; code?: boolean; appearanceOnly?: boolean; instructionsOnly?: boolean; withCreationDetails?: boolean; textContent?: boolean; },
+	options: { canClose: () => boolean; shouldConfirmDiscard: () => boolean; instructionsOnly?: boolean; withCreationDetails?: boolean; textContent?: boolean; },
 ): Dialog {
 	return new Dialog(container, title, [], createWorkbenchDialogOptions({
 		extraClasses: [
 			'ash-projects-dialog',
-			...(options.code ? ['ash-code-project-dialog'] : []),
-			...(options.appearanceOnly ? ['ash-project-appearance-dialog'] : []),
 			...(options.instructionsOnly ? ['ash-project-instructions-dialog'] : []),
 			...(options.withCreationDetails ? ['ash-project-creation-dialog'] : []),
 			...(options.textContent ? ['ash-project-text-dialog'] : []),
@@ -527,7 +525,6 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				form,
 				footer,
 				{
-					appearanceOnly: !!appearanceEdit,
 					instructionsOnly,
 					withCreationDetails: hasCreationDetails,
 					canClose: () => !name.disabled && !pickingFolder,
@@ -625,7 +622,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				},
 			}),
 		);
-		reload.domNode.hidden = true;
+		reload.hidden = true;
 		store.add(
 			new Button(actions, {
 				...defaultButtonStyles,
@@ -670,7 +667,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				'projects.editConflict',
 				'This project changed in another window. Reload and merge to keep your draft and include the saved changes.',
 			);
-			reload.domNode.hidden = false;
+			reload.hidden = false;
 			updateSubmit();
 			reload.focus();
 			return true;
@@ -799,7 +796,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				}
 				base = latest;
 				needsMerge = false;
-				reload.domNode.hidden = true;
+				reload.hidden = true;
 				conflicts.hidden = unresolved.size === 0;
 				feedback.textContent = unresolved.size
 					? localize(
@@ -1040,7 +1037,6 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 		const dialog = store.add(createProjectFormDialog(container, edit
 			? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
 			: localize('projects.createTitle', 'Create a project'), form, actions, {
-			code: true,
 			canClose: () => !picking && !saving,
 			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() ||
 				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,

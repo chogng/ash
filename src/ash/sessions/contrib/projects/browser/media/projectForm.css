@@ -19,7 +19,26 @@
 
 .ash-projects-dialog.ash-dialog {
 	width: 520px;
-	height: 360px;
+	height: fit-content;
+}
+
+.ash-projects-dialog.ash-dialog[open] {
+	display: grid;
+	grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+	overflow: clip;
+}
+
+.ash-projects-dialog > .ash-dialog-body {
+	display: grid;
+	grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+.ash-projects-dialog > .ash-dialog-body > .ash-projects-form {
+	/* Leave room for focus outlines at the scroll edges without moving the fields. */
+	margin: calc(-1 * var(--ash-spacing-size40));
+	padding: var(--ash-spacing-size40);
+	overflow: auto;
+	overscroll-behavior: contain;
 }
 
 .ash-projects-dialog:is(
@@ -27,7 +46,6 @@
 		.ash-project-text-dialog
 	).ash-dialog {
 	width: 720px;
-	height: fit-content;
 }
 
 .ash-project-instructions-intro {
@@ -182,15 +200,6 @@
 }
 .ash-projects-form-error:empty {
 	display: none;
-}
-
-.ash-projects-dialog:is(
-	.ash-code-project-dialog,
-	.ash-project-appearance-dialog,
-	.ash-project-creation-dialog,
-	.ash-project-memory-dialog
-) {
-	height: fit-content;
 }
 
 .ash-project-memory-picker:not([hidden]),
