@@ -43,6 +43,7 @@ interface ProjectDetail extends IDisposable {
 /** Hosts the Projects overview and opened project details. */
 export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	public readonly id = 'sessions.editor.projects';
+	public readonly showEditorTab = false;
 	public domNode!: HTMLElement;
 	private readonly content = this._register(new DisposableStore());
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());

@@ -1144,7 +1144,8 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const closeActionTooltip = closeKeybinding
 			? localize('workbench.closeEditorWithKeybinding', 'Close ({0})', getKeybindingLabel(closeKeybinding))
 			: localize('workbench.closeEditor', 'Close');
-		this.titleControl.setEditors(this.entries.map(entry => ({
+		const tabbedEntries = this.entries.filter(entry => entry.paneInstance.pane.showEditorTab !== false);
+		this.titleControl.setEditors(tabbedEntries.map(entry => ({
 			instanceId: entry.instanceId,
 			input: entry.input,
 			panelId: entry.panelId,

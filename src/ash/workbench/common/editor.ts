@@ -33,6 +33,8 @@ export interface IEditorPane extends IComposite, IDisposable {
 	/** A pane can supply tab actions and a native surface when DOM menus would cover its content. */
 	readonly tabContextMenu?: { readonly menuId: MenuId; readonly useNativeWindow: boolean; };
 	readonly group?: IEditorGroup;
+	/** Set to false for a retained page reached through its own navigation. */
+	readonly showEditorTab?: boolean;
 	/** Tools with their own document controls can omit the group header when they are its only editor. */
 	readonly prefersEditorTitleHidden?: boolean;
 	/** Tools can omit their auxiliary window's status bar while active. */

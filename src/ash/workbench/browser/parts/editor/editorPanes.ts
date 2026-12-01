@@ -100,8 +100,10 @@ export class EditorPaneInstance extends Disposable {
 		this.domNode = h(ownerDocument, 'div');
 		this.domNode.id = this.panelId;
 		this.domNode.className = 'ash-editor-pane-host';
-		this.domNode.setAttribute('role', 'tabpanel');
-		this.domNode.setAttribute('aria-labelledby', this.tabId);
+		if (pane.showEditorTab !== false) {
+			this.domNode.setAttribute('role', 'tabpanel');
+			this.domNode.setAttribute('aria-labelledby', this.tabId);
+		}
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
 		this._register(pane);

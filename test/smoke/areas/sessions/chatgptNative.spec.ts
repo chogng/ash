@@ -2584,6 +2584,7 @@ test.describe('Ash project file copies', () => {
 		const { x, width } = (await group.boundingBox())!;
 		await file.click();
 		await expect(pdfTab).toHaveAttribute('aria-selected', 'true');
+		await expect(tabs.getByRole('tab')).toHaveCount(1);
 		await expect(group.getByRole('tab', { name: 'project-fixture.pdf', exact: true })).toHaveCount(0);
 		await expect(pdf).toBeVisible();
 		const controls = group.getByRole('group', { name: 'PDF 操作', exact: true });
@@ -2601,6 +2602,7 @@ test.describe('Ash project file copies', () => {
 		const textFile = sidebar.getByRole('button', { name: 'other-fixture.txt', exact: true });
 		await textFile.press('Enter');
 		await expect(tabs.getByRole('tab', { name: 'other-fixture.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(tabs.getByRole('tab')).toHaveCount(2);
 		await expect(pdf).toBeHidden();
 		await pdfTab.click();
 		await expect(pdf).toBeVisible();

@@ -36,8 +36,9 @@ export class MultiRowEditorControl extends EditorTabsControl {
 
 	setEditors(editors: readonly EditorTabDescriptor[], activeInput: IResourceEditorInput | undefined, selectedIds?: ReadonlySet<string>): void {
 		const descriptors = new Map(editors.map(editor => [editor.input, editor]));
-		const sticky = this.stickyModel.getEditors().map(input => descriptors.get(input)!);
-		const ordinary = this.ordinaryModel.getEditors().map(input => descriptors.get(input)!);
+		const visibleTabs = (inputs: readonly IResourceEditorInput[]) => inputs.map(input => descriptors.get(input)).filter(tab => tab !== undefined);
+		const sticky = visibleTabs(this.stickyModel.getEditors());
+		const ordinary = visibleTabs(this.ordinaryModel.getEditors());
 		this.stickyRow.setEditors(sticky, activeInput, selectedIds);
 		this.ordinaryRow.setEditors(ordinary, activeInput, selectedIds);
 		this.stickyRow.domNode.hidden = sticky.length === 0;
