@@ -38,7 +38,7 @@ import { ChatTimelineStorage } from '../../../src/ash/sessions/contrib/chatgptwe
 import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../src/ash/sessions/browser/agentHost/sessionProviderScopeService.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../src/ash/workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { combinedDisposable, Disposable, DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
-import { observableValue } from '../../../src/ash/base/common/observable.js';
+import { constObservable, observableValue } from '../../../src/ash/base/common/observable.js';
 import { VSBuffer } from '../../../src/ash/base/common/buffer.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { Registry } from '../../../src/ash/platform/registry/common/platform.js';
@@ -231,11 +231,12 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 	[IBrowserViewWorkbenchService, undefined],
 	[ISessionsEntryService, {
 		openEntry: openProjectsEntry,
-		async openConversationFile(input, _restoreFocus, signal) {
+		activeSidebarFile: constObservable(undefined),
+		async openSidebarFile(input, { signal }) {
 			signal.throwIfAborted();
 			await services.get(IEditorService).openEditor(input);
 		},
-	} satisfies Pick<ISessionsEntryService, 'openEntry' | 'openConversationFile'>],
+	} satisfies Pick<ISessionsEntryService, 'openEntry' | 'openSidebarFile' | 'activeSidebarFile'>],
 	[IImageEditorService, {} as IImageEditorService],
 	[IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService()],
 	[IAppServerApi, testAppServerApi({})],

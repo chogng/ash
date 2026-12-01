@@ -13,7 +13,7 @@ import type { SearchResult } from '../../search/browser/searchModel.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { extname } from '../../../../base/common/path.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsEntryService, type ISessionsEntry, type ISessionsSidebarFileOpenOptions } from '../../../services/layout/common/sessionsEntryService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -557,6 +557,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 	private readonly membershipVersion = observableValue(this, 0);
 	private readonly opening = this._register(new MutableDisposable());
 	readonly snapshot;
+	get activeFile() { return this.entries.activeSidebarFile; }
 
 	constructor(
 		@IChatListCatalog private readonly catalog: IChatListCatalog,
@@ -766,11 +767,12 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		};
 		return {
 			id, name: material.name,
-			open: async (signal, restoreFocus, editorPageContainerId) => {
+			open: async options => {
+				const { signal } = options;
 				using copies = this.projectMaterialFiles.copies(key);
 				const resource = await resolveProjectFileReference(this.files, copies, material, () => !signal.aborted);
 				signal.throwIfAborted();
-				await this.openSidebarFile(resource, resource.scheme === projectMaterialFilesScheme, signal, restoreFocus, editorPageContainerId);
+				await this.openSidebarFile(resource, resource.scheme === projectMaterialFilesScheme, options);
 			},
 			rename: async name => {
 				const { project, file } = await read();
@@ -855,7 +857,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		};
 		return {
 			id: file.id, name: file.name, remove,
-			open: file.open ?? ((signal, restoreFocus, editorPageContainerId) => this.openCatalogFile(details.key, file, signal, restoreFocus, editorPageContainerId)),
+			open: file.open ?? (options => this.openCatalogFile(details.key, file, options)),
 			rename: remove && details.upload ? name => transfer(details, name) : undefined,
 			reveal: !isWeb && (file.read || this.files.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))) ? async () => {
 				using copies = this.projectMaterialFiles.copies(details.key);
@@ -873,25 +875,26 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		return new Blob([new Uint8Array(bytes).buffer], { type: getMediaOrTextMime(name) });
 	}
 
-	private async openCatalogFile(key: string, file: ProjectMaterialRow, signal: AbortSignal, restoreFocus: () => void, editorPageContainerId?: string): Promise<void> {
+	private async openCatalogFile(key: string, file: ProjectMaterialRow, options: ISessionsSidebarFileOpenOptions): Promise<void> {
+		const { signal } = options;
 		using copies = this.projectMaterialFiles.copies(key);
 		if (!copies) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
 		const download = file.read;
 		const resource = await copies.ensure(file, download && (request => download(AbortSignal.any([signal, request]))));
 		signal.throwIfAborted();
 		if (!this.catalog.sources.some(source => source.snapshot.get().projects?.some(project => project.details?.key === key))) throw new CancellationError();
-		await this.openSidebarFile(resource, true, signal, restoreFocus, editorPageContainerId);
+		await this.openSidebarFile(resource, true, options);
 	}
 
-	private openSidebarFile(resource: URI, readOnly: boolean, signal: AbortSignal, restoreFocus: () => void, editorPageContainerId?: string): Promise<void> {
+	private openSidebarFile(resource: URI, readOnly: boolean, options: ISessionsSidebarFileOpenOptions): Promise<void> {
 		const pdf = extname(resource.path).toLowerCase() === '.pdf';
-		if (editorPageContainerId !== undefined) {
-			return this.entries.openEditorPageFile({ resource, showBreadcrumbs: false, readOnly: readOnly && !pdf }, editorPageContainerId, signal);
+		if (options.sidebarContainerId !== undefined) {
+			return this.entries.openSidebarFile({ resource, showBreadcrumbs: false, readOnly: readOnly && !pdf }, options);
 		}
 		const image = getMediaOrTextMime(resource.path)?.startsWith('image/');
-		return this.entries.openConversationFile({
+		return this.entries.openSidebarFile({
 			resource, showBreadcrumbs: pdf || readOnly || image ? false : undefined, readOnly: !pdf && (readOnly || image === true),
-		}, restoreFocus, signal);
+		}, options);
 	}
 
 	private openConversation(open: (signal: AbortSignal) => Promise<void>): void {

@@ -108,7 +108,7 @@ export class ProjectsView extends ViewPane {
 			};
 		});
 		this.tree = this._register(instantiation.createInstance(SessionsList, this.treeHost, title, {
-			catalog: { snapshot },
+			catalog: { snapshot, activeFile: chatList.activeFile },
 			projectsOnly: true,
 			containerId: projectsViewContainerId,
 			revealProjectPage,

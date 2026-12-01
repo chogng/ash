@@ -382,7 +382,7 @@ export class SessionsList extends DomWidget {
 		}
 		if (mode === 'code' || contributed) {
 			this._register(this.tree.onDidChangeSelection(({ browserEvent }) => {
-				// The active conversation owns selection. Tree input can still move focus.
+				// The content shown in the main area owns selection. Tree input can still move focus.
 				if (browserEvent) this.syncTreeSelection();
 			}));
 		}
@@ -489,6 +489,7 @@ export class SessionsList extends DomWidget {
 			this._register(observeResize(this.domNode, () => this.catalogPaging.schedule()));
 			this._register(autorun(reader => {
 				catalog.snapshot.read(reader);
+				catalog.activeFile?.read(reader);
 				this.render();
 			}));
 		}
@@ -598,13 +599,14 @@ export class SessionsList extends DomWidget {
 	}
 
 	private openProjectFile(key: string, open: SessionsCatalogProjectFile['open']): void {
-		this.openCatalogItem(signal => open(signal, () => {
+		const restoreFocus = () => {
 			const row = this.items.get(key)?.domNode;
 			if (row && this.domNode.getClientRects().length) {
 				this.tree.reveal(key);
 				this.tree.focusRow(row, true);
 			}
-		}, this.projectsView?.containerId));
+		};
+		this.openCatalogItem(signal => open({ rowId: key, sidebarContainerId: this.projectsView?.containerId, signal, restoreFocus }));
 	}
 
 	private openCatalogConversation(open: (options?: SessionsCatalogOpenOptions) => void | Promise<void>): void {
@@ -1134,11 +1136,11 @@ export class SessionsList extends DomWidget {
 		let rowId: string | undefined;
 		if ('catalogId' in target) {
 			// Prefer the canonical shortcut when present, then a selected project row.
-			if (this.catalogRows.get(target.catalogId)?.selected) {
+			if (this.catalogRows.has(target.catalogId) && this.items.get(target.catalogId)?.domNode.classList.contains('selected')) {
 				rowId = target.catalogId;
 			} else {
 				for (const [id, row] of this.catalogRows) {
-					if (row.id === target.catalogId && row.selected && this.tree.model.has(id)) {
+					if (row.id === target.catalogId && this.items.get(id)?.domNode.classList.contains('selected') && this.tree.model.has(id)) {
 						rowId = id;
 						break;
 					}
@@ -1408,6 +1410,8 @@ export class SessionsList extends DomWidget {
 		const contributedGroups = new Map<string, readonly HTMLElement[]>();
 		const contributedRecent: [HTMLElement, SessionGroupingContext | undefined][] = [];
 		const external = this.catalog?.snapshot.get();
+		const activeFile = this.catalog?.activeFile?.get();
+		const activeFileId = activeFile?.sidebarContainerId === this.projectsView?.containerId ? activeFile?.rowId : undefined;
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
 		const conversations = new Map<string, SessionsCatalogRow>();
 		const catalogProjectNames = new Map<string, string>();
@@ -1437,7 +1441,7 @@ export class SessionsList extends DomWidget {
 			const children = forkChildren.get(row.id)?.filter(child => !path.includes(child.id));
 			const hasForks = !!children?.length;
 			const openForkSource = row.forkSource?.open;
-			item.updateCatalogRow(row, () => this.openCatalogConversation(options => row.open(threadId, options)),
+			item.updateCatalogRow(row, !activeFileId && row.selected, () => this.openCatalogConversation(options => row.open(threadId, options)),
 				openForkSource && (() => this.openCatalogConversation(openForkSource)),
 				hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference);
 			item.preview.update(this.hoverService, {
@@ -1511,7 +1515,7 @@ export class SessionsList extends DomWidget {
 					if (this.search?.matches(file.name, project.title) === false) continue;
 					const fileKey = JSON.stringify(['file', project.key, file.id]);
 					const item = itemFor(fileKey, 'file', getBuiltinFileIcon(file.name));
-					item.update(file.name, false, () => this.openProjectFile(fileKey, file.open));
+					item.update(file.name, activeFileId === fileKey, () => this.openProjectFile(fileKey, file.open));
 					item.setContextMenu(this.mode === 'chat' && (file.resolveActions || file.rename || file.remove || file.reveal || file.destinations?.length)
 						? anchor => void this.showProjectFileMenu(file, item, anchor) : undefined);
 					children.push(item.domNode);
@@ -1569,7 +1573,7 @@ export class SessionsList extends DomWidget {
 				sectionRow.setLoading(showChats && project.loading || !!loadingFiles);
 				if (this.projectsOnly) {
 					const { selectedId, conversationProjectId } = this.projectPreferences.state.get();
-					const selected = (selectedId ?? conversationProjectId) === project.key;
+					const selected = !activeFileId && (selectedId ?? conversationProjectId) === project.key;
 					node.classList.toggle('selected', selected);
 					if (selected) sectionRow.button.setAttribute('aria-current', 'true');
 					else sectionRow.button.removeAttribute('aria-current');
@@ -2032,12 +2036,12 @@ class SessionListItem extends AbstractDisposable {
 		}
 	}
 
-	updateCatalogRow(entry: SessionsCatalogRow, open: () => void, openForkSource: (() => void) | undefined, toggleForks?: () => void, reference = false): void {
+	updateCatalogRow(entry: SessionsCatalogRow, selected: boolean, open: () => void, openForkSource: (() => void) | undefined, toggleForks?: () => void, reference = false): void {
 		const previous = this.catalogRow;
 		const hadForks = !!this.toggleForks;
 		this.catalogRow = entry;
 		this.toggleForks = toggleForks;
-		this.update(entry.title, entry.selected, open);
+		this.update(entry.title, selected, open);
 		this.domNode.classList.add('ash-chat-navigation-row');
 		this.button.classList.add('ash-chat-navigation-item');
 		const icon = entry.iconId && getRegisteredIcon(entry.iconId, this.domNode.ownerDocument);

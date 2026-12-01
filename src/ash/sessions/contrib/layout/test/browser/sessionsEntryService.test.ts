@@ -13,7 +13,7 @@ import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { observableValue } from '../../../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { AbstractCustomView } from '../../../../services/customView/browser/customView.js';
@@ -89,7 +89,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		const browser = { resource: URI.parse('ash-browser:/retained') };
 		await fixture.service.openConversationBrowser(target => fixture.openEditor(browser, target));
 		const pdf = { resource: URI.file('/report.pdf') };
-		await fixture.service.openConversationFile(pdf, () => { }, new AbortController().signal);
+		await fixture.service.openSidebarFile(pdf, { rowId: 'report', restoreFocus: () => { }, signal: new AbortController().signal });
 		const fileGroup = fixture.activeGroupId;
 		await fixture.service.setConversationVisible(false);
 		await fixture.commands.executeCommand(command);
@@ -247,11 +247,13 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		assert.equal(fixture.opened.at(-1)?.id, projectsEntry.sidebarContainerId);
 		assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), projectsEntry.restoreCommand);
 		const pdf = { resource: URI.file('/report.pdf') };
-		await fixture.service.openEditorPageFile(pdf, projectsEntry.sidebarContainerId, signal);
+		await fixture.service.openSidebarFile(pdf, { rowId: 'report', sidebarContainerId: projectsEntry.sidebarContainerId, restoreFocus: () => { }, signal });
 		assert.equal(fixture.activeInput, pdf);
 		assert.equal(fixture.visible.get('editor'), true);
 		assert.equal(fixture.visible.get('sessions'), false);
+		assert.deepEqual(fixture.service.activeSidebarFile.get(), { rowId: 'report', sidebarContainerId: projectsEntry.sidebarContainerId });
 		assert.equal(await fixture.service.openSidebarConversation(chat, projectsEntry.sidebarContainerId, signal), true);
+		assert.equal(fixture.service.activeSidebarFile.get(), undefined);
 		await fixture.service.openEntry({ ...projectsEntry, id: 'other', sidebarContainerId: undefined });
 		assert.equal(fixture.opened.at(-1)?.id, chat.sidebarContainerId);
 	});
@@ -261,7 +263,9 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		await fixture.service.openEntry(projectsEntry);
 		const switching = fixture.service.openEntry(documentEntry);
 		const signal = new AbortController().signal;
-		const file = fixture.service.openEditorPageFile({ resource: URI.file('/report.pdf') }, projectsEntry.sidebarContainerId, signal);
+		const file = fixture.service.openSidebarFile({ resource: URI.file('/report.pdf') }, {
+			rowId: 'report', sidebarContainerId: projectsEntry.sidebarContainerId, restoreFocus: () => { }, signal,
+		});
 		const conversation = fixture.service.openSidebarConversation(chatEntry, projectsEntry.sidebarContainerId, signal);
 		await switching;
 		await file;
@@ -269,13 +273,39 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue(projectsEntry.activityContext), false);
 		assert.equal(fixture.activeInput, projectsEntry.editorInput);
 		assert.equal(fixture.visible.get('editor'), false);
+		assert.equal(fixture.service.activeSidebarFile.get(), undefined);
+	});
+
+	test('sidebar selection follows the visible editor tab and clears when the tab closes', async () => {
+		using fixture = new EntryFixture();
+		const entry = { ...chatEntry, chatSource: 'desktop-chat' };
+		await fixture.service.openEntry(entry);
+		const first = { resource: URI.file('/first/report.pdf') };
+		const second = { resource: URI.file('/second/report.pdf') };
+		const signal = new AbortController().signal;
+		let selected: string | undefined;
+		using selection = autorun(reader => { selected = fixture.service.activeSidebarFile.read(reader)?.rowId; });
+
+		await fixture.service.openSidebarFile(first, { rowId: 'first', restoreFocus: () => { }, signal });
+		assert.equal(selected, 'first');
+		await fixture.service.openSidebarFile(second, { rowId: 'second', restoreFocus: () => { }, signal });
+		assert.equal(selected, 'second');
+		fixture.changeActiveDocument(first);
+		assert.equal(selected, 'first');
+
+		await fixture.service.openEntry(entry);
+		assert.equal(selected, undefined);
+		fixture.changeActiveDocument(second);
+		assert.equal(selected, 'second');
+		await fixture.closeRetainedEditor(second);
+		assert.equal(selected, undefined);
 	});
 
 	test('closing the last Chat browser tab preserves the open project PDF', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat' });
 		const pdf = { resource: URI.file('/report.pdf'), readOnly: true };
-		await fixture.service.openConversationFile(pdf, () => { }, new AbortController().signal);
+		await fixture.service.openSidebarFile(pdf, { rowId: 'report', restoreFocus: () => { }, signal: new AbortController().signal });
 		const fileGroup = fixture.activeGroupId;
 		const browser = { resource: URI.parse('ash-browser:/reference') };
 		await fixture.service.openConversationBrowser(target => fixture.openEditor(browser, target));
@@ -301,7 +331,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		await fixture.service.openEntry(entry);
 		const pdf = { resource: URI.file('/report.pdf') };
 		const signal = new AbortController().signal;
-		await fixture.service.openConversationFile(pdf, () => { }, signal);
+		await fixture.service.openSidebarFile(pdf, { rowId: 'report', restoreFocus: () => { }, signal });
 		assert.equal(fixture.visible.get('sessions'), false);
 		assert.equal(fixture.visible.get('editor'), true);
 		assert.equal(fixture.focused, 'editor');
@@ -334,7 +364,9 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		const browserGroup = fixture.activeGroupId;
 		const pdf = { resource: URI.file('/report.pdf'), readOnly: true };
 		let focusRestored = false;
-		await fixture.service.openConversationFile(pdf, () => { focusRestored = true; }, new AbortController().signal);
+		await fixture.service.openSidebarFile(pdf, {
+			rowId: 'report', restoreFocus: () => { focusRestored = true; }, signal: new AbortController().signal,
+		});
 		const fileGroup = fixture.activeGroupId;
 		assert.notEqual(fileGroup, browserGroup);
 		assert.equal(fixture.service.isConversationEditor(pdf.resource, true), true);
@@ -967,6 +999,7 @@ class EntryFixture extends Disposable {
 	public readonly editorChanged = this._register(new Emitter<EditorPartChangeEvent>());
 	public readonly visibleEditorsChanged = this._register(new Emitter<void>());
 	public readonly activeEditorChanged = this._register(new Emitter<void>());
+	private readonly partVisibilityChanged = this._register(new Emitter<{ partId: string; visible: boolean; }>());
 	public readonly revealActiveEditor = this._register(new Emitter<void>());
 	public readonly visible = new Map<string, boolean>([['sessions', true], ['editor', false], ['auxiliarybar', false], ['sidebar', true], ['panel', false]]);
 	public readonly partChanges: string[] = [];
@@ -1127,7 +1160,7 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(ILayoutService, {
 			mainContainer: this.container,
 			isEditorPartAutoVisibilitySuppressed: () => false,
-			onDidChangePartVisibility: Event.None, onDidLayoutMainContainer: Event.None,
+			onDidChangePartVisibility: this.partVisibilityChanged.event, onDidLayoutMainContainer: Event.None,
 			isPartVisible: (id: string) => this.visible.get(id) ?? false,
 			toggleSidePane: () => {
 				const visible = !this.visible.get('editor');
@@ -1138,8 +1171,16 @@ class EntryFixture extends Disposable {
 			},
 			isPartRequested: (id: string) => this.visible.get(id) ?? false,
 			isPartAvailable: (id: string) => this.visible.get(id) ?? false,
-			showPart: (id: string) => { this.visible.set(id, true); this.partChanges.push('show:' + id); },
-			hidePart: (id: string) => { this.visible.set(id, false); this.partChanges.push('hide:' + id); },
+			showPart: (id: string) => {
+				this.visible.set(id, true);
+				this.partChanges.push('show:' + id);
+				this.partVisibilityChanged.fire({ partId: id, visible: true });
+			},
+			hidePart: (id: string) => {
+				this.visible.set(id, false);
+				this.partChanges.push('hide:' + id);
+				this.partVisibilityChanged.fire({ partId: id, visible: false });
+			},
 			setPrimaryPart: (id: string) => this.partChanges.push('primary:' + id),
 			setAuxiliaryBarDocked: () => { },
 			setPartAvailable: (id: string, available: boolean) => { this.visible.set(id, available); this.partChanges.push('available:' + id); },

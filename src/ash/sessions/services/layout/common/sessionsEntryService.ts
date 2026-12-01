@@ -45,6 +45,17 @@ export interface ISessionsEntryOpenOptions {
 	readonly focus?: 'conversation';
 }
 
+export interface ISessionsSidebarFile {
+	readonly rowId: string;
+	/** Omitted for the Chat sidebar. */
+	readonly sidebarContainerId?: string;
+}
+
+export interface ISessionsSidebarFileOpenOptions extends ISessionsSidebarFile {
+	readonly signal: AbortSignal;
+	readonly restoreFocus: () => void;
+}
+
 export interface ISessionsEntryService extends IDisposable {
 	/** The committed browser working-set identity; undefined outside a supported Chat entry. */
 	readonly conversationBrowserContext: IObservable<string | undefined>;
@@ -55,10 +66,10 @@ export interface ISessionsEntryService extends IDisposable {
 	openConversationBrowser(open: (target: EditorOpenTarget) => Promise<void>): Promise<void>;
 	/** Opens a search result in the invoking Files group or the current conversation's Files group. */
 	openSessionWorkspaceFile(resource: URI, groupId: number | undefined, isCurrent: () => boolean): Promise<void>;
-	/** Opens a project document in EditorPart and returns focus to its sidebar row on close. */
-	openConversationFile(input: IResourceEditorInput, restoreFocus: () => void, signal: AbortSignal): Promise<void>;
-	/** Opens a file in the retained editor group of the entry that owns the invoking sidebar. */
-	openEditorPageFile(input: IResourceEditorInput, sidebarContainerId: string, signal: AbortSignal): Promise<void>;
+	/** The sidebar item associated with the visible active editor in the main window. */
+	readonly activeSidebarFile: IObservable<ISessionsSidebarFile | undefined>;
+	/** Opens a file in the invoking sidebar's editor group and associates the tab with its row. */
+	openSidebarFile(input: IResourceEditorInput, options: ISessionsSidebarFileOpenOptions): Promise<void>;
 	/** Reveals the conversation source in the invoking product entry. Returns false when that entry has been left. */
 	openSidebarConversation(entry: ISessionsEntry, sidebarContainerId: string, signal: AbortSignal): Promise<boolean>;
 	/** Closes one tab in the current conversation through its owning editor group. */
