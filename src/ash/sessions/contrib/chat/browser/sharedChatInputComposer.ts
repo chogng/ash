@@ -97,7 +97,7 @@ export class SharedChatInputComposer extends Disposable {
 					// Let the row center the actual text height beside its 28px controls.
 					height: options.height ?? SESSIONS_COMPACT_INPUT_HEIGHT,
 				});
-				if (!replyOnly) this.registerAgentBotCompletions(editor, model, languageFeatures);
+				this.registerAgentBotCompletions(editor, model, languageFeatures);
 				return editor;
 			},
 		} satisfies Pick<IChatInputEditorProvider, 'create'>, [], {

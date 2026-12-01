@@ -42,8 +42,6 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
         name: name.into(),
     };
     for name in [
-        "advisor",
-        "code-review",
         "team/coordinator",
         "team/implementer",
         "team/reviewer",
@@ -215,6 +213,52 @@ fn workflow_roles_and_private_investigators_require_their_trusted_launchers() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn only_host_code_reviews_can_use_the_read_only_shell() {
+    let selection = protocol::AgentRoleSelection::Exact {
+        source: AgentRoleSource::BuiltIn,
+        name: "code-review".into(),
+    };
+    let skill = FrozenSkillActivation {
+        id: SkillId::new(
+            SkillSourceId::new("builtin:skill-source:ash-release").unwrap(),
+            SkillName::new("code-review").unwrap(),
+        ),
+        content_digest: ContentDigest::sha256(b"review"),
+        catalog_generation: 1,
+        reason: SkillActivationReason::Explicit,
+    };
+    for (launch, shell) in [
+        (super::AgentLaunch::Session, false),
+        (super::AgentLaunch::Delegation(None), false),
+        (super::AgentLaunch::Host, true),
+    ] {
+        let tools = ["shell-command", "read_file", "write_file"]
+            .map(|name| ToolName::new(name).unwrap())
+            .to_vec();
+        let selected = super::resolve_launched_agent(
+            &selection,
+            None,
+            tools.into(),
+            std::slice::from_ref(&skill),
+            &[agent_roles::built_in_roles()],
+            &[],
+            launch,
+        )
+        .unwrap();
+        let names: Vec<_> = selected
+            .capability_scope
+            .tools
+            .iter()
+            .map(ToolName::as_str)
+            .collect();
+        assert!(names.contains(&"read_file"));
+        assert_eq!(names.contains(&"shell-command"), shell);
+        assert!(!names.contains(&"write_file"));
+        assert!(selected.capability_scope.delegation_tools.is_empty());
+    }
 }
 
 #[test]

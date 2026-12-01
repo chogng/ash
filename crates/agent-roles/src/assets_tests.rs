@@ -40,15 +40,15 @@ fn built_in_roles_are_packaged_as_validated_definitions() {
 }
 
 #[test]
-fn host_roles_keep_consultation_and_code_review_instructions_in_the_catalog() {
+fn addressable_roles_keep_consultation_and_code_review_instructions_in_the_catalog() {
     let roles = built_in_roles();
     let advisor = roles.get("advisor").unwrap();
-    assert_eq!(advisor.launch(), crate::RoleLaunch::Host);
+    assert_eq!(advisor.launch(), crate::RoleLaunch::Any);
     assert_eq!(advisor.tools(), Some([].as_slice()));
     assert_eq!(advisor.delegation_tools(), Some([].as_slice()));
     assert!(advisor.role_instructions().contains("You have no tools"));
     let reviewer = roles.get("code-review").unwrap();
-    assert_eq!(reviewer.launch(), crate::RoleLaunch::Host);
+    assert_eq!(reviewer.launch(), crate::RoleLaunch::Any);
     assert_eq!(reviewer.delegation_tools(), Some([].as_slice()));
     assert_eq!(
         reviewer.required_skills(),

@@ -11,10 +11,10 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { ViewPane, ViewPaneShowActions, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import type { IBotItemAction } from './botActions.js';
 import { BotList } from './botList.js';
-import { botsTitle } from './botRegistry.js';
+import { botsTitle } from './bot.js';
 import { bindBotAccessibility, botsFocusContext } from './botsAccessibility.js';
 import { BotsEditor } from './botsEditor.js';
-import { createUserBotAction } from './userBot.js';
+import { createUserBotAction } from './userRoleActions.js';
 
 export class BotView extends ViewPane {
 	private readonly toolbar: WorkbenchToolBar;

@@ -136,21 +136,18 @@ test('Code Chat sends an unassigned conversation mention to the exact Agent role
 	const f = fixture('Code');
 	using resources = f.resources;
 	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
-	const bot: RoleBot = { kind: 'role', role: { type: 'exact', name: 'lint', source: { type: 'user' } }, description: 'Checks style', launch: 'any' };
+	const bot: RoleBot = { kind: 'role', role: { type: 'exact', name: 'lint', source: { type: 'user' } }, description: 'Checks style' };
 	f.sessions.listAgentBots = async target => {
 		assert.deepEqual(target, { sessionId: 'session' });
 		return [bot];
 	};
-	f.sessions.getAgentBotRequestHandler = () => undefined;
-	f.sessions.startAgentBotConversation = async (source, addressed) => {
-		assert.equal(source.threadId, 'A');
-		assert.deepEqual(addressed, bot);
-		return { session: { ...f.session, sessionId: 'lint-chat' }, threadId: 'lint-thread' };
-	};
 	await f.model.send('@lint Check style');
-	assert.deepEqual(f.starts.map(({ sessionId, threadId, input, commandInterpretation }) => ({ sessionId, threadId, input, commandInterpretation })), [{
-		sessionId: 'lint-chat', threadId: 'lint-thread', input: [{ type: 'text', text: 'Check style' }], commandInterpretation: 'literal',
-	}]);
+	assert.equal(f.starts.length, 1);
+	const [turn] = f.starts;
+	assert.equal(turn?.sessionId, 'session');
+	assert.equal(turn.threadId, 'A');
+	assert.ok(turn.input.some(item => item.type === 'text' && item.text === '@lint Check style'));
+	assert.ok(turn.input.some(item => item.type === 'context' && item.content.includes(JSON.stringify(bot.role))));
 });
 
 test('a Reviewer thread opened in Code Chat still uses its role for follow-ups', async () => {
@@ -158,19 +155,17 @@ test('a Reviewer thread opened in Code Chat still uses its role for follow-ups',
 	using resources = f.resources;
 	IsSessionsWindowContext.bindTo(f.contextKeys).set(true);
 	const received: string[] = [];
-	f.sessions.getAgentBotThreadHandler = thread => thread.threadId === 'A' ? {
+	f.sessions.getThreadRequestHandler = thread => thread.threadId === 'A' ? {
+		ownsThread: () => true,
 		submit: async (current, { text }) => { received.push(current.threadId, text); },
 	} : undefined;
 	await f.model.send('Explain the finding');
 	assert.deepEqual(received, ['A', 'Explain the finding']);
-	assert.deepEqual(f.starts, []);
-	f.sessions.listAgentBots = async () => [{ kind: 'role', role: BotAgentRole.Reviewer, description: 'Reviews changes', launch: 'host' }];
-	f.sessions.getAgentBotRequestHandler = role => role === BotAgentRole.Reviewer ? {
-		submit: async (current, { text }) => { received.push(current.threadId, text); },
-	} : undefined;
+	assert.equal(f.starts.length, 0);
+	f.sessions.listAgentBots = async () => [{ kind: 'role', role: BotAgentRole.Reviewer, description: 'Reviews changes' }];
 	await f.model.send('@Reviewer Expand on it');
-	assert.deepEqual(received, ['A', 'Explain the finding', 'A', 'Expand on it']);
-	assert.deepEqual(f.starts, []);
+	assert.deepEqual(received, ['A', 'Explain the finding']);
+	assert.equal(f.starts[0]?.threadId, 'A');
 });
 
 test('a different host becoming ready leaves the current conversation subscribed', async () => {

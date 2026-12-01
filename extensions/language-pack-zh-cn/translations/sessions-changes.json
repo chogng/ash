@@ -82,7 +82,6 @@
     "sessions.codeReview.send": "发送给代码审查",
     "sessions.codeReview.fileThread": "审查 {0}",
     "sessions.codeReview.reviewThread": "审查已保存的更改",
-    "sessions.codeReview.reviewInstructions": "审查当前仓库中已暂存、未暂存和未跟踪的所有更改。请重点关注：{0}",
     "sessions.codeReview.saved": "已保存的评论",
     "sessions.codeReview.savedComparison": "已保存的比较",
     "sessions.codeReview.seen": "已阅",

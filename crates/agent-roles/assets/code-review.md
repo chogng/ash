@@ -1,8 +1,7 @@
 ---
 name: code-review
-version: 5
+version: 6
 description: Review a code change and return actionable findings with an overall verdict.
-launch: host
 tools: []
 optionalTools: [read_file, grep, glob, shell-command]
 delegationTools: []

@@ -1,25 +1,29 @@
+import type { INewChatViewOptions } from '../../chat/browser/chatView.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { observableSignalFromEvent, type IReader } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IChatService, type ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import { findAgentNode, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import type { IChatWidgetRequest } from '../../../browser/chatWidgetModel.js';
-import { userBotConversationKey } from '../../../services/bot/common/agentBot.js';
 import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { registerBotItemAction } from './botActions.js';
-import { botDraftSelection, type BotSessionTarget, type IBotBehavior, type IBotEntry, type IBotHost, type IBotPageState } from './botRegistry.js';
+import { botDraftSelection, type BotSessionTarget, type IBotEntry, type IBotHost } from './bot.js';
 import { IBotsViewState, type BotsViewState, roleConversation, roleConversationKey } from './botsViewState.js';
 
-export async function pickBotAgent(quickInput: IQuickInputService, items: readonly (IQuickPickItem & { readonly agent: ChatAgent; })[],
-	label: string, token: CancellationToken): Promise<ChatAgent | undefined> {
+export async function pickFolderRole(bot: IBotEntry, entries: readonly IBotEntry[], quickInput: IQuickInputService, token: CancellationToken): Promise<ChatAgent | undefined> {
 	if (token.isCancellationRequested) return undefined;
+	const personal = bot.id === 'user';
+	const items = entries.flatMap(entry => entry.agent && (personal ? entry.agent.userDefined : entry.agent.sourceId)
+		? [{ label: entry.title, description: entry.agent.sourceId, detail: entry.description, agent: entry.agent }] : []);
+	if (!items.length) throw new Error(personal ? localize('sessions.bots.createRecipient', 'Create a Bot before sending this message.')
+		: localize('sessions.bots.noWorkspaceAgents', 'No launchable agents are defined in this workspace.'));
+	const label = personal ? localize('sessions.bots.chooseRecipient', 'Choose a Bot for this message')
+		: localize('sessions.bots.chooseWorkspaceAgent', 'Choose an agent from this workspace');
 	using resources = new DisposableStore();
 	const picker = resources.add(quickInput.createQuickPick<(typeof items)[number]>());
 	picker.ariaLabel = picker.placeholder = label;
@@ -40,7 +44,7 @@ interface BotSessionRequest {
 }
 
 /** The shared composer binds its first message to the chosen role, then uses normal Thread dispatch. */
-export class RoleBot extends Disposable implements IBotBehavior {
+export class RoleConversation extends Disposable {
 	private readonly sessionsChanged;
 	private readonly storageChanged;
 	private pending: { readonly request: BotSessionRequest; active?: IActiveSessionThread; } | undefined;
@@ -50,14 +54,14 @@ export class RoleBot extends Disposable implements IBotBehavior {
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@IStorageService private readonly storage: IStorageService,
 		@IChatService private readonly chat: IChatService,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
 	) {
 		super();
 		this.sessionsChanged = observableSignalFromEvent(this, sessions.onDidChange);
 		this.storageChanged = observableSignalFromEvent(this, storage.onDidChangeValue);
 	}
 
-	readState(reader: IReader): IBotPageState {
+	readConversation(reader: IReader): Pick<INewChatViewOptions, 'selection' | 'input' | 'requestHandler' | 'createNewSession'> & { assistantName?: string; } {
 		this.sessionsChanged.read(reader);
 		this.storageChanged.read(reader);
 		const bot = this.bots.entries.read(reader).find(bot => bot.id === this.host.id) ?? this.initialBot;
@@ -65,21 +69,19 @@ export class RoleBot extends Disposable implements IBotBehavior {
 		const recipient = active?.session.agentTree && findAgentNode(active.session.agentTree, active.threadId)?.role?.name
 			|| active?.session.title;
 		return {
-			conversation: {
-				assistantName: bot.collection ? recipient : undefined,
-				selection: active ? { kind: 'session', active } : botDraftSelection(bot.id, bot.title,
-					bot.agent?.userDefined || bot.id === 'user' ? LOCAL_AGENT_HOST_PROVIDER_ID : this.sessions.activeUntitledSession?.providerId ?? this.sessions.active?.session.providerId),
-				input: {
-					replyOnly: true, inputLabel: !bot.collection ? localize('sessions.bots.messageRecipient', 'Message {0}', bot.title)
-						: localize('sessions.bots.collectionInput', 'Write a message')
-				},
-				requestHandler: active ? undefined : { submitFirstRequest: request => this.sendFirst(bot, request) },
-				createNewSession: () => {
-					this.pending = undefined;
-					this.storage.remove(roleConversationKey(bot), StorageScope.PROFILE);
-					this.host.getChat()?.focus();
-				},
-			}
+			assistantName: bot.collection ? recipient : undefined,
+			selection: active ? { kind: 'session', active } : botDraftSelection(bot.id, bot.title,
+				bot.target.providerId),
+			input: {
+				replyOnly: true, inputLabel: !bot.collection ? localize('sessions.bots.messageRecipient', 'Message {0}', bot.title)
+					: localize('sessions.bots.collectionInput', 'Write a message')
+			},
+			requestHandler: active ? undefined : { submitFirstRequest: request => this.sendFirst(bot, request) },
+			createNewSession: () => {
+				this.pending = undefined;
+				this.storage.store(roleConversationKey(bot), '', StorageScope.PROFILE, StorageTarget.MACHINE);
+				this.host.getChat()?.focus();
+			},
 		};
 	}
 
@@ -104,34 +106,36 @@ export class RoleBot extends Disposable implements IBotBehavior {
 	}
 
 	private async prepare(bot: IBotEntry, isCurrent: () => boolean, token: CancellationToken): Promise<BotSessionRequest> {
-		const target = await this.sessions.resolveNewSessionTarget();
+		const target = bot.target;
 		if (!isCurrent()) throw canceled();
-		const agent = bot.agent ?? await this.instantiation.invokeFunction(services => bot.pickAgent?.(services, target, token));
+		const agent = bot.agent ?? await pickFolderRole(bot, this.bots.entries.get(), this.quickInput, token);
 		if (!agent || !isCurrent()) throw canceled();
 		return { agent, title: bot.collection ? agent.name : bot.title, target, creationId: generateUuid() };
 	}
 
 	private create({ agent, target, title, creationId }: BotSessionRequest, token: CancellationToken): Promise<IActiveSessionThread> {
-		const providerId = agent.userDefined ? LOCAL_AGENT_HOST_PROVIDER_ID : target.providerId;
+		const { providerId } = target;
 		return this.sessions.startNewSession(title, {
-			providerId, workspace: providerId === target.providerId ? target.workspace : { type: 'current' },
-			agent, creationId, creation: { kind: 'code', token },
+			providerId, workspace: target.workspace,
+			agent, creationId, creation: { kind: 'code', devContainer: target.devContainer, token },
 		});
 	}
 
 	private remember(bot: IBotEntry, agent: ChatAgent, active: IActiveSessionThread): void {
 		this.storage.store(roleConversationKey(bot), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);
-		if (bot.collection && agent.userDefined) {
-			this.storage.store(userBotConversationKey(agent.name), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);
+		if (bot.collection) {
+			const recipient = this.bots.entries.get().find(entry => entry.agent?.name === agent.name
+				&& entry.agent.sourceId === agent.sourceId && entry.agent.userDefined === agent.userDefined && entry.agent.builtIn === agent.builtIn);
+			if (recipient) this.storage.store(roleConversationKey(recipient), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);
 		}
 	}
 }
 
 registerBotItemAction({
 	id: 'sessions.bots.newConversation', label: localize('sessions.bots.newUserBotConversation', 'New Conversation'), group: 'navigation', order: 1,
-	appliesTo: bot => !!bot.agent || !!bot.pickAgent,
+	appliesTo: () => true,
 	run: (services, context) => {
-		services.get(IStorageService).remove(roleConversationKey(context.bot), StorageScope.PROFILE);
+		services.get(IStorageService).store(roleConversationKey(context.bot), '', StorageScope.PROFILE, StorageTarget.MACHINE);
 		context.openBot();
 	},
 });

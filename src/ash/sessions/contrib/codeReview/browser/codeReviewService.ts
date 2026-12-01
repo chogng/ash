@@ -5,7 +5,6 @@ import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { AgentReviewTarget } from '../../../../platform/agentHost/common/agent.js';
 import { IAgentThreadService } from '../../../../platform/agentHost/common/agentService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -54,9 +53,6 @@ interface CodeReviewBatch extends CodeReviewDraft {
 interface CodeReviewConversation {
 	readonly source: CodeReviewTarget;
 	readonly threadId: string;
-	readonly title?: string;
-	readonly createdAt?: number;
-	readonly firstRequestClientId?: string;
 	readonly reviewer?: true;
 }
 
@@ -133,15 +129,13 @@ export const ICodeReviewService = createServiceIdentifier<CodeReviewService>('co
 /** Owns local drafts and the immutable comparison reviewed by each submitted request. */
 export class CodeReviewService extends Disposable {
 	private readonly changed = this._register(new Emitter<string>());
-	private readonly submitted = this._register(new Emitter<CodeReviewTarget>());
 	private readonly sending = new Set<string>();
 	private readonly conversationCache = new Map<string, readonly CodeReviewConversation[]>();
 	private stateCache: { readonly key: string; readonly state: ReviewState; } | undefined;
 
 	public readonly onDidChange = this.changed.event;
-	public readonly onDidSubmitReview = this.submitted.event;
 	private readonly reviewChanges = observableSignalFromEvent(this, this.onDidChange);
-	public readonly conversations = derived(reader => {
+	private readonly conversations = derived(reader => {
 		this.reviewChanges.read(reader);
 		return this.readConversations();
 	});
@@ -197,14 +191,11 @@ export class CodeReviewService extends Disposable {
 			const source = { sessionId: identity[0], threadId: identity[1] };
 			const state = this.read(source);
 			const conversations: CodeReviewConversation[] = (state.reviewerRuns ?? []).flatMap(run =>
-				run.submitted && run.threadId ? [{ source, threadId: run.threadId, title: run.title, createdAt: run.createdAt, firstRequestClientId: run.id, reviewer: true }] : []);
+				run.submitted && run.threadId ? [{ source, threadId: run.threadId, reviewer: true }] : []);
 			for (const batch of state.batches) {
 				if (batch.pending) continue;
 				if (batch.threadId) {
-					conversations.push({
-						source, threadId: batch.threadId, title: batch.title,
-						createdAt: batch.createdAt, firstRequestClientId: batch.id,
-					});
+					conversations.push({ source, threadId: batch.threadId });
 				} else if (!conversations.some(conversation => conversation.threadId === source.threadId)) {
 					conversations.push({ source, threadId: source.threadId });
 				}
@@ -232,26 +223,16 @@ export class CodeReviewService extends Disposable {
 			&& conversation.source.sessionId === target.sessionId && conversation.threadId === target.threadId);
 	}
 
-	public async runReview(
-		target: CodeReviewTarget,
-		title: string | undefined,
-		input: { readonly focus?: string; } | { readonly message: string; readonly useSourceThread?: true; readonly commandId?: string; },
-		isCurrent: () => boolean,
-	): Promise<(CodeReviewTarget & { readonly firstRequestClientId: string; }) | undefined> {
+	public async runReview(target: CodeReviewTarget, isCurrent: () => boolean): Promise<CodeReviewTarget | undefined> {
 		const key = storageKey(target);
 		if (this.sending.has(key) || !isCurrent()) return undefined;
-		const message = 'message' in input ? input.message : undefined;
-		const focus = 'focus' in input ? input.focus ?? '' : '';
 		this.sending.add(key);
 		this.changed.fire(key);
 		try {
-			const commandId = 'message' in input ? input.commandId : undefined;
-			const current = this.read(target).reviewerRuns?.find(run => !run.submitted
-				&& (commandId ? run.id === commandId : run.message === message && run.focus === focus));
+			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === undefined && !run.focus);
 			let run: ReviewerRun = current ?? {
-				id: commandId ?? `ash-reviewer-${generateUuid()}`,
-				title: title ?? localize('sessions.codeReview.reviewThread', 'Review saved changes'),
-				focus, message, createdAt: Date.now(),
+				id: `ash-reviewer-${generateUuid()}`,
+				title: localize('sessions.codeReview.reviewThread', 'Review saved changes'), focus: '', createdAt: Date.now(),
 			};
 			if (!current) {
 				await this.saveReviewerRun(target, run);
@@ -259,8 +240,7 @@ export class CodeReviewService extends Disposable {
 			if (!isCurrent()) return undefined;
 			// Fork and first Turn reuse their persisted identities when the connection drops mid-request.
 			if (!run.threadId) {
-				const destination = 'message' in input && input.useSourceThread ? target
-					: await this.threads.fork({ ...target, target: 'thread', title: run.title, commandId: `${run.id}-thread` });
+				const destination = await this.threads.fork({ ...target, target: 'thread', title: run.title, commandId: `${run.id}-thread` });
 				run = { ...run, threadId: destination.threadId };
 				await this.saveReviewerRun(target, run);
 			}
@@ -274,20 +254,11 @@ export class CodeReviewService extends Disposable {
 					await this.saveReviewerRun(target, run);
 				}
 				if (!isCurrent()) return undefined;
-				let reviewTarget: AgentReviewTarget = { type: 'uncommittedChanges' };
-				if (run.message !== undefined) {
-					reviewTarget = { type: 'custom', instructions: run.message };
-				} else if (run.focus) {
-					reviewTarget = {
-						type: 'custom', instructions: localize('sessions.codeReview.reviewInstructions', 'Review all staged, unstaged and untracked changes in the current repository. Additional review focus: {0}', run.focus),
-					};
-				}
-				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: reviewTarget });
+				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: { type: 'uncommittedChanges' } });
 			}
 			// Once accepted, the Thread transcript owns the message.
-			await this.saveReviewerRun(target, { ...run, message: undefined, submitted: true });
-			if (isCurrent()) this.submitted.fire(destination);
-			return { ...destination, firstRequestClientId: run.id };
+			await this.saveReviewerRun(target, { ...run, submitted: true });
+			return destination;
 		} finally {
 			this.sending.delete(key);
 			this.changed.fire(key);
@@ -337,7 +308,7 @@ export class CodeReviewService extends Disposable {
 		this.write(target, { ...state, draft: { comments, files: state.draft.files.filter(file => comments.some(comment => comment.file === file.key)) } });
 	}
 
-	public async send(target: CodeReviewTarget, isCurrent: () => boolean): Promise<void> {
+	public async send(target: CodeReviewTarget, isCurrent: () => boolean): Promise<CodeReviewTarget | undefined> {
 		const key = storageKey(target);
 		if (this.sending.has(key) || !isCurrent()) return;
 		this.sending.add(key);
@@ -391,8 +362,8 @@ export class CodeReviewService extends Disposable {
 			if (!isCurrent()) return;
 			const id = batch.id;
 			if (thread.turns.some(turn => turn.items.some(item => item.type === 'userMessage' && item.clientId === id))) {
-				this.finishSubmission(target, batch, destination, true);
-				return;
+				this.replaceBatch(target, { ...batch, pending: undefined });
+				return destination;
 			}
 			if (thread.status === 'archived') throw new Error(localize('sessions.codeReview.archived', 'This conversation is archived.'));
 			if (batch.pending?.expectedSequence !== undefined && batch.pending.expectedSequence !== thread.sequence) {
@@ -417,7 +388,8 @@ export class CodeReviewService extends Disposable {
 				text,
 				contexts: [{ name: localize('sessions.codeReview.title', 'Code Review'), content: reviewContext(batch) }],
 			});
-			this.finishSubmission(target, batch, destination, isCurrent());
+			this.replaceBatch(target, { ...batch, pending: undefined });
+			return isCurrent() ? destination : undefined;
 		} finally {
 			this.sending.delete(key);
 			this.changed.fire(key);
@@ -446,10 +418,6 @@ export class CodeReviewService extends Disposable {
 		this.write(target, { ...state, batches: state.batches.map(existing => existing.id === batch.id ? batch : existing) });
 	}
 
-	private finishSubmission(source: CodeReviewTarget, batch: CodeReviewBatch, destination: CodeReviewTarget, current: boolean): void {
-		this.replaceBatch(source, { ...batch, pending: undefined });
-		if (current) this.submitted.fire(destination);
-	}
 }
 
 function reviewContext(batch: CodeReviewBatch): string {

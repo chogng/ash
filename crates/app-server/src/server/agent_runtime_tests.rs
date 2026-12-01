@@ -449,7 +449,7 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
         .iter()
         .find(|role| role["name"] == "code-review" && role["source"]["type"] == "builtIn")
         .unwrap();
-    assert_eq!(packaged["launch"], "host");
+    assert_eq!(packaged["launch"], "any");
     assert!(packaged["path"].is_null());
     assert!(
         packaged["prompt"]

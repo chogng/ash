@@ -51,7 +51,7 @@ crates/agent-roles/
 ├── assets/
 │   ├── advisor.md
 │   ├── issue.md
-│   ├── reviewer.md
+│   ├── code-review.md
 │   ├── team/             # coordinator.md、implementer.md、reviewer.md
 │   └── develop/          # 阶段与私有调查角色，文件名只写职责
 └── src/
@@ -80,7 +80,7 @@ crates/agent-roles/
 
 `assets` 本身就表示随产品发布的资源，不再增加 `builtins` 层。`team` 与 `develop` 提供作用域，因此文件分别命名为 `coordinator.md`、`implementer.md` 等。frontmatter 的 `name` 是本地文件名；运行时 ID 从相对路径生成，如 `team/implementer` 与 `develop/implementer`。跨角色引用写准确 ID，来源由加载器注入；两个同名文件不会互相覆盖。
 
-Advisor 和代码审查同样有明确职责，分别归 `advisor.md`、`reviewer.md`。它们的 `launch: host` 只允许专用调用入口读取，不进入普通会话与委托选择。咨询次数、模型调用、Review Turn 与权限仍由执行模块负责。权限审查器的提示词与授权响应协议共同归 `guardian-reviewer`；压缩、续接、共同规则和模型指导也保留各自 owner。
+Advisor 和代码审查的角色定义分别位于 `advisor.md` 和 `code-review.md`。两者支持独立会话和显式委托。顾问咨询的模型与次数由咨询服务管理。专用 Review Turn 管理代码比较、行评论和只读 Shell。普通审查角色会话和委托使用文件读取工具。权限审查提示词与授权响应协议由 `guardian-reviewer` 管理。
 
 当前 `AgentRole` 已统一表达来源、内置版本、内容摘要、正文、模型、Tool、Skill、Instruction 与启动范围；上下文策略和带作用范围能力仍需补齐。
 
@@ -184,7 +184,7 @@ Agent 只声明默认值、覆盖权限、替换范围和能力要求。App Serv
 
 ## 5. 内置 Agent 清单
 
-普通会话与普通 worker 都选择 `Default`，不通过任务关键词寻找专用 Role，也不继承父 Role 的职责。当前 catalog 打包 `issue`、`advisor`、`reviewer`、三个 Team 角色、五个 Develop 阶段角色及三个 Intent 私有角色；根角色通过 `session/create.agent` 选择，工作流角色只能经过其运行入口。以下普通可选清单目前只有 `issue` 已上线，其他普通入口仍为设计，`reviewer` 当前由专用审查入口消费；阶段表中的完整能力目标与当前工具边界分开说明。
+普通会话和 worker 默认选择 `Default`。Bots 侧栏按角色目录打开独立会话。用户在对话中输入 `@角色` 时，当前 Agent 使用委托工具请求协作，在原线程汇总结果。内置的普通角色有 `issue`、`advisor` 和 `code-review`。Team 和 Develop 工作流角色由各自入口启动。下表中的其他普通角色属于设计目标。
 
 ### 5.1 普通可选 Agent
 
@@ -195,7 +195,8 @@ Agent 只声明默认值、覆盖权限、替换范围和能力要求。App Serv
 | `issue` | 会话、委托 | 读取 Issue 引用，通过 GitHub Skill 管理 Issue 状态，并把实现交给 Default worker | `fresh` 加明确 Issue 引用 | 自身只保留 GitHub 与协调 Tool；下放范围受会话与祖先上限约束 | 本次启动已经授权的能力上限 | 直接修改代码、拥有 Issue 专属执行状态机 |
 | `explorer` | 会话、委托 | 回答范围明确的代码问题；沿真实符号和调用链给出文件、行号、测试与不确定点 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`search_code` | 授权目录只读 | 修改文件、运行长任务、泛泛设计 |
 | `implementer` | 会话、委托 | 在明确文件或模块责任内完成代码修改；保留他人改动，运行最小验证并报告改动与测试 | 会话输入或 `checkpointAndTail` | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate`、`apply_patch`、`edit`、`write_file` | 授权目录读写、受沙箱约束的进程 | 外部服务修改、凭据使用、超出分配范围的重构 |
-| `reviewer` | 当前 host 审查入口；会话、委托为目标 | 独立审查目标、最终 diff 与验证证据；先报可操作问题、严重度和证据，再给摘要 | 会话输入或 `fresh` 加显式目标与证据 | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate` | 源码只读、只读进程检查 | 修改代码、接受工作 Agent 的总结代替证据 |
+| `advisor` | 会话、委托、顾问咨询 | 根据提供的证据给出第二意见 | 会话输入或委托提供的证据 | 无工具 | 读取输入 | 运行命令、修改文件 |
+| `code-review` | 会话、委托、专用代码审查 | 审查变更，返回可操作的问题和整体结论 | 会话输入、委托证据或已保存的比较 | `read_file`、`grep`、`glob`，专用审查可用只读 Shell | 源码只读 | 修改代码 |
 | `test-runner` | 会话、委托 | 运行指定测试或检查；区分首个根因与连带失败，返回命令、退出状态和关键输出 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`search_code`、`process_start`、`process_wait`、`process_terminate` | 源码只读、受沙箱约束的进程、仅构建产物目录可写 | 修复代码、无界运行、把失败误报为完成 |
 | `researcher` | 会话、委托 | 优先使用官方一手资料；核对发布日期、版本和适用范围，区分来源事实与推断 | 会话输入或 `fresh` | `read_file`、`grep`、`glob`、`web_search`、`browser_open`、`browser_observe`、`browser_navigate`、`browser_close` | 授权目录只读、网络读取、浏览器只读交互 | 修改本地文件、登录账户、提交表单、把本地文档当最终事实 |
 | `ui-validator` | 会话、委托 | 用真实浏览器或 Electron 流程复现并验证 UI；记录步骤、语义状态和可复查证据 | 会话输入或 `selected` | `read_file`、`grep`、`glob`、`process_start`、`process_wait`、`process_terminate`、`browser_open`、`browser_observe`、`browser_navigate`、`browser_click`、`browser_type`、`browser_scroll`、`browser_back`、`browser_reload`、`browser_screenshot`、`browser_close` | 源码只读、受沙箱约束的进程、网络与 UI 交互 | 修改源码、使用截图代替调试结论、执行不可逆外部操作 |

@@ -49,8 +49,8 @@ import { readPendingCreationKind, writePendingCreationKind } from '../services/s
 import { SessionArtifactType } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { agentHostResponseArtifactId } from '../../platform/agentHost/common/sessionArtifacts.js';
 import { IsSessionsWindowContext } from '../../workbench/common/contextkeys.js';
-import { chatAgentForRole, type AgentBot } from '../services/bot/common/agentBot.js';
-import { agentBotMessage, resolveAgentBotMention, submitAgentBotRequest } from '../services/bot/browser/agentBotRequest.js';
+import type { AgentBot } from '../services/bot/common/agentBot.js';
+import { agentDelegationContext, resolveAgentBotMention } from '../services/bot/browser/agentBotRequest.js';
 import { createUuid } from '../../base/common/uuid.js';
 import { CHAT_HISTORY_PAGE_TURNS } from './chatPresentation.js';
 
@@ -65,8 +65,6 @@ export type ChatWidgetSelection =
 	| {
 		readonly kind: 'session';
 		readonly active: IActiveSessionThread;
-		/** The host can present the conversation from its first request after inherited context. */
-		readonly firstRequestClientId?: string;
 	}
 	| { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };
 
@@ -78,13 +76,9 @@ export interface IChatWidgetRequest {
 	readonly commandId?: string;
 }
 
-/** A host-owned conversation supplies its own model, workspace, and literal request dispatch. */
+/** A host may bind a draft to a role before sending its first message. */
 export interface IChatWidgetRequestHandler {
-	/** Reject an unsupported request before the composer enters its submitting state. */
-	validate?(request: IChatWidgetRequest, thread: Thread | undefined): void;
-	submitFirstRequest(request: IChatWidgetRequest): Promise<{ readonly active: IActiveSessionThread; readonly firstRequestClientId?: string; }>;
-	/** Omit to use the normal Thread sender once the first request has bound a session. */
-	submitFollowUp?(thread: Thread, request: IChatWidgetRequest): Promise<void>;
+	submitFirstRequest(request: IChatWidgetRequest): Promise<{ readonly active: IActiveSessionThread; }>;
 }
 
 interface IChatWidgetModelOptions {
@@ -117,7 +111,7 @@ export class ChatWidgetModel extends Disposable {
 	private selection: ChatWidgetSelection;
 	private readonly requests: IChatWidgetRequestHandler | undefined;
 	private get requestHandler(): IChatWidgetRequestHandler | undefined {
-		return this.selection.kind === 'untitled' || this.requests?.submitFollowUp ? this.requests : undefined;
+		return this.selection.kind === 'untitled' ? this.requests : undefined;
 	}
 	private readonly artifactListener = this._register(new MutableDisposable());
 	private _thread: Thread | undefined;
@@ -336,15 +330,9 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	get olderHistory(): { readonly loading: boolean; readonly error?: string; } | undefined {
-		return this.historyBoundary?.hasOlderTurns && this.historyBoundary.oldestTurnId && !this.hasFirstPresentedRequest
+		return this.historyBoundary?.hasOlderTurns && this.historyBoundary.oldestTurnId
 			? { loading: !!this.olderHistoryRequest, error: this.olderHistoryError }
 			: undefined;
-	}
-
-	private get hasFirstPresentedRequest(): boolean {
-		const firstRequest = this.selection.kind === 'session' && this.selection.firstRequestClientId;
-		return !!firstRequest && this.transcriptEntries.some(entry => entry.type === 'item'
-			&& entry.item.type === 'userMessage' && entry.item.clientId === firstRequest);
 	}
 
 	/** Older pages never replace the live cursor, execution state or interaction offer. */
@@ -353,7 +341,7 @@ export class ChatWidgetModel extends Disposable {
 		if (this.olderHistoryRequest) return this.olderHistoryRequest;
 		const active = this.activeSession;
 		const boundary = this.historyBoundary;
-		if (!active || !boundary?.hasOlderTurns || !boundary.oldestTurnId || this.hasFirstPresentedRequest) return Promise.resolve();
+		if (!active || !boundary?.hasOlderTurns || !boundary.oldestTurnId) return Promise.resolve();
 		const cursor = boundary.oldestTurnId;
 		const generation = this.generation;
 		const readPage = (turnId: string) => this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'before', turnId, turnLimit: CHAT_HISTORY_PAGE_TURNS, previewToolResults: true });
@@ -552,11 +540,6 @@ export class ChatWidgetModel extends Disposable {
 				const file = item.feedbackSource && files.get(agentHostResponseArtifactId(threadId, item.feedbackSource.itemId));
 				return file ? { ...item, files: [{ resource: file.uri!, label: file.label }] } : item;
 			});
-		}
-		const firstRequest = this.selection.kind === 'session' && this.selection.firstRequestClientId;
-		if (firstRequest) {
-			const start = transcript.findIndex(item => item.type === 'userMessage' && item.requestClientId === firstRequest);
-			if (start > 0) transcript = transcript.slice(start);
 		}
 		if (thread && this.isCodeConversation && (this._changeSets.length || this.comparableVersionTurns.size)) {
 			const captured = new Map<string, boolean>();
@@ -820,7 +803,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	async listAgentBots(): Promise<readonly AgentBot[]> {
-		if (!this.isCodeConversation || this.commandInterpretation === 'literal') return [];
+		if (!this.isCodeConversation) return [];
 		const target = this.selection.kind === 'untitled'
 			? { projectId: this.selection.session.projectId, providerId: this.selection.session.providerId }
 			: { sessionId: this.selection.active.session.sessionId };
@@ -849,6 +832,26 @@ export class ChatWidgetModel extends Disposable {
 		return this.submitMessage(text, skills, contexts, { signal }, this.selection.session.untitledSessionId);
 	}
 
+	private async delegationSkills(active: IActiveSessionThread, required: readonly string[], selected?: readonly SkillReference[]): Promise<readonly SkillReference[] | undefined> {
+		const sessionId = active.session.sessionId;
+		if (!active.session.agentTree) await this.sessionService.prepareThread(sessionId, active.threadId);
+		const tree = this.sessionService.sessions.find(session => session.sessionId === sessionId)?.agentTree ?? active.session.agentTree;
+		const caller = tree && findAgentNode(tree, active.threadId);
+		// A role or child inherits a frozen skill ceiling. Its tool call reports an unavailable target.
+		if (!caller || caller.role) return selected;
+		const catalog = await this.skills.findAgentSkills(CancellationToken.None, sessionId);
+		const skills = [...(selected ?? [])];
+		for (const reference of required) {
+			const matches = catalog.filter(skill => skill.enabled && skill.compatible && (reference === skill.id.name || reference === `${skill.id.source}/${skill.id.name}`));
+			if (matches.length !== 1) throw new Error(localize('sessions.projectBots.skillUnavailable', 'Delegation requires the available Skill {0}.', reference));
+			const skill = matches[0]!;
+			if (!skills.some(item => item.id.source === skill.id.source && item.id.name === skill.id.name)) {
+				skills.push({ id: skill.id, version: { type: 'pinnedDigest', digest: skill.contentDigest } });
+			}
+		}
+		return skills;
+	}
+
 	private async submitMessage(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions, backgroundDraftId?: string): Promise<IActiveSessionThread | undefined> {
 		if (!text.trim() && !contexts?.length) return;
 		this.assertAIEnabled();
@@ -867,64 +870,47 @@ export class ChatWidgetModel extends Disposable {
 				throw new Error(localize('chatReadOnlyBanner.archivedMessage', 'This conversation is archived.'));
 			}
 			this.assertAIEnabled();
-			if (this.requestHandler) {
-				const active = this.activeSession;
-				const thread = active ? this._thread : undefined;
-				if (active && thread?.threadId !== active.threadId) throw new Error('Chat Thread is not available');
-				const request: IChatWidgetRequest = { text, skills, contexts, signal: operation.signal, commandId: options?.commandId };
-				this.requestHandler.validate?.(request, thread);
-				this.setState('submitting');
-				this.requireCurrentOperation(operation);
-				if (!thread) {
-					const { active, firstRequestClientId } = await this.requestHandler.submitFirstRequest(request);
-					this.requireCurrentOperation(operation);
-					// Keep the same composer generation so the accepted draft is retired by its current input.
-					this.selection = { kind: 'session', active, firstRequestClientId };
-					operation.identity = active.threadId;
-					this.observeSessionArtifacts();
-					// The bound thread now owns model and skill selection for a first-request-only host.
-					if (this.requestHandler) await this.subscribe(active);
-					else await Promise.all([this.subscribe(active), this.loadCatalogs()]);
-					return;
-				}
-				await this.requestHandler.submitFollowUp!(thread, request);
-				if (this.isCurrentOperation(operation)) await this.refreshThread();
-				else this.recoverCancelledSubmission(operation, stateRequest);
-				return;
-			}
 			const mention = resolveAgentBotMention(text, !!contexts?.length, () => this.listAgentBots());
 			const addressed = mention && await this.awaitOperationPreparation(mention, operation);
+			if (addressed) contexts = [...(contexts ?? []), agentDelegationContext(addressed)];
+			if (this.requestHandler) {
+				this.setState('submitting');
+				this.requireCurrentOperation(operation);
+				const { active } = await this.requestHandler.submitFirstRequest({ text, skills, contexts, signal: operation.signal, commandId: options?.commandId });
+				this.requireCurrentOperation(operation);
+				// Preserve the composer's generation while retiring its accepted draft.
+				this.selection = { kind: 'session', active };
+				operation.identity = active.threadId;
+				this.observeSessionArtifacts();
+				await Promise.all([this.subscribe(active), this.loadCatalogs()]);
+				return;
+			}
 			const currentThread = this._thread;
 			const roleHandler = !addressed && this.isCodeConversation && currentThread && this.activeSession?.threadId === currentThread.threadId
-				? this.sessionService.getAgentBotThreadHandler?.(currentThread) : undefined;
+				? this.sessionService.getThreadRequestHandler?.(currentThread) : undefined;
 			if (roleHandler && currentThread) {
 				if (options?.source && (options.source.sessionId !== currentThread.sessionId || options.source.threadId !== currentThread.threadId)) throw canceled();
 				roleHandler.validate?.({ contexts, skills }, currentThread);
 				this.setState('submitting');
 				this.requireCurrentOperation(operation);
 				await roleHandler.submit(currentThread, {
-					text, commandId: options?.commandId ?? createUuid(), requireCurrent: () => this.requireCurrentOperation(operation),
+					text, commandId: options?.commandId ?? createUuid(),
 				});
 				if (this.isCurrentOperation(operation)) await this.refreshThread();
 				else this.recoverCancelledSubmission(operation, stateRequest);
 				return;
 			}
-			const draftBot = addressed?.bot.kind === 'role' && addressed.bot.launch === 'any' && this.selection.kind === 'untitled'
-				&& !this.selection.session.projectId && !this.selection.session.forkSource ? addressed.bot : undefined;
 			const automatic = this.isAutomaticModel;
 			const model = automatic ? undefined : this.selectedModel;
-			if (addressed?.bot.kind !== 'role' || draftBot) {
-				await this.awaitOperationPreparation(this.refreshModelAvailability(true), operation);
-				if (automatic !== this.isAutomaticModel || (!automatic && !sameModel(model, this.selectedModel))) throw canceled();
-				const unavailable = this.modelUnavailableMessage;
-				if (unavailable) {
-					modelBlock = new Error(unavailable);
-					throw modelBlock;
-				}
+			await this.awaitOperationPreparation(this.refreshModelAvailability(true), operation);
+			if (automatic !== this.isAutomaticModel || (!automatic && !sameModel(model, this.selectedModel))) throw canceled();
+			const unavailable = this.modelUnavailableMessage;
+			if (unavailable) {
+				modelBlock = new Error(unavailable);
+				throw modelBlock;
 			}
 			// Once accepted, this request keeps its model even if the picker changes during preparation.
 			const reasoningEffort = this.selectedReasoningEffort;
-			if (draftBot) this.selectAgent(chatAgentForRole(draftBot.role, draftBot.description));
 			this.setState('submitting');
 			this.requireCurrentOperation(operation);
 			let active: IActiveSessionThread;
@@ -949,10 +935,13 @@ export class ChatWidgetModel extends Disposable {
 				throw new Error('Chat Thread is not available');
 			}
 			if (options?.signal?.aborted || options?.source && (active.session.sessionId !== options.source.sessionId || active.threadId !== options.source.threadId)) throw canceled();
+			if (addressed?.requiredSkills?.length && thread.origin.type === 'root') {
+				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
+			}
 			const turn = activeTurn(thread);
-			const taskCommand = !draftBot && isTaskSlashCommand(text);
-			const startsSeparateTurn = taskCommand || !draftBot && this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
-			const submission = {
+			const taskCommand = isTaskSlashCommand(text);
+			const startsSeparateTurn = taskCommand || this.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
+			const request = {
 				isNewSession: thread.turns.length === 0,
 				sessionId: active.session.sessionId,
 				threadId: active.threadId,
@@ -971,23 +960,6 @@ export class ChatWidgetModel extends Disposable {
 				...(!taskCommand && this.commandInterpretation && { commandInterpretation: this.commandInterpretation }),
 				skills,
 			};
-			if (addressed && !draftBot) {
-				await submitAgentBotRequest(this.sessionService, this.chatService, {
-					...addressed, source: active, thread, submission,
-					requireCurrent: () => this.requireCurrentOperation(operation),
-				});
-				if (backgroundDraftId) {
-					this.sessionService.completeBackgroundSend(backgroundDraftId, active);
-					if (this.isCurrentTarget(operation)) this.setState('ready');
-					return active;
-				}
-				if (this.isCurrentOperation(operation)) await this.refreshThread();
-				else this.recoverCancelledSubmission(operation, stateRequest);
-				return;
-			}
-			const request = draftBot && addressed
-				? { ...submission, ...agentBotMessage(submission, addressed.message), commandInterpretation: 'literal' as const }
-				: submission;
 			if (backgroundDraftId) {
 				await this.chatService.startTurn(request);
 				this.sessionService.completeBackgroundSend(backgroundDraftId, active);

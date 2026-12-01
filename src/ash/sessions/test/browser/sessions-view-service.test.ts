@@ -1011,8 +1011,7 @@ class FakeSessionService implements ISessionsManagementService {
 	async refresh(): Promise<void> { }
 	async readCatalog(sessionId: SessionId): Promise<ISession | undefined> { return this.sessions.find(session => session.sessionId === sessionId); }
 	async listAgents(): Promise<readonly import('../../../workbench/services/chat/common/chatService.js').ChatAgent[]> { return []; }
-	registerAgentBotRequestHandler(): never { throw new Error('Unexpected project Bot registration'); }
-	getAgentBotRequestHandler(): undefined { return undefined; }
+	registerThreadRequestHandler(): never { throw new Error('Unexpected project Bot registration'); }
 	async prepareThread(): Promise<void> { }
 	async openThread(sessionId: SessionId, threadId: ThreadId): Promise<void> { this.selectThread(sessionId, threadId); }
 

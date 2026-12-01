@@ -803,29 +803,12 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     ) -> Result<Option<ash_protocol::AgentConfiguration>, super::RpcError> {
         use ash_app_server_protocol::protocol::error::AppServerErrorName;
         let unauthorized = || super::RpcError::new(-32073, AppServerErrorName::PermissionRequired);
-        let project = self
-            .projects
-            .as_ref()
+        let member = self
+            .project_agents
+            .get()
             .ok_or_else(unauthorized)?
-            .read(project_id)
+            .member(project_id, session_id, member_id)
             .map_err(|_| unauthorized())?;
-        if !project.is_active()
-            || project.scope() != ash_projects::ProjectScope::Code
-            || !project.session_ids.contains(session_id)
-        {
-            return Err(unauthorized());
-        }
-        let team_id = project.default_team_id.ok_or_else(unauthorized)?;
-        let team = self
-            .teams
-            .as_ref()
-            .ok_or_else(unauthorized)?
-            .read(&team_id)
-            .map_err(super::team_operations::team_error)?;
-        if team.status != ash_teams::TeamStatus::Active {
-            return Err(unauthorized());
-        }
-        let member = team.members.get(member_id).ok_or_else(unauthorized)?;
         self.resolve_root_agent(&member.role).map_err(|error| {
             let mut response = super::core_error(error.clone());
             if let core_api::CoreError::InvalidInput(detail) = error {

@@ -130,3 +130,48 @@ pub(super) fn user_role_mutation_error(error: UserRoleMutationError) -> RpcError
         },
     }
 }
+
+struct ProjectAgents {
+    projects: std::sync::Arc<ash_projects::ProjectCoordinator>,
+    teams: std::sync::Arc<ash_teams::TeamCoordinator>,
+}
+
+impl agent::ProjectAgentResolver for ProjectAgents {
+    fn member(
+        &self,
+        project: &ash_protocol::ProjectId,
+        session: &ash_protocol::SessionId,
+        member: &ash_protocol::AgentId,
+    ) -> Result<ash_teams::TeamMember, CoreError> {
+        let unavailable = || CoreError::Policy("The Agent is unavailable in this Project".into());
+        let project = self.projects.read(project).map_err(|_| unavailable())?;
+        if !project.is_active()
+            || project.scope() != ash_projects::ProjectScope::Code
+            || !project.session_ids.contains(session)
+        {
+            return Err(unavailable());
+        }
+        let team = self
+            .teams
+            .read(&project.default_team_id.ok_or_else(unavailable)?)
+            .map_err(|_| unavailable())?;
+        if team.status != ash_teams::TeamStatus::Active {
+            return Err(unavailable());
+        }
+        team.members.get(member).cloned().ok_or_else(unavailable)
+    }
+}
+
+impl super::AppServer {
+    pub(super) fn bind_project_agents(&self) -> Result<(), String> {
+        if let (Some(projects), Some(teams)) = (&self.projects, &self.teams) {
+            self.project_agents
+                .set(std::sync::Arc::new(ProjectAgents {
+                    projects: projects.clone(),
+                    teams: teams.clone(),
+                }))
+                .map_err(|_| "Project Agents already initialized".to_string())?;
+        }
+        Ok(())
+    }
+}

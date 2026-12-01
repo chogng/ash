@@ -1,3 +1,7 @@
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import type { IChatWidgetRequest } from '../../../browser/chatWidgetModel.js';
+import type { Thread } from '../../../../workbench/services/chat/common/chatService.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isHTMLElement } from '../../../../base/browser/dom.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -90,4 +94,22 @@ registerAction2(class OpenResponseReviewComparisonAction extends Action2 {
 			resource: reviewComparisonResource(snapshot.source, snapshot.batch.id),
 		}, { pinned: true, revealIfOpened: true });
 	}
+});
+
+function validateReviewerRequest({ contexts, skills }: Pick<IChatWidgetRequest, 'contexts' | 'skills'>, thread?: Thread): void {
+	if (contexts?.length || skills?.length) {
+		throw new Error(localize('sessions.bots.reviewerTextOnly', 'Send a text message to Reviewer without attachments or skills.'));
+	}
+	if (thread?.turns.some(turn => turn.status !== 'completed' && turn.status !== 'failed' && turn.status !== 'interrupted')) {
+		throw new Error(localize('sessions.bots.reviewerBusy', 'Wait for Reviewer to finish before sending another message.'));
+	}
+}
+
+registerWorkbenchContribution('sessions.contrib.codeReview.replies', WorkbenchPhase.BlockRestore, accessor => {
+	const reviews = accessor.get(ICodeReviewService);
+	return accessor.get(ISessionsManagementService).registerThreadRequestHandler({
+		ownsThread: thread => reviews.isReviewerThread(thread),
+		validate: validateReviewerRequest,
+		submit: (thread, { text, commandId }) => reviews.continueReview(thread, text, commandId),
+	});
 });

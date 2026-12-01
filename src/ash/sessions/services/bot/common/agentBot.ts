@@ -1,6 +1,6 @@
 import { localize } from '../../../../nls.js';
 import type { AgentRoleSelection } from '../../../../platform/agentHost/common/agent.js';
-import type { ChatAgent, StartTurnOptions, Thread } from '../../../../workbench/services/chat/common/chatService.js';
+import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import type { TeamMember } from '../../teams/common/team.js';
 
 export interface ProjectMemberBot {
@@ -8,28 +8,17 @@ export interface ProjectMemberBot {
 	readonly projectId: string;
 	readonly projectName: string;
 	readonly member: TeamMember;
+	readonly requiredSkills?: readonly string[];
 }
 
 export interface RoleBot {
 	readonly kind: 'role';
 	readonly role: Extract<AgentRoleSelection, { type: 'exact'; }>;
 	readonly description: string;
-	readonly launch: 'any' | 'host';
+	readonly requiredSkills?: readonly string[];
 }
 
 export type AgentBot = ProjectMemberBot | RoleBot;
-
-/** A host-launched role supplies its capability through the shared Chat submission path. */
-export interface IAgentBotRequestHandler {
-	validate?(request: Pick<StartTurnOptions, 'contexts' | 'skills'>, thread: Thread): void;
-	/** True for a durable conversation whose replies require this role's capability. */
-	ownsThread?(thread: Thread): boolean;
-	submit(thread: Thread, request: {
-		readonly text: string;
-		readonly commandId: string;
-		requireCurrent(): void;
-	}): Promise<void>;
-}
 
 export const BotAgentRole = {
 	Advisor: { type: 'exact', name: 'advisor', source: { type: 'builtIn' } },

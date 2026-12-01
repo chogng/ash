@@ -1,7 +1,6 @@
-import './reviewerBot.js';
-import './advisorBot.js';
-import './taskBots.js';
-import './userBot.js';
+import '../../advisor/browser/advisorActions.js';
+import './roleActions.js';
+import './userRoleActions.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -30,7 +29,7 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
-import { BotRegistry, botsResource, botsTitle } from './botRegistry.js';
+import { botsResource, botsTitle } from './bot.js';
 import { BotView } from './botView.js';
 import { botsFocusContext } from './botsAccessibility.js';
 import { BotsEditor } from './botsEditor.js';
@@ -90,7 +89,7 @@ registerWorkbenchContribution('sessions.contrib.botsSearch', WorkbenchPhase.Bloc
 			}),
 		},
 	})));
-	return accessor.get(ISessionsSearchService).registerSource(results, () => bots.refreshUserBots().catch(error => {
+	return accessor.get(ISessionsSearchService).registerSource(results, () => bots.refreshRoles().catch(error => {
 		if (!isCancellationError(error)) log.warn('Failed to load personal Bots for Search', error);
 	}));
 });
@@ -119,7 +118,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const sidebar = view?.hasFocus() ? view : undefined;
 			return new AccessibleContentProvider(AccessibleViewProviderId.Bots, { type }, () => {
 				if (type === AccessibleViewType.Help) {
-					return localize('sessions.bots.help', 'Bots groups conversations by assistant. Each bot row includes its latest message when available. Open Add context in the message input to add a suggested prompt to the draft when the Bot provides one. Select Chat or Code in the window title bar to return to that workspace. Use Back to return to the previous page. Use the Activity Bar to open another Code page. Use Up and Down Arrow to move through the tree, then Enter or Space to open a bot or thread. Right-click a Bot or press Shift+F10 to open its menu. Choose Change avatar to select a portrait or local image. Choose New Conversation to start another thread when available. Use Left and Right Arrow to collapse or expand bot groups. In the sidebar title, choose Create Bot and enter a name, description and instructions. Every Bot page has a message input at the bottom. Press Enter to send or Shift+Enter for a new line. My Bots and Workspace Bots choose a recipient on the first send. Choose Edit Bot to update its description and instructions for future conversations and mentions. Choose Delete Bot to remove its definition and project memberships. Existing conversations remain available in Code. {0} In Advisor, choose Ask Advisor to get a second opinion on the active Code conversation. Start an Issue task or choose a workspace agent to open a Code draft. <keybinding:editor.action.accessibleView> reads the current region.', Array.from(BotRegistry.getBots(), bot => bot.help).filter(Boolean).join(' '));
+					return localize('sessions.bots.help', 'Select a role to open its conversation. Start a message with @ and choose a role to ask the current agent to delegate a task and report back here. Use Up and Down Arrow to move between roles, Enter to open one, and Left or Right Arrow to collapse or expand a folder. Press Shift+F10 for role actions, or choose Create Bot in the sidebar. Press Enter to send or Shift+Enter for a new line. <keybinding:editor.action.accessibleView> reads the current region.');
 				}
 				return sidebar?.getAccessibleContent() ?? (pane instanceof BotsEditor ? pane.getAccessibleContent(focused) : '');
 			}, () => {

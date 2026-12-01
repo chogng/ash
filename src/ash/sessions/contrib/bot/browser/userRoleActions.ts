@@ -1,18 +1,11 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
-import { userBotConversationKey } from '../../../services/bot/common/agentBot.js';
-import { BotRegistry } from './botRegistry.js';
 import { IBotsViewState, type BotsViewState, userBotId } from './botsViewState.js';
-import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { pickBotAgent } from './roleBot.js';
 import { registerBotItemAction, type IBotItemActionContext } from './botActions.js';
 import { createUserBotLabel, editUserBotLabel, showUserBotDialog } from './userBotDialog.js';
 
@@ -21,10 +14,9 @@ class UserBotManagement {
 		@IBotsViewState private readonly bots: BotsViewState,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 		@IDialogService private readonly dialogs: IDialogService,
-		@IStorageService private readonly storage: IStorageService,
 	) { }
 
-	async remove(role: AgentRoleDefinition, { isCurrent, restoreFocus }: IBotItemActionContext): Promise<void> {
+	async remove(role: AgentRoleDefinition, { bot, isCurrent, restoreFocus }: IBotItemActionContext): Promise<void> {
 		const confirmation = await this.dialogs.confirm({
 			message: localize('sessions.bots.deleteUserBotConfirm', 'Delete Bot "{0}"?', role.name),
 			detail: localize('sessions.bots.deleteUserBotDetail', 'This removes the Bot from its projects. Ash takes over wherever this Bot was the default. Existing conversations stay in Code.'),
@@ -35,7 +27,7 @@ class UserBotManagement {
 			restoreFocus();
 			return;
 		}
-		const scope = this.scopes.getProviderScope(LOCAL_AGENT_HOST_PROVIDER_ID);
+		const scope = this.scopes.getProviderScope(bot.target.providerId);
 		const { session } = scope.services.host;
 		if (!session.deleteUserRole) throw new Error(localize('sessions.bots.userBotDeleteUnavailable', 'This Agent host cannot delete personal Bots.'));
 		scope.assertCurrent();
@@ -50,18 +42,17 @@ class UserBotManagement {
 			}
 			throw error;
 		}
-		this.storage.remove(userBotConversationKey(role.name), StorageScope.PROFILE);
 		const restore = isCurrent();
 		if (restore) {
-			if (this.bots.activeBot.get() === userBotId(role.name)) this.bots.activeBot.set('user', undefined);
+			if (this.bots.activeBot.get() === userBotId(role.name, scope.providerId)) this.bots.activeBot.set('user', undefined);
 			status(localize('sessions.bots.userBotDeleted', '{0} was deleted.', role.name));
 		}
-		this.bots.removeUserBot(role.name);
+		this.bots.removeUserBot(role.name, scope.providerId);
 		if (restore) restoreFocus();
 	}
 
-	async save({ parent, restoreFocus, isCurrent, token }: IBotItemActionContext, role?: AgentRoleDefinition): Promise<void> {
-		const scope = this.scopes.getProviderScope(LOCAL_AGENT_HOST_PROVIDER_ID);
+	async save({ bot, parent, restoreFocus, isCurrent, token }: IBotItemActionContext, role?: AgentRoleDefinition): Promise<void> {
+		const scope = this.scopes.getProviderScope(bot.target.providerId);
 		const name = await showUserBotDialog(parent, token, async (definition, avatar) => {
 			const { session } = scope.services.host;
 			scope.assertCurrent();
@@ -73,7 +64,7 @@ class UserBotManagement {
 				} else {
 					throw new Error(localize('sessions.bots.userBotUnavailable', 'This Agent host cannot save personal Bots.'));
 				}
-				if (avatar !== undefined) this.bots.setAvatar(userBotId(definition.name), avatar);
+				if (avatar !== undefined) this.bots.setAvatar(userBotId(definition.name, scope.providerId), avatar);
 			} catch (error) {
 				if (error instanceof AppServerRemoteError && error.errorName === 'RevisionConflict') {
 					throw new Error(localize('sessions.bots.userBotRevisionConflict', 'This Bot changed in another window. Reopen Edit Bot to load the latest version.'), { cause: error });
@@ -89,36 +80,25 @@ class UserBotManagement {
 				}
 				throw error;
 			}
-		}, role, role && this.bots.readAvatar(userBotId(role.name)));
+		}, role, role && this.bots.readAvatar(userBotId(role.name, scope.providerId)));
 		if (!isCurrent()) return;
 		restoreFocus();
 		if (!name) return;
-		await this.bots.refreshUserBots();
-		if (!role && isCurrent()) this.bots.activeBot.set(userBotId(name), undefined);
+		await this.bots.refreshRoles();
+		if (!role && isCurrent()) this.bots.activeBot.set(userBotId(name, scope.providerId), undefined);
 	}
 
 	async withLatestRole(context: IBotItemActionContext, run: (role: AgentRoleDefinition) => Promise<void>): Promise<void> {
-		await this.bots.refreshUserBots();
+		const scope = this.scopes.getProviderScope(context.bot.target.providerId);
+		const catalog = await scope.services.host.session.readRoleCatalog();
+		scope.assertCurrent();
 		if (!context.isCurrent()) return;
-		const role = this.bots.userBots.get().find(bot => userBotId(bot.name) === context.bot.id);
+		const role = catalog.agents.find(role => role.source.type === 'user' && role.name === context.bot.agent?.name);
 		if (!role) throw new Error(localize('sessions.bots.userBotMissing', 'This Bot is no longer available.'));
 		await run(role);
 	}
 
 }
-
-BotRegistry.register({
-	id: 'user', title: localize('sessions.bots.userBots', 'My Bots'), icon: Lxicon.account, collection: true,
-	description: localize('sessions.bots.userBotsDescription', 'Choose a recipient when sending the first message, or create a Bot.'),
-	pickAgent: async (services, _target, token) => {
-		const bots = services.get(IBotsViewState);
-		const picker = services.get(IQuickInputService);
-		await bots.refreshUserBots();
-		const items = bots.entries.get().flatMap(bot => bot.agent?.userDefined ? [{ label: bot.title, detail: bot.description, agent: bot.agent }] : []);
-		if (!items.length) throw new Error(localize('sessions.bots.createRecipient', 'Create a Bot before sending this message.'));
-		return pickBotAgent(picker, items, localize('sessions.bots.chooseRecipient', 'Choose a Bot for this message'), token);
-	},
-});
 
 export const createUserBotAction = registerBotItemAction({
 	id: 'sessions.bots.create', label: createUserBotLabel, group: '1_bot', order: 1,

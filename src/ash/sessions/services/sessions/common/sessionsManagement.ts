@@ -4,10 +4,20 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId, SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/session.js';
-import type { ChatAgent, Thread } from '../../../../workbench/services/chat/common/chatService.js';
+import type { ChatAgent, StartTurnOptions, Thread } from '../../../../workbench/services/chat/common/chatService.js';
 import type { ISessionCreateOptions } from '../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import type { AgentRoleSelection } from '../../../../platform/agentHost/common/agent.js';
-import type { AgentBot, IAgentBotRequestHandler, ProjectMemberBot, RoleBot } from '../../bot/common/agentBot.js';
+import type { AgentBot } from '../../bot/common/agentBot.js';
+
+/** A feature may own replies to its durable workflow threads. */
+export interface IThreadRequestHandler {
+	validate?(request: Pick<StartTurnOptions, 'contexts' | 'skills'>, thread: Thread): void;
+	/** True for a durable conversation whose replies require this role's capability. */
+	ownsThread(thread: Thread): boolean;
+	submit(thread: Thread, request: {
+		readonly text: string;
+		readonly commandId: string;
+	}): Promise<void>;
+}
 
 export type SessionsManagementState = 'loading' | 'ready' | 'creating' | 'stopping' | 'archiving' | 'error';
 
@@ -34,11 +44,8 @@ export interface ISessionsManagementService {
 	whenDirectoriesReady(signal?: AbortSignal, sessionIds?: readonly SessionId[]): Promise<void>;
 	listAgents(): Promise<readonly ChatAgent[]>;
 	listAgentBots?(target: { readonly projectId?: string; readonly sessionId?: string; readonly providerId?: string; }): Promise<readonly AgentBot[]>;
-	registerAgentBotRequestHandler(role: RoleBot['role'], handler: IAgentBotRequestHandler): IDisposable;
-	getAgentBotRequestHandler(role: AgentRoleSelection): IAgentBotRequestHandler | undefined;
-	getAgentBotThreadHandler?(thread: Thread): IAgentBotRequestHandler | undefined;
-	startAgentBotConversation?(source: IActiveSessionThread, bot: RoleBot, commandId: string, signal?: AbortSignal): Promise<IActiveSessionThread>;
-	forkProjectBot?(source: IActiveSessionThread, bot: ProjectMemberBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }>;
+	registerThreadRequestHandler(handler: IThreadRequestHandler): IDisposable;
+	getThreadRequestHandler?(thread: Thread): IThreadRequestHandler | undefined;
 	/** Hydrates a thread. The Agents window commits its own foreground choice after hydration. */
 	prepareThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	openThread(sessionId: SessionId, threadId: ThreadId): Promise<void>;

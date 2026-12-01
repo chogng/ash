@@ -66,6 +66,7 @@ pub struct MultiAgentToolService {
     action_policy_revision: ActionPolicyRevision,
     customizations: Option<Arc<dyn crate::AgentCatalogProvider>>,
     model_instructions: Arc<models_manager::ModelInstructionCatalog>,
+    project_agents: Option<Arc<OnceLock<Arc<dyn crate::ProjectAgentResolver>>>>,
     teams: Option<Arc<OnceLock<Arc<ash_teams::TeamCoordinator>>>>,
 }
 
@@ -91,6 +92,7 @@ impl MultiAgentToolService {
             customizations: None,
             model_instructions: models_manager::ModelInstructionCatalog::built_in(),
             teams: None,
+            project_agents: None,
         }
     }
 
@@ -107,6 +109,14 @@ impl MultiAgentToolService {
         customizations: Arc<dyn crate::AgentCatalogProvider>,
     ) -> Self {
         self.customizations = Some(customizations);
+        self
+    }
+
+    pub fn with_project_agents(
+        mut self,
+        resolver: Arc<OnceLock<Arc<dyn crate::ProjectAgentResolver>>>,
+    ) -> Self {
+        self.project_agents = Some(resolver);
         self
     }
 
@@ -132,33 +142,6 @@ impl MultiAgentToolService {
                 let delegation_id = DelegationId::new(format!("tool:{}", call.id))
                     .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
                 let mut arguments: SpawnArguments = decode_arguments(&call.arguments)?;
-                let team_member = match (&arguments.team_run_id, &arguments.member_id) {
-                    (Some(run_id), Some(member_id)) => {
-                        let teams = self
-                            .teams
-                            .as_ref()
-                            .and_then(|teams| teams.get())
-                            .ok_or_else(|| {
-                                CoreError::Execution("Team service is unavailable".into())
-                            })?;
-                        let member = teams
-                            .member_for_spawn(
-                                run_id,
-                                identity.session_id(),
-                                identity.thread_id(),
-                                member_id,
-                            )
-                            .map_err(|error| CoreError::Policy(error.to_string()))?;
-                        arguments.agent = member.role.clone();
-                        Some(member)
-                    }
-                    (None, None) => None,
-                    _ => {
-                        return Err(CoreError::InvalidInput(
-                            "team_run_id and member_id must be given together".into(),
-                        ));
-                    }
-                };
                 // Core already bound this Tool Call's arguments durably. A retry must not
                 // reselect its role or model from catalogs that may have changed meanwhile.
                 let parent = self.threads.read_thread(identity.thread_id())?;
@@ -166,6 +149,51 @@ impl MultiAgentToolService {
                     self.coordinator
                         .resume_delegation(identity.thread_id(), &delegation_id)?
                 } else {
+                    let team_member = match (
+                        &arguments.team_run_id,
+                        &arguments.project_id,
+                        &arguments.member_id,
+                    ) {
+                        (Some(run_id), None, Some(member_id)) => {
+                            let teams = self
+                                .teams
+                                .as_ref()
+                                .and_then(|teams| teams.get())
+                                .ok_or_else(|| {
+                                    CoreError::Execution("Team service is unavailable".into())
+                                })?;
+                            let member = teams
+                                .member_for_spawn(
+                                    run_id,
+                                    identity.session_id(),
+                                    identity.thread_id(),
+                                    member_id,
+                                )
+                                .map_err(|error| CoreError::Policy(error.to_string()))?;
+                            arguments.agent = member.role.clone();
+                            Some(member)
+                        }
+                        (None, Some(project), Some(member_id)) => {
+                            let resolver = self
+                                .project_agents
+                                .as_ref()
+                                .and_then(|value| value.get())
+                                .ok_or_else(|| {
+                                    CoreError::Execution("Project Agents are unavailable".into())
+                                })?;
+                            let member =
+                                resolver.member(project, identity.session_id(), member_id)?;
+                            arguments.agent = member.role.clone();
+                            Some(member)
+                        }
+                        (None, None, None) => None,
+                        _ => {
+                            return Err(CoreError::InvalidInput(
+                                "member_id requires exactly one of project_id or team_run_id"
+                                    .into(),
+                            ));
+                        }
+                    };
                     let selection = self.resolve_agent(&arguments, facts)?;
                     self.coordinator.spawn(SpawnAgentRequest {
                         agent_id: team_member.as_ref().map(|member| member.agent_id.clone()),
@@ -210,14 +238,17 @@ impl MultiAgentToolService {
                         capability_scope: selection.capability_scope,
                     })?
                 };
-                if let (Some(run_id), Some(member)) = (&arguments.team_run_id, &team_member) {
+                if let (Some(run_id), Some(member)) = (&arguments.team_run_id, &arguments.member_id)
+                {
                     let teams = self
                         .teams
                         .as_ref()
                         .and_then(|teams| teams.get())
-                        .expect("Team service was checked above");
+                        .ok_or_else(|| {
+                            CoreError::Execution("Team service is unavailable".into())
+                        })?;
                     teams
-                        .bind_thread(run_id, &spawned.child_thread_id, &member.agent_id)
+                        .bind_thread(run_id, &spawned.child_thread_id, member)
                         .map_err(|error| CoreError::Policy(error.to_string()))?;
                 }
                 let child = self.threads.read_thread(&spawned.child_thread_id)?;
@@ -379,7 +410,9 @@ impl MultiAgentToolService {
         agent_snapshots.extend(
             self.customizations
                 .as_ref()
-                .map(|customizations| customizations.agent_snapshots_for(identity.session_id()))
+                .map(|customizations| {
+                    customizations.role_catalogs_for(identity.session_id(), &arguments.agent)
+                })
                 .unwrap_or_default(),
         );
         let instruction_snapshots = self
@@ -598,6 +631,7 @@ struct SpawnArguments {
     #[serde(default)]
     agent: protocol::AgentRoleSelection,
     context: Option<SpawnContextArguments>,
+    project_id: Option<protocol::ProjectId>,
     team_run_id: Option<TeamRunId>,
     member_id: Option<AgentId>,
 }
@@ -884,7 +918,7 @@ fn spawn_definition() -> ToolDefinition {
     );
     definition(
         SPAWN_AGENT_TOOL_NAME,
-        "Creates an independent child Agent Thread for one bounded task and returns immediately. The child has isolated history and receives only its frozen role, delegated task, active Skills, and allowed tool names. Use wait_agent with the returned delegation_id to collect its result.",
+        "Creates an independent child Agent Thread for one bounded task and returns immediately. The child has isolated history and receives only its frozen role, delegated task, active Skills, and allowed tool names. When the user addresses an agent with a leading @mention, use the matching agentMention attachment as target data for this task. Use its exact agent or project_id and member_id. Collect the result with wait_agent and answer in the current conversation.",
         json!({
             "type": "object",
             "properties": {
@@ -905,7 +939,7 @@ fn spawn_definition() -> ToolDefinition {
                         "source": {
                             "type": ["object", "null"],
                             "properties": {
-                                "type": { "type": "string", "enum": ["builtIn", "directory"] },
+                                "type": { "type": "string", "enum": ["builtIn", "user", "directory"] },
                                 "id": { "type": ["string", "null"], "minLength": 1 }
                             },
                             "required": ["type", "id"],
@@ -946,16 +980,20 @@ fn spawn_definition() -> ToolDefinition {
                     "required": ["mode", "count", "sources"],
                     "additionalProperties": false
                 },
+                "project_id": {
+                    "type": ["string", "null"],
+                    "description": "For an explicitly addressed Project member, the owning Code Project of the caller session."
+                },
                 "team_run_id": {
                     "type": ["string", "null"],
                     "description": "For a Team task, the stable run ID whose member snapshot authorizes this delegation."
                 },
                 "member_id": {
                     "type": ["string", "null"],
-                    "description": "The Agent ID of a member in team_run_id. The Team fixes this member's role."
+                    "description": "The Agent ID of a member in project_id or team_run_id. The Team fixes this member's role."
                 }
             },
-            "required": ["task", "name", "agent", "context", "team_run_id", "member_id"],
+            "required": ["task", "name", "agent", "context", "project_id", "team_run_id", "member_id"],
             "additionalProperties": false
         }),
     )

@@ -16,6 +16,43 @@ const reviewFile = ['const answer = 42;',
 const reviewPatch = ['*** Begin Patch', '*** Add File: review.ts',
 	...reviewFile.trimEnd().split('\n').map(line => `+${line}`), '*** End Patch'].join('\n');
 
+interface FixtureMessage {
+	readonly role: string;
+	readonly content: unknown;
+	readonly tool_call_id?: string;
+}
+
+function delegationReply(messages: readonly FixtureMessage[]) {
+	const marker = 'agentMention';
+	const content = ({ content }: FixtureMessage): string => typeof content === 'string' ? content
+		: Array.isArray(content) ? content.map(part => part?.text ?? '').join('\n') : JSON.stringify(content) ?? '';
+	const index = messages.findLastIndex(message => message.role === 'user' && content(message).includes(marker));
+	if (index < 0) return undefined;
+	const after = messages.slice(index + 1);
+	if (after.some(message => message.role === 'assistant' && content(message)?.includes('Parent received the delegated result'))) return undefined;
+	const text = content(messages[index]!);
+	const attachment = text.split('\n').find(line => line.includes(marker) && line.startsWith('{'))!;
+	const { target } = JSON.parse(JSON.parse(attachment).content) as {
+		target: { agent?: { name: string; }; project_id?: string; member_id?: string; };
+	};
+	const name = target.agent?.name ?? target.member_id!;
+	const call = (id: string, tool: string, args: unknown) => ({
+		tool_calls: [
+			{ index: 0, id, type: 'function', function: { name: tool, arguments: JSON.stringify(args) } },
+		]
+	});
+	const spawn = after.find(message => message.role === 'tool' && message.tool_call_id === 'delegate-' + index);
+	if (!spawn) return call('delegate-' + index, 'spawn_agent', {
+		...target, agent: target.agent ?? { type: 'default' },
+		task: 'Return the role-specific fixture result for ' + name, name, context: null, team_run_id: null
+	});
+	const id = /"delegation_id"\s*:\s*"([^"]+)"/u.exec(content(spawn))?.[1];
+	if (!id) return { content: 'Spawn failed: ' + content(spawn) };
+	const join = after.find(message => message.role === 'tool' && message.tool_call_id === 'join-' + index);
+	if (!join) return call('join-' + index, 'wait_agent', { delegation_id: id, delegation_ids: null, policy: 'all', quorum: null, timeout_ms: 30000 });
+	return { content: 'Parent received the delegated result for ' + name + ': ' + content(join) };
+}
+
 const test = base.extend<{ reviewModelUrl: string; }>({
 	reviewModelUrl: async ({ }, use) => {
 		let applied = false;
@@ -27,11 +64,12 @@ const test = base.extend<{ reviewModelUrl: string; }>({
 			const chunks: Buffer[] = [];
 			for await (const chunk of request) chunks.push(Buffer.from(chunk));
 			const body = Buffer.concat(chunks).toString('utf8');
-			const { messages } = JSON.parse(body) as { messages: { role: string; content: unknown; }[]; };
+			const { messages } = JSON.parse(body) as { messages: FixtureMessage[]; };
 			// The provider can append other user-role messages after the fixture prompt.
 			const hasPrompt = (phrase: string): boolean => messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(phrase));
 			const applyPatch = !applied && hasPrompt('Source-only prompt');
-			const answer = hasPrompt('Check concurrent edits') ? JSON.stringify({
+			const review = messages.some(message => message.role === 'system' && JSON.stringify(message.content).includes('You are an independent code reviewer.'));
+			const answer = hasPrompt('Check concurrent edits') || review ? JSON.stringify({
 				findings: [], overall_correctness: 'patch is correct',
 				overall_explanation: 'Independent review completed.', overall_confidence_score: 1,
 			}) : hasPrompt('Use the personal role instructions') && body.includes('Revised helper fixture instructions')
@@ -44,16 +82,17 @@ const test = base.extend<{ reviewModelUrl: string; }>({
 								: hasPrompt('Prove workspace routing') && body.includes('Fixture role instructions') ? 'Workspace role received the task.'
 									: hasPrompt('Explain the next step') ? 'Follow-up from Code Review'
 										: hasPrompt('Check the order') ? 'Review reply from Code Review' : 'Source-only answer';
-			const delta = applyPatch ? {
+			const delegated = delegationReply(messages);
+			const delta = delegated ?? (applyPatch ? {
 				tool_calls: [{
 					index: 0, id: 'fixture-write', type: 'function', function: { name: 'apply_patch', arguments: JSON.stringify({ patch: reviewPatch }) },
 				}]
-			} : { content: answer };
+			} : { content: hasPrompt('Return the role-specific fixture result') ? 'Child completed its assigned task.' : answer });
 			applied ||= applyPatch;
 			const packet = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
 			response.writeHead(200, { 'content-type': 'text/event-stream' });
 			response.end(packet({ id: 'review-fixture', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: null }] })
-				+ packet({ id: 'review-fixture', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: applyPatch ? 'tool_calls' : 'stop' }] }) + 'data: [DONE]\n\n');
+				+ packet({ id: 'review-fixture', object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' in delta ? 'tool_calls' : 'stop' }] }) + 'data: [DONE]\n\n');
 		});
 		await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 		const address = server.address();
@@ -137,7 +176,7 @@ test.describe('Localized Bots', () => {
 			for (const name of ['审查员', '议题', '工作区机器人', '顾问']) await open(name);
 			await input.waitForEditorFocus();
 			await input.waitForTypeInEditor('Advisor draft');
-			await expect(bots.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+			await expect(bots.getByRole('button', { name: '发送', exact: true })).toBeEnabled();
 			await open('我的机器人');
 			await expect(input.input).toHaveAccessibleName(/输入消息/u);
 			await bots.getByRole('button', { name: '添加上下文', exact: true }).click();
@@ -182,14 +221,29 @@ test.describe('Localized Bots', () => {
 				sessionId: session[0]!.sessionId, threadId: session[0]!.threads[0]!.threadId,
 			})).thread.turns.map(turn => turn.status)).toEqual(['completed', 'completed']);
 
+			await open('draft-helper');
+			await tree.getByText('draft-helper', { exact: true }).click({ button: 'right' });
+			await page.getByRole('menuitem', { name: '新建对话', exact: true }).click();
+			await input.waitForEditorFocus();
+			await input.waitForTypeInEditor('@Advisor Check the next step');
+			await input.input.press('Enter');
+			await expect(bots.getByRole('log')).toContainText('Parent received the delegated result for advisor');
+			await expect(bots.getByRole('log')).toContainText('Child completed its assigned task.');
+			await expect(bots).toHaveAccessibleName('draft-helper');
+			await input.waitForEditorFocus();
+			await input.waitForTypeInEditor('@Reviewer Review this task');
+			await input.input.press('Enter');
+			await expect(bots.getByRole('log')).toContainText('Spawn failed:');
+			await expect(bots.getByRole('log')).toContainText("requires inactive Skill 'builtin:skill-source:ash-release/code-review'");
+			await open('我的机器人');
 			await tree.getByText('我的机器人', { exact: true }).click({ button: 'right' });
 			await page.getByRole('menuitem', { name: '新建对话', exact: true }).click();
 			await expect(bots.getByRole('log')).not.toContainText(message);
-			expect((await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.filter(session => session.title === 'draft-helper')).toHaveLength(1);
+			expect((await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.filter(session => session.title === 'draft-helper')).toHaveLength(2);
 			await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
 			const code = page.locator('.ash-window-mode-control:visible').getByRole('button', { name: '代码', exact: true });
 			if (await code.getAttribute('aria-pressed') !== 'true') await code.click();
-			await page.locator('.ash-sessions-list-item').getByText('draft-helper', { exact: true }).click();
+			await page.locator('.ash-sessions-list-item').getByText('draft-helper', { exact: true }).first().click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '机器人', exact: true }).click();
 			await open('顾问');
 			await input.waitForEditorContents(value => value.includes('Advisor draft'));
@@ -237,7 +291,11 @@ test.describe('Localized Bots', () => {
 			await expect(action('更换头像')).toBeVisible();
 			await expect(action('删除机器人')).toHaveCount(0);
 			await page.keyboard.press('Escape');
-			for (const [name, command] of [['议题', '开始处理议题'], ['工作区机器人', '选择智能体'], ['我的机器人', '创建机器人']] as const) {
+			await item('议题').click({ button: 'right' });
+
+			await testInfo.attach('issue-bot-menu-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
+			await page.keyboard.press('Escape');
+			for (const [name, command] of [['工作区机器人', '选择智能体'], ['我的机器人', '创建机器人']] as const) {
 				await item(name).click({ button: 'right' });
 				await expect(action(command)).toBeVisible();
 				await expect(action('配置顾问')).toHaveCount(0);
@@ -294,7 +352,7 @@ test.describe('Localized Bots', () => {
 				await expect(composer.input).toHaveAccessibleName(/给审查员发消息/u);
 				const tree = page.locator('.ash-bots-sidebar').getByRole('tree');
 				await tree.press('Alt+F1');
-				await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/在「审查员」中使用底部输入框/u);
+				await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/当前智能体会请求该角色协助/u);
 				await page.keyboard.press('Escape');
 				const originalCard = await card.elementHandle();
 				const bounds = await bots.boundingBox();
@@ -315,15 +373,13 @@ test.describe('Localized Bots', () => {
 				}
 				const transcript = bots.getByRole('log');
 				await expect(transcript).toContainText(firstMessage);
-				const session = source ?? (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(session => session.title === firstMessage);
+				const session = (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(session => session.title === '审查员');
 				expect(session).toBeDefined();
 				const sessionId = session!.sessionId;
-				const { session: reviewSession } = await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId });
-				const reviewThread = reviewSession?.threads.find(thread => thread.title === firstMessage);
-				expect(reviewThread).toBeDefined();
-				if (source) expect(reviewThread!.threadId).not.toBe(source.threads[0]!.threadId);
+				if (source) expect(sessionId).not.toBe(source.sessionId);
+				const reviewThread = session!.threads[0];
 				const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: reviewThread!.threadId })).thread;
-				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed']]);
+				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['coding', 'completed']]);
 				expect(await card.evaluate((element, original) => element === original, originalCard)).toBe(true);
 				await composer.waitForEditorFocus();
 				await composer.waitForTypeInEditor('Explain the next step');
@@ -347,7 +403,7 @@ test.describe('Localized Bots', () => {
 				await composer.input.press('Enter');
 				await expect(transcript).toContainText('Explain the next step');
 				await expect(transcript).toContainText('这次改动还缺哪些测试？');
-				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed'], ['review', 'completed']]);
+				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['coding', 'completed'], ['coding', 'completed']]);
 
 				await tree.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click();
 				await expect(bots.getByRole('textbox', { name: /给审查员发消息/u })).toHaveCount(0);
@@ -358,7 +414,7 @@ test.describe('Localized Bots', () => {
 				await composer.waitForTypeInEditor('Review the remaining changes');
 				await composer.input.press('Enter');
 				await expect(transcript).toContainText('Review the remaining changes');
-				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['review', 'completed'], ['review', 'completed'], ['review', 'completed']]);
+				await expect.poll(async () => (await read()).turns.map(turn => [turn.kind, turn.status])).toEqual([['coding', 'completed'], ['coding', 'completed'], ['coding', 'completed']]);
 			} finally { await close(); }
 		});
 	}
@@ -512,12 +568,9 @@ test.describe('Localized Bots', () => {
 			await returnToCode();
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
 			await send(chat, '@personal-helper Continue the current project conversation');
-			// Addressing the current Team member continues its existing thread and role snapshot.
-			await expect.poll(async () => {
-				const { thread } = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: sessionId!, threadId: sessionId! });
-				const turn = thread.turns.at(-1);
-				return [thread.agentId, thread.turns.length, turn?.status, turn?.items.filter(item => item.type === 'agentMessage').map(item => item.text).join('')];
-			}).toEqual([teamBeforeEdit.coordinatorId, 2, 'completed', 'Personal helper followed its instructions.']);
+			// The parent remains the same coordinator when the user requests help from a named member.
+			await expect(chat.getByRole('log')).toContainText('Parent received the delegated result for ' + teamBeforeEdit.coordinatorId);
+			expect((await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: sessionId!, threadId: sessionId! })).thread.agentId).toBe(teamBeforeEdit.coordinatorId);
 
 			await project.press('Shift+F10');
 			await page.getByRole('menuitem', { name: '在此项目中新建对话', exact: true }).click();
@@ -619,7 +672,7 @@ test.describe('Localized Bots', () => {
 	test('A project Team supplies the default Bot and handles explicit mentions under one Session', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
 		const directory = join(testWorkspace.directory, '.ash', 'agents');
 		await mkdir(directory, { recursive: true });
-		await writeFile(join(directory, 'fixture-project-bot.md'), '---\nname: fixture-project-bot\ndescription: Works on tasks for the fixture project.\n---\nProject fixture role instructions.\n');
+		await writeFile(join(directory, 'fixture-project-bot.md'), '---\nname: fixture-project-bot\ndescription: Works on tasks for the fixture project.\nrequiredSkills: ["builtin:skill-source:ash-release/code-review"]\n---\nProject fixture role instructions.\n');
 		const page = await workbench.openAgentsWindow(target.kind);
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, page);
 		try {
@@ -659,7 +712,7 @@ test.describe('Localized Bots', () => {
 			const members = manager.getByRole('list', { name: '项目机器人', exact: true });
 			await manager.getByRole('textbox', { name: '搜索机器人' }).fill('审查员');
 			await expect(manager.getByRole('button', { name: '添加 审查员', exact: true })).toBeVisible();
-			await expect(members.getByRole('button', { name: '将 顾问 设为默认', exact: true })).toHaveCount(0);
+			await expect(members.getByRole('button', { name: '将 顾问 设为默认', exact: true })).toBeVisible();
 			await addBot('议题');
 			const makeFixtureDefault = manager.getByRole('button', { name: '将 fixture-project-bot 设为默认' });
 			await makeFixtureDefault.click();
@@ -695,47 +748,17 @@ test.describe('Localized Bots', () => {
 			await composer.waitForTypeInEditor('Prove project mention');
 			await composer.input.press('Enter');
 			const readBranches = async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId: sessionId! })).session?.threads ?? [];
-			await expect.poll(async () => (await readBranches()).find(thread => thread.title === 'Ash')?.threadId).toBeTruthy();
-			const ash = (await readBranches()).find(thread => thread.title === 'Ash')!;
-			await expect.poll(async () => {
-				const { thread } = await read(ash.threadId);
-				return [thread.turns.length, thread.turns.at(-1)?.status];
-			}).toEqual([2, 'completed']);
-			expect((await read(ash.threadId)).thread.agentId).toBe(team.members.find(member => member.name === 'Ash')!.agentId);
-			expect((await read()).thread.turns).toHaveLength(1);
-
-			await composer.waitForTypeInEditor('@Advisor Check the migration plan');
-			await composer.input.press('Enter');
-			await expect(chat.getByRole('log')).toContainText('Advisor recommends checking saved drafts.');
-			await expect.poll(async () => (await read()).thread.turns.at(-1)?.status).toBe('completed');
-			expect((await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'advisor']);
-
-			await composer.waitForTypeInEditor('@Reviewer Check concurrent edits');
-			await composer.input.press('Enter');
-			await expect.poll(async () => (await readBranches()).find(thread => thread.title === '审查已保存的更改')?.threadId).toBeTruthy();
-			const review = (await readBranches()).find(thread => thread.title === '审查已保存的更改')!;
-			await expect.poll(async () => {
-				const turn = (await read(review.threadId)).thread.turns.at(-1);
-				return [turn?.kind, turn?.status];
-			}).toEqual(['review', 'completed']);
-			await page.locator('.ash-sessions-list:visible').getByText('Ash', { exact: true }).click();
-			await expect(chat.getByRole('log')).toContainText('Ash received the project mention.');
-
-			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '机器人', exact: true }).click();
-			const bots = page.locator('.ash-bots-page');
-			const reviewTranscript = bots.getByRole('log');
-			await expect(reviewTranscript).toContainText('Check concurrent edits');
-			await expect(reviewTranscript).not.toContainText('Project default received the task.');
-			const reviewComposer = new Editor(bots.locator('.ash-chat-input-part'));
-			await expect(reviewComposer.input).toHaveAccessibleName(/给审查员发消息/u);
-			await reviewComposer.waitForEditorFocus();
-			await reviewComposer.waitForTypeInEditor('Explain the next step');
-			await reviewComposer.input.press('Enter');
-			await expect(reviewTranscript).toContainText('Explain the next step');
-			await expect.poll(async () => (await read(review.threadId)).thread.turns.slice(-2).map(turn => [turn.kind, turn.status]))
-				.toEqual([['review', 'completed'], ['review', 'completed']]);
-			expect((await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'advisor']);
-			expect((await readProject()).sessionIds).toEqual([sessionId]);
+			await expect(chat.getByRole('log')).toContainText('Parent received the delegated result for ' + team.members.find(member => member.name === 'Ash')!.agentId);
+			const delegated = (await readBranches()).find(thread => thread.title === team.members.find(member => member.name === 'Ash')!.agentId)!;
+			expect((await read(delegated.threadId)).thread.agentId).toBe(team.members.find(member => member.name === 'Ash')!.agentId);
+			for (const [handle, name] of [['Advisor', team.members.find(member => member.role.type === 'exact' && member.role.name === 'advisor')!.agentId], ['Reviewer', 'code-review']]) {
+				await composer.waitForTypeInEditor(`@${handle} Check this task`);
+				await composer.input.press('Enter');
+				await expect(chat.getByRole('log')).toContainText('Parent received the delegated result for ' + name);
+			}
+			expect((await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'coding', 'coding', 'coding']);
+			expect(await readBranches()).toHaveLength(4);
+			await expect(chat.getByRole('log')).toContainText('Child completed its assigned task.');
 		} finally { await connection.close(); }
 	});
 
@@ -773,6 +796,11 @@ test.describe('Localized Bots', () => {
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			const codeComposer = new Editor(chat.locator('.ash-chat-input-part'));
 			await codeComposer.waitForEditorFocus();
+			await codeComposer.waitForTypeInEditor('@Reviewer Check the fixture changes');
+			await codeComposer.input.press('Enter');
+			await expect(chat.getByRole('log')).toContainText('Parent received the delegated result for code-review');
+			await expect(chat.getByRole('log')).toContainText('Child completed its assigned task.');
+			await codeComposer.waitForEditorFocus();
 			await codeComposer.waitForTypeInEditor('Unsent Code draft');
 			const openBots = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: '机器人', exact: true }).click();
 			await openBots();
@@ -792,33 +820,22 @@ test.describe('Localized Bots', () => {
 			await reviewer.input.press('Enter');
 			await expect(bots.getByRole('log')).toContainText('Independent review completed.');
 			await expect(bots.getByRole('log')).not.toContainText('Role fixture seed');
-			expect((await read()).thread.turns).toHaveLength(1);
+			expect((await read()).thread.turns).toHaveLength(2);
 
-			const tree = sidebar.getByRole('tree');
-			await tree.press('End');
-			await tree.press('ArrowUp');
-			await tree.press('ArrowUp');
-			await tree.press('ArrowUp');
-			await tree.press('Enter');
-			await tree.press('Shift+F10');
+			await sidebar.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click({ button: 'right' });
 			await page.getByRole('menuitem', { name: '咨询顾问', exact: true }).click();
 			await prompt.fill('Check the migration plan');
 			await prompt.press('Enter');
-			await expect(bots.getByRole('region', { name: '顾问咨询记录' })).toContainText('Advisor recommends checking saved drafts.');
-			expect((await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'advisor']);
-			const advisorComposer = new Editor(bots.locator('.ash-chat-input-part'));
-			await expect(bots.locator('.ash-chat-user-message')).toContainText('Check the migration plan');
-			await advisorComposer.waitForEditorFocus();
-			await advisorComposer.waitForEditorContents(text => !text.includes('Unsent Code draft'));
-			await advisorComposer.waitForTypeInEditor('Check the migration plan again');
-			await page.locator('[data-part="titlebar"]').getByRole('button', { name: '后退', exact: true }).click();
-			await codeComposer.waitForEditorContents(text => text.includes('Unsent Code draft') && !text.includes('Check the migration plan again'));
+			await expect.poll(async () => (await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'coding', 'advisor']);
 			await openBots();
 			await sidebar.getByRole('treeitem', { name: /^顾问(?:,|$)/u }).click();
-			await advisorComposer.waitForEditorContents(text => text.includes('Check the migration plan again') && !text.includes('Unsent Code draft'));
+			const advisorComposer = new Editor(bots.locator('.ash-chat-input-part'));
+			await advisorComposer.waitForEditorFocus();
+			await advisorComposer.waitForTypeInEditor('Check the migration plan again');
 			await advisorComposer.input.press('Enter');
-			await expect.poll(async () => (await read()).thread.turns.map(turn => turn.kind)).toEqual(['coding', 'advisor', 'advisor']);
+			await expect(bots.getByRole('log')).toContainText('Advisor recommends checking saved drafts.');
 			await expect(bots.getByRole('log')).not.toContainText('Role fixture seed');
+			expect((await read()).thread.turns).toHaveLength(3);
 
 			await sidebar.getByRole('treeitem', { name: '工作区机器人', exact: true }).click();
 			await sidebar.getByText('工作区机器人', { exact: true }).click({ button: 'right' });
@@ -851,7 +868,7 @@ test.describe('Localized Bots', () => {
 	});
 });
 
-test('Code Review sends and continues a Bots thread with its saved line comparison', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
+test('Code Review opens its saved comparison and continues dedicated reviews in Code', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const setup = await connectProfile(application, webAppServer, testWorkspace.directory, page, { directoryGrantsHost: !!webAppServer });
 	try {
@@ -914,59 +931,35 @@ test('Code Review sends and continues a Bots thread with its saved line comparis
 		await comparisonEditor.getByRole('textbox', { name: 'Comment for the agent' }).fill('Check the order');
 		await comparisonEditor.getByRole('button', { name: 'Save Draft', exact: true }).click();
 		await comparisonEditor.getByRole('button', { name: 'Send to Code Review', exact: true }).click();
-		await expect(comparisonEditor.getByText('0 draft comments', { exact: true })).toBeVisible();
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Bots', exact: true }).click();
-		const bots = page.locator('.ash-bots-page');
-		const detail = bots.getByRole('region', { name: 'Comparison', exact: true });
-		const transcript = bots.getByRole('log', { name: 'Chat transcript' });
+		const chat = page.locator('.ash-sessions-chat-slot.active:visible');
+		const transcript = chat.getByRole('log');
 		await expect(transcript).toContainText('Review reply from Code Review');
-		const reviewPreview = page.locator('.ash-bots-sidebar').getByRole('treeitem', { name: /^Reviewer(?:,|$)/u }).locator('.ash-bots-message-preview');
-		await expect(reviewPreview).toHaveText('Review reply from Code Review');
-		await expect(modeControl).toBeVisible();
-		const pageBackground = await page.locator('.ash-desktop-editor-area').evaluate(element => getComputedStyle(element).backgroundColor);
-		await expect(bots.locator('.ash-chat')).toHaveCSS('background-color', pageBackground);
-		await expect(transcript).not.toContainText('Source-only prompt');
-		await expect(bots.getByRole('region', { name: 'Review review.ts', exact: true })).toBeVisible();
-		const reference = transcript.getByRole('button', { name: `review.ts · Line ${reviewLine}` });
-		await reference.click();
-		await expect(detail).toContainText('Saved comparison');
-		const savedDiff = detail.locator('.stanza-multi-diff-editor');
-		await expect(savedDiff.locator('.stanza-diff-editor-side.modified .view-line').filter({ hasText: reviewedText })).toBeInViewport();
-		await expect.poll(() => savedDiff.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-		await expect(savedDiff.getByText('Check the order', { exact: true })).toBeInViewport();
-		await testInfo.attach('code-review-deep-line', { body: await detail.screenshot(), contentType: 'image/png' });
-		await detail.getByRole('button', { name: 'Close Comparison' }).press('Escape');
-		await expect(detail).toBeHidden();
-		await expect(reference).toBeFocused();
-		const composer = new Editor(bots.locator('.ash-chat-input-part'));
+		const review = (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session!.threads.find(thread => thread.title === 'Review review.ts')!;
+		expect(review.threadId).not.toBe(threadId);
+		const composer = new Editor(chat.locator('.ash-chat-input-part'));
 		await composer.waitForEditorFocus();
 		await composer.waitForTypeInEditor('Explain the next step');
 		await composer.input.press('Enter');
 		await expect(transcript).toContainText('Follow-up from Code Review');
-		await expect(reviewPreview).toHaveText('Follow-up from Code Review');
-		const assistant = bots.locator('.ash-chat-item-agentMessage .ash-chat-participant').first();
-		const user = bots.locator('.ash-chat-user-message .ash-chat-participant').first();
-		await expect(assistant).toHaveText('Reviewer');
-		await expect(user).toHaveText('You');
-		const assistantAvatar = await assistant.locator('.ash-chat-participant-avatar').boundingBox();
-		const userAvatar = await user.locator('.ash-chat-participant-avatar').boundingBox();
-		expect(assistantAvatar!.x + assistantAvatar!.width).toBeLessThan(userAvatar!.x);
+		await transcript.locator('.ash-chat-item-agentMessage').filter({ hasText: 'Review reply from Code Review' }).hover();
+		await transcript.getByRole('button', { name: 'Review comments', exact: true }).last().click();
+		await expect(comparisonEditor).toContainText('Saved comparison');
+		await expect(comparisonEditor.getByRole('button', { name: /review.ts, line 160 Check the order/u })).toBeVisible();
+		await testInfo.attach('saved-code-review', { body: await comparisonEditor.screenshot(), contentType: 'image/png' });
 		expect((await read()).thread.turns).toHaveLength(1);
-		await testInfo.attach('bots-review', { body: await page.screenshot(), contentType: 'image/png' });
-		await reference.click();
-		await expect(detail).toBeVisible();
-		const sidebar = page.locator('.ash-bots-sidebar');
-		await sidebar.getByRole('treeitem', { name: /^Advisor(?:,|$)/u }).click();
-		await expect(detail).toBeHidden();
-		await expect(bots.getByRole('region', { name: 'Advisor history' })).toBeVisible();
-		await expect(transcript).not.toContainText('Follow-up from Code Review');
-		await sidebar.getByRole('treeitem', { name: /^Reviewer(?:,|$)/u }).click();
-		await expect(detail).toBeHidden();
-		await expect(transcript).toContainText('Follow-up from Code Review');
-		const titlebar = page.locator('[data-part="titlebar"]');
-		await titlebar.getByRole('button', { name: 'Back', exact: true }).press('Enter');
-		await expect(bots).toBeHidden();
-		await expect(code).toBeVisible();
-		await expect(code).toHaveAttribute('aria-pressed', 'true');
+		await page.locator('.ash-sessions-list-item').getByText('Code Review source', { exact: true }).click();
+		await new QuickAccess(page).runCommand('sessions.codeReview.run');
+		const dedicated = async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.threads.find(thread => thread.title === 'Review saved changes');
+		await expect.poll(async () => (await dedicated())?.threadId).toBeTruthy();
+		const reviewId = (await dedicated())!.threadId;
+		const reviewTurns = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: reviewId })).thread.turns.filter(turn => turn.kind === 'review');
+		await expect.poll(async () => (await reviewTurns()).map(turn => turn.status)).toEqual(['completed']);
+		await expect(transcript).toContainText('Independent review completed.');
+		await expect(transcript).toHaveAttribute('aria-busy', 'false');
+		await composer.waitForEditorFocus();
+		await composer.waitForTypeInEditor('Recheck the order');
+		await composer.input.press('Enter');
+		await expect.poll(async () => (await reviewTurns()).map(turn => turn.status)).toEqual(['completed', 'completed']);
+		expect((await read()).thread.turns).toHaveLength(1);
 	} finally { await connection.close(); }
 });

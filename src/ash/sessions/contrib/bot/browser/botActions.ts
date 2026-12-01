@@ -9,7 +9,7 @@ import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../browser/menus.js';
 import { changeAvatarLabel, pickBotAvatar } from './botAvatar.js';
-import type { IBotEntry } from './botRegistry.js';
+import type { IBotEntry } from './bot.js';
 import { IBotsViewState } from './botsViewState.js';
 
 export interface IBotItemActionContext {

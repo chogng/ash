@@ -64,7 +64,7 @@ registerAction2(class RunSessionCodeReviewAction extends Action2 {
 		if (session?.status !== 'active' || !thread || !chatExecutionWorkspace(session, thread)) return;
 		const revision = views.navigationRevision;
 		const isCurrent = () => views.navigationRevision === revision && contextKeys.contextMatchesRules(canRunCodeReview);
-		const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, undefined, {}, isCurrent);
+		const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, isCurrent);
 		if (review && isCurrent()) await views.openThread(review.sessionId, review.threadId);
 	}
 });

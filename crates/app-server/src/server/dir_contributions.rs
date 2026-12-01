@@ -919,9 +919,25 @@ fn matching_paths(root: &Path, read_paths: &[PathBuf]) -> Vec<PathBuf> {
 mod tests;
 
 impl agent::AgentCatalogProvider for DirContributions {
-    fn agent_snapshots_for(&self, session: &SessionId) -> Vec<Arc<AgentRoleCatalogSnapshot>> {
-        self.agent_snapshots_for(session)
+    fn role_catalogs_for(
+        &self,
+        session: &SessionId,
+        selection: &ash_protocol::AgentRoleSelection,
+    ) -> Vec<Arc<AgentRoleCatalogSnapshot>> {
+        use ash_protocol::{AgentRoleSelection, AgentRoleSource};
+        match selection {
+            AgentRoleSelection::Exact {
+                source: AgentRoleSource::User,
+                ..
+            } => self.home.iter().map(|home| home.agents()).collect(),
+            AgentRoleSelection::Exact {
+                source: AgentRoleSource::Directory { .. },
+                ..
+            } => self.agent_snapshots_for(session),
+            _ => Vec::new(),
+        }
     }
+
     fn instruction_snapshots_for(
         &self,
         session: &SessionId,

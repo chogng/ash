@@ -1,0 +1,36 @@
+import { localize } from '../../../../nls.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
+import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { registerBotItemAction } from './botActions.js';
+import type { IBotEntry } from './bot.js';
+import { IBotsViewState } from './botsViewState.js';
+import { pickFolderRole } from './roleConversation.js';
+
+async function openRoleDraft(services: ServicesAccessor, bot: IBotEntry, select: () => Promise<ChatAgent | undefined> | ChatAgent | undefined): Promise<void> {
+	const views = services.get(ISessionsService);
+	const sessions = services.get(ISessionsManagementService);
+	const commands = services.get(ICommandService);
+	const agent = await select();
+	if (!agent) return;
+	const draft = views.openNewSession(undefined, bot.target);
+	sessions.setUntitledSessionAgent(draft.untitledSessionId, agent);
+	await commands.executeCommand('sessions.open.code', 'conversation');
+}
+
+registerBotItemAction({
+	id: 'sessions.bots.startIssue', label: localize('sessions.bots.startIssue', 'Start Issue Task'), group: '1_bot', order: 1,
+	appliesTo: bot => bot.id === 'issue',
+	run: (services, { bot }) => openRoleDraft(services, bot, () => bot.agent),
+});
+registerBotItemAction({
+	id: 'sessions.bots.chooseRole', label: localize('sessions.bots.chooseRole', 'Choose Agent'), group: '1_bot', order: 1,
+	appliesTo: bot => bot.id === 'workspace',
+	run: (services, { bot, token, isCurrent }) => openRoleDraft(services, bot, async () => {
+		const agent = await pickFolderRole(bot, services.get(IBotsViewState).entries.get(), services.get(IQuickInputService), token);
+		return isCurrent() ? agent : undefined;
+	}),
+});

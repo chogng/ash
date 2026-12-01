@@ -1,8 +1,7 @@
 ---
 name: advisor
-version: 1
+version: 2
 description: Give a second opinion on the supplied task evidence without tools.
-launch: host
 tools: []
 delegationTools: []
 ---

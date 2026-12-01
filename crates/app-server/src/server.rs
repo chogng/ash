@@ -452,6 +452,7 @@ pub struct AppServer {
     thread_pull_requests: Option<Arc<ash_state::SqliteThreadStore>>,
     projects: Option<Arc<ash_projects::ProjectCoordinator>>,
     teams: Option<Arc<ash_teams::TeamCoordinator>>,
+    project_agents: Arc<OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
     team_memberships: Arc<OnceLock<Arc<ash_teams::TeamCoordinator>>>,
     automation_processor: automation_operations::AutomationRequestProcessor,
     message_history_processor: message_history_processor::MessageHistoryRequestProcessor,
@@ -1597,6 +1598,7 @@ impl AppServer {
             thread_pull_requests: None,
             projects: None,
             teams: None,
+            project_agents: Arc::new(OnceLock::new()),
             team_memberships: Arc::new(OnceLock::new()),
             automation_processor: automation_operations::AutomationRequestProcessor::new(
                 Arc::clone(&updates),
@@ -1772,6 +1774,7 @@ impl AppServer {
         projects: Arc<ash_projects::ProjectCoordinator>,
     ) -> Result<Self, String> {
         self.projects = Some(projects);
+        self.bind_project_agents()?;
         self.with_memory_extension()
     }
 
@@ -1791,6 +1794,7 @@ impl AppServer {
             .set(teams.clone())
             .map_err(|_| "Team coordinator is already initialized".to_string())?;
         self.teams = Some(teams);
+        self.bind_project_agents()?;
         Ok(self)
     }
 

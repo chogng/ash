@@ -1,3 +1,4 @@
+import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -59,6 +60,7 @@ export class ReviewComparisonWidget extends Disposable {
 		@IEditorService private readonly editors: IEditorService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ISessionsService private readonly sessionViews: ISessionsService,
 		@ILanguageFeaturesService private readonly languageFeatures: ILanguageFeaturesService,
 	) {
 		super();
@@ -81,7 +83,9 @@ export class ReviewComparisonWidget extends Disposable {
 			const comparison = this.comparison;
 			if (!comparison) return;
 			const navigation = comparison.navigationRevision();
-			void this.reviews.send(comparison.target, () => this.comparison === comparison && comparison.navigationRevision() === navigation && comparison.isCurrent())
+			const isCurrent = () => this.comparison === comparison && comparison.navigationRevision() === navigation && comparison.isCurrent();
+			void this.reviews.send(comparison.target, isCurrent)
+				.then(target => target && isCurrent() ? this.sessionViews.openThread(target.sessionId, target.threadId) : undefined)
 				.catch(error => this.notifications.error(error));
 		}));
 		this._register(reviews.onDidChange(key => {

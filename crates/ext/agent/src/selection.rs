@@ -70,7 +70,14 @@ pub fn resolve_launched_agent(
             },
         });
     };
-    let tools = resolve_tools(definition, &tool_catalog, AgentToolScope::Own)?;
+    let mut tools = resolve_tools(definition, &tool_catalog, AgentToolScope::Own)?;
+    // The dedicated Review turn supplies a read-only shell. Ordinary conversations and
+    // delegated reviews have no such shell constraint and use file inspection tools.
+    if !matches!(launch, AgentLaunch::Host)
+        && matches!(requested, protocol::AgentRoleSelection::Exact { source: AgentRoleSource::BuiltIn, name } if name == "code-review")
+    {
+        tools.retain(|tool| tool.as_str() != "shell-command");
+    }
     let delegation_tools = resolve_tools(definition, &tool_catalog, AgentToolScope::Delegation)?;
     let skills = resolve_skills(definition, active_skills)?;
     let role_instructions = resolve_role_instructions(definition, instructions)?;

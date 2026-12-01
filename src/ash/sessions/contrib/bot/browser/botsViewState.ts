@@ -1,52 +1,76 @@
+import { localize } from '../../../../nls.js';
+import { agentHostSessionWorkspaceKey, buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { derived, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
-import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
-import { IInstantiationService, createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { derived, observableSignalFromEvent, observableValue, type IReader } from '../../../../base/common/observable.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { IActiveSessionThread, ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
-import { chatAgentForRole, userBotConversationKey } from '../../../services/bot/common/agentBot.js';
-import type { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { botDraftId, BotRegistry, type IBotEntry } from './botRegistry.js';
+import { agentRoleKey, chatAgentForRole, getBotRoleMetadata, type RoleBot, userBotConversationKey } from '../../../services/bot/common/agentBot.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { botDraftId, type BotSessionTarget, type IBotEntry } from './bot.js';
 import { readBotAvatar } from './botAvatar.js';
 
-export const userBotId = (name: string): `user:${string}` => `user:${name}`;
+const conversationPrefix = 'sessions.bots.conversation.';
+
+const builtInAppearance = new Map<string, Pick<IBotEntry, 'icon' | 'avatar' | 'prompts'> & { description?: string; }>([
+	['advisor', { icon: Lxicon.commentDiscussion, avatar: '🦊', description: localize('sessions.bots.advisorDescription', 'Get a second opinion on a plan or decision.') }],
+	['issue', { icon: Lxicon.issues, avatar: '🐙', description: localize('sessions.bots.issueDescription', 'Choose a repository and enter a GitHub issue. This agent requires the GitHub skill and a connection to the official GitHub MCP server.') }],
+	['code-review', {
+		icon: Lxicon.codeReview, avatar: '🦉', description: localize('sessions.bots.reviewDescription', 'Review code changes for risks and missing tests.'), prompts: [
+			{ label: localize('sessions.bots.reviewChanges', 'Review current changes'), text: localize('sessions.bots.reviewPrompt', 'Review the current changes for risks.') },
+			{ label: localize('sessions.bots.reviewTests', 'Check test coverage'), text: localize('sessions.bots.reviewTestsPrompt', 'Which tests are missing for these changes?') },
+		]
+	}],
+]);
+
+export const userBotId = (name: string, provider: string = LOCAL_AGENT_HOST_PROVIDER_ID): string =>
+	provider === LOCAL_AGENT_HOST_PROVIDER_ID ? `user:${name}` : JSON.stringify([provider, 'user', name]);
 
 export const IBotsViewState = createServiceIdentifier<BotsViewState>('botsViewState');
 
 export class BotsViewState extends Disposable {
-	private readonly personalBots = observableValue<readonly AgentRoleDefinition[]>(this, []);
-	private userCatalogRevision = 0;
+	private readonly catalog = observableValue<{ target: BotSessionTarget; roles: readonly RoleBot[]; } | undefined>(this, undefined);
+	private catalogRevision = 0;
 	private readonly avatarChanges;
-	readonly groups;
-	readonly defaultBot;
-	readonly activeBot;
-	readonly userBots: IObservable<readonly AgentRoleDefinition[]> = this.personalBots;
-	readonly entries = derived<readonly IBotEntry[]>(reader => [
-		...this.groups,
-		...this.userBots.read(reader).map(role => ({
-			id: userBotId(role.name), title: role.name, description: role.description, icon: Lxicon.bot,
-			agent: chatAgentForRole({ type: 'exact', name: role.name, source: role.source }, role.description),
-		})),
-	]);
+	readonly defaultBot = 'reviewer';
+	readonly activeBot = observableValue<string>(this, this.defaultBot);
+	readonly entries = derived<readonly IBotEntry[]>(reader => {
+		const catalog = this.catalog.read(reader);
+		if (!catalog) return [];
+		const { target } = catalog;
+		const roles = catalog.roles.map(({ role, description }) => {
+			const metadata = getBotRoleMetadata(role);
+			const builtIn = role.source.type === 'builtIn';
+			const appearance = builtIn ? builtInAppearance.get(role.name) : undefined;
+			const id = appearance ? (role.name === 'code-review' ? 'reviewer' : role.name)
+				: role.source.type === 'user' ? userBotId(role.name, target.providerId)
+					: agentRoleKey(role);
+			return {
+				id, title: metadata.title ?? role.name, description: appearance?.description ?? description, target,
+				icon: appearance?.icon ?? Lxicon.bot, avatar: appearance?.avatar, prompts: appearance?.prompts,
+				agent: chatAgentForRole(role, description),
+			};
+		});
+		return [...roles, {
+			id: 'workspace', target, collection: true, icon: Lxicon.folder, title: localize('sessions.bots.workspace', 'Workspace Bots'),
+			description: localize('sessions.bots.workspaceDescription', 'Choose a workspace agent when sending the first message.'),
+		}, {
+			id: 'user', target, collection: true, icon: Lxicon.account, title: localize('sessions.bots.userBots', 'My Bots'),
+			description: localize('sessions.bots.userBotsDescription', 'Choose a recipient when sending the first message, or create a Bot.'),
+		}];
+	});
 
 	constructor(
-		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
+		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@IStorageService private readonly storage: IStorageService,
-		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		this.avatarChanges = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.PROFILE && event.key.startsWith('sessions.bots.avatar.')) listener(event);
 		}));
-		this.groups = Array.from(BotRegistry.getBots(), descriptor => ({
-			...descriptor, navigation: descriptor.navigation && this._register(instantiation.createInstance(descriptor.navigation)),
-		}));
-		this.defaultBot = this.groups[0]!.id;
-		this.activeBot = observableValue(this, this.defaultBot);
 	}
 
 	readAvatar(id: string, reader?: IReader): string | undefined {
@@ -60,20 +84,30 @@ export class BotsViewState extends Disposable {
 		else this.storage.store(key, avatar, StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
-	async refreshUserBots(): Promise<void> {
-		const revision = ++this.userCatalogRevision;
-		const scope = this.scopes.getProviderScope(LOCAL_AGENT_HOST_PROVIDER_ID);
-		const catalog = await scope.services.host.session.readRoleCatalog();
-		if (revision !== this.userCatalogRevision || this.isDisposed) return;
-		scope.assertCurrent();
-		this.personalBots.set(catalog.agents.filter(role => role.source.type === 'user'), undefined);
+	async refreshRoles(): Promise<void> {
+		const revision = ++this.catalogRevision;
+		const target = await this.sessions.resolveNewSessionTarget();
+		if (revision !== this.catalogRevision || this.isDisposed) return;
+		const bots = await this.sessions.listAgentBots?.({ providerId: target.providerId }) ?? [];
+		if (revision !== this.catalogRevision || this.isDisposed) return;
+		this.catalog.set({ target, roles: bots.filter(bot => bot.kind === 'role') }, undefined);
+		if (!this.entries.get().some(entry => entry.id === this.activeBot.get())) this.activeBot.set('user', undefined);
 	}
 
-	removeUserBot(name: string): void {
-		this.userCatalogRevision++;
-		this.setAvatar(userBotId(name), null);
-		writeNewChatDraftState(this.storage, undefined, 'untitled:' + botDraftId(userBotId(name)));
-		this.personalBots.set(this.userBots.get().filter(bot => bot.name !== name), undefined);
+	removeUserBot(name: string, providerId: string): void {
+		const id = userBotId(name, providerId);
+		this.setAvatar(id, null);
+		writeNewChatDraftState(this.storage, undefined, 'untitled:' + botDraftId(id));
+		if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID) this.storage.remove(userBotConversationKey(name), StorageScope.PROFILE);
+		const prefix = conversationPrefix + '[' + JSON.stringify(providerId) + ',';
+		const suffix = ',' + JSON.stringify(id) + ']';
+		for (const key of this.storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE)) {
+			if (key.startsWith(prefix) && key.endsWith(suffix)) this.storage.remove(key, StorageScope.PROFILE);
+		}
+		const catalog = this.catalog.get();
+		if (!catalog || catalog.target.providerId !== providerId) return;
+		this.catalogRevision++;
+		this.catalog.set({ ...catalog, roles: catalog.roles.filter(bot => bot.role.source.type !== 'user' || bot.role.name !== name) }, undefined);
 	}
 }
 
@@ -89,13 +123,25 @@ export function activeCodeThread(sessions: ISessionsManagementService): IActiveS
 }
 
 export function roleConversationKey(bot: IBotEntry): string {
-	return bot.agent?.userDefined ? userBotConversationKey(bot.agent.name) : 'sessions.bots.roleConversation.' + bot.id;
+	const target = bot.target;
+	return conversationPrefix + JSON.stringify([target.providerId, target.workspace, !!target.devContainer, bot.id]);
 }
 
 export function roleConversation(sessions: readonly ISession[], storage: IStorageService, bot: IBotEntry): IActiveSessionThread | undefined {
-	const id = storage.get(roleConversationKey(bot), StorageScope.PROFILE);
-	if (!id) return undefined;
-	const session = sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
-	const thread = session?.chats.find(chat => chat.origin.type === 'root' && chat.status === 'active');
+	const target = bot.target;
+	let id = storage.get(roleConversationKey(bot), StorageScope.PROFILE);
+	if (id === undefined) {
+		// Earlier clients remembered one conversation per row. Restore it only in its original workspace.
+		const oldKey = bot.agent?.userDefined ? userBotConversationKey(bot.agent.name) : 'sessions.bots.roleConversation.' + bot.id;
+		const old = storage.get(oldKey, StorageScope.PROFILE);
+		const session = old && sessions.find(session => session.sessionId === old);
+		const folder = target.workspace;
+		if (!session || folder.type === 'multiple' || target.devContainer ||
+			agentHostSessionWorkspaceKey(session.workspace) !== agentHostSessionWorkspaceKey(buildAgentHostSessionWorkspace(folder.type === 'current' ? undefined : folder))) return undefined;
+		id = old;
+	}
+	const session = id && sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active'
+		&& (candidate.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === target.providerId);
+	const thread = session && session.chats.find(chat => chat.origin.type === 'root' && chat.status === 'active');
 	return session && thread ? { session, threadId: thread.threadId } : undefined;
 }

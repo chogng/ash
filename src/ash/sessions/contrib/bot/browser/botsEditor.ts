@@ -1,4 +1,4 @@
-import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
 import { CancellationTokenSource, throwIfCancelled, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -23,10 +23,10 @@ import { ISessionsManagementService } from '../../../services/sessions/common/se
 import { NewChatView } from '../../chat/browser/chatView.js';
 import { renderBotAvatar } from './botAvatar.js';
 import type { IBotItemAction } from './botActions.js';
-import { botDraftId, botsTitle, type IBotBehavior, type IBotEntry, type IBotHost } from './botRegistry.js';
+import { botDraftId, botsTitle, type IBotEntry, type IBotHost } from './bot.js';
 import { bindBotAccessibility } from './botsAccessibility.js';
-import { IBotsViewState, type BotsViewState, userBotId } from './botsViewState.js';
-import { RoleBot } from './roleBot.js';
+import { IBotsViewState, type BotsViewState, roleConversationKey, userBotId } from './botsViewState.js';
+import { RoleConversation } from './roleConversation.js';
 
 const botUserName = localize('sessions.bots.you', 'You');
 
@@ -38,8 +38,7 @@ export class BotsEditor extends EditorPane {
 	private readonly pendingAction = this._register(new MutableDisposable());
 	private readonly visible = observableValue(this, false);
 	private readonly displayed = observableValue<IActiveSessionThread | undefined>(this, undefined);
-	private behavior: IBotBehavior | undefined;
-	private dimension: IDimension | undefined;
+
 	private root!: HTMLElement;
 
 	constructor(
@@ -68,13 +67,14 @@ export class BotsEditor extends EditorPane {
 		this._register(autorun(reader => {
 			const id = this.bots.activeBot.read(reader);
 			const entry = this.bots.entries.read(reader).find(bot => bot.id === id);
-			if (entry?.id === mounted) return;
-			mounted = entry?.id;
+			const identity = entry && roleConversationKey(entry);
+			if (identity === mounted) return;
+			mounted = identity;
 			this.activation.clear();
 			this.pendingAction.clear();
 			this.chat.value?.setVisible(false);
 			this.chat.clear();
-			this.behavior = undefined;
+
 			this.displayed.set(undefined, undefined);
 			this.root.replaceChildren();
 			this.root.setAttribute('aria-label', entry?.title ?? botsTitle.value);
@@ -97,18 +97,17 @@ export class BotsEditor extends EditorPane {
 		const body = h(document, 'div', { className: 'ash-bots-body' }, conversation);
 		this.root.append(body);
 		const host: IBotHost = {
-			id: entry.id, body, conversation, navigation: entry.navigation, visible: this.visible,
+			id: entry.id,
 			getChat: () => this.chat.value, runAction: (action, submission) => this.runAction(entry.id, action, submission)
 		};
-		const behavior: IBotBehavior = this.behavior = lifetime.add(entry.behavior
-			? this.instantiation.createInstance(entry.behavior, host) : this.instantiation.createInstance(RoleBot, host, entry));
+		const role = lifetime.add(this.instantiation.createInstance(RoleConversation, host, entry));
 		const portrait = derived(reader => this.bots.readAvatar(entry.id, reader) ?? entry.avatar);
 		const avatar = (element: HTMLElement) => autorun(reader => renderBotAvatar(element, portrait.read(reader), entry.icon));
 		lifetime.add(avatar(face));
 
 		const assistantName = observableValue(this, entry.title);
 		const assistantAvatar = (element: HTMLElement) => autorun(reader => {
-			const portrait = entry.id === 'user' ? this.bots.readAvatar(userBotId(assistantName.read(reader)), reader) : undefined;
+			const portrait = entry.id === 'user' ? this.bots.readAvatar(userBotId(assistantName.read(reader), entry.target.providerId), reader) : undefined;
 			renderBotAvatar(element, portrait, Lxicon.bot);
 		});
 		let chatKey: string | undefined;
@@ -122,15 +121,14 @@ export class BotsEditor extends EditorPane {
 			welcome.classList.toggle('with-chat', !!view);
 		};
 		lifetime.add(autorun(reader => {
-			const state = behavior.readState(reader);
-			welcomeText = state.welcome ?? this.bots.entries.read(reader).find(bot => bot.id === entry.id)?.description ?? entry.description;
+			const options = role.readConversation(reader);
+			welcomeText = this.bots.entries.read(reader).find(bot => bot.id === entry.id)?.description ?? entry.description;
 
-			const options = state.conversation;
 			assistantName.set(options.assistantName ?? entry.title);
 			const selection = options.selection;
 			const active = selection.kind === 'session' ? selection.active : undefined;
 			const key = selection.kind === 'session' ? JSON.stringify([selection.active.session.sessionId, selection.active.threadId]) : selection.session.untitledSessionId;
-			const label = options.label ?? entry.navigation?.selection.read(reader)?.label ?? options.assistantName;
+			const label = options.assistantName;
 			if (label && label !== entry.title) {
 				conversation.setAttribute('aria-label', label);
 			} else {
@@ -146,7 +144,6 @@ export class BotsEditor extends EditorPane {
 			this.chat.value?.setVisible(false);
 			chatEvents.clear();
 			this.chat.clear();
-			behavior.clearDetail?.();
 			submittingDraft = undefined;
 			const canInsertPrompt = () => this.chat.value === view && this.isVisible()
 				&& !this.pendingAction.value && !this.configuration.getValue<boolean>(ChatAIDisabledSettingId);
@@ -168,7 +165,6 @@ export class BotsEditor extends EditorPane {
 				messagePresentation: {
 					user: { name: botUserName, icon: Lxicon.account },
 					assistant: { get name() { return assistantName.get(); }, renderAvatar: entry.collection ? assistantAvatar : avatar },
-					getReferences: options.getReferences,
 				},
 			});
 			const events = chatEvents.value = new DisposableStore();
@@ -181,7 +177,6 @@ export class BotsEditor extends EditorPane {
 			view.setVisible(this.isVisible());
 			updateWelcome();
 		}));
-		if (this.dimension) behavior.layout?.(this.dimension);
 	}
 
 	public async runItemAction(botId: string, action: IBotItemAction, restoreFocus: () => void): Promise<void> {
@@ -234,10 +229,6 @@ export class BotsEditor extends EditorPane {
 	}
 
 	public getAccessibleContent(focused: Element | null): string {
-		const detail = this.behavior?.getAccessibleDetail?.(focused);
-		if (detail !== undefined) {
-			return detail;
-		}
 		const entry = this.bots.entries.get().find(bot => bot.id === this.bots.activeBot.get());
 		const transcript = this.chat.value?.model.items.map(item => {
 			const speaker = item.type === 'userMessage' ? botUserName : item.type === 'agentMessage' ? entry?.title : item.label;
@@ -247,18 +238,16 @@ export class BotsEditor extends EditorPane {
 	}
 
 	public override async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> { throwIfCancelled(signal); }
-	public override clearInput(): void { this.behavior?.clearDetail?.(); }
-	public override layout(dimension: IDimension): void {
-		this.dimension = dimension;
-		this.behavior?.layout?.(dimension);
-	}
+	public override clearInput(): void { }
+	public override layout(): void { }
+
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
 		this.visible.set(visible, undefined);
 		if (!visible) this.pendingAction.clear();
 		this.chat.value?.setVisible(visible);
 		if (visible) {
-			void this.bots.refreshUserBots().catch(error => { if (this.isVisible() && !isCancellationError(error)) this.notifications.error(toErrorMessage(error)); });
+			void this.bots.refreshRoles().catch(error => { if (this.isVisible() && !isCancellationError(error)) this.notifications.error(toErrorMessage(error)); });
 			this.markThreadViewed();
 		}
 	}

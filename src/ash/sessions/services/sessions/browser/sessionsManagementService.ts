@@ -1,12 +1,12 @@
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { SessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
-import { findAgentRoleDefinition, type AgentRoleDefinition, type AgentRoleSelection } from '../../../../platform/agentHost/common/agent.js';
+import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { ISecretStorageService } from '../../../../platform/secrets/common/secrets.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { ITeamsManagementService } from '../../teams/common/teamsManagement.js';
-import { agentBotRole, agentRoleKey, chatAgentForRole, getBotRoleMetadata, userBotConversationKey, type AgentBot, type IAgentBotRequestHandler, type ProjectMemberBot, type RoleBot } from '../../bot/common/agentBot.js';
+import { agentBotRole, agentRoleKey, chatAgentForRole, type AgentBot, type ProjectMemberBot, type RoleBot } from '../../bot/common/agentBot.js';
 import type { TeamMember } from '../../teams/common/team.js';
 import { parseSessionEnvironment } from '../common/sessionEnvironment.js';
 import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/common/async.js';
@@ -16,8 +16,8 @@ import { canceled, isCancellationError } from '../../../../base/common/errors.js
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { observableValue } from '../../../../base/common/observable.js';
-import { chatExecutionWorkspace, type IActiveSessionThread, type IUntitledChatSession, type ISession, type SessionManagementInfo, type ModelRef, type SessionId, type SessionWorkspaceSelection, type SessionExecutionTarget, type ThreadId, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
-import type { ISessionsManagementService, SessionsManagementState } from '../common/sessionsManagement.js';
+import { type IActiveSessionThread, type IUntitledChatSession, type ISession, type SessionManagementInfo, type ModelRef, type SessionId, type SessionWorkspaceSelection, type SessionExecutionTarget, type ThreadId, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
+import type { ISessionsManagementService, IThreadRequestHandler, SessionsManagementState } from '../common/sessionsManagement.js';
 import type { ISessionCreateOptions, ISessionsProvider } from '../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import type { ChatAgent, Thread } from '../../../../workbench/services/chat/common/chatService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -54,7 +54,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private readonly archives = observableValue<ReadonlyMap<SessionId, Promise<void>>>(this, new Map());
 	readonly pendingArchives = this.archives.map<ReadonlySet<SessionId>>(archives => new Set(archives.keys()));
 	private readonly hydrating = new Map<SessionId, Promise<void>>();
-	private readonly agentBotRequestHandlers = new Map<string, IAgentBotRequestHandler>();
+	private readonly threadRequestHandlers = new Set<IThreadRequestHandler>();
 
 	readonly onDidChange = this._onDidChange.event;
 	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true; }>>(this, new Map());
@@ -77,7 +77,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._register(toDisposable(() => {
 			for (const entry of this.materializations.values()) entry.cancellation.dispose(true);
 			this.materializations.clear();
-			this.agentBotRequestHandlers.clear();
+			this.threadRequestHandlers.clear();
 		}));
 		for (const entry of this.availableProviders()) this.observeProvider(entry);
 		this._register(providers.onDidChangeProviders(({ added, removed }) => {
@@ -244,25 +244,24 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			const agents = await provider.listAgents();
 			this.assertCurrentProvider(provider);
 			return [...members.filter(({ member }) => member.role.type === 'default'), ...agents.map(({ name, sourceId, description }): RoleBot => ({
-				kind: 'role', role: { type: 'exact', name, source: { type: 'directory', id: sourceId } }, description, launch: 'any',
+				kind: 'role', role: { type: 'exact', name, source: { type: 'directory', id: sourceId } }, description,
 			}))];
 		}
 		this.assertCurrentProvider(provider);
 		const definitions = catalog.agents;
-		const availableMembers = members.filter(({ member }) => {
-			if (member.role.type === 'default') return true;
-			const definition = findAgentRoleDefinition(member.role, definitions);
-			return definition?.launch === 'any' || !!this.getAgentBotRequestHandler(member.role) && definition?.launch === 'host';
+		const availableMembers = members.flatMap(bot => {
+			if (bot.member.role.type === 'default') return [bot];
+			const role = findAgentRoleDefinition(bot.member.role, definitions);
+			return role?.launch === 'any' ? [{ ...bot, requiredSkills: role.requiredSkills }] : [];
 		});
 		const memberRoles = new Set(availableMembers.map(bot => agentRoleKey(agentBotRole(bot))));
 		return [...availableMembers, ...definitions.flatMap(definition => this.listedRoleBot(definition, memberRoles))];
 	}
 
-	private listedRoleBot({ name, source, description, launch }: AgentRoleDefinition, memberRoles: ReadonlySet<string>): readonly RoleBot[] {
+	private listedRoleBot({ name, source, description, launch, requiredSkills }: AgentRoleDefinition, memberRoles: ReadonlySet<string>): readonly RoleBot[] {
 		const role = { type: 'exact', name, source } as const;
-		if (memberRoles.has(agentRoleKey(role))) return [];
-		if (launch !== 'any' && (launch !== 'host' || !this.getAgentBotRequestHandler(role))) return [];
-		return [{ kind: 'role', role, description, launch }];
+		return launch === 'any' && !memberRoles.has(agentRoleKey(role))
+			? [{ kind: 'role', role, description, requiredSkills }] : [];
 	}
 
 	private async listProjectMembers(target: { readonly projectId?: string; readonly sessionId?: string; }): Promise<readonly ProjectMemberBot[]> {
@@ -283,55 +282,14 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return rosters.flat();
 	}
 
-	registerAgentBotRequestHandler(role: RoleBot['role'], handler: IAgentBotRequestHandler): IDisposable {
+	registerThreadRequestHandler(handler: IThreadRequestHandler): IDisposable {
 		this.assertNotDisposed();
-		const key = agentRoleKey(role);
-		if (this.agentBotRequestHandlers.has(key)) throw new Error(`Agent Bot handler already registered: ${role.name}`);
-		this.agentBotRequestHandlers.set(key, handler);
-		return toDisposable(() => this.agentBotRequestHandlers.delete(key));
+		this.threadRequestHandlers.add(handler);
+		return toDisposable(() => this.threadRequestHandlers.delete(handler));
 	}
 
-	getAgentBotRequestHandler(role: AgentRoleSelection): IAgentBotRequestHandler | undefined {
-		return this.agentBotRequestHandlers.get(agentRoleKey(role));
-	}
-
-	getAgentBotThreadHandler(thread: Thread): IAgentBotRequestHandler | undefined {
-		return Array.from(this.agentBotRequestHandlers.values()).find(handler => handler.ownsThread?.(thread));
-	}
-
-	async startAgentBotConversation(source: IActiveSessionThread, bot: RoleBot, commandId: string, signal?: AbortSignal): Promise<IActiveSessionThread> {
-		if (signal) throwIfCancelled(signal);
-		const provider = this.owner(source.session.sessionId);
-		const session = this._sessions.find(session => session.sessionId === source.session.sessionId) ?? source.session;
-		const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === source.threadId));
-		const runtime = workspace?.runtime;
-		const from = runtime?.providerId === 'ash.dev-containers'
-			? { authorityId: runtime.hostAuthority ?? 'local', root: runtime.workspace } : workspace;
-		using cancellation = new CancellationTokenSource();
-		const abort = () => cancellation.cancel();
-		signal?.addEventListener('abort', abort, { once: true });
-		using listener = toDisposable(() => signal?.removeEventListener('abort', abort));
-		const metadata = getBotRoleMetadata(bot.role);
-		const active = await this.startNewSession(metadata.title ?? metadata.handle, {
-			providerId: provider.id, workspace: from ? selectionFromResource(sessionWorkspaceUri(from)) : { type: 'current' },
-			agent: chatAgentForRole(bot.role, bot.description), creationId: `${commandId}-bot`,
-			creation: { kind: 'code', devContainer: runtime?.providerId === 'ash.dev-containers', token: cancellation.token },
-		});
-		if (provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && bot.role.source.type === 'user' && !signal?.aborted) {
-			this.storage?.store(userBotConversationKey(bot.role.name), active.session.sessionId, StorageScope.PROFILE, StorageTarget.MACHINE);
-		}
-		return active;
-	}
-
-	async forkProjectBot(source: IActiveSessionThread, bot: ProjectMemberBot, sourceSequence: number, commandId: string): Promise<{ readonly sessionId: string; readonly threadId: string; }> {
-		const { sessionId } = source.session;
-		if (!this.localHost || parseSessionIdentity(sessionId, this.defaultProviderId).providerId !== this.defaultProviderId) {
-			throw new Error(localize('sessions.projectBots.hostUnavailable', 'This task belongs to another Agent host.'));
-		}
-		return this.localHost.thread.fork({
-			sessionId, threadId: source.threadId, target: 'projectBot', projectId: bot.projectId,
-			memberId: bot.member.agentId, sourceSequence, commandId, title: bot.member.name,
-		});
+	getThreadRequestHandler(thread: Thread): IThreadRequestHandler | undefined {
+		return Array.from(this.threadRequestHandlers).find(handler => handler.ownsThread(thread));
 	}
 
 	async openThread(sessionId: SessionId, threadId: ThreadId): Promise<void> {

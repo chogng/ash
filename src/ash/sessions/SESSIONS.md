@@ -35,38 +35,26 @@ An active native Chat Thread with a bound workspace can also be opened in Code.
 Code uses the original Session and Thread, including their history and execution
 policy. Opening the Thread does not change its kind or its default Chat link destination.
 
-Bots is the multi-Agent entry point for Code Chat. Agent Roles owns the identity,
-instruction and launch policy of each Agent. Bots owns the sidebar, Search entries
-and conversation presentation. Each Bot contributes its profile, actions and
-session binding. The Bots editor owns the shared welcome, Chat transcript
-and composer. Every Bot page has a composer before a thread exists. Collection drafts choose a recipient on first send. An ordinary Bot registers its profile and `agent` with `BotRegistry`.
-Personal roles use this path automatically. A specialized Bot supplies `behavior`
-for request handling, message references or a detail pane. Bot item commands
-register in the sidebar context menu. The sidebar title also offers Create Bot.
-Bots contribute suggested prompts to the shared input’s Add context menu. Avatar preferences belong
-to the local profile and apply to the list, welcome and messages.
+Bots and Code Chat resolve role identities from the target provider’s Agent Role catalog.
+A sidebar row opens a direct conversation with that role. The first send creates a
+Session with its exact role source and name. Further messages use the same Thread.
+The profile remembers the most recent conversation per role, provider and workspace.
+Personal and workspace folders choose a recipient on first send. Built-in roles
+may supply a display name, avatar or suggested prompts. All roles share the
+same conversation UI.
 
-Code Review owns the comparison editor opened from Reviewer, the command palette
-and a review reply. Changes runs Code Review directly from its header. The Code Review service
-dispatches review requests and owns line comment drafts and saved comparisons.
-It records the source and request identities so references can reopen the exact
-comparison. A new review forks the source Thread when one exists. Reviewer can
-create a standalone Code Session for its first message when there is no source.
-App Server owns the execution directory and transcript. Review turns use the
-built-in Code Review role, its required Skill, and its read-only tool scope.
+A leading `@role` asks the current Agent to delegate. The original message,
+attachments and selected role or Project member go to the current Thread. The
+Agent uses the existing coordination tools and reports the result there. Team
+members take precedence over unassigned entries with the same role. Qualified
+handles distinguish ambiguous names. App Server resolves the exact role or
+checks the Session’s Project membership and current roster. Normal delegation
+tool, Skill and permission ceilings apply.
 
-Code Chat builds its `@` suggestions from the current Agent host's role catalog
-and the current Projects' Team members. A Team member takes precedence over an
-unscoped entry for the same role. A qualified mention resolves an ambiguous name
-to its exact role source or Team member. Team-owned requests use the existing
-Project branch, and a role without a Team assignment uses a normal Chat on the
-same host. Users can continue with the role in the resulting Thread. Agent-driven
-delegation and messages use the existing App Server Agent tools.
-
-Host-launched roles bind an explicit Chat request handler to their role identity.
-`@Reviewer` calls Code Review. Follow-ups in a Reviewer Thread use the same
-review capability from both the Bots page and Code Chat. The Changes toolbar
-invokes the `sessions.codeReview.run` command.
+Ask Advisor consults the active Code Thread. Review Changes owns review turns,
+comment drafts and saved comparison snapshots. A submitted comparison opens
+its destination Thread in Code, where the review comments action reopens the
+snapshot. A dedicated review Thread uses the review capability for follow-ups.
 
 ## Architecture
 
