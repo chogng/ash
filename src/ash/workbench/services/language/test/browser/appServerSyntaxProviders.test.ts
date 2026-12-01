@@ -45,6 +45,13 @@ test('Frontend tokens remain independent of App Server diagnostics, symbols, fol
 		},
 		close: async params => { closed.push(params.documentId); },
 	});
+	for (const languageId of ['json', 'jsonc']) {
+		using jsonModel = new TextModel('{}', { languageId });
+		assert.deepEqual(languages.syntaxProvider.getDiagnosticProviders(languageId), []);
+		assert.equal(languages.documentSymbolProvider.ordered(jsonModel).length, 1);
+		assert.equal(languages.foldingRangeProvider.ordered(jsonModel).length, 1);
+		assert.equal(languages.selectionRangeProvider.ordered(jsonModel).length, 1);
+	}
 	using syntax = createSyntaxWorker(languages.syntaxProvider, {
 		workerFactory: () => ({
 			run: async request => {

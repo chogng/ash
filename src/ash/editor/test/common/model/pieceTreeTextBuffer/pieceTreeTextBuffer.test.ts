@@ -136,7 +136,7 @@ test('PieceTreeTextBuffer exposes the ITextBuffer query contract', () => {
 	]);
 });
 
-test('PieceTreeTextBuffer character queries reuse full-text scans between edits', () => {
+test('PieceTreeTextBuffer character queries reuse full-text scans through ASCII edits', () => {
 	using buffer = new PieceTreeTextBuffer('ascii\ntext');
 	const reader = buffer as unknown as { getText(): string; };
 	const original = reader.getText;
@@ -148,7 +148,15 @@ test('PieceTreeTextBuffer character queries reuse full-text scans between edits'
 			assert.equal(buffer.mightContainNonBasicASCII(), false);
 		}
 		assert.equal(scans, 2);
+		applyOffsetEdit(buffer, 0, 1, 'A');
+		assert.equal(buffer.mightContainRTL(), false);
+		assert.equal(buffer.mightContainNonBasicASCII(), false);
+		assert.equal(scans, 2);
 		applyOffsetEdit(buffer, buffer.getLength(), buffer.getLength(), '\u05D0');
+		assert.equal(buffer.mightContainRTL(), true);
+		assert.equal(buffer.mightContainNonBasicASCII(), true);
+		assert.equal(scans, 4);
+		applyOffsetEdit(buffer, 0, 1, 'a');
 		assert.equal(buffer.mightContainRTL(), true);
 		assert.equal(buffer.mightContainNonBasicASCII(), true);
 		assert.equal(scans, 4);

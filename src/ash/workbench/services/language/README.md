@@ -18,9 +18,10 @@ Tree-sitter, codebase-symbols, and LSP
 adapters register directly through `ILanguageFeaturesService` registries. Every
 registration is disposable and independent of per-document service lifetimes.
 
-The JSON language extension owns syntax and schema diagnostics. Their shared
-Tree-sitter grammar still provides highlighting, folds, symbols and selection ranges;
-its recovery errors are not validation errors, because it rejects legal JSONC trailing commas.
+The JSON language extension owns JSON and JSONC syntax and schema diagnostics.
+The shared Tree-sitter grammar accepts comments and rejects legal JSONC trailing commas.
+The installed Tree-sitter grammar and the App Server fallback provide structure for
+both modes.
 Core configuration parsing, comment-preserving edits, schema registration and file I/O
 remain available when the language feature extension is disabled.
 

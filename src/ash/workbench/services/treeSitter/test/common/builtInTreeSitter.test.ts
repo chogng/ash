@@ -17,13 +17,12 @@ import type { ITreeSitterLibraryService } from '../../../../../editor/common/ser
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { editorLanguageForSyntaxLanguage, syntaxLanguageForEditorLanguage, syntaxLanguages } from '../../../../../platform/syntax/common/syntaxApi.js';
 import { getWorkbenchColorTheme } from '../../../../common/theme.js';
-import { createTestSyntaxBackend as createTreeSitterSyntaxTokenBackend } from '../../../../../../../test/fixtures/codeSyntaxBackend.js';
+import { createTestSyntaxBackend as createTreeSitterSyntaxTokenBackend, registerTestTreeSitterProviders } from '../../../../../../../test/fixtures/codeSyntaxBackend.js';
 import { getLanguageFoldingRules } from '../../../../../platform/language/common/languageFolding.generated.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import type { LanguageDiagnostic } from '../../../../../editor/common/languages.js';
 import { acquireJsonLanguageDiagnostics } from '../../../../../../../test/fixtures/jsonLanguageFeatures.js';
-import { TreeSitterSyntaxProviders } from '../../browser/treeSitterLibraryService.js';
 
 const runtime = (treeSitterNamespace as unknown as { default?: typeof treeSitterNamespace; }).default ?? treeSitterNamespace;
 interface Grammar { name: string; languages: { id: string; }[]; highlights: string[]; tags: string[]; folds: string[]; injections: string[]; }
@@ -311,7 +310,7 @@ for (const [language, text, valid] of [
 		const facts = await model.tokenization.syntaxTree!.getFacts(new AbortController().signal);
 		if (language === 'jsonc' && valid) assert.ok(facts.diagnostics.length > 0, 'exercise the grammar error caused by legal trailing commas');
 		using features = new LanguageFeaturesService();
-		using providers = new TreeSitterSyntaxProviders(features);
+		using providers = registerTestTreeSitterProviders(features, language);
 		assert.deepEqual(features.syntaxProvider.getDiagnosticProviders(language), []);
 		assert.equal(features.foldingRangeProvider.ordered(model).length, 1);
 		assert.equal(features.documentSymbolProvider.ordered(model).length, 1);
@@ -349,7 +348,9 @@ for (const [index, fixture] of foldingFixtures.entries()) test(`Folding ${fixtur
 });
 
 for (const [index, fixture] of structureFixtures.entries()) test(`Structure ${fixture.language} fixture ${index}: folds and outline survive edits and undo`, async () => {
-	using model = new TextModel(fixture.text, { languageId: editorLanguageForSyntaxLanguage(fixture.language as typeof syntaxLanguages[number]) });
+	const language = syntaxLanguageForEditorLanguage(fixture.language);
+	assert.ok(language, `Unknown fixture language: ${fixture.language}`);
+	using model = new TextModel(fixture.text, { languageId: editorLanguageForSyntaxLanguage(language) });
 	const worker = new TreeSitterWorker(async id => (await load(id))!);
 	try {
 		worker.handleNotification({ kind: 'open', document: 1, text: fixture.text, eol: '\n', revision: model.version, language: fixture.language });

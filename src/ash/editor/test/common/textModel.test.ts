@@ -909,6 +909,17 @@ test('TextModel does not install language rules merely from its language id', ()
 	assert.equal(configurations.getLanguageConfiguration('typescript').comments?.lineCommentToken, '//');
 });
 
+test('large plain text searches for enclosing brackets without allocating fallback tokens', () => {
+	using configurations = createTestLanguageConfigurationService();
+	using model = new TextModel('{value}\n' + 'x'.repeat(5_000_001), { languageConfigurationService: configurations });
+	const getLineTokens = model.tokenization.getLineTokens.bind(model.tokenization);
+	let tokenReads = 0;
+	model.tokenization.getLineTokens = line => { tokenReads++; return getLineTokens(line); };
+	assert.equal(model.bracketPairs.findEnclosingBrackets(new Position(1, 8)), null);
+	assert.equal(tokenReads, 0);
+	assert.deepEqual(model.bracketPairs.findEnclosingBrackets(new Position(1, 3)), [new Range(1, 7, 1, 8), new Range(1, 1, 1, 2)]);
+});
+
 
 test('long-line policy retains character weights across LF, CRLF, edits and undo', () => {
 	for (const eol of ['\n', '\r\n']) {

@@ -467,7 +467,7 @@ import { createAppServerTreeSitterSession } from '../../../workbench/services/tr
 import type { ISyntaxApi, SyntaxQueryResult } from '../../../platform/syntax/common/syntaxApi.js';
 import { LanguageFeaturesService } from '../../common/services/languageFeaturesService.js';
 import { createLanguageFeatureRequest } from '../../common/languages.js';
-import { TreeSitterSyntaxProviders } from '../../../workbench/services/treeSitter/browser/treeSitterLibraryService.js';
+import { registerTestTreeSitterProviders } from '../../../../../test/fixtures/codeSyntaxBackend.js';
 
 test('large shared symbols yield to input while keeping concurrent consumers cancellation independent', async () => {
 	const facts = { folds: [], diagnostics: [], symbols: Array.from({ length: 8192 }, (_, index) => ({ name: `item${index}`, kind: 'function', range: new Range(index + 1, 1, index + 1, 2), selectionRange: new Range(index + 1, 1, index + 1, 2) })) };
@@ -480,7 +480,7 @@ test('large shared symbols yield to input while keeping concurrent consumers can
 		},
 	});
 	using features = new LanguageFeaturesService();
-	using providers = new TreeSitterSyntaxProviders(features);
+	using providers = registerTestTreeSitterProviders(features, 'javascript');
 	const provider = features.documentSymbolProvider.ordered(model)[0];
 	const cancelled = new AbortController(), live = new AbortController();
 	const timer = setTimeout(() => cancelled.abort(), 0);

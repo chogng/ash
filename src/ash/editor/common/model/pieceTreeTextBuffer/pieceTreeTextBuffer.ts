@@ -346,7 +346,7 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 			forceMoveMarkers: operation.forceMoveMarkers,
 		}));
 		for (const operation of operations.slice().reverse()) {
-			this.replace(operation.rangeOffset, operation.rangeOffset + operation.rangeLength, operation.text);
+			this.replace(operation);
 		}
 
 		let reverseEdits: IValidEditOperation[] | null = null;
@@ -381,12 +381,16 @@ export class PieceTreeTextBuffer extends Disposable implements ITextBuffer {
 		return new ApplyEditsResult(reverseEdits, changes, trimAutoWhitespaceLineNumbers);
 	}
 
-	private replace(startOffset: number, endOffset: number, text: string): void {
+	private replace(operation: PreparedBufferEdit): void {
+		const { rangeOffset: startOffset, rangeLength, text, replacedText } = operation;
+		const endOffset = startOffset + rangeLength;
 		this.assertRange(startOffset, endOffset);
-		// Visible-line queries reuse character flags until the live text changes.
-		// Unlike conservative flags, these queries become false again after removal.
-		this.mightContainRTLValue = undefined;
-		this.mightContainNonBasicASCIIValue = undefined;
+		// Replacing basic ASCII with basic ASCII cannot add or remove characters
+		// counted by either flag. Other edits may remove the last matching character.
+		if ((this.mightContainRTLValue !== undefined || this.mightContainNonBasicASCIIValue !== undefined) && (!isBasicASCII(text) || !isBasicASCII(replacedText))) {
+			this.mightContainRTLValue = undefined;
+			this.mightContainNonBasicASCIIValue = undefined;
+		}
 		if (!this.mightContainUnusualLineTerminatorsValue && (text.includes('\u2028') || text.includes('\u2029'))) {
 			this.mightContainUnusualLineTerminatorsValue = true;
 		}

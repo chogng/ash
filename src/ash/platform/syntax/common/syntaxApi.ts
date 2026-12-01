@@ -29,6 +29,11 @@ export function editorLanguageIdsForSyntaxLanguage(language: SyntaxLanguage): re
 	return editorLanguages.get(language)!.editorIds;
 }
 
+/** The JSON language features own validation for both JSON modes. Their shared grammar accepts comments and rejects trailing commas. */
+export function supportsTreeSitterDiagnostics(languageId: string): boolean {
+	return languageId !== 'json' && languageId !== 'jsonc';
+}
+
 /** Installed syntax packages can add structure to a language the editor already recognizes. */
 export function optionalSyntaxPackageForEditorLanguage(languageId: string): string | undefined {
 	const id = syntaxLanguageForEditorLanguage(languageId);

@@ -1,4 +1,4 @@
-import { syntaxLanguageForEditorLanguage, syntaxEditorLanguageIds } from '../../../../platform/syntax/common/syntaxApi.js';
+import { supportsTreeSitterDiagnostics, syntaxLanguageForEditorLanguage, syntaxEditorLanguageIds } from '../../../../platform/syntax/common/syntaxApi.js';
 export { syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
 import { nestDocumentSymbols } from '../../../../editor/common/languages.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
@@ -44,7 +44,7 @@ export class AppServerSyntaxProviders extends Disposable {
 
 class AppServerSyntaxProvider extends Disposable implements SyntaxProvider, LanguageDocumentSymbolProvider, LanguageFoldingRangeProvider, LanguageSelectionRangeProvider {
 	readonly id = 'ash.appServer.syntax';
-	readonly languageIds = APP_SERVER_SYNTAX_LANGUAGE_IDS;
+	readonly languageIds = APP_SERVER_SYNTAX_LANGUAGE_IDS.filter(supportsTreeSitterDiagnostics);
 	readonly diagnosticPriority = 100;
 	private readonly sessions = this._register(new DisposableMap<TextModel, ModelSyntaxSession>());
 

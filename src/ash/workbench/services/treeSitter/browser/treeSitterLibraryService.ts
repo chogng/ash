@@ -4,7 +4,7 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { type IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
-import { bundledEditorSyntaxLanguages, bundledSyntaxEditorLanguageIds, editorLanguageIdsForSyntaxLanguage, syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
+import { bundledEditorSyntaxLanguages, bundledSyntaxEditorLanguageIds, editorLanguageIdsForSyntaxLanguage, supportsTreeSitterDiagnostics, syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { ISyntaxApi } from '../../../../platform/syntax/common/syntaxApi.js';
@@ -198,10 +198,10 @@ export class TreeSitterSyntaxProviders extends Disposable {
 		}));
 		registration.add(this.features.foldingRangeProvider.register(languages, { id, provideFoldingRanges: async (request, signal) => (await request.model.tokenization.syntaxTree?.getFacts(signal))?.folds ?? [] }));
 		registration.add(this.features.selectionRangeProvider.register(languages, { provideSelectionRanges: async (request, signal) => await request.model.tokenization.syntaxTree?.getSelectionRanges(request.ranges, signal) ?? [] }));
-		// JSON's grammar also backs JSONC, but rejects its legal trailing commas.
-		// The JSON parser owns validation; the shared tree still supplies structural features.
+		const diagnosticLanguages = languages.filter(supportsTreeSitterDiagnostics);
+		if (diagnosticLanguages.length === 0) return registration;
 		registration.add(this.features.syntaxProvider.register({
-			id, languageIds: languages.filter(language => language !== 'json' && language !== 'jsonc'), diagnosticPriority: 100, provideDiagnostics: async (request, signal) => {
+			id, languageIds: diagnosticLanguages, diagnosticPriority: 100, provideDiagnostics: async (request, signal) => {
 				const tree = request.model?.tokenization.syntaxTree; if (!tree) return undefined;
 				const facts = await tree.getFacts(signal);
 				return { diagnostics: facts.diagnostics.map(diagnostic => ({ range: Range.lift(diagnostic.range), severity: LanguageDiagnosticSeverity.Error, message: diagnostic.missing ? localize('treeSitter.missingSyntax', 'Missing required syntax') : localize('treeSitter.syntaxError', 'Syntax error'), code: diagnostic.missing ? 'syntax-missing' : 'syntax-error', source: 'ash-syntax' })) };

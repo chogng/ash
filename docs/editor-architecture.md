@@ -90,6 +90,8 @@ Electron 本地文件的 OS 权限保存失败可显式重试管理员保存：�
 
 文本模型的维护调度与编辑事务分开：浏览器文件模型可在 idle 阶段压实 PieceTree，关闭模型时取消任务；压实不改变版本、事件或 history，已捕获快照继续可读。大文件策略在模型创建时固定，限制全量 tokenization、同步及派生语言功能，保留基础编辑、滚动、查找与保存；阈值由模型实现维护。
 
+只增删基本 ASCII 的编辑复用缓冲区字符标记。大文件的括号匹配没有语法 token 时，按模型语言规则直接搜索文本，省去逐行构造默认 token。
+
 ## 语言、配置与异步结果
 
 Standalone 的 `languages` API 与 Workbench adapter 汇入同一组 editor 服务；Workbench 不经公开 API 转发。每个宿主作用域内分别维护以下事实：

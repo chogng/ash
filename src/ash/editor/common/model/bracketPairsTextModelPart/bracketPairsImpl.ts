@@ -746,12 +746,29 @@ export class BracketPairsTextModelPart extends Disposable implements IBracketPai
 			return null;
 		};
 
+		// Without tokens, every line uses the model language. Search the text
+		// without allocating a synthetic token list for each line.
+		if (!this.textModel.tokenization.hasTokens) {
+			const languageId = this.textModel.getLanguageId();
+			const brackets = this.resolveLanguageConfiguration(languageId).brackets;
+			if (!brackets?.brackets.length) return null;
+			resetCounts(languageId, brackets);
+			for (let lineNumber = position.lineNumber; lineNumber <= lineCount; lineNumber++) {
+				const lineText = this.textModel.getLineContent(lineNumber);
+				const start = lineNumber === position.lineNumber ? position.column - 1 : 0;
+				if (start === lineText.length) continue;
+				const match = searchInRange(brackets, lineNumber, lineText, start, lineText.length);
+				if (match) return stripBracketSearchCanceled(match);
+			}
+			return null;
+		}
+
 		let languageId: string | null = null;
 		let modeBrackets: RichEditBrackets | null = null;
 		for (let lineNumber = position.lineNumber; lineNumber <= lineCount; lineNumber++) {
 			const lineTokens = this.textModel.tokenization.getLineTokens(lineNumber);
 			const tokenCount = lineTokens.getCount();
-			const lineText = this.textModel.getLineContent(lineNumber);
+			const lineText = lineTokens.getLineContent();
 
 			let tokenIndex = 0;
 			let searchStartOffset = 0;
