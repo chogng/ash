@@ -46,6 +46,7 @@ interface LanguageDocumentEntry {
 	timer: ReturnType<typeof setTimeout> | undefined;
 	queue: Promise<void>;
 	languageSynchronized: boolean;
+	languageSynchronizationInFlight: boolean;
 	codeIntelligenceSynchronized: boolean;
 	pullRequest: AbortController | undefined;
 }
@@ -207,6 +208,7 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			timer: undefined,
 			queue: this.pendingCloses.get(key) ?? Promise.resolve(),
 			languageSynchronized: false,
+			languageSynchronizationInFlight: false,
 			codeIntelligenceSynchronized: false,
 			pullRequest: undefined,
 		};
@@ -313,24 +315,39 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 			if (!this.languageAllowed || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry) return;
 			const document = { ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, languageId: entry.languageId, revision: snapshot.version, text };
 			const languageSynchronized = this.support.supports(entry.dirId, entry.languageId);
+			const key = `${entry.dirId}:${entry.languageId}`;
+			const capabilitiesBeforeSync = this.pullCapabilities.get(key);
 			let codeIntelligenceSynchronized = false;
-			const [languageResult] = await Promise.allSettled([
-				languageSynchronized ? this.api.synchronize({ document }) : undefined,
-				this.canSynchronizeCodeIntelligence(entry)
-					? this.codeIntelligenceDocuments?.synchronize(document).then(() => { codeIntelligenceSynchronized = true; }).catch(reportCodeIntelligenceSynchronizationError)
-					: undefined,
-			]);
+			let languageResult: PromiseSettledResult<void>;
+			entry.languageSynchronizationInFlight = languageSynchronized;
+			try {
+				[languageResult] = await Promise.allSettled([
+					languageSynchronized ? this.api.synchronize({ document }) : undefined,
+					this.canSynchronizeCodeIntelligence(entry)
+						? this.codeIntelligenceDocuments?.synchronize(document).then(() => { codeIntelligenceSynchronized = true; }).catch(reportCodeIntelligenceSynchronizationError)
+						: undefined,
+				]);
+			} finally {
+				entry.languageSynchronizationInFlight = false;
+			}
 			// Losing provider support does not close its backend document. Retain
 			// that ownership until closeEntry drains the old language binding.
 			entry.languageSynchronized ||= languageSynchronized && languageResult.status === 'fulfilled';
 			entry.codeIntelligenceSynchronized ||= codeIntelligenceSynchronized;
-			if (languageResult.status === 'rejected') throw languageResult.reason;
+			if (languageResult.status === 'rejected') {
+				// A replacement may announce pull diagnostics before an older sync fails.
+				const capabilities = this.pullCapabilities.get(key);
+				if (capabilities?.supported && capabilities !== capabilitiesBeforeSync
+					&& generation === this.permissionRefreshGeneration && languageGeneration === entry.languageGeneration) {
+					this.schedule(entry, true);
+				}
+				throw languageResult.reason;
+			}
 			if (!this.languageAllowed || generation !== this.permissionRefreshGeneration || languageGeneration !== entry.languageGeneration || entry.references === 0 || this.entries.get(entry.resource.toString()) !== entry) return;
 			if (!languageSynchronized) return;
 			if (savedText !== undefined) {
 				await this.api.save({ ...(entry.wireWorkspaceFolderId ? { dirId: entry.wireWorkspaceFolderId } : {}), path: entry.path, text: savedText });
 			}
-			const key = `${entry.dirId}:${entry.languageId}`;
 			const capabilities = this.pullCapabilities.get(key);
 			// Synchronization and push diagnostics work even when pull is absent.
 			if (capabilities?.supported) {
@@ -384,7 +401,11 @@ export class AppServerLanguageDiagnosticsService extends Disposable implements I
 				this.serverSnapshots.delete(resourceKey);
 				this.changeEmitter.fire(entry.resource);
 			}
-			if (next?.supported && entry.languageSynchronized) this.schedule(entry, true);
+			// A successful in-flight synchronization will read the new capabilities itself.
+			if (next?.supported && !entry.languageSynchronizationInFlight
+				&& this.support.supports(entry.dirId, entry.languageId, next.server)) {
+				this.schedule(entry, true);
+			}
 		}
 	}
 

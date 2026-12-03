@@ -52,6 +52,7 @@ use super::update_broker::UpdateBroker;
 
 const SERVER_START_TIMEOUT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const FALLBACK_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 /// Document transport retains edits while stopped; semantic requests require a ready server.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -433,6 +434,7 @@ struct AppServerLanguageDirState {
     server_states: BTreeMap<String, LanguageServerState>,
     dir_id: Option<String>,
     settings: BTreeMap<String, serde_json::Value>,
+    acquisition_retries: BTreeMap<String, Instant>,
 }
 
 impl Default for AppServerLanguageDirState {
@@ -444,6 +446,7 @@ impl Default for AppServerLanguageDirState {
             server_states: BTreeMap::new(),
             dir_id: None,
             settings: BTreeMap::new(),
+            acquisition_retries: BTreeMap::new(),
         }
     }
 }
@@ -453,7 +456,7 @@ impl Default for AppServerLanguageDirState {
 #[derive(Default)]
 struct LanguageRuntimeSources {
     providers: LspServerProviders,
-    acquisitions: BTreeMap<String, CatalogLanguageServer>,
+    acquisitions: Arc<BTreeMap<String, CatalogLanguageServer>>,
     configuration: Option<LanguageServersConfig>,
     versions: BTreeMap<String, u64>,
     sessions: Vec<std::sync::Weak<LanguageSession>>,
@@ -464,7 +467,7 @@ struct LanguageRuntimeSources {
 /// must not pair that configuration with versions published by a later update.
 struct LanguageRuntimeSourceSnapshot {
     providers: LspServerProviders,
-    acquisitions: BTreeMap<String, CatalogLanguageServer>,
+    acquisitions: Arc<BTreeMap<String, CatalogLanguageServer>>,
     versions: BTreeMap<String, u64>,
     retained_roots: Option<LanguageDirectoryRoots>,
     worktrees_enabled: bool,
@@ -495,6 +498,23 @@ impl CatalogLanguageServer {
 }
 
 impl LanguageRuntimeSources {
+    fn changed_fallbacks<'a>(
+        &'a self,
+        providers: &'a LspServerProviders,
+        configuration: Option<&'a LanguageServersConfig>,
+    ) -> impl Iterator<Item = String> + 'a {
+        self.acquisitions.values().filter_map(move |server| {
+            let server = &server.acquisition;
+            if !server.fallback {
+                return None;
+            }
+            let old =
+                fallback_has_alternative(server, &self.providers, self.configuration.as_ref());
+            let new = fallback_has_alternative(server, providers, configuration);
+            (old != new).then(|| server.id.clone())
+        })
+    }
+
     fn directory_enabled(&self, root: &Path, configuration: &LanguageServersConfig) -> bool {
         configuration.enabled
             && (configuration.worktrees_enabled
@@ -775,7 +795,7 @@ pub(super) struct AppServerLanguageRuntime {
     extension_generation: Option<(u64, u64)>,
     connections: BTreeMap<u64, Arc<LanguageConnection>>,
     connection_id: Option<u64>,
-    acquisitions: BTreeMap<String, CatalogLanguageServer>,
+    acquisitions: Arc<BTreeMap<String, CatalogLanguageServer>>,
     acquired: AcquiredLanguageServers,
     sources: Arc<Mutex<LanguageRuntimeSources>>,
     source_versions: BTreeMap<String, u64>,
@@ -800,7 +820,7 @@ impl AppServerLanguageRuntime {
             extension_generation: None,
             connections: BTreeMap::new(),
             connection_id: None,
-            acquisitions: BTreeMap::new(),
+            acquisitions: Arc::default(),
             acquired: Arc::new(Mutex::new(BTreeMap::new())),
             sources: Arc::new(Mutex::new(LanguageRuntimeSources::default())),
             source_versions: BTreeMap::new(),
@@ -872,6 +892,9 @@ impl AppServerLanguageRuntime {
         self.dir_state
             .server_states
             .retain(|id, _| !changed_names.contains(id));
+        self.dir_state
+            .acquisition_retries
+            .retain(|id, _| !changed_names.contains(id));
         self.acquired
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -929,9 +952,10 @@ impl AppServerLanguageRuntime {
             if enablement_changed {
                 changed.extend(sources.providers.ids().map(str::to_owned));
                 changed.extend(sources.acquisitions.keys().cloned());
-                changed.sort_unstable();
-                changed.dedup();
             }
+            changed.extend(sources.changed_fallbacks(&sources.providers, Some(configuration)));
+            changed.sort_unstable();
+            changed.dedup();
             sources.configuration = Some(configuration.clone());
             sources.retire(changed);
             if worktrees_disabled {
@@ -974,10 +998,13 @@ impl AppServerLanguageRuntime {
             .chain(providers.ids())
             .map(str::to_owned)
             .collect::<std::collections::BTreeSet<_>>();
-        let changed: Vec<String> = ids
+        let mut changed: Vec<String> = ids
             .into_iter()
             .filter(|id| !sources.providers.same_provider(&providers, id))
             .collect();
+        changed.extend(sources.changed_fallbacks(&providers, sources.configuration.as_ref()));
+        changed.sort_unstable();
+        changed.dedup();
         sources.providers = providers;
         if let Some(manager) = &self.manager {
             let _ = manager.retire_servers(changed.clone());
@@ -1052,7 +1079,7 @@ impl AppServerLanguageRuntime {
                 },
             )
             .collect();
-        sources.acquisitions = acquisitions;
+        sources.acquisitions = Arc::new(acquisitions);
         sources.retire(changed);
         drop(sources);
         self.refresh_sources();
@@ -1091,6 +1118,7 @@ impl AppServerLanguageRuntime {
                         .iter()
                         .find(|(id, _)| id.as_str() == server.id)
                         .is_none_or(|(_, config)| config.mode == LanguageServerModeConfig::Enabled)
+                    && !fallback_has_alternative(server, &self.providers, Some(configuration))
             })
     }
 
@@ -1347,18 +1375,23 @@ impl AppServerLanguageRuntime {
         {
             self.shutdown_selected();
         }
+        if !self.dir_state.acquisition_retries.is_empty()
+            && !self.dir_state.language_servers.contains_key(language_id)
+            && self.acquisitions(configuration).any(|server| {
+                server.languages.iter().any(|id| id == language_id)
+                    && self
+                        .dir_state
+                        .acquisition_retries
+                        .get(&server.id)
+                        .is_some_and(|retry| *retry > Instant::now())
+            })
+        {
+            return Err("language server acquisition is waiting to retry".into());
+        }
         if self.manager.is_none()
             || self.dir_state.root.as_deref() != Some(dir_root)
             || self.definitions_dirty
             || !self.dir_state.language_servers.contains_key(language_id)
-            || self.acquisitions(configuration).any(|server| {
-                server.languages.iter().any(|id| id == language_id)
-                    && !self
-                        .acquired
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .contains_key(&server.id)
-            })
         {
             self.restart(dir_root, config_generation, configuration, language_id)?;
         }
@@ -1573,24 +1606,49 @@ impl AppServerLanguageRuntime {
         language_id: &str,
         selected: Option<&str>,
     ) -> Result<(), String> {
+        let now = Instant::now();
+        let acquired = self
+            .acquired
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let needed = self
             .acquisitions(configuration)
             .filter(|server| {
                 server.languages.iter().any(|id| id == language_id)
-                    && !self
-                        .acquired
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .contains_key(&server.id)
+                    && !acquired.contains_key(&server.id)
+                    && selected.map_or_else(
+                        || {
+                            self.dir_state
+                                .acquisition_retries
+                                .get(&server.id)
+                                .is_none_or(|retry| *retry <= now)
+                        },
+                        |id| id == server.id,
+                    )
             })
             .cloned()
             .collect::<Vec<_>>();
+        drop(acquired);
         for server in needed {
-            if let Ok(resolved) = self.resolve_server(&server, dir_root, configuration) {
-                self.acquired
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(server.id.clone(), resolved);
+            match self.resolve_server(&server, dir_root, configuration) {
+                Ok(resolved) => {
+                    self.dir_state.acquisition_retries.remove(&server.id);
+                    self.acquired
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(server.id, resolved);
+                }
+                Err(error) => {
+                    if server.fallback {
+                        self.dir_state
+                            .acquisition_retries
+                            .insert(server.id.clone(), Instant::now() + FALLBACK_RETRY_DELAY);
+                    }
+                    // A single-server control reports the requested server's outcome.
+                    if selected == Some(server.id.as_str()) {
+                        return Err(error);
+                    }
+                }
             }
         }
         let mut definitions = self.definitions(dir_root, configuration)?;
@@ -1619,6 +1677,13 @@ impl AppServerLanguageRuntime {
                 .values()
                 .any(|id| id == definition.name().as_str())
         });
+        if let Some(id) = selected
+            && !definitions
+                .iter()
+                .any(|definition| definition.name().as_str() == id)
+        {
+            return Err(format!("language server '{id}' is unavailable"));
+        }
         // Selection can perform process/network I/O. Recheck its source while registering the
         // manager, so a concurrent disable or uninstall cannot launch a retired recipe.
         let mut sources = self
@@ -1738,7 +1803,12 @@ impl AppServerLanguageRuntime {
             .servers
             .iter()
             .find_map(|(id, config)| (id.as_str() == server.id).then_some(config));
-        let explicit = config.and_then(|config| config.executable.as_deref());
+        let explicit = config.and_then(|config| {
+            config
+                .executable
+                .as_deref()
+                .map(|path| (path, config.args.as_slice()))
+        });
         let environment = config
             .map(|config| config.environment.clone())
             .unwrap_or_default();
@@ -1793,7 +1863,8 @@ impl AppServerLanguageRuntime {
                             )
                         })?;
                         let mut downloading = false;
-                        let result = (|| {
+                        let result = server.install(home, |request| {
+                            use ash_http_client::HttpClient;
                             use ash_http_client::HttpClientConfig;
                             use ash_http_client::OutboundNetworkSnapshot;
                             use ash_http_client::RedirectPolicy;
@@ -1813,29 +1884,26 @@ impl AppServerLanguageRuntime {
                                 config,
                                 self.network_policy.clone(),
                             )
-                            .map_err(|error| {
-                                ManagedLanguageServerError::Installation(error.to_string())
+                            .map_err(|_| ash_package_store::CapabilityInstallError::Connection)?;
+                            let http = ReqwestHttpClient::with_network(network).map_err(|_| {
+                                ash_package_store::CapabilityInstallError::Connection
                             })?;
-                            let http =
-                                ReqwestHttpClient::with_network(network).map_err(|error| {
-                                    ManagedLanguageServerError::Installation(error.to_string())
-                                })?;
-                            server.install(home, &http, || {
-                                downloading = true;
-                                self.updates.publish_language_server_progress(
-                                    self.connection_id,
-                                    LanguageServerProgressNotification {
-                                        dir_id: self.dir_state.dir_id.clone(),
-                                        server: server.id.clone(),
-                                        token: "ash.language-server.download".into(),
-                                        title: Some(server.id.clone()),
-                                        message: None,
-                                        percentage: None,
-                                        done: false,
-                                    },
-                                );
-                            })
-                        })();
+                            downloading = true;
+                            self.updates.publish_language_server_progress(
+                                self.connection_id,
+                                LanguageServerProgressNotification {
+                                    dir_id: self.dir_state.dir_id.clone(),
+                                    server: server.id.clone(),
+                                    token: "ash.language-server.download".into(),
+                                    title: Some(server.id.clone()),
+                                    message: None,
+                                    percentage: None,
+                                    done: false,
+                                },
+                            );
+                            http.execute(request)
+                                .map_err(|_| ash_package_store::CapabilityInstallError::Connection)
+                        });
                         if downloading {
                             self.updates.publish_language_server_progress(
                                 self.connection_id,
@@ -2019,6 +2087,7 @@ impl AppServerLanguageRuntime {
         self.dir_state.root = None;
         self.dir_state.language_servers.clear();
         self.dir_state.server_states.clear();
+        self.dir_state.acquisition_retries.clear();
     }
 }
 
@@ -2058,6 +2127,45 @@ impl Drop for AppServerLanguageRuntime {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+fn fallback_has_alternative(
+    server: &LanguageServerAcquisition,
+    providers: &LspServerProviders,
+    configuration: Option<&LanguageServersConfig>,
+) -> bool {
+    if !server.fallback {
+        return false;
+    }
+    let language = &server.languages[0];
+    let configured = |id: &str| {
+        configuration?
+            .servers
+            .iter()
+            .find_map(|(key, config)| (key.as_str() == id).then_some(config))
+    };
+    if configured(&server.id).is_some_and(|config| config.executable.is_some()) {
+        return false;
+    }
+    configuration.is_some_and(|configuration| {
+        configuration.servers.iter().any(|(id, config)| {
+            id.as_str() != server.id
+                && config.mode == LanguageServerModeConfig::Enabled
+                && config.executable.is_some()
+                && config.language_ids.contains(language)
+        })
+    }) || providers.ids().any(|id| {
+        id != server.id
+            && configured(id).map_or_else(
+                || providers.activation_enables(id),
+                |config| config.mode == LanguageServerModeConfig::Enabled,
+            )
+            && configured(id)
+                .filter(|config| !config.language_ids.is_empty())
+                .map(|config| config.language_ids.as_slice())
+                .or_else(|| providers.languages(id))
+                .is_some_and(|languages| languages.contains(language))
+    })
 }
 
 fn preference(configuration: &LanguageServersConfig, server_id: &str) -> LanguageServerPreference {

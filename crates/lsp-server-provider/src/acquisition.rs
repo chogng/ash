@@ -5,8 +5,10 @@ use std::process::Stdio;
 use std::time::Duration;
 use std::time::Instant;
 
-use ash_http_client::HttpClient;
+use ash_http_client::HttpRequest;
+use ash_http_client::HttpResponse;
 use ash_lsp::LanguageServerCommand;
+use ash_package_store::CapabilityInstallError;
 use ash_package_store::ExecutableRelease;
 use ash_package_store::InstalledExecutable;
 
@@ -55,6 +57,9 @@ pub enum ManagedLanguageServerError {
 pub struct LanguageServerAcquisition {
     pub id: String,
     pub languages: Vec<String>,
+    /// Yields to another enabled server for the declared language.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fallback: bool,
     #[serde(flatten)]
     launch: AcquisitionLaunch,
 }
@@ -70,7 +75,13 @@ enum AcquisitionLaunch {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ExecutableAcquisition {
     executable: String,
+    /// Empty skips PATH discovery and uses an explicit executable or the pinned release.
+    #[serde(default)]
     probe_args: Vec<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    initialization_options: Option<serde_json::Value>,
     #[serde(default)]
     environment: BTreeMap<String, String>,
     // Accept legacy v1 declarations without letting project markers affect activation or
@@ -145,6 +156,7 @@ impl LanguageServerAcquisition {
                 || !ids.insert(&server.id)
                 || server.languages.is_empty()
                 || server.languages.len() > 32
+                || (server.fallback && server.languages.len() != 1)
                 || server.languages.iter().any(|id| !valid_name(id))
             {
                 return Err(ManagedLanguageServerError::Installation(
@@ -155,10 +167,14 @@ impl LanguageServerAcquisition {
                 AcquisitionLaunch::Executable(recipe) => {
                     contribution.version == 1
                         && valid_name(&recipe.executable)
-                        && !recipe.probe_args.is_empty()
                         && recipe.probe_args.len() <= 16
                         && !recipe
                             .probe_args
+                            .iter()
+                            .any(|arg| arg.len() > 1024 || arg.contains('\0'))
+                        && recipe.args.len() <= 16
+                        && !recipe
+                            .args
                             .iter()
                             .any(|arg| arg.len() > 1024 || arg.contains('\0'))
                         && recipe.environment.len() <= 32
@@ -239,7 +255,7 @@ impl LanguageServerAcquisition {
     pub fn resolve(
         &self,
         dir_root: &Path,
-        explicit: Option<&Path>,
+        explicit: Option<(&Path, &[String])>,
         candidates: &dyn LanguageServerExecutableCandidates,
         environment: &BTreeMap<String, String>,
         install: impl FnOnce() -> Result<InstalledExecutable, ManagedLanguageServerError>,
@@ -261,10 +277,9 @@ impl LanguageServerAcquisition {
                 )?;
                 let mut definition = provider.definition(
                     dir_root,
-                    explicit.map_or(
-                        LspServerLaunch::Packaged,
-                        LspServerLaunch::ExplicitExecutable,
-                    ),
+                    explicit.map_or(LspServerLaunch::Packaged, |(path, _)| {
+                        LspServerLaunch::ExplicitExecutable(path)
+                    }),
                 )?;
                 if let Some(options) = &recipe.initialization_options {
                     definition = definition.with_initialization_options(options.clone());
@@ -279,21 +294,54 @@ impl LanguageServerAcquisition {
         let mut effective_environment = recipe.environment.clone();
         effective_environment.extend(environment.clone());
         let paths = match explicit {
-            Some(path) => vec![path.to_path_buf()],
+            Some((path, _)) => vec![path.to_path_buf()],
+            None if recipe.probe_args.is_empty() => Vec::new(),
             None => candidates.candidates(&recipe.executable)?,
         };
+        // A custom executable with arguments owns its entire command. Use the recipe's
+        // arguments for automatic selection and for a path override without arguments.
+        let args = if explicit.is_some_and(|(_, args)| !args.is_empty()) {
+            &[]
+        } else {
+            recipe.args.as_slice()
+        };
         for path in paths {
-            if let Some(definition) = self.probe(recipe, &path, dir_root, &effective_environment) {
+            let Some(canonical) =
+                crate::provider::canonical_executable(&path, "language server").ok()
+            else {
+                continue;
+            };
+            let Ok(path) = std::path::absolute(path) else {
+                continue;
+            };
+            if recipe.probe_args.is_empty()
+                || Self::probe(&path, &recipe.probe_args, dir_root, &effective_environment)
+            {
+                let command = LanguageServerCommand::new(canonical);
+                #[cfg(unix)]
+                let command = command.with_argv0(path);
+                let definition = self.native_definition(
+                    recipe,
+                    command,
+                    dir_root,
+                    args,
+                    &effective_environment,
+                )?;
                 return Ok(ManagedLanguageServer { definition });
             }
         }
-        if let Some(path) = explicit {
+        if let Some((path, _)) = explicit {
             return Err(ManagedLanguageServerError::Unavailable(path.to_path_buf()));
         }
         let installed = install()?;
-        let definition = self
-            .probe(recipe, &installed.path, dir_root, &effective_environment)
-            .ok_or_else(|| ManagedLanguageServerError::Unavailable(installed.path.clone()))?;
+        // The store verified the exact binary. LSP initialization already verifies it can run.
+        let definition = self.native_definition(
+            recipe,
+            LanguageServerCommand::new(installed.path),
+            dir_root,
+            args,
+            &effective_environment,
+        )?;
         Ok(ManagedLanguageServer {
             definition: definition.with_lease(installed.lease),
         })
@@ -304,8 +352,7 @@ impl LanguageServerAcquisition {
     pub fn install(
         &self,
         home: &Path,
-        http: &dyn HttpClient,
-        on_download: impl FnOnce(),
+        download: impl FnOnce(&HttpRequest) -> Result<HttpResponse, CapabilityInstallError>,
     ) -> Result<InstalledExecutable, ManagedLanguageServerError> {
         let AcquisitionLaunch::Executable(recipe) = &self.launch else {
             return Err(ManagedLanguageServerError::Installation(
@@ -335,32 +382,30 @@ impl LanguageServerAcquisition {
             &self.id,
             &recipe.executable,
             release,
-            http,
-            on_download,
+            download,
         )?)
     }
 
     fn probe(
-        &self,
-        recipe: &ExecutableAcquisition,
         path: &Path,
+        args: &[String],
         dir_root: &Path,
         environment: &BTreeMap<String, String>,
-    ) -> Option<LanguageServerDefinition> {
-        crate::provider::canonical_executable(path, "language server").ok()?;
-        let path = std::path::absolute(path).ok()?;
+    ) -> bool {
         // Preserve the invocation name for toolchain proxies that dispatch using argv[0].
-        let mut child = Command::new(&path)
-            .args(&recipe.probe_args)
+        let Ok(mut child) = Command::new(path)
+            .args(args)
             .current_dir(dir_root)
             .envs(environment)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .ok()?;
+        else {
+            return false;
+        };
         let deadline = Instant::now() + Duration::from_secs(5);
-        let success = loop {
+        loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.success(),
                 Ok(None) if Instant::now() < deadline => {
@@ -372,18 +417,27 @@ impl LanguageServerAcquisition {
                     break false;
                 }
             }
-        };
-        if !success {
-            return None;
         }
-        let canonical = path.canonicalize().ok()?;
-        let mut command = LanguageServerCommand::new(canonical).with_current_dir(dir_root);
-        for (key, value) in environment {
-            command = command.with_environment(key, value);
+    }
+
+    fn native_definition(
+        &self,
+        recipe: &ExecutableAcquisition,
+        command: LanguageServerCommand,
+        dir_root: &Path,
+        args: &[String],
+        environment: &BTreeMap<String, String>,
+    ) -> Result<LanguageServerDefinition, ManagedLanguageServerError> {
+        let mut definition = LanguageServerDefinition::new(
+            &self.id,
+            self.languages.iter().cloned(),
+            command.with_current_dir(dir_root),
+        )?
+        .with_launch_options(args, environment);
+        if let Some(options) = &recipe.initialization_options {
+            definition = definition.with_initialization_options(options.clone());
         }
-        #[cfg(unix)]
-        let command = command.with_argv0(path);
-        LanguageServerDefinition::new(&self.id, self.languages.iter().cloned(), command).ok()
+        Ok(definition)
     }
 }
 

@@ -112,7 +112,7 @@ impl PackageStore {
     }
 
     pub fn publish(&self, staging: impl AsRef<Path>) -> io::Result<PublishedPackage> {
-        self.publish_selection(staging.as_ref(), None)
+        self.publish_selection(staging.as_ref(), None, None)
     }
 
     /// Atomically selects a package with bounded, installation-owned dependency bindings.
@@ -123,13 +123,30 @@ impl PackageStore {
         installation: Value,
     ) -> io::Result<PublishedPackage> {
         validate_installation(&installation)?;
-        self.publish_selection(staging.as_ref(), Some(installation))
+        self.publish_selection(staging.as_ref(), Some(installation), None)
+    }
+
+    /// Publishes fresh bytes verified against a pinned upstream release. Any invalid generation
+    /// it replaces stays in the caller's temporary directory until that directory is cleaned up.
+    #[cfg(feature = "installation")]
+    pub(crate) fn publish_executable_installation(
+        &self,
+        staging: &Path,
+        installation: Value,
+    ) -> io::Result<PublishedPackage> {
+        validate_installation(&installation)?;
+        self.publish_selection(
+            staging,
+            Some(installation),
+            Some(&staging.with_file_name("damaged-package")),
+        )
     }
 
     fn publish_selection(
         &self,
         staging: &Path,
         installation: Option<Value>,
+        repair_destination: Option<&Path>,
     ) -> io::Result<PublishedPackage> {
         let metadata = validate_package(staging)?;
         let identity = package_identity(&metadata);
@@ -140,40 +157,28 @@ impl PackageStore {
             .to_string();
         let _lock = self.lock_store_exclusive()?;
         self.remove_pending_manifests()?;
-        if let Some(current) = self.latest_manifest()?
-            && current.package == identity
-            && current.installation == installation
-        {
+        let current = self.latest_manifest()?;
+        let matching_selection = current.as_ref().filter(|manifest| {
+            manifest.package == identity && manifest.installation == installation
+        });
+        let version_root = self.package_root().join(&identity.version);
+        let package_root = version_root.join(&build);
+        if matching_selection.is_some() && repair_destination.is_none() {
             remove_directory_if_present(staging)?;
-            let mut published = self.published(current)?;
+        } else {
+            fs::create_dir_all(&version_root)?;
+            require_real_directory(&version_root)?;
+            commit_package_directory(staging, &package_root, &identity, repair_destination)?;
+            sync_directory(&version_root)
+                .map_err(|error| context("sync package directory", error))?;
+        }
+        if let Some(current) = matching_selection {
+            let mut published = self.published(current.clone())?;
             published.cleanup_error = self.cleanup_stale().err();
             return Ok(published);
         }
 
-        let version_root = self.package_root().join(&identity.version);
-        fs::create_dir_all(&version_root)?;
-        require_real_directory(&version_root)?;
-        let package_root = version_root.join(&build);
-        if package_root.exists() {
-            let existing = validate_package(&package_root)?;
-            if package_identity(&existing) != identity {
-                return Err(invalid(
-                    "package directory identity conflicts with its contents",
-                ));
-            }
-            remove_directory_if_present(staging)?;
-        } else {
-            write_synced_file(&staging.join(LEASE_FILE), &[])
-                .map_err(|error| context("write package lease", error))?;
-            sync_directory(staging).map_err(|error| context("sync staging package", error))?;
-            fs::rename(staging, &package_root)
-                .map_err(|error| context("commit package directory", error))?;
-            sync_directory(&version_root)
-                .map_err(|error| context("sync package directory", error))?;
-        }
-
-        let sequence = self
-            .latest_manifest()?
+        let sequence = current
             .map(|manifest| {
                 manifest
                     .sequence
@@ -357,6 +362,64 @@ impl PackageStore {
         FileExt::lock_exclusive(&file)?;
         Ok(file)
     }
+}
+
+fn commit_package_directory(
+    staging: &Path,
+    package_root: &Path,
+    identity: &PackageIdentity,
+    repair_destination: Option<&Path>,
+) -> io::Result<()> {
+    let repair = match fs::symlink_metadata(package_root) {
+        Ok(_) => match validate_package(package_root) {
+            Ok(existing) if package_identity(&existing) == *identity => {
+                return remove_directory_if_present(staging);
+            }
+            Ok(_) => {
+                return Err(invalid(
+                    "package directory identity conflicts with its contents",
+                ));
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidData | io::ErrorKind::NotFound
+                ) =>
+            {
+                let destination = repair_destination.ok_or(error)?;
+                require_real_directory(package_root)?;
+                if !fs::symlink_metadata(package_root.join(LEASE_FILE))?.is_file() {
+                    return Err(invalid("damaged package has an invalid lease file"));
+                }
+                let lease = PackageLease::try_exclusive(package_root)?.ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::WouldBlock, "damaged package is still leased")
+                })?;
+                Some((destination, lease))
+            }
+            Err(error) => return Err(error),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if let Some((destination, _lease)) = repair {
+        // Keep the lease file in place so an interrupted repair can acquire it again on retry.
+        fs::create_dir(destination)?;
+        for entry in fs::read_dir(package_root)?.collect::<io::Result<Vec<_>>>()? {
+            if entry.file_name() != LEASE_FILE {
+                fs::rename(entry.path(), destination.join(entry.file_name()))
+                    .map_err(|error| context("move damaged package entry", error))?;
+            }
+        }
+        for entry in fs::read_dir(staging)?.collect::<io::Result<Vec<_>>>()? {
+            fs::rename(entry.path(), package_root.join(entry.file_name()))
+                .map_err(|error| context("restore package entry", error))?;
+        }
+        return sync_directory(package_root);
+    }
+    write_synced_file(&staging.join(LEASE_FILE), &[])
+        .map_err(|error| context("write package lease", error))?;
+    sync_directory(staging).map_err(|error| context("sync staging package", error))?;
+    fs::rename(staging, package_root).map_err(|error| context("commit package directory", error))
 }
 
 impl PackageLease {

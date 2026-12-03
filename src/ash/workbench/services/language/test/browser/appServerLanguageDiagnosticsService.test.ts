@@ -324,6 +324,74 @@ function notifyPull(events: FakeServerEvents, supported: boolean, dirId?: string
 
 const pullDiagnostic = { range: { start: { lineIndex: 0, columnIndex: 0 }, end: { lineIndex: 0, columnIndex: 1 } }, severity: 'warning' as const, message: 'negotiated diagnostic', code: null, source: 'rust' };
 
+for (const announcesBeforeFailure of [false, true]) {
+	test(`a replacement server recovers the first document sync when capabilities arrive ${announcesBeforeFailure ? 'before' : 'after'} the error`, async () => {
+		const api = new FakeLanguageApi();
+		api.negotiateCapabilities = false;
+		const events = new FakeServerEvents();
+		const firstSync = new DeferredPromise<void>();
+		const reportError = mock.method(console, 'error', () => { });
+		try {
+			const synchronize = api.synchronize.bind(api);
+			api.synchronize = async params => {
+				await synchronize(params);
+				if (api.synchronized.length === 1) await firstSync.p;
+			};
+			const pull = api.documentDiagnostics.bind(api);
+			api.documentDiagnostics = async params => ({
+				...await pull(params), kind: 'full', diagnostics: [pullDiagnostic],
+			});
+			using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
+			using service = createDiagnosticsService(api, events, workspace);
+			using model = new TextModel('fn main() {}');
+			const resource = URI.file('/project/main.rs');
+			using acquisition = service.acquire(resource, 'rust', model);
+			await tick();
+			assert.equal(api.synchronized.length, 1);
+
+			if (announcesBeforeFailure) notifyPull(events, true);
+			await firstSync.error(new Error('first server start failed'));
+			if (!announcesBeforeFailure) {
+				await tick();
+				notifyPull(events, true);
+			}
+			await tick();
+
+			assert.deepEqual(api.synchronized.map(request => request.document.revision), [1, 1]);
+			assert.equal(service.getDiagnostics(resource)?.diagnostics[0]?.message, pullDiagnostic.message);
+			assert.equal(reportError.mock.callCount(), 1);
+		} finally {
+			reportError.mock.restore();
+		}
+	});
+}
+
+test('capabilities announced during synchronization reuse its document revision', async () => {
+	const api = new FakeLanguageApi();
+	api.negotiateCapabilities = false;
+	const events = new FakeServerEvents();
+	const capabilitiesAnnounced = new DeferredPromise<void>();
+	const synchronize = api.synchronize.bind(api);
+	api.synchronize = async params => {
+		await synchronize(params);
+		if (api.synchronized.length === 2) {
+			notifyPull(events, true);
+			await capabilitiesAnnounced.complete();
+		}
+	};
+	using workspace = new TestWorkspaceService({ id: 'workspace', uri: URI.file('/project') });
+	using service = createDiagnosticsService(api, events, workspace);
+	using model = new TextModel('fn main() {}');
+	using acquisition = service.acquire(URI.file('/project/main.rs'), 'rust', model);
+	await tick();
+	model.applyEdits([{ range: new Range(1, 1, 1, 1), text: '// ' }]);
+	await capabilitiesAnnounced.p;
+	await tick();
+
+	assert.deepEqual(api.synchronized.map(request => request.document.revision), [1, 2]);
+	assert.deepEqual(api.diagnosticPulls.map(request => request.document.revision), [2]);
+});
+
 test('document diagnostics wait for negotiated pull support while synchronization and push remain active', async () => {
 	const api = new FakeLanguageApi();
 	api.negotiateCapabilities = false;

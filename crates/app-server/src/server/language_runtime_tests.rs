@@ -504,7 +504,7 @@ fn acquisition_uses_configured_environment_and_failure_does_not_block_other_serv
         "configured"
     );
 
-    runtime.sources.lock().unwrap().acquisitions.insert(
+    Arc::make_mut(&mut runtime.sources.lock().unwrap().acquisitions).insert(
         acquisition.id.clone(),
         super::CatalogLanguageServer {
             acquisition,
@@ -546,6 +546,124 @@ fn acquisition_uses_configured_environment_and_failure_does_not_block_other_serv
         Some("working")
     );
     assert!(runtime.acquired.lock().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn default_python_server_is_lazy_and_yields_to_explicit_configuration() {
+    use ash_external_ext::packages::ExtensionPackages;
+    use ash_external_ext::packages::ExtensionPackagesReload;
+    use ash_external_ext::packages::ExtensionRoot;
+
+    let root = tempfile::tempdir().unwrap();
+    let package = root.path().join("python");
+    fs::create_dir(&package).unwrap();
+    fs::write(
+        package.join("package.json"),
+        include_str!("../../../../extensions/python/package.json"),
+    )
+    .unwrap();
+    let mut catalog = ExtensionPackages::new(vec![ExtensionRoot::built_in(root.path())]);
+    let mut runtime = AppServerLanguageRuntime::new(Arc::new(UpdateBroker::default()));
+    runtime
+        .reconcile_extensions(&catalog.list(ExtensionPackagesReload::Cached), None)
+        .unwrap();
+    let mut configuration = LanguageServersConfig::default();
+    runtime.reconcile_configuration(&configuration);
+    assert_eq!(
+        runtime.acquisitions(&configuration).next().unwrap().id,
+        "ty"
+    );
+    let default_version = runtime.source_versions["ty"];
+    assert!(
+        runtime
+            .restart(root.path(), 1, &configuration, "json")
+            .is_err()
+    );
+    assert!(runtime.dir_state.acquisition_retries.is_empty());
+
+    configuration.servers.insert(
+        LanguageServerId::new("other-server").unwrap(),
+        LanguageServerConfig {
+            executable: Some("/bin/sh".into()),
+            language_ids: vec!["demo".into()],
+            args: vec!["-c".into(), "exit 0".into()],
+            ..Default::default()
+        },
+    );
+    runtime.reconcile_configuration(&configuration);
+    runtime
+        .restart(root.path(), 2, &configuration, "demo")
+        .unwrap();
+
+    // With no installation home, the first request fails without needing network access.
+    let failure = runtime
+        .control_servers(
+            root.path(),
+            None,
+            2,
+            &configuration,
+            Some(("ty", "python")),
+            ash_lsp_manager::LanguageServerControl::Restart,
+        )
+        .unwrap_err();
+    assert!(failure.contains("Ash home is unavailable"), "{failure}");
+    assert_eq!(runtime.dir_state.language_servers["demo"], "other-server");
+    assert!(runtime.dir_state.acquisition_retries["ty"] > std::time::Instant::now());
+    let result = runtime.ensure(
+        root.path(),
+        None,
+        1,
+        &configuration,
+        "python",
+        super::LanguageDocumentPurpose::SemanticRequest,
+    );
+    assert!(matches!(result, Err(message) if message.contains("waiting to retry")));
+
+    configuration.servers.insert(
+        LanguageServerId::new("custom-python").unwrap(),
+        LanguageServerConfig {
+            executable: Some("/bin/sh".into()),
+            language_ids: vec!["python".into()],
+            ..Default::default()
+        },
+    );
+    runtime.reconcile_configuration(&configuration);
+    assert!(runtime.acquisitions(&configuration).next().is_none());
+    assert!(runtime.dir_state.acquisition_retries.is_empty());
+    assert!(runtime.source_versions["ty"] > default_version);
+    let definitions = runtime.definitions(root.path(), &configuration).unwrap();
+    assert_eq!(definitions[0].name().as_str(), "custom-python");
+
+    configuration.servers.clear();
+    runtime.reconcile_configuration(&configuration);
+    assert_eq!(
+        runtime.acquisitions(&configuration).next().unwrap().id,
+        "ty"
+    );
+
+    let id = LanguageServerId::new("ty").unwrap();
+    let config = LanguageServerConfig {
+        executable: Some("/bin/sh".into()),
+        ..Default::default()
+    };
+    configuration.servers.insert(id.clone(), config);
+    for args in [Vec::new(), vec!["server".into()]] {
+        configuration.servers.get_mut(&id).unwrap().args = args;
+        let acquisition = runtime.acquisitions(&configuration).next().unwrap();
+        let server = runtime
+            .resolve_server(acquisition, root.path(), &configuration)
+            .unwrap();
+        let (_, command, initialization) = configure_definition(
+            server.definition().clone(),
+            &configuration,
+            &BTreeMap::new(),
+        )
+        .unwrap()
+        .into_launch_parts();
+        assert_eq!(command.arguments(), ["server"]);
+        assert_eq!(initialization.unwrap()["untrustedWorkspace"], true);
+    }
 }
 
 #[cfg(unix)]

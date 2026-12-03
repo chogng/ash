@@ -20,6 +20,7 @@ fn executable_release(bytes: &[u8], format: ExecutableArchive) -> ExecutableRele
         sha256: format!("{:x}", sha2::Sha256::digest(bytes)),
         size: bytes.len() as u64,
         format,
+        archive_entry: None,
     }
 }
 
@@ -45,10 +46,10 @@ fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers()
                         "rust-analyzer",
                         "rust-analyzer",
                         &release,
-                        &http,
-                        || {
+                        |request| {
                             assert_eq!(http.calls.load(Ordering::SeqCst), 0);
                             downloads.fetch_add(1, Ordering::SeqCst);
+                            http.download(request)
                         },
                     )
                     .unwrap()
@@ -70,8 +71,7 @@ fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers()
         "rust-analyzer",
         "rust-analyzer",
         &release,
-        &http,
-        || panic!("cache reuse must not report a download"),
+        |_| panic!("cache reuse must not report a download"),
     )
     .unwrap();
     let store = PackageStore::open(home.path().join("capabilities/rust-analyzer")).unwrap();
@@ -84,34 +84,108 @@ fn executable_download_is_verified_atomic_and_reused_across_concurrent_callers()
             "rust-analyzer",
             "rust-analyzer",
             &corrupt,
-            &http,
-            || {
+            |request| {
                 downloads.fetch_add(1, Ordering::SeqCst);
+                http.download(request)
             },
         ),
         Err(CapabilityInstallError::Invalid)
     ));
     assert_eq!(store.current().unwrap().unwrap().package_root, previous);
     assert_eq!(downloads.load(Ordering::SeqCst), 2);
-    // Mutating a cached executable must fail validation, even when the release binding matches.
-    std::fs::write(
-        previous
-            .join("bin")
-            .join(format!("rust-analyzer{}", std::env::consts::EXE_SUFFIX)),
-        b"tampered",
-    )
-    .unwrap();
-    assert!(
-        install_executable(
-            home.path(),
-            "rust-analyzer",
-            "rust-analyzer",
-            &release,
-            &http,
-            || panic!("cache validation failure must not report a download"),
-        )
-        .is_err()
+}
+
+#[test]
+fn damaged_executable_cache_is_restored_from_the_pinned_release() {
+    use std::io::Write;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let executable = b"verified executable";
+    encoder.write_all(executable).unwrap();
+    let bytes = encoder.finish().unwrap();
+    let release = executable_release(&bytes, ExecutableArchive::Gzip);
+    let http = Download {
+        bytes,
+        calls: AtomicUsize::new(0),
+    };
+    let home = tempfile::tempdir().unwrap();
+    let install = || {
+        install_executable(home.path(), "ty", "ty", &release, |request| {
+            http.download(request)
+        })
+    };
+    let first = install().unwrap();
+    let store = PackageStore::open(home.path().join("capabilities/ty")).unwrap();
+    let selected = store.current().unwrap().unwrap();
+    let path = first.path.clone();
+    std::fs::write(&path, b"damaged bytes").unwrap();
+    assert!(matches!(
+        install(),
+        Err(CapabilityInstallError::Unavailable)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), b"damaged bytes");
+    drop(first);
+
+    assert!(matches!(
+        install_executable(home.path(), "ty", "ty", &release, |_| {
+            Err(CapabilityInstallError::Connection)
+        }),
+        Err(CapabilityInstallError::Connection)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), b"damaged bytes");
+    let repaired = install().unwrap();
+    assert_eq!(repaired.path, path);
+    assert_eq!(std::fs::read(&path).unwrap(), executable);
+    assert_eq!(
+        store.current().unwrap().unwrap().sequence,
+        selected.sequence
     );
+    drop(repaired);
+
+    std::fs::remove_dir_all(&selected.package_root).unwrap();
+    let restored = install().unwrap();
+    assert_eq!(restored.path, path);
+    assert_eq!(std::fs::read(&path).unwrap(), executable);
+    assert_eq!(
+        store.current().unwrap().unwrap().sequence,
+        selected.sequence
+    );
+    assert_eq!(http.calls.load(Ordering::SeqCst), 4);
+}
+
+#[test]
+fn executable_tar_reads_only_the_declared_regular_entry() {
+    let home = tempfile::tempdir().unwrap();
+    for executable_kind in [tar::EntryType::Regular, tar::EntryType::Symlink] {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut archive = tar::Builder::new(encoder);
+        let data = b"verified native executable";
+        let entry = "ty-fixture/ty";
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(executable_kind);
+        let bytes = if executable_kind.is_file() {
+            data.as_slice()
+        } else {
+            header.set_link_name("other").unwrap();
+            b""
+        };
+        header.set_size(bytes.len() as u64);
+        archive.append_data(&mut header, entry, bytes).unwrap();
+        let archive = archive.into_inner().unwrap().finish().unwrap();
+        let mut release = executable_release(&archive, ExecutableArchive::TarGz);
+        release.archive_entry = Some(entry.into());
+        let http = Download {
+            bytes: archive,
+            calls: AtomicUsize::new(0),
+        };
+        let result = install_executable(home.path(), "ty", "ty", &release, |request| {
+            http.download(request)
+        });
+        if executable_kind.is_file() {
+            assert_eq!(std::fs::read(result.unwrap().path).unwrap(), data);
+        } else {
+            assert!(matches!(result, Err(CapabilityInstallError::Invalid)));
+        }
+    }
 }
 
 #[test]
@@ -137,8 +211,7 @@ fn executable_zip_accepts_only_the_expected_regular_entry() {
             "rust-analyzer",
             "rust-analyzer",
             &release,
-            &http,
-            || {},
+            |request| http.download(request),
         );
         assert_eq!(result.is_ok(), !name.contains(".."));
     }
@@ -173,8 +246,7 @@ fn executable_zip_installs_the_binary_without_companion_debug_symbols() {
         "rust-analyzer",
         "rust-analyzer",
         &release,
-        &http,
-        || {},
+        |request| http.download(request),
     )
     .unwrap();
     assert_eq!(
@@ -209,8 +281,7 @@ fn executable_zip_rejects_a_symlink_in_place_of_the_binary() {
             "rust-analyzer",
             "rust-analyzer",
             &release,
-            &http,
-            || {},
+            |request| http.download(request),
         ),
         Err(CapabilityInstallError::Invalid)
     ));
@@ -222,6 +293,13 @@ fn executable_zip_rejects_a_symlink_in_place_of_the_binary() {
             .is_none()
     );
 }
+impl Download {
+    fn download(&self, request: &HttpRequest) -> Result<HttpResponse, CapabilityInstallError> {
+        self.execute(request)
+            .map_err(|_| CapabilityInstallError::Connection)
+    }
+}
+
 impl HttpClient for Download {
     fn execute(&self, request: &HttpRequest) -> Result<HttpResponse, HttpClientError> {
         assert_eq!(request.url(), "https://example.test/livekit.tar.gz");

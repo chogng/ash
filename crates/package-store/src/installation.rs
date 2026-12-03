@@ -5,6 +5,7 @@ use crate::PackageStore;
 use ash_http_client::HttpClient;
 use ash_http_client::HttpMethod;
 use ash_http_client::HttpRequest;
+use ash_http_client::HttpResponse;
 use ash_product_update::PackageFormat;
 use ash_product_update::VerifiedPackage;
 use fs2::FileExt;
@@ -16,11 +17,12 @@ use std::path::PathBuf;
 
 const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Upstream single-executable archive format; ZIP entries are never extracted as paths.
+/// Upstream single-executable archive format. Archive paths only select input bytes.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ExecutableArchive {
     Gzip,
+    TarGz,
     Zip,
 }
 
@@ -34,6 +36,8 @@ pub struct ExecutableRelease {
     pub sha256: String,
     pub size: u64,
     pub format: ExecutableArchive,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_entry: Option<String>,
 }
 
 /// The lease must outlive all child processes using this immutable executable.
@@ -44,14 +48,13 @@ pub struct InstalledExecutable {
 
 /// Installs a pinned upstream executable through the capability store. Failed downloads do not
 /// change selection; concurrent processes share the lock and reuse the validated generation.
-/// Calls `on_download` only before an HTTP request, after locked cache validation and reuse.
+/// A damaged cache is restored from the pinned release once the generation is no longer leased.
 pub fn install_executable(
     home: &Path,
     kind: &str,
     binary: &str,
     release: &ExecutableRelease,
-    http: &dyn HttpClient,
-    on_download: impl FnOnce(),
+    download: impl FnOnce(&HttpRequest) -> Result<HttpResponse, CapabilityInstallError>,
 ) -> Result<InstalledExecutable, CapabilityInstallError> {
     let valid_name = |name: &str| {
         !name.is_empty()
@@ -71,6 +74,13 @@ pub fn install_executable(
         || release.size == 0
         || release.size > MAX_ARCHIVE_BYTES
         || release.sha256.len() != 64
+        || (matches!(release.format, ExecutableArchive::Gzip) && release.archive_entry.is_some())
+        || release.archive_entry.as_ref().is_some_and(|entry| {
+            entry.is_empty()
+                || entry.len() > 512
+                || entry.contains(['\\', ':', '\0'])
+                || entry.split('/').any(|part| matches!(part, "" | "." | ".."))
+        })
         || !release
             .sha256
             .bytes()
@@ -78,13 +88,13 @@ pub fn install_executable(
     {
         return Err(CapabilityInstallError::Invalid);
     }
+    validate_capability_target(&release.target)?;
     let root = home.join("capabilities").join(kind);
     let store = PackageStore::open(&root).map_err(|_| CapabilityInstallError::Unavailable)?;
     let _lock = install_lock(&root)?;
     let binding = serde_json::to_value(release).map_err(|_| CapabilityInstallError::Invalid)?;
     let name = format!("{binary}{}", std::env::consts::EXE_SUFFIX);
     let installed = |root: PathBuf| -> Result<InstalledExecutable, CapabilityInstallError> {
-        validate_capability_package(&root, kind)?;
         let lease =
             crate::PackageLease::acquire(&root).map_err(|_| CapabilityInstallError::Unavailable)?;
         let path = root
@@ -94,19 +104,20 @@ pub fn install_executable(
             .map_err(|_| CapabilityInstallError::Invalid)?;
         Ok(InstalledExecutable { path, lease })
     };
-    if let Some(selected) = store
-        .current()
-        .map_err(|_| CapabilityInstallError::Unavailable)?
+    let selected = match store.current() {
+        Ok(selected) => selected,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Err(CapabilityInstallError::Unavailable),
+    };
+    if let Some(selected) = selected
         && selected.installation.as_ref() == Some(&binding)
+        && validate_capability_package(&selected.package_root, kind).is_ok()
     {
         return installed(selected.package_root);
     }
     let request = HttpRequest::new(HttpMethod::Get, &release.url, Vec::new(), Vec::new())
         .map_err(|_| CapabilityInstallError::Invalid)?;
-    on_download();
-    let response = http
-        .execute(&request)
-        .map_err(|_| CapabilityInstallError::Connection)?;
+    let response = download(&request)?;
     if response.status() != 200 || response.body().len() as u64 != release.size {
         return Err(CapabilityInstallError::Connection);
     }
@@ -124,35 +135,54 @@ pub fn install_executable(
     let executable = staging.join("bin").join(&name);
     let mut output =
         std::fs::File::create(&executable).map_err(|_| CapabilityInstallError::Unavailable)?;
-    // Bound decompression independently from download size. Select only the exact executable
-    // name from ZIP archives: upstream releases may also include debug symbols. No archive
-    // entry is extracted as a path, and the selected entry must be a regular file.
-    let mut reader: Box<dyn Read + '_> = match release.format {
-        ExecutableArchive::Gzip => Box::new(flate2::read::GzDecoder::new(response.body())),
+    let entry_name = release.archive_entry.as_deref().unwrap_or(&name);
+    match release.format {
+        ExecutableArchive::Gzip => {
+            copy_executable(flate2::read::GzDecoder::new(response.body()), &mut output)?;
+        }
+        ExecutableArchive::TarGz => {
+            // Limit the whole decoded stream, including entries skipped before the executable.
+            let decoder = flate2::read::GzDecoder::new(response.body());
+            let mut archive = tar::Archive::new(decoder.take(MAX_ARCHIVE_BYTES + 1024 * 1024));
+            let entries = archive
+                .entries()
+                .map_err(|_| CapabilityInstallError::Invalid)?
+                .raw(true);
+            let mut found = false;
+            for entry in entries {
+                let entry = entry.map_err(|_| CapabilityInstallError::Invalid)?;
+                if entry.path_bytes().as_ref() != entry_name.as_bytes() {
+                    continue;
+                }
+                if found
+                    || !entry.header().entry_type().is_file()
+                    || entry.size() > MAX_ARCHIVE_BYTES
+                {
+                    return Err(CapabilityInstallError::Invalid);
+                }
+                let expected = entry.size();
+                if copy_executable(entry, &mut output)? != expected {
+                    return Err(CapabilityInstallError::Invalid);
+                }
+                found = true;
+            }
+            if !found {
+                return Err(CapabilityInstallError::Invalid);
+            }
+        }
         ExecutableArchive::Zip => {
             let mut zip = zip::ZipArchive::new(std::io::Cursor::new(response.body()))
                 .map_err(|_| CapabilityInstallError::Invalid)?;
             let mut entry = zip
-                .by_name(&name)
+                .by_name(entry_name)
                 .map_err(|_| CapabilityInstallError::Invalid)?;
             if entry.is_dir() || entry.is_symlink() || entry.size() > MAX_ARCHIVE_BYTES {
                 return Err(CapabilityInstallError::Invalid);
             }
-            let mut bytes = Vec::new();
-            (&mut entry)
-                .take(MAX_ARCHIVE_BYTES + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|_| CapabilityInstallError::Invalid)?;
-            Box::new(std::io::Cursor::new(bytes))
+            if copy_executable(&mut entry, &mut output)? != entry.size() {
+                return Err(CapabilityInstallError::Invalid);
+            }
         }
-    };
-    let size = std::io::copy(
-        &mut reader.by_ref().take(MAX_ARCHIVE_BYTES + 1),
-        &mut output,
-    )
-    .map_err(|_| CapabilityInstallError::Invalid)?;
-    if size == 0 || size > MAX_ARCHIVE_BYTES {
-        return Err(CapabilityInstallError::Invalid);
     }
     output
         .sync_all()
@@ -172,11 +202,22 @@ pub fn install_executable(
         &release.sha256,
     )
     .map_err(|_| CapabilityInstallError::Invalid)?;
-    validate_capability_package(&staging, kind)?;
     let selected = store
-        .publish_with_installation(&staging, binding)
+        .publish_executable_installation(&staging, binding)
         .map_err(|_| CapabilityInstallError::Unavailable)?;
     installed(selected.package_root)
+}
+
+fn copy_executable(
+    reader: impl Read,
+    output: &mut std::fs::File,
+) -> Result<u64, CapabilityInstallError> {
+    let size = std::io::copy(&mut reader.take(MAX_ARCHIVE_BYTES + 1), output)
+        .map_err(|_| CapabilityInstallError::Invalid)?;
+    if size == 0 || size > MAX_ARCHIVE_BYTES {
+        return Err(CapabilityInstallError::Invalid);
+    }
+    Ok(size)
 }
 
 fn install_lock(root: &Path) -> Result<std::fs::File, CapabilityInstallError> {
@@ -454,6 +495,11 @@ pub fn validate_capability_package(
     if identity.runtime_kind != kind {
         return Err(CapabilityInstallError::Invalid);
     }
+    validate_capability_target(&identity.target)?;
+    Ok(identity)
+}
+
+fn validate_capability_target(target: &str) -> Result<(), CapabilityInstallError> {
     let expected_arch = match std::env::consts::ARCH {
         "aarch64" => "aarch64",
         "x86_64" => "x86_64",
@@ -465,13 +511,10 @@ pub fn validate_capability_package(
         "windows" => "pc-windows",
         _ => return Err(CapabilityInstallError::Unavailable),
     };
-    if !identity
-        .target
-        .starts_with(&format!("{expected_arch}-{expected_os}"))
-    {
+    if !target.starts_with(&format!("{expected_arch}-{expected_os}")) {
         return Err(CapabilityInstallError::Invalid);
     }
-    Ok(identity)
+    Ok(())
 }
 
 fn copy_package(

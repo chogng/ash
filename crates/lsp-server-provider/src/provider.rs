@@ -119,6 +119,11 @@ impl LspServerProviders {
         self.providers.keys().map(String::as_str)
     }
 
+    /// Returns a provider's declared languages without resolving its executable.
+    pub fn languages(&self, id: &str) -> Option<&[String]> {
+        self.providers.get(id).map(|provider| provider.languages())
+    }
+
     /// Returns whether a durable user activation enables this packaged provider without Config.
     pub fn activation_enables(&self, id: &str) -> bool {
         self.activation_enabled.contains(id)

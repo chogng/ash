@@ -64,7 +64,7 @@ fn missing_candidates_reach_managed_installation_but_explicit_override_never_doe
     );
     let explicit = rust_support().resolve(
         root.path(),
-        Some(&missing),
+        Some((&missing, &[])),
         &candidates,
         &BTreeMap::new(),
         || panic!("explicit override must never download"),
@@ -138,7 +138,7 @@ fn probes_and_launches_with_configured_toolchain_and_environment_precedence() {
         let server = rust_support()
             .resolve(
                 root.path(),
-                explicit,
+                explicit.map(|path| (path, &[][..])),
                 &Candidates(vec![executable.clone()]),
                 &environment,
                 || panic!("configured local toolchain must avoid installation"),
