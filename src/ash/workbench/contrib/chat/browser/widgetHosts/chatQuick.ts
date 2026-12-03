@@ -37,6 +37,7 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 	private readonly titleId: string;
 	private readonly resizeSash: Sash;
 	private preferredHeight: number | undefined;
+	private layoutHeight = 0;
 	private input: IQuickWidget | undefined;
 	private session: IQuickChatSession | undefined;
 	private opening = 0;
@@ -78,9 +79,9 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 		const sash = this.resizeSash = this._register(new Sash(this.root, { getHorizontalSashTop: () => this.root.clientHeight - 2 }, { orientation: Orientation.HORIZONTAL }));
 		sash.element.setAttribute('aria-label', localize('quickChat.resize', 'Resize Quick Chat'));
 		let startHeight = 0;
-		this._register(sash.onDidStart(() => { startHeight = this.root.offsetHeight; }));
+		this._register(sash.onDidStart(() => { startHeight = this.layoutHeight; }));
 		this._register(sash.onDidChange(event => {
-			const height = (event.input === 'keyboard' ? this.root.offsetHeight : startHeight) + event.currentY - event.startY;
+			const height = (event.input === 'keyboard' ? this.layoutHeight : startHeight) + event.currentY - event.startY;
 			this.preferredHeight = height;
 			this.updateLayout();
 		}));
@@ -215,8 +216,8 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 		const minimum = Math.min(280, maximum);
 		// Start compact, then make room for answers unless the user chose a height.
 		const desired = this.preferredHeight ?? (this.session?.widget.model.items.length ? 560 : 280);
-		const height = clamp(desired, minimum, maximum);
-		this.root.style.height = `${height}px`;
+		const height = this.layoutHeight = clamp(desired, minimum, maximum);
+		this.root.style.height = `max(0px, calc(${height}px - 2 * var(--ash-strokeThickness)))`;
 		this.resizeSash.element.setAttribute('aria-valuemin', String(minimum));
 		this.resizeSash.element.setAttribute('aria-valuemax', String(maximum));
 		this.resizeSash.element.setAttribute('aria-valuenow', String(height));

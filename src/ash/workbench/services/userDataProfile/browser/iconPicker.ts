@@ -19,7 +19,7 @@ export class IconPicker extends Disposable {
 		try {
 			const document = anchor?.ownerDocument ?? getActiveDocument();
 			const window = getWindow(document);
-			const content = h(document, 'div', { className: 'ash-icon-picker', attributes: { role: 'dialog', 'aria-label': title } });
+			const content = h(document, 'div', { attributes: { role: 'dialog', 'aria-label': title } });
 			const heading = h(document, 'h2', { className: 'ash-icon-picker-title' }, title);
 			content.append(heading);
 			// Let the widget restore focus before the grid removes the focused input.

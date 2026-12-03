@@ -64,6 +64,8 @@
 
 ## 验证边界
 
+2026-12-02，Quick Chat 的背景、边框、圆角和阴影由公共 QuickWidget 绘制，Chat 保有标题和内容布局。macOS Ash Desktop（Electron＋App Server）与 VS Code 1.149.0 均通过快捷键打开、Escape 归焦、两行草稿重开和移入 Chat。Ash 另校验原输入节点、720 × 280 px 初始外框、键盘调高、嵌套附件选择器、会话图标选择器和四种主题的计算样式。16 项 Quick Input／Quick Chat 定向测试通过。命令面板的三项既有失败在变更前复现。
+
 2026-12-01 在 macOS Electron＋App Server 验证独立窗口。IDE Chat 从当前标签菜单打开草稿，在弹窗编辑后用「返回主窗口」归还。Agents Code 从会话菜单打开草稿，经原生关窗归还。两端均校验原生窗口置顶、原输入节点身份、编辑后的草稿、主窗口焦点及占位移除。原生 Chat／Cowork 的会话菜单没有独立窗口入口。复测用例位于 `test/smoke/areas/sessions/chat-window.spec.ts`。
 
 2026-12-01 的 Find 对照使用同一份 21 轮会话和草稿 `Unsent needle draft`。首轮的提问、回复正文和代码第 70 行各有一个匹配。真实 VS Code 1.148.0（`661626d0e72f`）的浅色、深色和两种高对比主题均从代码开始，Enter 定位正文，Shift+Enter 返回代码，再向前循环到提问。Escape 关闭查找并将焦点还给原输入框，草稿保留。本地 VS Code 1.150.0（`8a54d5abd3a5`）的 `chatFindActions.ts` 和 `widget/chatFind/` 与实测版本一致。

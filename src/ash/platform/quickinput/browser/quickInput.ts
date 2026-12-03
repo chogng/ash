@@ -317,7 +317,7 @@ export class QuickWidget extends QuickInput implements IQuickWidget {
 
 	constructor(host: HTMLElement, options: BrowserQuickInputHostOptions, @IOpenerService opener: IOpenerService, @IContextMenuService menus: IContextMenuService) {
 		super(host, options, opener, menus, 'ash-quick-widget');
-		this.contentHost = h(host.ownerDocument, 'div');
+		this.contentHost = h(host.ownerDocument, 'div', { className: 'ash-quick-widget-content' });
 		this.element.append(this.contentHost);
 	}
 
