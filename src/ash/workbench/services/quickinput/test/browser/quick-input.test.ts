@@ -473,7 +473,7 @@ test('Command Palette filters, executes, closes, and restores focus', async () =
 	services.registerSingleton(IDialogService, () => new DialogService());
 	services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
 	services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
-	using historyResources = registerHistoryServices(services);
+	using paletteServices = registerCommandPaletteServices(services, container);
 	const contextKeys = new ContextKeyService();
 	services.registerInstance(IContextKeyService, contextKeys);
 	const commands = new CommandService(services);
@@ -484,6 +484,7 @@ test('Command Palette filters, executes, closes, and restores focus', async () =
 		instantiationService: services,
 		container,
 		contextKeyService: contextKeys,
+		layoutService: services.get(ILayoutService),
 	});
 	services.registerInstance(IQuickInputService, quickInput);
 	const quickAccess = services.get(IQuickInputService).quickAccess;
@@ -553,7 +554,7 @@ test('Command Palette releases its provider before an accepted command disposes 
 		services.registerSingleton(IDialogService, () => new DialogService());
 		services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
-		using historyResources = registerHistoryServices(services);
+		using paletteServices = registerCommandPaletteServices(services, dom.window.document.body);
 		using contextKeys = new ContextKeyService();
 		services.registerInstance(IContextKeyService, contextKeys);
 		using commands = new CommandService(services);
@@ -561,7 +562,12 @@ test('Command Palette releases its provider before an accepted command disposes 
 		services.registerInstance(IMenuService, new MenuService(commands, contextKeys));
 		using keybindingsChanged = new Emitter<void>();
 		services.registerInstance(IKeybindingService, { ...emptyKeybindingService(), onDidUpdateKeybindings: keybindingsChanged.event });
-		using quickInput = new TestQuickInputService({ instantiationService: services, container: dom.window.document.body, contextKeyService: contextKeys });
+		using quickInput = new TestQuickInputService({
+			instantiationService: services,
+			container: dom.window.document.body,
+			contextKeyService: contextKeys,
+			layoutService: services.get(ILayoutService),
+		});
 		services.registerInstance(IQuickInputService, quickInput);
 		const quickAccess = services.get(IQuickInputService).quickAccess;
 		let disposed = false;
@@ -717,14 +723,19 @@ test('Quick Access switches search modes in one picker and restores focus on clo
 		services.registerSingleton(IDialogService, () => new DialogService());
 		services.registerInstance(IEditorPartsService, { activePane: undefined } as unknown as IEditorPartsService);
 		services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService));
-		using historyResources = registerHistoryServices(services);
+		using paletteServices = registerCommandPaletteServices(services, dom.window.document.body);
 		using contextKeys = new ContextKeyService();
 		services.registerInstance(IContextKeyService, contextKeys);
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
 		services.registerInstance(IMenuService, new MenuService(commands, contextKeys));
 		services.registerInstance(IKeybindingService, emptyKeybindingService());
-		using quickInput = new TestQuickInputService({ instantiationService: services, container: dom.window.document.body, contextKeyService: contextKeys });
+		using quickInput = new TestQuickInputService({
+			instantiationService: services,
+			container: dom.window.document.body,
+			contextKeyService: contextKeys,
+			layoutService: services.get(ILayoutService),
+		});
 		services.registerInstance(IQuickInputService, quickInput);
 		const quickAccess = services.get(IQuickInputService).quickAccess;
 		const button = dom.window.document.querySelector('button')!;
@@ -1006,11 +1017,12 @@ function emptyKeybindingService(): KeybindingService {
 	};
 }
 
-function registerHistoryServices(services: InstantiationService): DisposableStore {
+function registerCommandPaletteServices(services: InstantiationService, container: HTMLElement): DisposableStore {
 	const resources = new DisposableStore();
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	using heights = installTestElementHeights(dom.window.document);
 	resources.add(toDisposable(() => dom.window.close()));
+	services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: container })));
 	services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 	services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'commands', flushInterval: 0 })));
 	services.registerInstance(IPreferencesService, {
