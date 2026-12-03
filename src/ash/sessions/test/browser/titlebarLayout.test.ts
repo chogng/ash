@@ -5,6 +5,22 @@ import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
+	test('keeps the top edge clear in Code conversations and above Session Rail', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const conversation = page.locator('.ash-sessions-chat-slot[data-conversation-kind="code"].active:visible');
+		const separatorWidth = () => conversation.evaluate(element => getComputedStyle(element, '::before').borderTopWidth);
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await expect(conversation.locator('[data-session-id]')).toBeVisible();
+		await expect.poll(separatorWidth).toBe('0px');
+		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle session information', exact: true }).click();
+		await expect(conversation.getByRole('complementary', { name: 'Session information', exact: true })).toBeVisible();
+		await expect.poll(separatorWidth).toBe('0px');
+	});
+
 	test('renders the hovered terminal tab close button at 24px with 6px corners', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });

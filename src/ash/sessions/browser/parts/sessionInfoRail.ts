@@ -7,7 +7,10 @@ import {
 } from '../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { addDisposableListener, h } from '../../../base/browser/dom.js';
+import { ActionBar } from '../../../base/browser/ui/actionbar/actionbar.js';
+import { getHoverDelegate } from '../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
+import { ProgressBar } from '../../../base/browser/ui/progressbar/progressbar.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
 import { autorun } from '../../../base/common/observable.js';
@@ -39,18 +42,18 @@ export class SessionInfoRail extends Disposable {
 	readonly onDidChange = this.changed.event;
 	private readonly repositories = this._register(new DisposableStore());
 	private readonly interaction = this._register(new DisposableStore());
+	private readonly body: HTMLElement;
 	private readonly environment: HTMLElement;
 	private readonly environmentActions: ISessionInfoRailActions;
-	private readonly context: HTMLElement;
 	private readonly summary: HTMLElement;
 	private readonly contextValue: HTMLElement;
-	private readonly usage: HTMLProgressElement;
+	private readonly usage: ProgressBar;
 	private fits = false;
 	private popup = false;
 	private conversationVisible = false;
 	private returnFocus: HTMLElement | undefined;
 	private returnActionId: string | undefined;
-	private readonly closeButton: HTMLButtonElement;
+	private readonly toolbar: ActionBar;
 
 	constructor(
 		private readonly host: HTMLElement,
@@ -65,32 +68,46 @@ export class SessionInfoRail extends Disposable {
 		const document = host.ownerDocument;
 		this.element = h(document, 'aside');
 		this.element.className = 'ash-session-info';
-		this.element.setAttribute('aria-label', localize('sessions.info.title', 'Session information'));
-		this.closeButton = h(document, 'button');
-		this.closeButton.type = 'button';
-		this.closeButton.className = 'ash-session-info-close';
-		this.closeButton.title = localize('sessions.info.close', 'Close session information');
-		this.closeButton.setAttribute('aria-label', this.closeButton.title);
-		appendIcon(Lxicon.close, this.closeButton);
-		this.element.append(this.closeButton);
-		const environment = this.section('environment', localize('sessions.info.environment', 'Environment'));
+		const header = h(document, 'header', { className: 'ash-session-info-header' });
+		const titleLabel = localize('sessions.info.title', 'Session information');
+		const title = h(document, 'h2', { className: 'ash-session-info-title' });
+		title.id = `session-info-${createUuid()}`;
+		title.textContent = titleLabel;
+		this._register(getHoverDelegate().setupHover({
+			target: title,
+			content: () => title.scrollWidth > title.clientWidth ? titleLabel : undefined,
+		}));
+		this.element.setAttribute('aria-labelledby', title.id);
+		header.append(title);
+		const closeLabel = localize('sessions.info.close', 'Close session information');
+		this.toolbar = this._register(new ActionBar(header, {
+			ariaLabel: titleLabel,
+			actionViewItemOptions: { buttonPresentation: 'quiet', iconOnly: true },
+			actions: [{ id: 'sessions.info.close', label: closeLabel, tooltip: closeLabel, enabled: true, icon: Lxicon.close, run: () => this.close(true) }],
+		}));
+		this.body = h(document, 'div', { className: 'ash-session-info-body' });
+		this.element.append(header, this.body);
+		const { body: environment } = this.section('environment', localize('sessions.info.environment', 'Environment'));
 		this.environment = h(document, 'div');
 		environment.append(this.environment);
 		const actions = h(document, 'div', { className: 'ash-session-info-environment-actions' });
 		environment.append(actions);
 		this.environmentActions = this._register(createEnvironmentActions(actions));
-		this.context = this.section('context', localize('sessions.info.context', 'Context'));
-		this.contextValue = h(document, 'span');
-		this.contextValue.className = 'ash-session-info-value';
-		this.context.previousElementSibling!.append(this.contextValue);
-		this.summary = h(document, 'p');
-		this.usage = h(document, 'progress');
-		this.usage.max = 100;
-		this.usage.setAttribute('aria-label', localize('sessions.info.context', 'Context'));
-		this.context.append(this.summary, this.usage);
+		const contextLabel = localize('sessions.info.context', 'Context');
+		const { body: context, summary } = this.section('context', contextLabel);
+		context.title = localize(
+			'sessions.info.contextHelp',
+			'Estimated input compared with the automatic compaction budget. The unsent draft is excluded.',
+		);
+		this.contextValue = h(document, 'span', { className: 'ash-session-info-value' });
+		summary.append(this.contextValue);
+		this.summary = h(document, 'p', { className: 'ash-session-info-usage-label' });
+		context.append(this.summary);
+		this.usage = this._register(new ProgressBar(context));
+		this.usage.element.classList.add('ash-session-info-usage');
+		this.usage.element.setAttribute('aria-label', contextLabel);
 		host.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
-		this._register(addDisposableListener(this.closeButton, 'click', () => this.close(true)));
 
 		const resize = new document.defaultView!.ResizeObserver(entries => {
 			this.fits = entries[0]!.contentRect.width >= 820;
@@ -175,7 +192,7 @@ export class SessionInfoRail extends Disposable {
 		if (this.fits) this.storage.store(pinnedKey, true, StorageScope.PROFILE, StorageTarget.USER);
 		else this.popup = true;
 		this.renderVisibility();
-		this.closeButton.focus();
+		this.toolbar.focus();
 	}
 
 	/** Resolve the current menu item after its toggled state rebuilds the toolbar. */
@@ -247,21 +264,23 @@ export class SessionInfoRail extends Disposable {
 		this.changed.fire();
 	}
 
-	private section(id: string, label: string): HTMLElement {
-		const details = h(this.host.ownerDocument, 'details');
+	private section(id: string, label: string): { body: HTMLElement; summary: HTMLElement; } {
+		const document = this.host.ownerDocument;
+		const details = h(document, 'details', { className: 'ash-session-info-section' });
 		const key = `sessions.code.info.${id}.expanded`;
 		details.open = this.storage.getBoolean(key, StorageScope.PROFILE, true);
-		const summary = h(this.host.ownerDocument, 'summary');
+		const summary = h(document, 'summary', { className: 'ash-session-info-section-toggle' });
 		summary.textContent = label;
-		const body = h(this.host.ownerDocument, 'div');
+		appendIcon(Lxicon.chevronRight, summary).classList.add('ash-session-info-chevron');
+		const body = h(document, 'div', { className: 'ash-session-info-section-body' });
 		details.append(summary, body);
-		this.element.append(details);
+		this.body.append(details);
 		this._register(
 			addDisposableListener(details, 'toggle', () =>
 				this.storage.store(key, details.open, StorageScope.PROFILE, StorageTarget.USER),
 			),
 		);
-		return body;
+		return { body, summary };
 	}
 
 	private render(): void {
@@ -305,23 +324,21 @@ export class SessionInfoRail extends Disposable {
 		);
 		const usage = this.model.inputState.contextUsage;
 		const budget = usage && getContextInputBudget(usage);
-		this.contextValue.textContent = usage && budget ? `${Math.round((usage.estimatedTokens / budget) * 100)}%` : '';
-		this.usage.hidden = !budget;
-		if (usage && budget) this.usage.value = Math.min(100, (usage.estimatedTokens / budget) * 100);
+		const fraction = usage && budget ? usage.estimatedTokens / budget : undefined;
+		const percent = fraction === undefined ? undefined : Math.round(fraction * 100);
+		this.contextValue.textContent = percent === undefined ? '' : `${percent}%`;
+		this.usage.element.hidden = fraction === undefined;
+		this.usage.value = fraction;
 		this.summary.textContent = usage
 			? budget
 				? localize(
 					'sessions.info.usage',
 					'{0}% · {1} / {2} tokens',
-					Math.round((usage.estimatedTokens / budget) * 100),
+					percent,
 					usage.estimatedTokens.toLocaleString(),
 					budget.toLocaleString(),
 				)
 				: localize('sessions.info.tokens', '{0} estimated tokens', usage.estimatedTokens.toLocaleString())
 			: localize('sessions.info.noUsage', 'Context usage is available after the first response.');
-		this.context.title = localize(
-			'sessions.info.contextHelp',
-			'Estimated input compared with the automatic compaction budget. The unsent draft is excluded.',
-		);
 	}
 }

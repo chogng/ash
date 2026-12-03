@@ -1,80 +1,116 @@
 .ash-session-info {
 	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
 	flex: 0 0 280px;
 	width: 280px;
 	min-width: 0;
-	overflow: auto;
+	min-height: 0;
 	margin: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size160);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-border));
-	border-radius: var(--ash-cornerRadius-large);
-	box-shadow: 0 var(--ash-spacing-size20) var(--ash-spacing-size40)
-		var(--ash-widget-shadow);
-	background: var(--ash-sideBar-background);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	box-shadow: var(--ash-sessions-soft-shadow);
+	background: var(
+		--ash-sessions-conversation-background,
+		var(--ash-editor-background)
+	);
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-body1);
 }
 
-.ash-workbench[data-color-scheme="light"] .ash-session-info {
-	background: var(--ash-sessions-conversation-background);
-}
-
 .ash-session-info[hidden],
-.ash-session-info progress[hidden] {
+.ash-session-info-usage[hidden] {
 	display: none;
 }
 
 .ash-session-info.floating {
 	position: absolute;
 	z-index: 20;
-	top: var(--ash-spacing-size80);
-	right: var(--ash-spacing-size80);
-	bottom: var(--ash-spacing-size80);
+	inset-block: 0;
+	inset-inline-end: 0;
 	max-width: calc(100% - 2 * var(--ash-spacing-size80));
-	margin: 0;
-	box-shadow: 0 var(--ash-spacing-size20) var(--ash-spacing-size80)
-		var(--ash-widget-shadow);
 }
 
-.ash-session-info-close {
+.ash-session-info-header {
 	display: flex;
 	align-items: center;
-	justify-content: center;
-	width: 28px;
-	height: 28px;
-	margin-left: auto;
-	border: 0;
-	border-radius: var(--ash-cornerRadius-medium);
-	background: transparent;
-	color: inherit;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+	padding-block: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size160) var(--ash-spacing-size120);
+}
+
+.ash-session-info-title {
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-session-info-body {
+	overflow: auto;
+	padding: 0 var(--ash-spacing-size80) var(--ash-spacing-size120);
+}
+
+.ash-session-info-section + .ash-session-info-section {
+	margin-block-start: var(--ash-spacing-size160);
+}
+
+.ash-session-info-section-toggle {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	min-height: var(--ash-spacing-size320);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-large);
+	font-weight: var(--ash-fontWeight-semiBold);
+	list-style: none;
 	cursor: pointer;
 }
 
-.ash-session-info-close:hover {
-	background: var(--ash-toolbar-hoverBackground);
+.ash-session-info-section-toggle::-webkit-details-marker {
+	display: none;
 }
 
-.ash-session-info :is(button, summary):focus-visible {
+.ash-session-info-section-toggle:hover {
+	background: var(--ash-button-hoverBackground);
+}
+
+.ash-session-info-section-toggle:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }
 
-.ash-session-info details {
-	padding: var(--ash-spacing-size120) 0;
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+.ash-session-info-chevron {
+	font-size: var(--ash-lxiconFontSize-compact);
+	color: var(--ash-description-foreground);
 }
 
-.ash-session-info summary {
-	min-height: 28px;
-	cursor: pointer;
+.ash-session-info-section[open]
+	> .ash-session-info-section-toggle
+	> .ash-session-info-chevron {
+	transform: rotate(90deg);
+}
+
+.ash-session-info-section-body {
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80) 0;
 }
 
 .ash-session-info-row {
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
-	min-height: 32px;
+	min-height: var(--ash-spacing-size320);
+}
+
+.ash-session-info-row > .ash-icon {
+	flex-shrink: 0;
+	font-size: var(--ash-lxiconFontSize-large);
 }
 
 .ash-session-info-row span:last-child {
@@ -98,13 +134,14 @@
 .ash-session-environment-git-actions > select {
 	min-width: 0;
 	max-width: 100%;
+	min-height: var(--ash-spacing-size280);
 	font: inherit;
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-input-border, var(--ash-contrastBorder));
-	border-radius: var(--ash-cornerRadius-small);
-	padding: var(--ash-spacing-size40);
+	border-radius: var(--ash-cornerRadius-medium);
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
 }
 
 .ash-session-environment-git-actions > select:focus-visible {
@@ -114,29 +151,62 @@
 
 .ash-session-environment-repository-status {
 	margin: var(--ash-spacing-size80) 0;
+	color: var(--ash-description-foreground);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	font-size: var(--ash-fontSize-body2);
+	line-height: 1.5;
 }
 
-.ash-session-info p {
+.ash-session-info-usage-label {
+	margin: 0 0 var(--ash-spacing-size80);
 	color: var(--ash-description-foreground);
 	line-height: 1.5;
 }
 
-.ash-session-info progress {
-	width: 100%;
-	height: 6px;
-	accent-color: var(--ash-focusBorder);
+.ash-session-info-usage {
+	display: block;
+	appearance: none;
+	block-size: var(--ash-spacing-size40);
+	border: 0;
+	border-radius: var(--ash-cornerRadius-circle);
+	background: var(--ash-border);
+	color: var(--ash-description-foreground);
 }
 
-.hc-black .ash-session-info,
-.hc-light .ash-session-info {
+.ash-session-info-usage::-webkit-progress-bar {
+	background: transparent;
+}
+
+.ash-session-info-usage::-webkit-progress-value {
+	border-radius: inherit;
+	background: currentColor;
+}
+
+.ash-session-info-usage::-moz-progress-bar {
+	border-radius: inherit;
+	background: currentColor;
+}
+
+:is(.hc-black, .hc-light) .ash-session-info {
 	box-shadow: none;
-	border-color: var(--ash-contrastBorder);
+}
+
+:is(.hc-black, .hc-light) .ash-session-info-usage {
+	background: transparent;
+	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 }
 
 .ash-session-info-value {
-	float: right;
+	margin-inline-start: auto;
 	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label2);
+	font-weight: var(--ash-fontWeight-regular);
+}
+
+.ash-session-info-section[open]
+	> .ash-session-info-section-toggle
+	> .ash-session-info-value,
+.ash-session-info-value:empty {
+	display: none;
 }

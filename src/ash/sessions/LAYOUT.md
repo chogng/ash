@@ -193,7 +193,7 @@ The Code Auxiliary Bar shows one current conversation title and a history switch
 
 SessionsPart consistently hosts conversations in SessionView, including restored chats and chats opened through navigation or external entry points. The sidebar selects the session; the conversation has no document editor group, EditorInput, EditorPane or tab title control.
 
-Chat and Code share the SessionView top separator. It follows the displayed conversation and stays hidden on a new draft.
+In Chat, SessionView displays a top separator for an existing conversation.
 
 The Close Session command closes the active visible session through ISessionsService. Closing an untitled session also clears its saved input draft; closing a durable session does not archive it. The command is available from the Sessions window's Command Palette without a tab close control.
 

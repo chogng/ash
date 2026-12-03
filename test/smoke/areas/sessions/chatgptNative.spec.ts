@@ -533,42 +533,6 @@ async function configureAshModel(catalog: ReturnType<typeof createAshModelServer
 	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'models.hidden': [{ ...ashFixtureModel, visible: true }] }), settings.revision);
 }
 
-test('shows the Code conversation separator after the first send', { tag: ['@electron-app-server'] }, async ({ application: browser, target, workbench, testWorkspace }) => {
-	const application = browser as ElectronApplication;
-	const requests: string[] = [];
-	await using catalog = createAshModelServer(requests);
-	await configureAshModel(catalog, application, workbench, testWorkspace.directory);
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	const conversation = page.locator('[data-part="sessions"] .ash-sessions-chat-slot.active:visible');
-	const separatorWidth = () => conversation.evaluate(element => getComputedStyle(element, '::before').borderTopWidth);
-	await expect(conversation.locator('[data-untitled-session-id]')).toBeVisible();
-	await expect.poll(separatorWidth).toBe('0px');
-	await conversation.getByRole('group', { name: 'Recent projects', exact: true })
-		.getByRole('button', { name: basename(testWorkspace.directory), exact: true }).click();
-	await conversation.locator('.ash-chat-input-model-action').press('ArrowDown');
-	const picker = page.getByRole('dialog', { name: 'Choose a chat model' });
-	const automaticModel = picker.getByRole('switch', { name: 'Auto', exact: true });
-	if (await automaticModel.isChecked()) await automaticModel.press('Space');
-	await picker.getByRole('menuitemradio', { name: ashFixtureModel.model, exact: true }).click();
-	const composer = new Editor(conversation);
-	await composer.waitForEditorFocus();
-	await composer.waitForTypeInEditor('Test the Code conversation separator');
-	await expect.poll(separatorWidth).toBe('0px');
-	await conversation.getByRole('button', { name: 'Send', exact: true }).click();
-	await expect(conversation.locator('[data-session-id]')).toBeVisible();
-	await expect.poll(separatorWidth).toBe('1px');
-	await expect(conversation).toContainText('Answer from Ash');
-	expect(requests).toEqual([ashFixtureModel.model]);
-	const sessionId = (await conversation.locator('[data-session-id]').getAttribute('data-session-id'))!;
-	await page.locator('[data-action-id="sessions.newSession"] button').click();
-	await expect(conversation.locator('[data-untitled-session-id]')).toBeVisible();
-	await expect.poll(separatorWidth).toBe('0px');
-	await page.locator(`[data-part="sidebar"] [data-item="session:${sessionId}"] .ash-sessions-list-item`).click();
-	await expect(conversation.locator('[data-session-id]')).toHaveAttribute('data-session-id', sessionId);
-	await expect.poll(separatorWidth).toBe('1px');
-});
-
 test.describe('Experimental ChatGPT desktop entry', () => {
 	test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'zh-CN' } });
 
