@@ -112,6 +112,7 @@ export class AppServerLocalGitService implements ILocalGitService {
 		return result.repositories.map(repository => ({
 			id: repository.id, label: repository.label, path: repository.path, rootPath: repository.rootPath,
 			head: { type: repository.head.type, name: 'name' in repository.head ? repository.head.name : '', ...('objectId' in repository.head ? { objectId: repository.head.objectId } : {}), ...('upstream' in repository.head && repository.head.upstream ? { upstream: { ...repository.head.upstream } } : {}) },
+			...(repository.targetBranch !== undefined ? { targetBranch: repository.targetBranch } : {}),
 			remotes: repository.remotes.map(remote => ({ name: remote.name, ...(remote.identity ? { identity: { ...remote.identity } } : {}) })),
 		}));
 	}

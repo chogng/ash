@@ -236,6 +236,10 @@ pub struct GitRepositoryContextDto {
     pub path: String,
     pub root_path: String,
     pub head: GitHeadDto,
+    /// Target recorded by the owning Thread for a detached managed checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub target_branch: Option<String>,
     pub remotes: Vec<GitRemoteDto>,
 }
 

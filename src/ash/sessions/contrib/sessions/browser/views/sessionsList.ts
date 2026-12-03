@@ -73,7 +73,7 @@ import { IInstantiationService } from '../../../../../platform/instantiation/com
 import type { Icon } from '../../../../../base/common/icon.js';
 import { rowMoreAction, SessionListSection, SessionListTitle, type SessionListSectionKind } from '../sessionListSection.js';
 import { SessionLeadingIcon } from '../../../../browser/ui/sessionLeadingIcon.js';
-import { loadSessionHoverBranch, SessionListPreview, type SessionListPreviewContent } from '../sessionHoverContent.js';
+import { SessionListPreview, type SessionListPreviewContent } from '../sessionHoverContent.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { IAgentSessionActionsService } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -1334,16 +1334,10 @@ export class SessionsList extends DomWidget {
 		}
 	}
 
-	private updateSessionPreview(item: SessionListItem, session: ISession, chat: IChat, projectName: string | undefined): void {
-		const scopes = this.providerScopes;
-		const { sessionId } = session;
-		const { threadId } = chat;
+	private updateSessionPreview(item: SessionListItem, chat: IChat, projectName: string | undefined): void {
 		item.preview.update(this.hoverService, {
 			kind: 'codeConversation', title: item.title, projectName, timestamp: chat.updatedAt?.getTime(),
-			branch: scopes && {
-				key: JSON.stringify([sessionId, threadId, session.providerId, session.workspace, chat.workspace === undefined, chat.workspace]),
-				load: token => loadSessionHoverBranch(this.sessionService, scopes, sessionId, threadId, token),
-			},
+			branch: chat.gitBranch,
 		});
 	}
 
@@ -1694,13 +1688,13 @@ export class SessionsList extends DomWidget {
 			item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected, open, management);
 			item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
 			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
-			this.updateSessionPreview(item, session, thread, projectName);
+			this.updateSessionPreview(item, thread, projectName);
 			const children = nested.map(chat => {
 				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation', restingIcon ?? Lxicon.chatSession);
 				child.target = { sessionId: session.sessionId, threadId: chat.threadId };
 				child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), current?.threadId === chat.threadId,
 					() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
-				this.updateSessionPreview(child, session, chat, projectName);
+				this.updateSessionPreview(child, chat, projectName);
 				child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
 				return child.domNode;
 			});

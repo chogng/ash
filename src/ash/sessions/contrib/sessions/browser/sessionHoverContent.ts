@@ -1,19 +1,19 @@
 import './media/sessionHoverContent.css';
 import { h } from '../../../../base/browser/dom.js';
+import { observeIntersection } from '../../../../base/browser/observer.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-import { raceCancellationError } from '../../../../base/common/async.js';
 import { formatTimeAgo } from '../../../../base/common/date.js';
-import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { IHoverService, IManagedHover } from '../../../../platform/hover/browser/hoverService.js';
 import type { ThreadChangesSummary } from '../../../../platform/turnChanges/common/turnChangesApi.js';
 import type { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
-import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { chatExecutionWorkspace, type IChat, type ISession, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
+import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { chatExecutionWorkspace, type IChat, type ISession, type ISessionGitBranch, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
 import type { SessionsCatalogProject, SessionsCatalogRow } from './views/sessionsCatalogList.js';
 
@@ -35,7 +35,7 @@ interface PreviewPathLabel {
 
 export type SessionListPreviewContent =
 	| (ConversationPreview & { readonly kind: 'chatConversation'; readonly timestampSource?: SessionsCatalogRow['timestampSource']; })
-	| (ConversationPreview & { readonly kind: 'codeConversation'; readonly branch?: PreviewSource; })
+	| (ConversationPreview & { readonly kind: 'codeConversation'; readonly branch?: ISessionGitBranch; })
 	| {
 		readonly kind: 'project';
 		readonly title: string;
@@ -55,7 +55,9 @@ const previewDetailIcons = {
 
 export class SessionListPreview extends Disposable {
 	private readonly hover = this._register(new MutableDisposable<IManagedHover>());
+	private readonly branchLifetime = this._register(new MutableDisposable());
 	private key: string | undefined;
+	private branch: ISessionGitBranch | undefined;
 
 	constructor(private readonly button: HTMLButtonElement, private readonly anchor: HTMLElement) {
 		super();
@@ -65,10 +67,16 @@ export class SessionListPreview extends Disposable {
 
 	update(hoverService: IHoverService | undefined, preview: SessionListPreviewContent): void {
 		if (!hoverService) return;
-		const key = JSON.stringify(preview);
-		if (this.key === key) return;
+		const branch = preview.kind === 'codeConversation' ? preview.branch : undefined;
+		const key = JSON.stringify(branch ? { ...preview, branch: undefined } : preview);
+		if (this.key === key && this.branch === branch) return;
 		this.key = key;
+		this.branch = branch;
 		const content = createSessionPreviewHover(this.button.ownerDocument, preview);
+		this.branchLifetime.value = branch && combinedDisposable(
+			observeIntersection(this.anchor, entry => { if (entry.isIntersecting) branch.resolve(); }),
+			branch.value.onDidChange(() => this.hover.value?.update(content)),
+		);
 		if (this.hover.value) {
 			this.hover.value.update(content);
 			return;
@@ -97,7 +105,7 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 			? preview.details?.updatedAt ?? preview.details?.createdAt
 			: preview.timestamp;
 		const time = createPreviewTime(document, timestamp);
-		if (time && preview.kind !== 'codeConversation') heading.append(' ', time);
+		if (time) heading.append(' ', time);
 		const card = h(document, 'div', { className: 'ash-sessions-list-preview' }, heading);
 		const detail = (content: string | HTMLElement, kind: keyof typeof previewDetailIcons): HTMLElement => {
 			const row = h(document, 'div', { className: `ash-sessions-list-preview-${kind}` });
@@ -109,7 +117,7 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 			if (before) before.before(element, '\n');
 			else card.append('\n', element);
 		};
-		const insertLoadedDetail = (source: PreviewSource, render: (value: string) => HTMLElement, before: HTMLElement | null) => {
+		const insertLoadedDetail = (source: PreviewSource, render: (value: string) => HTMLElement, before: HTMLElement | null = null) => {
 			void source.load(token).then(value => {
 				if (value?.trim() && !token.isCancellationRequested && card.isConnected) insertDetail(render(value), before);
 			}, () => { /* Metadata can be unavailable independently of the row. */ });
@@ -120,8 +128,10 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 			case 'codeConversation': {
 				if (preview.projectName) insertDetail(detail(preview.projectName, 'project'));
 				if (preview.kind === 'codeConversation') {
-					if (time) insertDetail(time);
-					if (preview.branch) insertLoadedDetail(preview.branch, branch => detail(branch, 'branch'), time ?? null);
+					const branch = preview.branch?.value.get();
+					if (branch) insertDetail(detail(branch.kind === 'target'
+						? localize('sessions.hover.targetBranch', 'Target branch: {0}', branch.name)
+						: localize('sessions.hover.branch', 'Branch: {0}', branch.name), 'branch'));
 				} else if (preview.timestamp === undefined && preview.timestampSource && !token.isCancellationRequested) {
 					void preview.timestampSource.load(token).catch(() => { /* History can be unavailable independently of the row. */ });
 				}
@@ -205,7 +215,7 @@ export async function loadSessionSummaryHoverDetails(
 	threadId: ThreadId,
 	token: CancellationToken,
 ): Promise<readonly string[]> {
-	const metadata = await loadSessionHoverMetadata(management, scopes, sessionId, threadId, token, true);
+	const metadata = await loadSessionHoverMetadata(management, scopes, sessionId, threadId, token);
 	if (!metadata) return [];
 	const { branch, changes } = metadata;
 	const details: string[] = [];
@@ -220,24 +230,12 @@ export async function loadSessionSummaryHoverDetails(
 	return details;
 }
 
-/** Loads the branch for a single preview, including unopened worktrees. */
-export async function loadSessionHoverBranch(
-	management: ISessionsManagementService,
-	scopes: ISessionProviderScopeService,
-	sessionId: SessionId,
-	threadId: ThreadId,
-	token: CancellationToken,
-): Promise<string | undefined> {
-	return (await loadSessionHoverMetadata(management, scopes, sessionId, threadId, token, false))?.branch;
-}
-
 async function loadSessionHoverMetadata(
 	management: ISessionsManagementService,
 	scopes: ISessionProviderScopeService,
 	sessionId: SessionId,
 	threadId: ThreadId,
 	token: CancellationToken,
-	includeChanges: boolean,
 ): Promise<{ branch?: string; changes?: ThreadChangesSummary; } | undefined> {
 	const findSession = (): ISession | undefined => management.sessions.find(session => session.sessionId === sessionId);
 	const session = findSession();
@@ -248,19 +246,10 @@ async function loadSessionHoverMetadata(
 	const scope = scopes.getScope(sessionId);
 	scope.assertCurrent();
 	const backendSessionId = scope.backendIdentity(sessionId);
-	const catalogWorkspace = chatExecutionWorkspace(session, chat);
-	let workspace = catalogWorkspace;
-	if (!includeChanges && chat.workspace === undefined) {
-		// Read the unopened Thread's directory without opening a transcript subscription.
-		const { directory } = await raceCancellationError(scope.services.chat.readThread(backendSessionId, scope.backendIdentity(threadId), {
-			type: 'latest', turnLimit: 1,
-		}), token);
-		scope.assertCurrent();
-		workspace = buildAgentHostChatWorkspace(directory ?? null);
-	}
+	const workspace = chatExecutionWorkspace(session, chat);
 	const [repositories, changes] = await Promise.allSettled([
 		workspace ? scope.services.host.localGit.readRepositoryContexts({ sessionId: backendSessionId, path: workspace.root }, token) : undefined,
-		includeChanges ? scope.services.chat.readThreadChanges(backendSessionId, scope.backendIdentity(threadId)) : undefined,
+		scope.services.chat.readThreadChanges(backendSessionId, scope.backendIdentity(threadId)),
 	]);
 	if (token.isCancellationRequested) {
 		return undefined;
@@ -271,14 +260,18 @@ async function loadSessionHoverMetadata(
 	if (!current || !currentChat || current.providerId !== session.providerId) {
 		return undefined;
 	}
-	// An unopened Thread can report its checkout before the catalog hydrates its workspace.
-	const expectedWorkspace = currentChat.workspace === undefined ? catalogWorkspace : workspace;
-	if (agentHostSessionWorkspaceKey(chatExecutionWorkspace(current, currentChat)) !== agentHostSessionWorkspaceKey(expectedWorkspace)) {
+	if (agentHostSessionWorkspaceKey(chatExecutionWorkspace(current, currentChat)) !== agentHostSessionWorkspaceKey(workspace)) {
 		return undefined;
 	}
-	const head = repositories.status === 'fulfilled' && repositories.value?.length === 1 ? repositories.value[0].head : undefined;
+	const repository = repositories.status === 'fulfilled' && repositories.value?.length === 1 ? repositories.value[0] : undefined;
+	const head = repository?.head;
+	const branch = (head?.type === 'branch' || head?.type === 'unborn') && head.name
+		? localize('sessions.hover.branch', 'Branch: {0}', head.name)
+		: head?.type === 'detached' && repository?.targetBranch
+			? localize('sessions.hover.targetBranch', 'Target branch: {0}', repository.targetBranch)
+			: undefined;
 	return {
-		branch: head?.type === 'branch' && head.name ? localize('sessions.hover.branch', 'Branch: {0}', head.name) : undefined,
+		branch,
 		changes: changes.status === 'fulfilled' ? changes.value : undefined,
 	};
 }

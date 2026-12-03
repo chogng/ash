@@ -5,12 +5,13 @@ import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, ThreadSubscrip
 import { localize } from '../../../../../nls.js';
 import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { canceled } from '../../../../../base/common/errors.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
-import type { GitWorktreeWatchEvent } from '../../../../../platform/git/common/localGitService.js';
+import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import type { GitRepositoryContext, GitWorktreeWatchEvent } from '../../../../../platform/git/common/localGitService.js';
+import { raceCancellationError, TaskQueue } from '../../../../../base/common/async.js';
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
-import { findAgentNode, type AgentThreadExecutionStatus, type AgentTreeNode, type IActiveSessionThread, type ISession, type ModelRef, type SessionExecutionTarget, type SessionId, type SessionWorkspaceSelection, type ThreadId, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
+import { findAgentNode, type AgentThreadExecutionStatus, type AgentTreeNode, type IActiveSessionThread, type ISession, type ISessionGitBranch, type ISessionWorkspace, type ModelRef, type SessionExecutionTarget, type SessionGitBranch, type SessionId, type SessionWorkspaceSelection, type ThreadId, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
 import { observableValue, type IObservable } from '../../../../../base/common/observable.js';
 import type { ISessionArtifact } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
 import { IArtifactCatalogService } from '../../../../services/artifactCatalog/common/artifactCatalogService.js';
@@ -18,9 +19,9 @@ import { agentHostSessionArtifacts } from '../../../../../workbench/contrib/sess
 import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { AppServerConnectionState } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { ChatAgent, DirectoryChatAgent } from '../../../../../workbench/services/chat/common/chatService.js';
-import { buildAgentHostChatWorkspace, buildAgentHostSessionWorkspace } from '../../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace, buildAgentHostSessionWorkspace } from '../../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { getSessionApplication } from '../../../../../workbench/services/sessions/common/sessionApplication.js';
-import { CancellationToken } from '../../../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import type { ISessionCreateOptions, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
@@ -57,6 +58,9 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	private readonly subscriptions = new Map<SessionId, { readonly revision: number; readonly promise: Promise<ISession>; }>();
 	private readonly releases = new Map<SessionId, Promise<void>>();
 	private readonly subscriptionRevisions = new Map<SessionId, number>();
+	private readonly gitBranches = this._register(new DisposableMap<ThreadId, AgentHostSessionGitBranch>());
+	// Many rows can enter the viewport together. Serialize their Git discovery on this host.
+	private readonly gitBranchReads = new TaskQueue();
 	private readonly _onDidChangeCatalog = this._register(new Emitter<void>());
 	readonly onDidChangeCatalog = this._onDidChangeCatalog.event;
 	private readonly _onDidChangeSession = this._register(new Emitter<{ sessionId: SessionId; detailChanged: boolean; }>());
@@ -93,7 +97,11 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			observedState = true;
 			this.connectionStatus.set(connectionStatus(state));
 			// Transport generation changes on connect, but a resolved response can outlive close.
-			if (state !== 'ready') this.connectionEpoch++;
+			if (state !== 'ready') {
+				this.connectionEpoch++;
+				this.gitBranches.clearAndDisposeAll();
+				this.gitBranchReads.clearPending();
+			}
 			// The server starts each connection with an empty subscription set.
 			this.catalogSubscribed = false;
 			this.subscribed.clear();
@@ -108,8 +116,16 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			this._onDidChangeSession.fire({ sessionId: event.sessionId, detailChanged: event.agentTreeChanged });
 		}));
 		this._register(sessionApi.onDidDeleteSession(sessionId => {
+			this.pruneGitBranches(new Set(), sessionId);
 			this._onDidChangeSession.fire({ sessionId, detailChanged: false });
 		}));
+		const gitEvents = rendererHost.events?.subscribe(({ method, params }) => {
+			if (method === 'git/statusChanged') {
+				const { repositoryId, head } = params.status;
+				for (const [, branch] of this.gitBranches) branch.updateHead(repositoryId, head.type, 'name' in head ? head.name : undefined);
+			}
+		});
+		this._register(toDisposable(() => { gitEvents?.dispose(); this.gitBranchReads.clearPending(); }));
 		this._register(toDisposable(() => {
 			if (this.catalogSubscribed) { void this.releaseOnDispose(() => this.sessionApi.unsubscribeCatalog(this), 'Failed to unsubscribe Session catalog'); }
 			for (const sessionId of this.subscribed) {
@@ -155,7 +171,9 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		}
 		this.assertCurrentConnection(generation, epoch);
 		this.catalogSubscribed = true;
-		return result.sessions.map(session => toSession(session, this.sessionArtifacts(session.sessionId)));
+		const sessions = result.sessions.map(session => this.toSession(session, this.sessionArtifacts(session.sessionId)));
+		this.pruneGitBranches(new Set(sessions.flatMap(session => session.chats.map(chat => chat.threadId))));
+		return sessions;
 	}
 
 	async listAgents(): Promise<readonly DirectoryChatAgent[]> {
@@ -184,7 +202,9 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const result = await this.sessionApi.readCatalog({ sessionId });
 		this.assertCurrentConnection(generation, epoch);
-		return result.session ? toSession(result.session, this.sessionArtifacts(sessionId), [], previous) : undefined;
+		if (result.session) return this.toSession(result.session, this.sessionArtifacts(sessionId), [], previous);
+		this.pruneGitBranches(new Set(), sessionId);
+		return undefined;
 	}
 
 	subscribe(session: ISession): Promise<ISession> {
@@ -218,7 +238,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		if ((this.subscriptionRevisions.get(session.sessionId) ?? 0) !== revision) throw canceled();
 		this.subscribed.add(session.sessionId);
-		const next = toSession(result.session, session.artifacts, result.threadSnapshots, session, result.agentTree.roots);
+		const next = this.toSession(result.session, session.artifacts, result.threadSnapshots, session, result.agentTree.roots);
 		if (next.sessionId !== session.sessionId) {
 			this.subscribed.delete(session.sessionId);
 			await this.sessionApi.unsubscribe({ sessionId: session.sessionId });
@@ -388,7 +408,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (target.sessionId !== sessionId) throw new Error(localize('sessions.nestedChat.unavailable', 'The new conversation is unavailable.'));
 		const result = await this.sessionApi.read({ sessionId });
 		this.assertCurrentConnection(generation, epoch);
-		const session = toSession(result.session, this.sessionArtifacts(sessionId), [], undefined, result.agentTree.roots);
+		const session = this.toSession(result.session, this.sessionArtifacts(sessionId), [], undefined, result.agentTree.roots);
 		if (session.sessionId !== sessionId || !session.chats.some(chat => chat.threadId === target.threadId)) {
 			throw new Error(localize('sessions.nestedChat.unavailable', 'The new conversation is unavailable.'));
 		}
@@ -460,9 +480,9 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			if (options?.catalogOnly && !hadDetails) {
 				await this.unsubscribe(created.session.sessionId);
 				this.assertCurrentConnection(generation, epoch);
-				return { session: toSession(created.session, this.sessionArtifacts(created.session.sessionId)), threadId: root.threadId };
+				return { session: this.toSession(created.session, this.sessionArtifacts(created.session.sessionId)), threadId: root.threadId };
 			}
-			const session = await this.subscribe(toSession(created.session, this.sessionArtifacts(created.session.sessionId)));
+			const session = await this.subscribe(this.toSession(created.session, this.sessionArtifacts(created.session.sessionId)));
 			this.assertCurrentConnection(generation, epoch);
 			if (!session.chats.some(candidate => candidate.threadId === root.threadId && candidate.status === 'active')) {
 				throw new Error(localize('sessions.create.noActiveChat', 'The new session has no active chat.'));
@@ -489,7 +509,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		await this.unsubscribe(session.sessionId);
 		this.assertCurrentConnection(generation, epoch);
-		return toSession(result.session, session.artifacts, [], session);
+		return this.toSession(result.session, session.artifacts, [], session);
 	}
 
 	async stop(session: ISession): Promise<ISession> {
@@ -500,7 +520,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		this.assertCurrentConnection(generation, epoch);
 		await this.unsubscribe(session.sessionId);
 		this.assertCurrentConnection(generation, epoch);
-		return toSession(result.session, session.artifacts, [], session);
+		return this.toSession(result.session, session.artifacts, [], session);
 	}
 
 	async renameSession(session: ISession, title: string): Promise<ISession> {
@@ -509,7 +529,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const result = await this.sessionApi.rename({ commandId: commandId('rename-session'), sessionId: session.sessionId, title });
 		this.assertCurrentConnection(generation, epoch);
-		return toSession(result.session, session.artifacts, [], session, result.agentTree.roots);
+		return this.toSession(result.session, session.artifacts, [], session, result.agentTree.roots);
 	}
 
 	async deleteSession(session: ISession): Promise<void> {
@@ -527,7 +547,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		const epoch = this.connectionEpoch;
 		const result = await this.sessionApi.restore({ commandId: commandId('restore-session'), sessionId: session.sessionId });
 		this.assertCurrentConnection(generation, epoch);
-		return toSession(result.session, session.artifacts, [], session);
+		return this.toSession(result.session, session.artifacts, [], session);
 	}
 
 	async interrupt(session: ISession, threadId: ThreadId): Promise<void> {
@@ -557,6 +577,108 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (this.id !== LOCAL_AGENT_HOST_PROVIDER_ID) return undefined;
 		return this.artifactCatalog.observeSessionFiles({ providerId: this.id, accountId: null, sessionId })
 			.map(files => this.isDisposed ? [] : agentHostSessionArtifacts(files));
+	}
+
+	private toSession(...args: Parameters<typeof toSession>): ISession {
+		const session = toSession(...args);
+		const previous = args[3];
+		const { sessionId } = session;
+		const sourceKey = agentHostSessionWorkspaceKey(session.workspace);
+		const chats = session.chats.map(chat => {
+			const { threadId, workspace } = chat;
+			const existing = this.gitBranches.get(threadId);
+			if (session.kind !== 'code' || session.status !== 'active' || chat.status !== 'active' || workspace === null) {
+				if (existing?.sessionId === sessionId) this.gitBranches.deleteAndDispose(threadId);
+				return chat;
+			}
+			const gitBranch = existing?.sessionId === sessionId && existing.matches(sourceKey, workspace) ? existing
+				: this.gitBranches.set(threadId, new AgentHostSessionGitBranch(sessionId, sourceKey, workspace, this.gitBranchReads, async token => {
+					const directory = workspace ?? buildAgentHostChatWorkspace((await raceCancellationError(this.rendererHost.thread.read({
+						sessionId, threadId, history: { type: 'latest', turnLimit: 1 },
+					}), token)).directory);
+					if (!directory || token.isCancellationRequested) return undefined;
+					const repositories = await this.rendererHost.localGit.readRepositoryContexts({ sessionId, path: directory.root }, token);
+					return { directory, repository: repositories.length === 1 ? repositories[0] : undefined };
+				}));
+			return { ...chat, gitBranch };
+		});
+		for (const chat of previous?.chats ?? []) {
+			if (this.gitBranches.get(chat.threadId)?.sessionId === sessionId && !chats.some(current => current.threadId === chat.threadId)) {
+				this.gitBranches.deleteAndDispose(chat.threadId);
+			}
+		}
+		return { ...session, chats };
+	}
+
+	private pruneGitBranches(threads: ReadonlySet<ThreadId>, sessionId?: SessionId): void {
+		for (const [threadId, branch] of this.gitBranches) {
+			if ((sessionId === undefined || branch.sessionId === sessionId) && !threads.has(threadId)) this.gitBranches.deleteAndDispose(threadId);
+		}
+	}
+}
+
+/** Retains one Git projection per chat while its provider and directory still own it. */
+class AgentHostSessionGitBranch extends Disposable implements ISessionGitBranch {
+	readonly value = observableValue<SessionGitBranch | undefined>(this, undefined);
+	private readonly cancellation = new CancellationTokenSource();
+	private directoryKey: string | undefined;
+	private repository: GitRepositoryContext | undefined;
+	private pending = false;
+	private loaded = false;
+
+	constructor(
+		readonly sessionId: SessionId,
+		private readonly sourceKey: string | undefined,
+		workspace: ISessionWorkspace | undefined,
+		private readonly queue: TaskQueue,
+		private readonly read: (token: CancellationToken) => Promise<{ readonly directory: ISessionWorkspace; readonly repository: GitRepositoryContext | undefined; } | undefined>,
+	) {
+		super();
+		this.directoryKey = agentHostSessionWorkspaceKey(workspace);
+		this._register(toDisposable(() => this.cancellation.dispose(true)));
+	}
+
+	matches(sourceKey: string | undefined, workspace: ISessionWorkspace | undefined): boolean {
+		return this.sourceKey === sourceKey && (workspace === undefined || agentHostSessionWorkspaceKey(workspace) === this.directoryKey);
+	}
+
+	resolve(): void {
+		if (this.isDisposed || this.loaded || this.pending) return;
+		this.pending = true;
+		const token = this.cancellation.token;
+		void this.queue.scheduleSkipIfCleared(async () => {
+			if (token.isCancellationRequested) return;
+			const result = await this.read(token);
+			if (token.isCancellationRequested) return;
+			this.loaded = true;
+			this.directoryKey = agentHostSessionWorkspaceKey(result?.directory);
+			this.repository = result?.repository;
+			this.publishBranch();
+		}).catch(() => { /* An unavailable host can retry when the row becomes visible again. */ })
+			.finally(() => { this.pending = false; });
+	}
+
+	updateHead(repositoryId: string, type: string, name: string | undefined): void {
+		const repository = this.repository;
+		if (repository?.id !== repositoryId || (repository.head.type === type && repository.head.name === (name ?? ''))) return;
+		this.repository = { ...repository, head: { type, name: name ?? '' } };
+		if (type === 'detached' && repository.targetBranch === undefined) {
+			this.loaded = false;
+			this.resolve();
+		}
+		this.publishBranch();
+	}
+
+	private publishBranch(): void {
+		const repository = this.repository;
+		const head = repository?.head;
+		this.value.set((head?.type === 'branch' || head?.type === 'unborn') && head.name ? { kind: 'current', name: head.name }
+			: head?.type === 'detached' && repository?.targetBranch ? { kind: 'target', name: repository.targetBranch } : undefined);
+	}
+
+	override dispose(): void {
+		super.dispose();
+		this.value.set(undefined);
 	}
 }
 

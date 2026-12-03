@@ -155,12 +155,12 @@ test('Session repository contexts use the captured connection and retain typed m
 		request: async (definition: { method: string; }, params: unknown) => {
 			decodeAppServerRequestParams('git/repositoryContexts', params);
 			calls.push([definition.method, params]);
-			return { repositories: [{ id: 'same-repo', label: 'Repo', path: 'nested', rootPath: '/historical/nested', head: { type: 'detached', objectId: 'a'.repeat(40) }, remotes: [{ name: 'origin', identity: null }] }] };
+			return { repositories: [{ id: 'same-repo', label: 'Repo', path: 'nested', rootPath: '/historical/nested', head: { type: 'detached', objectId: 'a'.repeat(40) }, targetBranch: 'main', remotes: [{ name: 'origin', identity: null }] }] };
 		},
 	} as unknown as AppServerProtocolClient);
 	assert.deepEqual(await service.readRepositoryContexts({ sessionId: 'same-session', path: '/historical' }), [{
 		id: 'same-repo', label: 'Repo', path: 'nested', rootPath: '/historical/nested',
-		head: { type: 'detached', name: '', objectId: 'a'.repeat(40) }, remotes: [{ name: 'origin' }],
+		head: { type: 'detached', name: '', objectId: 'a'.repeat(40) }, targetBranch: 'main', remotes: [{ name: 'origin' }],
 	}]);
 	assert.deepEqual(calls, [['git/repositoryContexts', { sessionDirectory: { sessionId: 'same-session', path: '/historical' } }]]);
 });

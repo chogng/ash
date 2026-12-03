@@ -766,6 +766,7 @@
     "sessions.hover.workspace": "项目文件夹：{0}",
     "sessions.hover.worktree": "工作树：{0}",
     "sessions.hover.branch": "分支：{0}",
+    "sessions.hover.targetBranch": "目标分支：{0}",
     "sessions.hover.changes": "更改的文件：{0}（+{1} / −{2}）",
     "sessions.hover.provider": "提供方：{0}",
     "sessions.hover.updated": "更新时间：{0}",

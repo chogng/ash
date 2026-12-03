@@ -762,8 +762,15 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 Permission::InspectRepository,
             )
             .map_err(session_git_error)?;
-        let repositories = super::git_runtime::repository_contexts(&authorization, cancellation)
-            .map_err(git_error)?;
+        let binding = match (authorization.subject(), self.dir_services) {
+            (ash_file_access::GrantSubject::Thread(thread_id), Some(dirs)) => dirs
+                .binding(thread_id)
+                .filter(|binding| binding.dir() == authorization.dir().canonical_path()),
+            _ => None,
+        };
+        let repositories =
+            super::git_runtime::repository_contexts(&authorization, binding.as_ref(), cancellation)
+                .map_err(git_error)?;
         // Do not publish a context whose Session grant retired during the Git I/O.
         authorization
             .ensure_active()

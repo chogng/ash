@@ -21,7 +21,7 @@ import { ISessionsProvidersService } from '../../../src/ash/sessions/services/se
 import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
 import type { ISessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/sessionsProvider.js';
-import type { AgentTreeNode, ISession, SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/session.js';
+import type { AgentTreeNode, ISession, ISessionGitBranch, SessionGitBranch, SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/session.js';
 import { saveSessionGridState } from '../../../src/ash/sessions/services/sessions/browser/sessionGridState.js';
 import { referenceForSelection } from '../../../src/ash/sessions/services/sessions/browser/visibleSessions.js';
 import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
@@ -63,6 +63,7 @@ export function installMultiHostSessionsFixture(): {
 	const sideChatHostSwitch = params.has('sideChatHostSwitch');
 	const background = params.has('backgroundActivities');
 	const comparisonPreview = params.has('comparisonPreview');
+	const sessionHover = params.has('sessionHover');
 	const botsInbox = params.has('botsInbox');
 	const addressableAgents = params.has('addressableAgents');
 	registerWorkbenchServiceContribution({
@@ -223,6 +224,15 @@ export function installMultiHostSessionsFixture(): {
 				if (nestedDraft) session = { ...session, agentTree: [sourceAgent] };
 				if (!params.has('directorylessSession') || name === 'Host A') {
 					session = { ...session, workspace: { authorityId: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' } };
+				}
+				if (sessionHover) {
+					const value = observableValue<SessionGitBranch | undefined>('sessionGitBranch', undefined);
+					const gitBranch: ISessionGitBranch = { value, resolve: () => {
+						if (value.get()) return;
+						record('gitBranch', 'same', 'same');
+						value.set(name === 'Host A' ? { kind: 'target', name: 'main' } : { kind: 'current', name: 'feature/topic' });
+					} };
+					session = { ...session, chats: session.chats.map(chat => ({ ...chat, updatedAt: new Date(Date.now() - 60_000), gitBranch })) };
 				}
 				if (params.has('inheritWorkspace') && name === 'Host A') {
 					session = { ...session, workspace: { authorityId: 'local', root: '/workspace/inherited-project' } };

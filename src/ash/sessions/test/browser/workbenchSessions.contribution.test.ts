@@ -11,7 +11,7 @@ import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSy
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { ISessionPrimaryProviderServices, ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
 import { IAgentConnection, IAgentHostInputCompletionService } from '../../../platform/agentHost/common/agentService.js';
-import type { AgentHostInputCompletionRequest } from '../../../platform/agentHost/common/agent.js';
+import type { AgentHostInputCompletionRequest, AgentSession } from '../../../platform/agentHost/common/agent.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAgentSessionActionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
@@ -55,6 +55,7 @@ import { createThreadMultiDiffEditorInput, registerChatChangesActions } from '..
 import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
 import { IArtifactCatalogService } from '../../services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../common/testArtifactCatalogService.js';
+import { AppServerSessionsProvider } from '../../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
 
 const browserEnvironment = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 for (const [name, value] of Object.entries({
@@ -221,6 +222,94 @@ test('provider-qualified navigation never opens an equal host-local ID on the am
 	const navigation = services.get(IChatSessionNavigationService);
 	await assert.rejects(navigation.openConversation('same-session', 'same-thread', 'ssh-agent-host:other'), /another Agent host/);
 	assert.equal(opened, 0);
+});
+
+test('Agent Host retains a chat Git branch across catalog reads and retires it on directory changes', async () => {
+	using services = new InstantiationService();
+	const disconnected = createDisconnectedRendererApi();
+	let session: AgentSession = {
+		kind: 'code', sessionId: 'session', title: 'Review', status: 'active', executionTarget: { type: 'local', root: '/project' },
+		manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'thread', title: 'Review', status: 'active' }],
+	};
+	let directory = '/worktree';
+	const threadReads: string[] = [];
+	const gitReads: string[] = [];
+	using notifications = new Emitter<Parameters<Parameters<IServerEventApi['subscribe']>[0]>[0]>();
+	const host: IWorkbenchHost = {
+		...disconnected,
+		appServer: { ...disconnected.appServer, getConnectionState: async () => 'ready', onConnectionState: Event.None },
+		session: {
+			...disconnected.session, subscribeCatalog: async () => ({ sessions: [session] }), unsubscribeCatalog: async () => { },
+			readCatalog: async () => ({ session }),
+		},
+		thread: {
+			...disconnected.thread, read: async ({ sessionId, threadId, history }) => {
+				assert.deepEqual(history, { type: 'latest', turnLimit: 1 });
+				threadReads.push(`${sessionId}/${threadId}`);
+				const tokens = { reported: 0, complete: true };
+				const usage = { modelInvocations: 0, inputTokens: tokens, outputTokens: tokens, cachedInputTokens: tokens, cacheWriteInputTokens: tokens, reasoningTokens: tokens };
+				return {
+					directory: { type: 'local', root: directory },
+					thread: { sessionId, threadId, title: 'Review', advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sequence: 0, status: 'active', usage, turns: [] },
+					transcript: { sessionId, threadId, durableSequence: 0, revision: 0, entries: [] },
+				};
+			}
+		},
+		localGit: {
+			...disconnected.localGit, readRepositoryContexts: async ({ sessionId, path }) => {
+				assert.equal(sessionId, 'session');
+				gitReads.push(path);
+				return [{ id: path, label: 'repo', path: '', rootPath: path, remotes: [], head: { type: 'detached', name: '' }, targetBranch: path === '/worktree' ? 'main' : 'feature' }];
+			}
+		},
+		events: { subscribe: listener => notifications.event(listener) },
+	};
+	services.registerInstance(IAgentConnection, host);
+	services.registerInstance(IAppServerApi, host.appServer);
+	services.registerInstance(IAgentSessionService, host.session);
+	services.registerInstance(IAgentModelsService, host.model);
+	services.registerInstance(IAgentTurnService, host.turn);
+	services.registerInstance(IDevContainerAgentHostService, {} as IDevContainerAgentHostService);
+	services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
+	using provider = services.createInstance(AppServerSessionsProvider, { workspace: () => ({ type: 'current' }), selectWorkspace: async () => undefined });
+	const [initial] = await provider.list();
+	const branch = initial!.chats[0]!.gitBranch!;
+	assert.equal(branch.value.get(), undefined);
+	assert.deepEqual(threadReads, []);
+	const loaded = new DeferredPromise<void>();
+	using listener = branch.value.onDidChange(() => { void loaded.complete(undefined); });
+	branch.resolve();
+	branch.resolve();
+	await loaded.p;
+	assert.deepEqual(branch.value.get(), { kind: 'target', name: 'main' });
+	assert.equal((await provider.readCatalog(session.sessionId, initial))?.chats[0]?.gitBranch, branch);
+	branch.resolve();
+	assert.deepEqual(threadReads, ['session/thread']);
+	assert.deepEqual(gitReads, ['/worktree']);
+
+	notifications.fire({
+		method: 'git/statusChanged', params: {
+			status: {
+				repositoryId: '/worktree', streamInstanceId: 'fixture', historyRevision: 1, historyChangeSilent: false, revision: 1, path: '', changes: [],
+				head: { type: 'branch', name: 'local-topic', objectId: 'abc', upstream: null },
+			}
+		}
+	});
+	assert.deepEqual(branch.value.get(), { kind: 'current', name: 'local-topic' });
+	assert.deepEqual(gitReads, ['/worktree']);
+
+	session = { ...session, executionTarget: { type: 'local', root: '/another-project' } };
+	directory = '/another-worktree';
+	const moved = (await provider.readCatalog(session.sessionId, initial))!.chats[0]!.gitBranch!;
+	assert.notEqual(moved, branch);
+	assert.equal(branch.value.get(), undefined);
+	assert.equal(moved.value.get(), undefined);
+	const movedLoaded = new DeferredPromise<void>();
+	using movedListener = moved.value.onDidChange(() => { void movedLoaded.complete(undefined); });
+	moved.resolve();
+	await movedLoaded.p;
+	assert.deepEqual(moved.value.get(), { kind: 'target', name: 'feature' });
+	assert.deepEqual(gitReads, ['/worktree', '/another-worktree']);
 });
 
 test('Sessions contributes Turn changes and commit actions to the shared multi-diff editor', async () => {

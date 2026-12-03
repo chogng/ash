@@ -13,6 +13,39 @@ suite('sessions browser component', () => {
 	const browserTests = useBrowserTests();
 	const runtimeErrors = new WeakMap<Page, string[]>();
 
+	test('Code sidebar hover places time beside the title and shows the execution branch in Chinese', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&sessionHover&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const sidebar = page.locator('.ash-sessions-list:visible');
+		const preview = page.getByRole('tooltip').locator('.ash-sessions-list-preview');
+		const warmedHosts = () => page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls
+			.filter(call => call.method === 'gitBranch').map(call => call.host).sort());
+		await expect.poll(warmedHosts).toEqual(['Host A', 'Host B']);
+		for (const [task, branch] of [['Task from Host A', '目标分支：main'], ['Task from Host B', '分支：feature/topic']]) {
+			const row = sidebar.getByRole('button', { name: task, exact: true });
+			await row.hover();
+			const heading = preview.locator('.ash-sessions-list-preview-heading');
+			await expect(heading.locator('strong')).toHaveText(task);
+			await expect(heading.locator('time')).toBeVisible();
+			await expect(preview.locator('.ash-sessions-list-preview-branch')).toHaveText(branch);
+			await expect.poll(() => heading.evaluate(element => {
+				const title = element.querySelector('strong')!.getBoundingClientRect();
+				const time = element.querySelector('time')!.getBoundingClientRect();
+				return title.top < time.bottom && time.top < title.bottom && time.left >= title.right
+					&& Math.abs(time.right - element.getBoundingClientRect().right) < 1;
+			})).toBe(true);
+			await page.mouse.move(0, 0);
+			await expect(preview).toHaveCount(0);
+			await row.hover();
+			await expect(preview.locator('.ash-sessions-list-preview-branch')).toHaveText(branch);
+			await page.mouse.move(0, 0);
+			await expect(preview).toHaveCount(0);
+		}
+		expect(await warmedHosts()).toEqual(['Host A', 'Host B']);
+	});
+
 	test('Code Chat suggests an Agent without a project in Chinese and sends to its chat on the current host', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&addressableAgents&locale=zh-CN');

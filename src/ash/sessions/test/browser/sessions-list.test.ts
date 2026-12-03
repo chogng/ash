@@ -1,7 +1,7 @@
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsService } from '../../contrib/projects/browser/projectsService.js';
 import { sessionIdentity } from '../../services/sessions/common/sessionIdentity.js';
-import type { ISession } from '../../../workbench/services/sessions/common/session.js';
+import type { ISession, SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
@@ -563,17 +563,18 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '8 chats']);
 });
 
-test('Session preview preserves field order as Code branch and Chat project details arrive', async () => {
+test('Session preview reads Code branch state synchronously and preserves Chat project detail order', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	const { document } = dom.window;
-	const branch = new DeferredPromise<string>();
+	const branch = observableValue<SessionGitBranch | undefined>('branch', undefined);
 	const description = new DeferredPromise<string>();
 	const timestamp = Date.UTC(2026, 0, 5);
-	const code = createSessionPreviewHover(document, {
+	const renderCode = createSessionPreviewHover(document, {
 		kind: 'codeConversation', title: 'Fix tests', projectName: 'Research', timestamp,
-		branch: { key: 'branch', load: () => branch.p },
-	})(CancellationToken.None);
+		branch: { value: branch, resolve: () => { assert.fail('A hover must not resolve Git metadata'); } },
+	});
+	const code = renderCode(CancellationToken.None);
 	const chatProject = createSessionPreviewHover(document, {
 		kind: 'project', title: 'Research', details: {
 			conversationCount: 2,
@@ -589,11 +590,18 @@ test('Session preview preserves field order as Code branch and Chat project deta
 	})(CancellationToken.None);
 	document.body.append(code, chatProject, codeProject);
 
-	await branch.complete('Branch: work');
+	const codeHeading = code.querySelector('.ash-sessions-list-preview-heading')!;
+	assert.equal(codeHeading.querySelector('strong')?.textContent, 'Fix tests');
+	assert.equal(codeHeading.querySelector('time')?.dateTime, new Date(timestamp).toISOString());
+	assert.deepEqual([...code.children].slice(1).map(child => child.textContent), ['Research']);
+	branch.set({ kind: 'current', name: 'work' });
 	await description.complete('Project notes');
-	const fields = (card: HTMLElement) => [...card.children].map(child => child instanceof dom.window.HTMLTimeElement ? child.dateTime : child.textContent);
-	assert.deepEqual(fields(code), ['Fix tests', 'Research', 'Branch: work', new Date(timestamp).toISOString()]);
-	assert.ok(code.textContent?.startsWith('Fix tests\nResearch\nBranch: work\n'));
+	const fields = (card: HTMLElement) => [...card.children].map(child => child.textContent);
+	for (let opening = 0; opening < 2; opening++) {
+		const reopened = renderCode(CancellationToken.None);
+		assert.deepEqual(fields(reopened).slice(1), ['Research', 'Branch: work']);
+		assert.ok(reopened.textContent?.endsWith('\nResearch\nBranch: work'));
+	}
 	assert.deepEqual(fields(chatProject), ['Research', 'Project notes', '2 chats']);
 	assert.equal(codeProject.querySelector('.ash-sessions-list-preview-heading > strong')?.textContent, 'Research');
 	assert.equal(codeProject.querySelector<HTMLTimeElement>('.ash-sessions-list-preview-heading > time')?.dateTime, new Date(timestamp).toISOString());

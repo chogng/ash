@@ -1068,6 +1068,7 @@ function sameSession(left: ISession | undefined, right: ISession | undefined): b
 	return left.chats.every((chat, index) => {
 		const next = right.chats[index];
 		return next?.threadId === chat.threadId && next.status === chat.status && next.title === chat.title && next.recap === chat.recap
+			&& next.gitBranch === chat.gitBranch
 			&& next.createdAt?.getTime() === chat.createdAt?.getTime() && next.updatedAt?.getTime() === chat.updatedAt?.getTime()
 			&& next.executionStatus === chat.executionStatus && sameManagement(next.management, chat.management);
 	});

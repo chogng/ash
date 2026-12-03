@@ -36,7 +36,7 @@ fn repository_context_reads_head_and_remotes_without_status_or_stashes() {
     let authorization = inspection_authorization(repository.root());
     let cancellation = ash_async_utils::CancellationSource::new();
     let (contexts, timings) = crate::git_service::with_process_timings(|| {
-        super::repository_contexts(&authorization, &cancellation.token())
+        super::repository_contexts(&authorization, None, &cancellation.token())
     });
     let contexts = contexts.unwrap();
     assert_eq!(contexts.len(), 1);
@@ -4133,7 +4133,7 @@ fn repository_context_projection_respects_cancellation_and_retired_authority() {
     let cancellation = ash_async_utils::CancellationSource::new();
     cancellation.cancel();
     assert!(matches!(
-        super::repository_contexts(&authorization, &cancellation.token()),
+        super::repository_contexts(&authorization, None, &cancellation.token()),
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Cancelled
         ))
@@ -4141,7 +4141,7 @@ fn repository_context_projection_respects_cancellation_and_retired_authority() {
     grant.revoke();
     let cancellation = ash_async_utils::CancellationSource::new();
     assert!(matches!(
-        super::repository_contexts(&authorization, &cancellation.token()),
+        super::repository_contexts(&authorization, None, &cancellation.token()),
         Err(super::GitRuntimeError::Service(
             crate::git_service::GitServiceError::Permission
         ))

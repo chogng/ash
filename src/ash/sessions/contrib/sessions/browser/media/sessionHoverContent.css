@@ -37,11 +37,6 @@
 	overflow-wrap: anywhere;
 }
 
-.ash-sessions-list-preview > time {
-	justify-self: end;
-}
-
-.ash-sessions-list-preview > time,
 .ash-sessions-list-preview-heading > time {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label2);

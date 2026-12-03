@@ -10,6 +10,8 @@ export interface GitRepositoryContext {
 	readonly path: string;
 	readonly rootPath: string;
 	readonly head: { readonly type: string; readonly name: string; readonly objectId?: string; readonly upstream?: { readonly name: string; readonly ahead: number; readonly behind: number; }; };
+	/** Target recorded by the owning Thread for a detached managed checkout. */
+	readonly targetBranch?: string;
 	readonly remotes: readonly { readonly name: string; readonly identity?: { readonly provider: string; readonly host: string; readonly owner: string; readonly repository: string; }; }[];
 }
 

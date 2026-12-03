@@ -141,12 +141,22 @@ export interface IChat {
 	/** Per-chat activity from the provider; unknown timestamps stay absent. */
 	readonly updatedAt?: Date;
 	readonly workspace?: ISession['workspace'];
+	/** Git metadata supplied by the provider for this chat's execution directory. */
+	readonly gitBranch?: ISessionGitBranch;
 	readonly origin: ThreadOrigin;
 	readonly status: ChatStatus;
 	readonly title?: string;
 	readonly recap?: string;
 	readonly executionStatus?: AgentThreadExecutionStatus;
 	readonly management?: SessionManagementInfo;
+}
+
+export type SessionGitBranch = { readonly kind: 'current' | 'target'; readonly name: string; };
+
+export interface ISessionGitBranch {
+	readonly value: IObservable<SessionGitBranch | undefined>;
+	/** Starts loading metadata for a visible chat. Reading the value has no side effects. */
+	resolve(): void;
 }
 
 /** Unhydrated chats inherit the session directory. An explicit null means the chat has no directory. */

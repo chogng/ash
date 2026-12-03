@@ -508,6 +508,13 @@ fn comparison_forks_share_the_source_checkpoint_in_distinct_named_worktrees() {
     let sequence = server.threads.read_thread(&id).unwrap().sequence;
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let source_dir = runtime.binding(&id).unwrap();
+    let contexts = call(
+        7,
+        "git/repositoryContexts",
+        json!({"sessionDirectory":{"sessionId":session,"path":source_dir.dir()}}),
+    );
+    assert_eq!(contexts["repositories"][0]["head"]["type"], "detached");
+    assert_eq!(contexts["repositories"][0]["targetBranch"], "main");
     std::fs::write(root.join("tracked.txt"), "project changed\n").unwrap();
     std::fs::write(source_dir.dir().join("tracked.txt"), "source changed\n").unwrap();
 

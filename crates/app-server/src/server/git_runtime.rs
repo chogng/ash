@@ -306,6 +306,7 @@ pub(crate) enum GitRuntimeError {
 /// another repository registry, watcher, history cursor, or environment selection.
 pub(super) fn repository_contexts(
     authorization: &Authorization,
+    binding: Option<&worktree::ManagedDirBinding>,
     cancellation: &CancellationToken,
 ) -> Result<Vec<ash_app_server_protocol::protocol::git::GitRepositoryContextDto>, GitRuntimeError> {
     use ash_app_server_protocol::protocol::git::GitRepositoryContextDto;
@@ -321,12 +322,26 @@ pub(super) fn repository_contexts(
             cancellation
                 .check()
                 .map_err(|_| GitRuntimeError::Service(GitServiceError::Cancelled))?;
+            let target_branch = if matches!(current_head, GitHead::Detached { .. }) {
+                binding
+                    .and_then(|binding| {
+                        binding
+                            .repositories()
+                            .iter()
+                            .find(|repo| repo.worktree_root() == root)
+                    })
+                    .and_then(|repo| repo.target_branch())
+                    .map(str::to_owned)
+            } else {
+                None
+            };
             Ok(GitRepositoryContextDto {
                 id: descriptor.id,
                 label: descriptor.label,
                 path: descriptor.path,
                 root_path: wire_path(&root)?,
                 head: head(&current_head),
+                target_branch,
                 remotes: project_remotes(&remotes),
             })
         })
