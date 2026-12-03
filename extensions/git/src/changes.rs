@@ -733,6 +733,7 @@ impl GitRuntime {
             &path,
             active["selection"]["startLineNumber"].as_u64().unwrap_or(1) as usize,
             active["contents"].as_str(),
+            active["encoding"].as_str(),
             Some(token)
         )?);
         self.api.client.show_message(

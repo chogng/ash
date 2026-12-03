@@ -81,6 +81,7 @@ test('native host routes validate folder picking and developer tools', async () 
 		openWorkspace: async () => { },
 		openWindow: async () => { },
 		openAgentsWindow: async () => { },
+		previewFile: async () => { },
 		revealFile: () => { },
 		showSaveDialog: async (options) => {
 			savedFileOptions = options;
@@ -241,6 +242,7 @@ test('desktop commands are available from the command palette', async () => {
 		openWindow: async () => { },
 		openAgentsWindow: async () => { },
 		syncSystemWideKeybindings: async () => ({ failed: [] }),
+		previewFile: async () => { },
 		revealFile: async () => { },
 		showSaveDialog: async () => ({ canceled: true, filePath: '' }),
 		getOSColorScheme: async () => ({ dark: false, highContrast: false }),

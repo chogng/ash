@@ -1,5 +1,7 @@
 {
   "ash": {
+    "files.quickLook": "快速查看",
+    "accessibility.quickLookHelp": "选中本地文件后，按 Command+Y 打开快速查看。按 Escape 关闭预览。",
     "files.download.progress": "正在下载 {0}",
     "files.import.progress": "正在导入 {0}",
     "files.copy.progress": "正在复制 {0}",
@@ -136,6 +138,7 @@
     "search.collapse": "收起所有结果",
     "search.expandAll": "全部展开",
     "search.expandAllCommand": "搜索: 全部展开",
+    "search.selectionHelp": "在文件中搜索会将编辑器选区填入搜索框，包括差异视图中选中的已删除行。",
     "search.expandAllHelp": "结果树的可见分支全部折叠后，工具栏提供“全部展开”，F1 命令列表提供“搜索: 全部展开”。该操作展开所有文件夹和文件，包括隐藏的子分支；不打开文件、不改变选择、结果或磁盘内容，也不停止搜索。",
     "search.treeView": "以树形显示",
     "search.sortByCount": "按匹配数量排序",

@@ -135,6 +135,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 			openWindow: async () => { },
 			openAgentsWindow: async () => { },
 			syncSystemWideKeybindings: async () => ({ failed: [] }),
+			previewFile: async () => { },
 			revealFile: async () => { },
 			toggleDeveloperTools: async () => { },
 			showSaveDialog: async () => ({ canceled: true, filePath: '' }),

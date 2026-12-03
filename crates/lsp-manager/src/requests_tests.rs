@@ -855,3 +855,38 @@ fn completion_projection_keeps_safe_additional_edits_commands_and_resolve_payloa
     assert!(completions.can_resolve);
     assert!(completions.items[0].provider_data.get("data").is_some());
 }
+
+#[test]
+fn completion_batch_at_end_of_large_crlf_document() {
+    let mut text = "let value = 12345;\r\n".repeat(19_999);
+    let start = text.len();
+    text.push_str("🦀abc");
+    let edit = CompletionTextEdit::Edit(TextEdit::new(
+        Range::new(Position::new(19_999, 2), Position::new(19_999, 5)),
+        "replacement".into(),
+    ));
+    let items = (0..200)
+        .map(|index| CompletionItem {
+            label: format!("candidate{index}"),
+            text_edit: Some(edit.clone()),
+            ..CompletionItem::default()
+        })
+        .collect();
+    let result = project_completions(
+        LanguageRequestId::new(1),
+        PathBuf::from("file"),
+        LanguageDocumentRevision::INITIAL,
+        LanguageDocumentPosition::new(19_999, 6),
+        &text,
+        &PositionEncodingKind::UTF16,
+        false,
+        Some(CompletionResponse::Array(items)),
+    );
+    assert_eq!(result.items.len(), 200);
+    assert!(
+        result
+            .items
+            .iter()
+            .all(|item| item.edit.as_ref().unwrap().range.byte_range() == (start + 4..start + 7))
+    );
+}

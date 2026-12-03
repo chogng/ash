@@ -796,7 +796,7 @@ impl GitClient {
         path: &Path,
         line: usize,
         ignore_whitespace: bool,
-        contents: Option<&str>,
+        contents: Option<&[u8]>,
     ) -> GitResult<GitBlameLine> {
         crate::GitPathspecSet::new(vec![path.to_path_buf()])?;
         if line == 0
@@ -821,18 +821,22 @@ impl GitClient {
         args.extend([OsString::from("--"), path.as_os_str().to_owned()]);
         let output = match contents {
             Some(text) => {
-                self.run_query_with_stdin(
-                    repository.worktree_root(),
-                    args,
-                    text.as_bytes().to_vec(),
-                )
-                .await?
+                self.run_query_with_stdin(repository.worktree_root(), args, text.to_vec())
+                    .await?
             }
             None => self.run_query(repository.worktree_root(), args).await?,
         }
         .require_success()?;
-        let text = std::str::from_utf8(&output.stdout)
-            .map_err(|_| GitError::invalid_output(&output.command, "blame output is not UTF-8"))?;
+        // Porcelain includes the original source bytes after the metadata. Git does
+        // not transcode that line even when commit metadata uses UTF-8.
+        let metadata_end = output
+            .stdout
+            .windows(2)
+            .position(|pair| pair == b"\n\t")
+            .unwrap_or(output.stdout.len());
+        let text = std::str::from_utf8(&output.stdout[..metadata_end]).map_err(|_| {
+            GitError::invalid_output(&output.command, "blame metadata is not UTF-8")
+        })?;
         let mut lines = text.lines();
         let object_id = lines
             .next()

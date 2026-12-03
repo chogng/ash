@@ -1,3 +1,4 @@
+import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { registerTestWorkbenchHostServices } from '../../../../test/common/workbenchHostTestServices.js';
 import { expectIconFontLoaded } from '../../../../../../../test/automation/iconFonts.js';
 import { expect } from '@playwright/test';
@@ -64,7 +65,7 @@ import { INativeHostService } from '../../../../common/services.js';
 import type { INativeHostApi } from '../../../../../platform/native/common/nativeHost.js';
 import { REVEAL_IN_OS_COMMAND_ID } from '../../electron-browser/fileActions.contribution.js';
 import { IProgressService } from '../../../../../platform/progress/common/progress.js';
-import { NATIVE_HOST_REVEAL_FILE_CHANNEL } from '../../../../../platform/native/common/nativeHost.js';
+import { NATIVE_HOST_REVEAL_FILE_CHANNEL, NATIVE_HOST_PREVIEW_FILE_CHANNEL } from '../../../../../platform/native/common/nativeHost.js';
 import { nativeHostIpcRoutes, type INativeHostMainService } from '../../../../../platform/native/electron-main/nativeHostIpc.js';
 
 const configurations = new DisposableStore();
@@ -864,6 +865,26 @@ test('Reveal file IPC validates the requested path before calling the desktop ho
 	assert.throws(() => route.validate('bad\0path'), /Invalid file path/);
 	await route.invoke(route.validate('C:\\project\\main.ts'));
 	assert.deepEqual(revealed, ['C:\\project\\main.ts']);
+});
+
+test('Quick Look sends the selected local file to the requesting window through the validated native route', async () => {
+	await import('../../electron-browser/fileActions.contribution.js');
+	const paths: string[] = [];
+	const route = nativeHostIpcRoutes({ previewFile: async path => { paths.push(path); } } as INativeHostMainService)
+		.find(candidate => candidate.channel === NATIVE_HOST_PREVIEW_FILE_CHANNEL)!;
+	assert.throws(() => route.validate('bad\0path'), /Invalid file path/);
+	if (!CommandsRegistry.getCommand('explorer.quickLook')) {
+		assert.notEqual(process.platform, 'darwin');
+		return;
+	}
+	using services = createFileActionServices();
+	const local = URI.file('/workspace/preview.png');
+	services.registerInstance(IExplorerService, { getContext: () => [{ resource: local }] } as unknown as IExplorerService);
+	services.registerInstance(INativeHostService, { previewFile: async path => { await route.invoke(route.validate(path)); } } as INativeHostApi);
+	using commands = new CommandService(services);
+	await commands.executeCommand('explorer.quickLook');
+	await commands.executeCommand('explorer.quickLook', URI.parse('ash-remote://host/preview.png'));
+	assert.deepEqual(paths, [local.fsPath]);
 });
 
 test('tab copy actions copy clicked and selected file paths without changing the active editor', async () => {

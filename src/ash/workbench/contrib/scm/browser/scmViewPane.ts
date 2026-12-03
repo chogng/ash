@@ -44,6 +44,10 @@ type TreeElement =
 	| { readonly id: string; readonly folder: IResourceNode<ISCMResource, ISCMResourceGroup>; }
 	| { readonly id: string; readonly resource: ISCMResource; };
 
+function isSelectionClick(event: MouseEvent): boolean {
+	return event.shiftKey || (isMacintosh ? event.metaKey : event.ctrlKey);
+}
+
 /** Displays resources and actions from the selected SCM provider. */
 export class ScmViewPane extends ViewPane {
 	private readonly welcomeController: ViewWelcomeController;
@@ -120,6 +124,7 @@ export class ScmViewPane extends ViewPane {
 		this.contentElement.append(commitForm, this.statusElement, changesContainer);
 		this.tree = this._register(new WorkbenchObjectTree<TreeElement>(changesContainer, {
 			configurationService,
+			multipleSelectionSupport: true,
 			ariaLabel: localize('scm.changesTree', 'Source control changes'),
 			scrolling: 'managed',
 			modelOptions: { identityProvider: { getId: element => element.id } },
@@ -144,7 +149,7 @@ export class ScmViewPane extends ViewPane {
 		};
 		updateTwistieLayout();
 		this._register(resourceIconRenderer.onDidChangeResourceIcons(updateTwistieLayout));
-		this.tree.element.setAttribute('aria-description', localize('scm.changesTreeHelp', 'Use the title toolbar and More Actions to run provider actions or change list, tree and sorting. Files are grouped by directory. Use Up and Down to navigate and preview files, Left to collapse, and Right to expand a group or directory. Press Enter or Space on a directory to toggle it. Press Shift+F10 on a group in tree view, then choose Collapse All to fold its directories. Right-click a file or press Shift+F10 to open its menu with change navigation, provider actions, file location and path copying. Escape closes the menu and returns focus. Press Enter on a file to open and pin it, or Space to preview while keeping focus here. Hold Ctrl, Command, or Alt when clicking or pressing Enter to open in a side group. Double-click pins the file and focuses its editor. Use Tab to reach the inline group and file actions. During a Git operation, the Merge Changes group offers Continue and Abort. Continue is available after all conflicts are resolved. The View All action on a group opens its files together in a multi-file diff editor. The inline Open File action opens the editable working file, including from staged changes. Press F1 to find commands contributed by the provider. Previous resource group: workbench.scm.action.focusPreviousResourceGroup. Next resource group: workbench.scm.action.focusNextResourceGroup. Assign shortcuts in Keyboard Shortcuts to cycle through this repository’s groups without changing their expansion.'));
+		this.tree.element.setAttribute('aria-description', localize('scm.changesTreeHelp', 'Use the title toolbar and More Actions to run provider actions or change list, tree and sorting. Files are grouped by directory. Use Up and Down to navigate and preview files, Left to collapse, and Right to expand a group or directory. Press Enter or Space on a directory to toggle it. Press Shift+F10 on a group in tree view, then choose Collapse All to fold its directories. Right-click a file or press Shift+F10 to open its menu with change navigation, provider actions, file location and path copying. Escape closes the menu and returns focus. Press Enter on a file to open and pin it, or Space to preview while keeping focus here. Use Command-click on Mac or Ctrl-click on other platforms to select multiple files. Open Changes in their context menu opens each selected comparison. Alt-click or Ctrl, Command, or Alt+Enter opens a file in a side group. Double-click pins the file and focuses its editor. Use Tab to reach the inline group and file actions. During a Git operation, the Merge Changes group offers Continue and Abort. Continue is available after all conflicts are resolved. The View All action on a group opens its files together in a multi-file diff editor. The inline Open File action opens the editable working file, including from staged changes. Press F1 to find commands contributed by the provider. Previous resource group: workbench.scm.action.focusPreviousResourceGroup. Next resource group: workbench.scm.action.focusNextResourceGroup. Assign shortcuts in Keyboard Shortcuts to cycle through this repository’s groups without changing their expansion.'));
 		this.welcomeController = this._register(instantiationService.createInstance(ViewWelcomeController, this.contentElement, this, ViewsRegistry));
 		this.trackBodyMinimum(changesContainer, options.minimumBodySize ?? 120, () => !this.welcomeController.enabled);
 		this._register(this.onDidFocus(() => {
@@ -153,6 +158,7 @@ export class ScmViewPane extends ViewPane {
 			}
 		}));
 		this._register(this.tree.onDidOpen(event => {
+			if (event.browserEvent.type === 'click' && isSelectionClick(event.browserEvent as MouseEvent)) return;
 			if ('resource' in event.element) {
 				void event.element.resource.open(event.editorOptions, event.sideBySide);
 			} else if ('key' in event.browserEvent && (event.browserEvent.key === 'Enter' || event.browserEvent.key === ' ')) {
@@ -298,8 +304,16 @@ export class ScmViewPane extends ViewPane {
 				}
 			},
 		});
+		const selection = this.tree.selection.flatMap(row => 'resource' in row ? [row.resource] : []);
+		const targets = selection.includes(resource) ? selection : [resource];
+		const openChanges = async () => {
+			for (const target of targets) {
+				if (!isCurrent() || !repository.provider.groups.some(current => current.resources.includes(target))) break;
+				await target.open({ pinned: true, preserveFocus: false }, false);
+			}
+		};
 		const navigation: IAction[] = [
-			{ id: 'scm.openChange', label: localize('scm.history.openChanges', 'Open Changes'), tooltip: '', enabled: true, run: () => resource.open({ pinned: true, preserveFocus: false }, false) },
+			{ id: 'scm.openChange', label: localize('scm.history.openChanges', 'Open Changes'), tooltip: '', enabled: true, run: openChanges },
 			{ id: 'scm.openChangeToSide', label: localize({ bundle: 'ash', key: 'files.openToSide' }, 'Open to the Side'), tooltip: '', enabled: true, run: () => resource.open({ pinned: true, preserveFocus: false }, true) },
 		];
 		const fileActions: IAction[] = [];
@@ -585,7 +599,7 @@ export class ScmViewPane extends ViewPane {
 				this.tree.domFocus();
 			}
 			void resource.open(options.editorOptions, options.openToSide);
-		}));
+		}, isSelectionClick));
 		item.append(open);
 		this.renderActionToolbar(item, resource.actions, `Actions for ${resource.path}`, resources).classList.add('ash-scm-change-actions');
 		const badge = h(document, 'span');

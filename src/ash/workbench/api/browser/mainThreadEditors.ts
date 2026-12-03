@@ -36,6 +36,8 @@ import { MainThreadEditorChanges } from './mainThreadEditorChanges.js';
 import { Range } from '../../../editor/common/core/range.js';
 import { ITextFileService } from '../../services/textfile/common/textfiles.js';
 import { IPathService } from '../../../platform/path/common/pathService.js';
+import { IFileTextModelService } from '../../services/textmodelResolver/common/textModelResourceService.js';
+
 /** Editor models, working copies and UI always stay in the client. */
 export class MainThreadEditors extends Disposable {
 	private readonly editSources = this._register(new DisposableMap<string, DisposableStore>());
@@ -82,7 +84,8 @@ export class MainThreadEditors extends Disposable {
 		@ITextFileService
 		private readonly files: ITextFileService,
 		@IModelService private readonly models: IModelService,
-		@IPathService private readonly paths: IPathService) {
+		@IPathService private readonly paths: IPathService,
+		@IFileTextModelService private readonly fileModels: IFileTextModelService) {
 		super();
 		for (const model of models.getModels()) this.trackModel(model);
 		this._register(models.onModelAdded(model => this.trackModel(model)));
@@ -280,7 +283,21 @@ export class MainThreadEditors extends Disposable {
 				const copy = input ? this.workingCopies.get(input.resource).find(copy => copy.backupKind === 'text') : undefined;
 				if (request.includeContents !== undefined && typeof request.includeContents !== 'boolean') throw new TypeError('Invalid editor contents request');
 				const contents = request.includeContents === false ? undefined : copy?.backup();
-				return normalizeExtensionHostPayload({ version: input ? this.codeEditors.listCodeEditors().find(editor => extUriBiasedIgnorePathCase.isEqual(editor.getModel()?.uri, input.resource))?.getModel()?.getVersionId() ?? null : null, contents: contents && contents.length <= 2 * 1024 * 1024 ? contents : null, input: input ? { resource: input.resource.toString(), modified: 'modified' in input ? { resource: (input.modified as IResourceEditorInput).resource.toString() } : null } : null, selection: selection ? { startLineNumber: selection.startLineNumber, startColumn: selection.startColumn, endLineNumber: selection.endLineNumber, endColumn: selection.endColumn } : null });
+				const model = input && this.codeEditors.listCodeEditors().find(editor =>
+					extUriBiasedIgnorePathCase.isEqual(editor.getModel()?.uri, input.resource))?.getModel();
+				return normalizeExtensionHostPayload({
+					version: model?.getVersionId() ?? null,
+					encoding: input ? this.fileModels.getEncodingSupport(input.resource)?.getEncoding() ?? null : null,
+					contents: contents !== undefined && contents.length <= 2 * 1024 * 1024 ? contents : null,
+					input: input ? {
+						resource: input.resource.toString(),
+						modified: 'modified' in input ? { resource: (input.modified as IResourceEditorInput).resource.toString() } : null,
+					} : null,
+					selection: selection ? {
+						startLineNumber: selection.startLineNumber, startColumn: selection.startColumn,
+						endLineNumber: selection.endLineNumber, endColumn: selection.endColumn,
+					} : null,
+				});
 			}
 			case 'dirty':
 			case 'diffChange':

@@ -478,6 +478,21 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
     pub(super) fn git_blame(&self, value: &Value) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::git::{GitBlameParams, GitBlameResult};
         let params: GitBlameParams = decode(value)?;
+        let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
+        let contents = params
+            .contents
+            .map(|text| {
+                if text.len() > 2 * 1024 * 1024 {
+                    return Err(invalid());
+                }
+                match params.encoding.as_deref() {
+                    None | Some("utf8") => Ok(text.into_bytes()),
+                    Some(encoding) => {
+                        ash_file_system::encode_text(&text, encoding).map_err(|_| invalid())
+                    }
+                }
+            })
+            .transpose()?;
         let path = paths(vec![params.path])?.remove(0);
         let line = self
             .git_runtime_service()?
@@ -486,7 +501,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                 &path,
                 params.line,
                 params.ignore_whitespace,
-                params.contents.as_deref(),
+                contents.as_deref(),
             )
             .map_err(git_error)?;
         result(&GitBlameResult {

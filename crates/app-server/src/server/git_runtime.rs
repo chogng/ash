@@ -1215,7 +1215,7 @@ impl GitRuntime {
         path: &Path,
         line: usize,
         ignore_whitespace: bool,
-        contents: Option<&str>,
+        contents: Option<&[u8]>,
     ) -> Result<ash_git::GitBlameLine, GitRuntimeError> {
         self.repository(repository_id)?
             .service

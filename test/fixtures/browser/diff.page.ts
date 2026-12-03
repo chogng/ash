@@ -592,7 +592,7 @@ const harness = {
 		const statusbar = resources.add(new StatusbarService());
 		services.registerInstance(IStatusbarService, statusbar);
 		resources.add(services.createInstance(StatusbarPart, host));
-		resources.add(services.createInstance(EditorStatusContribution, titleEditor, statusbar));
+		resources.add(services.createInstance(EditorStatusContribution));
 		if (kind === 'git') {
 			titleGitStatus = makeTitleGitStatus(['src/first.ts', 'src/second.ts'], 1);
 			if (gitComparison === 'staged') {

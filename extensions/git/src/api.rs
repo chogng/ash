@@ -782,9 +782,10 @@ impl Api {
         path: &RepoPath,
         line: usize,
         contents: Option<&str>,
+        encoding: Option<&str>,
         token: Option<&CancellationToken>,
     ) -> Result<model::BlameLine, ExtensionError> {
-        decode(self.request("blame", json!({"repositoryId":repository.descriptor.id,"path":path,"line":line,"contents":contents,"ignoreWhitespace":repository.configuration.boolean("blame.ignoreWhitespace",false)}), &repository.configuration, token)?)
+        decode(self.request("blame", json!({"repositoryId":repository.descriptor.id,"path":path,"line":line,"contents":contents,"encoding":encoding,"ignoreWhitespace":repository.configuration.boolean("blame.ignoreWhitespace",false)}), &repository.configuration, token)?)
     }
     pub fn create_branch(
         &self,

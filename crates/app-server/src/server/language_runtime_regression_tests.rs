@@ -478,6 +478,62 @@ fn directory_reset_accepts_the_new_authorized_root_and_discards_old_documents() 
 }
 
 #[test]
+fn removing_one_workspace_stops_its_process_and_preserves_the_other() {
+    let fixture = Fixture::new();
+    let mut a = fixture.connection();
+    fixture.configure(&mut a, "fixture", "demo", true, "roots");
+    let first = fixture.hover(&mut a, "demo", 1, "alpha");
+    let old_pid = contents(&first).rsplit('|').next().unwrap();
+    let b_root = tempfile::tempdir().unwrap();
+    std::fs::write(b_root.path().join("same.demo"), "beta").unwrap();
+    let grant = ash_file_access::Grant::for_environment(
+        ash_file_access::Dir::open_local(b_root.path()).unwrap(),
+        ash_file_access::GrantSource::ExplicitUser,
+        ash_file_access::Permissions::new([
+            ash_file_access::Permission::UseLanguageServices,
+            ash_file_access::Permission::ExecuteCommands,
+            ash_file_access::Permission::ReadFiles,
+        ]),
+    );
+    fixture.server.env_runtime.write().unwrap().selected_grant = Some(grant);
+    let mut b = fixture.connection();
+    let peer = fixture.hover(&mut b, "demo", 1, "beta");
+    assert_ne!(old_pid, contents(&peer).rsplit('|').next().unwrap());
+    fixture
+        .server
+        .language
+        .lock()
+        .unwrap()
+        .retain_dir_roots(super::LanguageDirectoryRoots {
+            granted: [b_root.path().canonicalize().unwrap()]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        });
+    // Keep connection A alive: directory retirement alone must terminate its child.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::process::Command::new("kill")
+        .args(["-0", old_pid])
+        .output()
+        .unwrap()
+        .status
+        .success()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "removed root still owns process {old_pid}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        contents(&fixture.hover(&mut b, "demo", 1, "beta")),
+        contents(&peer)
+    );
+    fixture.server.close_connection(a);
+    fixture.server.close_connection(b);
+}
+
+#[test]
 fn client_settings_restart_only_the_owning_connections_server_and_clear_on_removal() {
     let fixture = Fixture::new();
     let mut first = fixture.connection();

@@ -10,10 +10,10 @@ export interface IOpenEditorOptions {
 	readonly openToSide: boolean;
 }
 
-export function registerOpenEditorListeners(element: HTMLElement, onOpenEditor: (options: IOpenEditorOptions) => void): IDisposable {
+export function registerOpenEditorListeners(element: HTMLElement, onOpenEditor: (options: IOpenEditorOptions) => void, selectOnClick?: (event: MouseEvent) => boolean): IDisposable {
 	const listeners = new DisposableStore();
 	listeners.add(addDisposableListener(element, 'click', event => {
-		if (event.detail === 2) return;
+		if (event.detail === 2 || selectOnClick?.(event)) return;
 		stopEvent(event);
 		onOpenEditor(toOpenEditorOptions(event));
 	}));

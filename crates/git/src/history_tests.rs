@@ -445,7 +445,7 @@ async fn file_history_follows_renames_and_blame_uses_unsaved_contents() {
             std::path::Path::new("renamed.txt"),
             1,
             false,
-            Some("unsaved first line\nsecond line\n"),
+            Some(b"unsaved first line\nsecond line\n"),
         )
         .await
         .unwrap();
@@ -851,4 +851,42 @@ async fn first_history_expansion_reads_roots_empty_commits_and_merges_in_one_que
         observer.0.load(std::sync::atomic::Ordering::Relaxed) - before,
         3
     );
+}
+
+#[tokio::test]
+async fn blame_preserves_working_copy_bytes_and_ignores_the_porcelain_source_line() {
+    let repository = TestRepository::init();
+    let path = std::path::Path::new("file.txt");
+    let client = GitClient::system();
+    let opened = client.open_repository(repository.root()).await.unwrap();
+    for (original, edited) in [
+        (&b"caf\xe9\r\nold\r\n"[..], &b"caf\xe9\r\nnew\r\n"[..]),
+        (
+            &b"\xef\xbb\xbfcaf\xc3\xa9\nold\n"[..],
+            &b"\xef\xbb\xbfcaf\xc3\xa9\nnew\n"[..],
+        ),
+    ] {
+        std::fs::write(repository.root().join(path), original).unwrap();
+        repository.commit_all("Record encoded text");
+        let head = repository.git(&["rev-parse", "HEAD"]);
+        for snapshot in [None, Some(edited)] {
+            assert_eq!(
+                client
+                    .blame_line(&opened, path, 1, false, snapshot)
+                    .await
+                    .unwrap()
+                    .object_id,
+                head
+            );
+        }
+        assert!(
+            client
+                .blame_line(&opened, path, 2, false, Some(edited))
+                .await
+                .unwrap()
+                .object_id
+                .bytes()
+                .all(|byte| byte == b'0')
+        );
+    }
 }

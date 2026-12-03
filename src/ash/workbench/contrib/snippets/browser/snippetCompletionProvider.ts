@@ -24,6 +24,7 @@ export class SnippetCompletionProvider extends Disposable implements LanguageCom
 		const line = request.snapshot.getText().split('\n')[request.position.lineNumber - 1];
 		const before = line.slice(0, request.position.column - 1);
 		const items: NonNullable<LanguageCompletionProviderResult>['items'][number][] = [];
+		const exact: typeof items = [];
 		for (const snippet of this.snippets.getSnippetsSync(request.languageId)) {
 			if (!snippet.prefix) {
 				continue;
@@ -31,10 +32,12 @@ export class SnippetCompletionProvider extends Disposable implements LanguageCom
 			const lowerPrefix = snippet.prefix.toLowerCase();
 			for (let length = Math.min(before.length, snippet.prefix.length); length > 0; length--) {
 				const start = before.length - length;
-				if (!lowerPrefix.startsWith(before.slice(start).toLowerCase()) || start > 0 && /[\p{L}\p{N}_]/u.test(before[start - 1])) {
+				const typed = before.slice(start);
+				if (!lowerPrefix.startsWith(typed.toLowerCase()) || start > 0 && /[\p{L}\p{N}_]/u.test(before[start - 1])) {
 					continue;
 				}
-				items.push({
+				const matches = typed === snippet.prefix ? exact : items;
+				matches.push({
 					id: snippet.snippetIdentifier,
 					label: snippet.prefix,
 					kind: LanguageCompletionItemKind.Snippet,
@@ -47,6 +50,6 @@ export class SnippetCompletionProvider extends Disposable implements LanguageCom
 				break;
 			}
 		}
-		return items.length === 0 ? undefined : { items, isIncomplete: false };
+		return exact.length || items.length ? { items: [...exact, ...items], isIncomplete: false } : undefined;
 	}
 }

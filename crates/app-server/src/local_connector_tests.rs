@@ -11,11 +11,13 @@ use ash_async_utils::CancellationSource;
 use ash_core_plugins::PluginAuthorityCommand;
 use ash_core_plugins::PluginAuthorityCommandId;
 use ash_plugin::LocalPluginPackage;
+use ash_protocol::ThreadId;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolCallId;
 use ash_protocol::ToolName;
 use ash_protocol::ToolOutputArtifactData;
 use ash_protocol::ToolSourceProvenance;
+use ash_protocol::TurnId;
 use core_api::CoreError;
 use serde_json::Value;
 use serde_json::json;
@@ -108,9 +110,14 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
     assert_eq!(connected["result"]["disposition"], "updated", "{connected}");
     let (second, mut second_connection) = open(second_dir.path());
     let cancellation = CancellationSource::new().token();
+    let thread_id = ThreadId::new("connector-thread").unwrap();
+    let turn_id = TurnId::new("connector-turn").unwrap();
     let bindings = [&first, &second].map(|server| {
         let ports = server.local_env_tool_ports().unwrap();
-        let tools = ports.test_tool_service();
+        let tools = ports
+            .test_tool_service()
+            .scoped_to_turn(&thread_id, &turn_id)
+            .unwrap();
         let deadline = Instant::now() + WAIT;
         let name = loop {
             let (catalog, _, _) = ports.capabilities_snapshot();
@@ -141,7 +148,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
                 text: "fixture data".into()
             }
         );
-        (tools, call)
+        (ports, tools, call)
     });
 
     let disconnected = local_call(
@@ -159,14 +166,35 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
         disconnected["result"]["credentialCleanup"], "deleted",
         "{disconnected}"
     );
-    for (tools, call) in bindings {
+    let assert_revoked = |tools: &dyn ash_core::ToolService, call: &ToolCall| {
         let error = tools
-            .read_resource(&call, RESOURCE_URI, &cancellation)
+            .read_resource(call, RESOURCE_URI, &cancellation)
             .unwrap_err();
         assert!(
             matches!(&error, CoreError::Policy(message) if message.contains("Connector is no longer authorized")),
             "{error:?}"
         );
+    };
+    for (_, tools, call) in &bindings {
+        assert_revoked(tools.as_ref(), call);
+    }
+    for (ports, tools, call) in bindings {
+        // Exercise the retained call after this directory has retired the tool for new calls.
+        let deadline = Instant::now() + WAIT;
+        while ports
+            .capabilities_snapshot()
+            .0
+            .iter()
+            .any(|tool| tool.name == call.name.as_str())
+        {
+            assert!(
+                Instant::now() < deadline,
+                "Disconnected tool is still listed"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_revoked(tools.as_ref(), &call);
+        tools.finish_turn(&thread_id, &turn_id);
     }
     assert_eq!(fs::read_to_string(reads).unwrap(), "read\nread\n");
     let sibling = local_call(

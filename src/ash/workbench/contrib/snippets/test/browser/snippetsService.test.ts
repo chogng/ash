@@ -69,6 +69,22 @@ test('extension snippets reach completion acceptance, placeholder navigation and
 	assert.deepEqual(editor.getSelection(), new Selection(2, 5, 2, 5));
 });
 
+test('punctuated snippets rank the exact case first in either registration order', async () => {
+	for (const prefixes of [['\\A', '\\a'], ['\\a', '\\A']]) {
+		using fixture = createFixture({ Symbol: { prefix: prefixes, body: 'symbol' } });
+		await fixture.extensions.start();
+		for (const prefix of prefixes) {
+			using model = new TextModel('  ' + prefix);
+			using completion = new LanguageCompletionService(model, fixture.features.completionProvider);
+			await completion.request('typescript', new Position(1, 5), invoke);
+			const items = completion.results.result?.value.items;
+			assert.equal(items?.length, 2);
+			assert.equal(items[0].label, prefix);
+			assert.deepEqual(items[0].range, new Range(1, 3, 1, 5));
+		}
+	}
+});
+
 test('refresh replaces snippets once, preserves a failed generation, and removes unloaded definitions', async () => {
 	using fixture = createFixture({ Log: { prefix: 'log', body: 'old($1)$0' } });
 	await fixture.extensions.start();

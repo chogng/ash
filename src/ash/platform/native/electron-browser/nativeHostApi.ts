@@ -20,6 +20,7 @@ import {
 	NATIVE_HOST_SET_WINDOW_THEME_CHANNEL,
 	NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL,
 	NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
+	NATIVE_HOST_PREVIEW_FILE_CHANNEL,
 	NATIVE_HOST_REVEAL_FILE_CHANNEL,
 	type INativeHostApi,
 	validateAccessibilitySupport,
@@ -158,6 +159,7 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 			}
 			listener(normalizeExternalUrl(value.url), value.sourceWindowName);
 		}),
+		previewFile: path => invoke<void>(NATIVE_HOST_PREVIEW_FILE_CHANNEL, path),
 		revealFile: path => invoke<void>(NATIVE_HOST_REVEAL_FILE_CHANNEL, path),
 		setWindowTheme: (theme) => invoke<void>(NATIVE_HOST_SET_WINDOW_THEME_CHANNEL, theme),
 		setWindowDimmed: dimmed => invoke<void>(NATIVE_HOST_SET_WINDOW_DIMMED_CHANNEL, dimmed),

@@ -88,6 +88,9 @@ impl SubscriptionCatalog<String, &'static str> for SwitchingCatalog {
 }
 
 impl SubscriptionCatalog<String, &'static str> for Catalog {
+    fn retry_initial_discovery(&self, error: &&'static str) -> bool {
+        *error == "unreachable"
+    }
     fn external_scope(&self, _: &ModelConnectionId) -> Result<Option<String>, &'static str> {
         Ok(None)
     }
@@ -224,7 +227,7 @@ fn account_and_model_changes_publish_in_order_once() {
 }
 
 #[test]
-fn failed_discovery_waits_for_the_next_remote_interval() {
+fn transient_startup_failures_retry_with_backoff_and_recover_before_remote_poll() {
     let driver = Arc::new(AccountDriver {
         account: Mutex::new(Some(account("Plus"))),
     });
@@ -246,9 +249,17 @@ fn failed_discovery_waits_for_the_next_remote_interval() {
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
     assert_eq!(events.models.lock().unwrap()[0].result, Err("unreachable"));
 
+    let attempt = observed.model_attempts.get_mut(PROVIDER).unwrap();
+    assert_eq!(attempt.retry.unwrap().1, Duration::from_secs(1));
+    attempt.retry.as_mut().unwrap().0 = Instant::now();
+    observed.check_models(&sources, false, &cancellation.token());
+    let attempt = observed.model_attempts.get_mut(PROVIDER).unwrap();
+    assert_eq!(attempt.retry.unwrap().1, Duration::from_secs(2));
+    attempt.retry.as_mut().unwrap().0 = Instant::now();
     catalog.unavailable.store(false, Ordering::Relaxed);
-    observed.check(&sources, true, &cancellation.token());
-    assert_eq!(catalog.calls.load(Ordering::Relaxed), 2);
+    observed.check_models(&sources, false, &cancellation.token());
+    assert_eq!(catalog.calls.load(Ordering::Relaxed), 3);
+    assert!(observed.model_attempts[PROVIDER].retry.is_none());
     assert_eq!(
         events.models.lock().unwrap()[1].result,
         Ok(vec!["first".into()])
@@ -337,16 +348,21 @@ fn signed_out_accounts_make_no_remote_requests_and_external_login_is_observed() 
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 0);
 
     *driver.account.lock().unwrap() = Some(account("Plus"));
+    catalog.unavailable.store(true, Ordering::Relaxed);
     observed.check(&sources, false, &cancellation.token());
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
+    assert!(observed.model_attempts[PROVIDER].retry.is_some());
 
     *driver.account.lock().unwrap() = None;
     observed.check(&sources, false, &cancellation.token());
+    observed.check_models(&sources, false, &cancellation.token());
+    assert!(observed.model_attempts.is_empty());
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 1);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 1);
 
     *driver.account.lock().unwrap() = Some(account("Plus"));
+    catalog.unavailable.store(false, Ordering::Relaxed);
     observed.check(&sources, false, &cancellation.token());
     assert_eq!(metadata.calls.load(Ordering::Relaxed), 2);
     assert_eq!(catalog.calls.load(Ordering::Relaxed), 2);

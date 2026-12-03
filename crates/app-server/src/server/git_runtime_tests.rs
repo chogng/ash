@@ -3544,6 +3544,39 @@ fn graph_comparisons_preserve_pagination_and_directory_read_authorization() {
 }
 
 #[test]
+fn blame_uses_the_open_documents_encoding_for_unsaved_text() {
+    let repository = TestRepository::init();
+    std::fs::write(repository.root().join("legacy.txt"), b"caf\xe9\nold\n").unwrap();
+    repository.git(&["add", "legacy.txt"]);
+    repository.git(&["commit", "-m", "original"]);
+    let head = repository.git_output(&["rev-parse", "HEAD"]);
+    let server = crate::AppServer::new(
+        Arc::new(ash_core::ThreadController::with_store(Arc::new(
+            ash_core::InMemoryThreadStore::default(),
+        ))),
+        Arc::new(crate::local::ProviderModelService::new(Arc::new(
+            ash_model_provider::EchoModel,
+        ))),
+        ash_app_server_diff::compute,
+    )
+    .with_ephemeral_env_state()
+    .with_git_root(inspection_authorization(repository.root()))
+    .unwrap();
+    let connection = crate::ConnectionState::default();
+    let git = server.git_processor(&connection, None, None);
+    let mut params = serde_json::json!({
+        "repositoryId": null, "path": "legacy.txt", "line": 1, "ignoreWhitespace": false,
+        "contents": "café\nnew\n", "encoding": "windows1252"
+    });
+    assert_eq!(git.git_blame(&params).unwrap()["objectId"], head);
+    params["line"] = serde_json::json!(2);
+    assert_eq!(
+        git.git_blame(&params).unwrap()["objectId"],
+        "0".repeat(head.len())
+    );
+}
+
+#[test]
 fn filtered_graph_cursor_is_bound_to_selection_and_binary_history_retains_bytes() {
     use ash_app_server_protocol::protocol::git::GitCommitFileContentDto;
     use base64::Engine;

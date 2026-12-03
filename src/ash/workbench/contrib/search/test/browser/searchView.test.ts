@@ -26,6 +26,9 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { IContentSearchService as ContentSearchServiceId } from '../../../../../platform/search/common/search.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
+import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
+import { Selection } from '../../../../../editor/common/core/selection.js';
+import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
@@ -187,6 +190,40 @@ test('Search sidebar hides line numbers by default and applies explicit changes 
 		assert.deepEqual(labels(), ['+1']);
 		assert.equal(searches, 1);
 		assert.deepEqual(view.getSearchResultSnapshot(), snapshot);
+	} finally {
+		browser.window.close();
+		for (const name of globals) Reflect.deleteProperty(globalThis, name);
+	}
+});
+
+test('Search in Files takes the focused side before focus moves and preserves a query for an empty selection', async () => {
+	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	const globals = installDomGlobals(browser);
+	try {
+		using store = new DisposableStore();
+		const services = createServices(store, browser, { search: async () => ({ resultCount: 0, limitHit: false, error: undefined }) });
+		await import('../../browser/search.contribution.js');
+		const { SearchView } = await import('../../browser/searchView.js');
+		using view = services.createInstance(SearchView, browser.window.document.body, { id: SEARCH_VIEW_ID, title: 'Search' });
+		registerView(services, view);
+		const original = store.add(new TextModel('old name'));
+		const modified = store.add(new TextModel('new name'));
+		let focused = original;
+		let selection = new Selection(1, 1, 1, 4);
+		services.registerInstance(ICodeEditorService, {
+			getFocusedCodeEditor: () => ({ hasTextFocus: () => true, getSelection: () => selection, getModel: () => focused }),
+			listDiffEditors: () => [],
+		} as unknown as ICodeEditorService);
+		const search = () => services.get(ICommandService).executeCommand('workbench.action.findInFiles');
+		const query = input(view.element, 'Search workspace');
+		await search();
+		assert.equal(query.value, 'old');
+		focused = modified;
+		await search();
+		assert.equal(query.value, 'new');
+		selection = new Selection(1, 1, 1, 1);
+		await search();
+		assert.equal(query.value, 'new');
 	} finally {
 		browser.window.close();
 		for (const name of globals) Reflect.deleteProperty(globalThis, name);

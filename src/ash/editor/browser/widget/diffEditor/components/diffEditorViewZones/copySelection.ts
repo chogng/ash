@@ -20,22 +20,8 @@ export function enableCopySelection(options: IEnableViewZoneCopySelectionOptions
 		if (event.defaultPrevented) {
 			return;
 		}
-		const selection = options.domNode.ownerDocument.getSelection();
-		if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) {
-			return;
-		}
-		const positionAt = (node: Node, offset: number): Position | undefined => {
-			const element = isHTMLElement(node) ? node : node.parentElement;
-			return element && options.domNode.contains(element) ? options.getModelPositionAt(element, offset) : undefined;
-		};
-		const anchor = positionAt(selection.anchorNode, selection.anchorOffset);
-		const focus = positionAt(selection.focusNode, selection.focusOffset);
-		if (!anchor || !focus) {
-			return;
-		}
-		const start = Position.isBefore(anchor, focus) ? anchor : focus;
-		const end = start === anchor ? focus : anchor;
-		const text = options.originalModel.getValueInRange(Range.fromPositions(start, end));
+		const text = getViewZoneSelection(options);
+		if (text === undefined) return;
 		event.preventDefault();
 		if (event.clipboardData) {
 			event.clipboardData.setData('text/plain', text);
@@ -44,4 +30,24 @@ export function enableCopySelection(options: IEnableViewZoneCopySelectionOptions
 		}
 	}));
 	return store;
+}
+
+/** Resolves the browser selection against the original text behind the rendered lines. */
+export function getViewZoneSelection(options: Omit<IEnableViewZoneCopySelectionOptions, 'clipboardService'>): string | undefined {
+	const selection = options.domNode.ownerDocument.getSelection();
+	if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) {
+		return;
+	}
+	const positionAt = (node: Node, offset: number): Position | undefined => {
+		const element = isHTMLElement(node) ? node : node.parentElement;
+		return element && options.domNode.contains(element) ? options.getModelPositionAt(element, offset) : undefined;
+	};
+	const anchor = positionAt(selection.anchorNode, selection.anchorOffset);
+	const focus = positionAt(selection.focusNode, selection.focusOffset);
+	if (!anchor || !focus) {
+		return;
+	}
+	const start = Position.isBefore(anchor, focus) ? anchor : focus;
+	const end = start === anchor ? focus : anchor;
+	return options.originalModel.getValueInRange(Range.fromPositions(start, end));
 }

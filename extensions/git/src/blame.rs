@@ -63,10 +63,11 @@ impl GitRuntime {
             .as_secs()
             / 60;
         let signature = format!(
-            "{}:{}:{}:{}:{}:{time}",
+            "{}:{}:{}:{}:{}:{}:{time}",
             resource,
             active["selection"]["startLineNumber"],
             active["version"],
+            active["encoding"],
             serde_json::to_string(&repository.configuration.0).unwrap_or_default(),
             repository
                 .status
@@ -97,6 +98,7 @@ impl GitRuntime {
                 &path,
                 active["selection"]["startLineNumber"].as_u64().unwrap_or(1) as usize,
                 document["contents"].as_str(),
+                document["encoding"].as_str(),
                 None,
             )
             .map(|line| json!(line));

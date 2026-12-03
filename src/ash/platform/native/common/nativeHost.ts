@@ -68,6 +68,7 @@ export const NATIVE_HOST_ACCESSIBILITY_SUPPORT_CHANGED_CHANNEL =
 export const NATIVE_HOST_SYNC_SYSTEM_WIDE_KEYBINDINGS_CHANNEL =
 	'ash:native-host:sync-system-wide-keybindings';
 export const NATIVE_HOST_DIALOG_CHANNEL = 'ash:native-host:dialog';
+export const NATIVE_HOST_PREVIEW_FILE_CHANNEL = 'ash:native-host:preview-file';
 export const NATIVE_HOST_REVEAL_FILE_CHANNEL = 'ash:native-host:reveal-file';
 
 
@@ -259,6 +260,7 @@ export interface INativeHostApi extends ICommonNativeHostService {
 	syncSystemWideKeybindings(keybindings: readonly INativeSystemWideKeybinding[]): Promise<INativeSystemWideKeybindingResult>;
 	openExternal(target: string): Promise<boolean>;
 	onDidRequestOpenExternalUri(listener: (target: string, sourceWindowName?: string) => void): DisposableHandle;
+	previewFile(path: string): Promise<void>;
 	revealFile(path: string): Promise<void>;
 	setWindowTheme(theme: INativeWindowTheme): Promise<void>;
 	setWindowDimmed(dimmed: boolean): Promise<void>;

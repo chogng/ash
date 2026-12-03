@@ -7,6 +7,8 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ViewContainerLocation, type WorkbenchViewRegistry, WorkbenchViewContainerId, ViewsRegistry } from '../../../common/views.js';
+import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
+import { findFocusedDiffEditor } from '../../../../editor/browser/widget/diffEditor/commands.js';
 import { SearchView } from './searchView.js';
 import './media/search.css';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -30,8 +32,16 @@ registerAction2(class FocusSearchAction extends Action2 {
 			keybinding: { primary: Keybinding.single(logicalKey('f', { primaryKey: true, shiftKey: true })) },
 		});
 	}
-	override run(accessor: ServicesAccessor): Promise<boolean> {
-		return accessor.get(IViewsService).focusView(SEARCH_VIEW_ID);
+	override async run(accessor: ServicesAccessor): Promise<boolean> {
+		const views = accessor.get(IViewsService);
+		const editor = accessor.get(ICodeEditorService).getFocusedCodeEditor();
+		const selection = editor?.getSelection();
+		const text = findFocusedDiffEditor(accessor)?.getInlineOriginalSelection()
+			|| (selection && !selection.isEmpty() && editor?.hasTextFocus() ? editor.getModel()?.getValueInRange(selection) : undefined);
+		if (!text) return views.focusView(SEARCH_VIEW_ID);
+		const view = await views.openView<SearchView>(SEARCH_VIEW_ID, true);
+		view?.setSearchText(text);
+		return !!view;
 	}
 });
 

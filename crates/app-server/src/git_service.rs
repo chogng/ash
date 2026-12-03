@@ -520,7 +520,7 @@ impl GitService {
         path: &Path,
         line: usize,
         ignore_whitespace: bool,
-        contents: Option<&str>,
+        contents: Option<&[u8]>,
     ) -> Result<ash_git::GitBlameLine, GitServiceError> {
         self.ensure_readable()?;
         let runtime = &self.runtime;

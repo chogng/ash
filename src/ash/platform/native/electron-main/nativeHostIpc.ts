@@ -26,6 +26,7 @@ import {
 	NATIVE_HOST_TOGGLE_DEVELOPER_TOOLS_CHANNEL,
 	NATIVE_HOST_SYNC_SYSTEM_WIDE_KEYBINDINGS_CHANNEL,
 	NATIVE_HOST_DIALOG_CHANNEL,
+	NATIVE_HOST_PREVIEW_FILE_CHANNEL,
 	NATIVE_HOST_REVEAL_FILE_CHANNEL,
 	type INativeSystemWideKeybinding,
 	type INativeSystemWideKeybindingResult,
@@ -73,6 +74,7 @@ export interface INativeHostMainService {
 	claimAgentsWindowInvitation(resource: URI): IAgentsWindowInvitation | undefined;
 	markAgentsWindowInvitationShown(id: string): Promise<void>;
 	releaseAgentsWindowInvitation(id: string): void;
+	previewFile(path: string): Promise<void>;
 	revealFile(path: string): void;
 	showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;
 	isAccessibilitySupportEnabled(): boolean;
@@ -156,6 +158,11 @@ export function nativeHostIpcRoutes(
 			channel: NATIVE_HOST_OPEN_AGENTS_WINDOW_CHANNEL,
 			validate: validateOpenAgentsWindow,
 			invoke: options => service.openAgentsWindow(options as IOpenAgentsWindowOptions | undefined),
+		},
+		{
+			channel: NATIVE_HOST_PREVIEW_FILE_CHANNEL,
+			validate: validateRevealFilePath,
+			invoke: path => service.previewFile(path as string),
 		},
 		{
 			channel: NATIVE_HOST_REVEAL_FILE_CHANNEL,

@@ -41,9 +41,17 @@ pub(super) fn byte_offset_for_position(
     let line = usize::try_from(position.line).ok()?;
     let character = usize::try_from(position.character).ok()?;
     let (start, content) = line_at(text, line)?;
+    Some(start + byte_column(content, character, encoding)?)
+}
+
+pub(super) fn byte_column(
+    content: &str,
+    character: usize,
+    encoding: &PositionEncodingKind,
+) -> Option<usize> {
     if *encoding == PositionEncodingKind::UTF8 {
         return (character <= content.len() && content.is_char_boundary(character))
-            .then_some(start + character);
+            .then_some(character);
     }
     if *encoding != PositionEncodingKind::UTF16 {
         return None;
@@ -51,17 +59,17 @@ pub(super) fn byte_offset_for_position(
     let mut units = 0;
     for (offset, scalar) in content.char_indices() {
         if units == character {
-            return Some(start + offset);
+            return Some(offset);
         }
         units += scalar.len_utf16();
         if units > character {
             return None;
         }
     }
-    (units == character).then_some(start + content.len())
+    (units == character).then_some(content.len())
 }
 
-fn line_at(text: &str, requested: usize) -> Option<(usize, &str)> {
+pub(super) fn line_at(text: &str, requested: usize) -> Option<(usize, &str)> {
     let mut start = 0;
     // split preserves the first line of an empty document and the final empty line after LF.
     for (index, line) in text.split('\n').enumerate() {

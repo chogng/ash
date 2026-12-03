@@ -46,6 +46,7 @@ test('a system event wins over an older startup read and disposed windows ignore
 		isAlwaysOnTop: unexpected, setAlwaysOnTop: unexpected, performNativeTabAction: unexpected, openNewWindowTab: unexpected,
 		pickFolder: unexpected, showOpenDialog: unexpected, openWorkspace: unexpected, openWindow: unexpected, openAgentsWindow: unexpected,
 		syncSystemWideKeybindings: unexpected,
+		previewFile: async () => { },
 		revealFile: unexpected, setWindowTheme: unexpected, setWindowDimmed: unexpected, toggleDeveloperTools: unexpected,
 		showSaveDialog: unexpected, isAccessibilitySupportEnabled: unexpected, onDidChangeAccessibilitySupport: unexpected,
 	};

@@ -39,7 +39,7 @@ function bridge(
 		editors, part, {}, { confirm, prompt }, folderPicker ?? {}, {}, {},
 		{ getAll: () => copies, get: (resource: URI) => copies.filter(copy => copy.resource.toString() === resource.toString()) },
 		{ invokeFunction: (callback: (accessor: { get(): unknown; }) => unknown) => callback({ get: () => ({ read: () => markers }) }) },
-		{}, {}, codeEditors, {}, models, folderPicker ?? {},
+		{}, {}, codeEditors, {}, models, folderPicker ?? {}, { getEncodingSupport: () => ({ getEncoding: () => 'windows1252' }) },
 	] as unknown as ConstructorParameters<typeof MainThreadEditors>;
 	return new MainThreadEditors(...services);
 }
@@ -240,7 +240,8 @@ test('active editor metadata does not serialize the working copy when contents a
 	const metadata = await api.handle({ method: 'activeEditor', includeContents: false }, signal) as { contents: string | null; };
 	assert.equal(metadata.contents, null);
 	assert.equal(backups, 0);
-	const document = await api.handle({ method: 'activeEditor' }, signal) as { contents: string; };
+	const document = await api.handle({ method: 'activeEditor' }, signal) as { contents: string; encoding: string; };
+	assert.equal(document.encoding, 'windows1252');
 	assert.equal(document.contents, 'unsaved', 'Existing consumers retain their default full snapshot');
 	assert.equal(backups, 1);
 	await assert.rejects(api.handle({ method: 'activeEditor', includeContents: 'false' }, signal), /Invalid editor contents request/u);

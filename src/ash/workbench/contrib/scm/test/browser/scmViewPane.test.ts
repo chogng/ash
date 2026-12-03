@@ -1803,6 +1803,29 @@ test('SCM resource group navigation help preserves welcome content and Chinese i
 	}
 });
 
+test('Open Changes retains both selected groups for the same file', async () => {
+	using fixture = await createResourceGroupMenuFixture();
+	fixture.pane.viewMode = 'list';
+	const openedGroups: string[] = [];
+	for (const group of fixture.views.activeRepository!.provider.groups) {
+		const file = group.resources.find(resource => resource.path === 'root.ts')!;
+		const open = file.open.bind(file);
+		file.open = (options, sideBySide) => {
+			openedGroups.push(group.label);
+			return open(options, sideBySide);
+		};
+	}
+	const buttons = fixture.tree.querySelectorAll<HTMLButtonElement>('[aria-label="Open root.ts"]');
+	assert.equal(buttons.length, 2);
+	for (const button of buttons) button.dispatchEvent(new fixture.browser.window.MouseEvent('click', { bubbles: true, ctrlKey: true, metaKey: true }));
+	assert.equal(fixture.tree.querySelectorAll('[aria-selected="true"]').length, 2);
+	assert.equal(fixture.resourceCalls.length, 0);
+	buttons[1].dispatchEvent(new fixture.browser.window.MouseEvent('contextmenu', { bubbles: true }));
+	await fixture.lastMenu().getActions().find(action => action.id === 'scm.openChange')!.run();
+	assert.deepEqual(openedGroups.sort(), ['Changes', 'Staged Changes']);
+	assert.deepEqual(fixture.resourceCalls.map(call => call.path), ['root.ts', 'root.ts']);
+});
+
 test('SCM file context menus navigate changes, run provider actions and pass the clicked URI to file commands in both layouts', async () => {
 	using fixture = await createResourceGroupMenuFixture();
 	const commands: Array<{ id: string; uri: unknown; }> = [];

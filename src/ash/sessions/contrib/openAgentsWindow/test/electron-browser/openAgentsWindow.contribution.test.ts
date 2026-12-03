@@ -120,6 +120,7 @@ class Fixture extends Disposable {
 				if (this.error) { throw this.error; }
 				return this.result;
 			},
+			previewFile: async () => { },
 			revealFile: async () => { },
 			setWindowTheme: async () => { },
 			setWindowDimmed: async () => { },

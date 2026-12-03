@@ -413,6 +413,10 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 		return this.element.contains(this.element.ownerDocument.activeElement);
 	}
 
+	public getInlineOriginalSelection(): string | undefined {
+		return this.modelBinding?.diffViewZones.getOriginalSelection();
+	}
+
 	public getAccessibleContent(): string {
 		return this.modelBinding?.accessibleDiffViewer.getAccessibleContent() ?? '';
 	}

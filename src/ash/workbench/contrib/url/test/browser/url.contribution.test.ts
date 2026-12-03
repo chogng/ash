@@ -37,6 +37,9 @@ import { DialogService } from '../../../../services/dialogs/common/dialogService
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
+import { IFileTextModelService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
+import { installEditorTestDom } from '../../../../../editor/test/browser/editorTestGlobals.js';
+import { getWindows } from '../../../../../base/browser/window.js';
 import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
 import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
 import { ITrustedDomainService } from '../../common/trustedDomainService.js';
@@ -324,6 +327,7 @@ suite('Workbench external link trust', () => {
 		fixture.services.registerInstance(IEditorPart, {} as IEditorPart);
 		fixture.services.registerInstance(IWorkingCopyService, {} as IWorkingCopyService);
 		fixture.services.registerInstance(ITextFileService, {} as ITextFileService);
+		fixture.services.registerInstance(IFileTextModelService, {} as IFileTextModelService);
 		fixture.services.registerInstance(IModelService, {
 			getModels: () => [], onModelAdded: Event.None, onModelRemoved: Event.None,
 		} as unknown as IModelService);
@@ -342,6 +346,9 @@ suite('Workbench external link trust', () => {
 
 	test('the desktop external-URI event reaches the same validator and releases its subscription with the window', async () => {
 		using fixture = new URLFixture();
+		using globals = installEditorTestDom(fixture.dom, []);
+		using windowResources = getWindows().find(entry => entry.window === globalThis.window)!.disposables;
+		fixture.services.registerInstance(IHostService, { getWindows: async () => [] } as unknown as IHostService);
 		using links = new Emitter<string>();
 		using configuration = new InMemoryConfigurationService();
 		fixture.services.registerInstance(IConfigurationService, configuration);

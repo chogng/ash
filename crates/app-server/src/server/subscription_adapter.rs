@@ -43,6 +43,13 @@ impl SubscriptionCatalog<ModelCatalogEntry, ModelCatalogRefreshError> for Catalo
     ) -> Result<Option<String>, ModelCatalogRefreshError> {
         self.0.external_scope(connection)
     }
+    fn retry_initial_discovery(&self, error: &ModelCatalogRefreshError) -> bool {
+        matches!(
+            error,
+            ModelCatalogRefreshError::Unreachable | ModelCatalogRefreshError::ProviderUnavailable
+        )
+    }
+
     fn refresh(
         &self,
         connection: &ModelConnectionId,

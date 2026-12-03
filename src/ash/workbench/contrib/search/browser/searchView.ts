@@ -300,6 +300,11 @@ export class SearchView extends ViewPane {
 		}));
 	}
 
+	public setSearchText(text: string): void {
+		this.searchWidget.searchInput.inputBox.value = text;
+		this.queryInput.select();
+	}
+
 	override focus(): void {
 		this.queryInput.focus();
 	}

@@ -52,7 +52,7 @@ import { IBrowserPasswordMainService, BrowserPasswordMainService, browserPasswor
 import { EncryptionMainService } from '../../platform/encryption/electron-main/encryptionMainService.js';
 
 import { basename, dirname, isAbsolute, join, parse } from 'node:path';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { CancellationToken, CancellationTokenSource, throwIfCancelled } from '../../base/common/cancellation.js';
@@ -2138,6 +2138,10 @@ export class AshApplication extends Disposable {
 			},
 			showOpenDialog: options => this.dialogs.showOpenDialog(options, window),
 			showSaveDialog: options => this.dialogs.showSaveDialog(options, window),
+			previewFile: async path => {
+				if (process.platform !== 'darwin' || !isAbsolute(path)) throw new TypeError('Quick Look requires a local macOS file');
+				if ((await stat(path)).isFile() && !window.isDestroyed()) window.previewFile(path);
+			},
 			revealFile: path => {
 				if (!isAbsolute(path)) { throw new TypeError('File path to reveal must be absolute'); }
 				shell.showItemInFolder(path);

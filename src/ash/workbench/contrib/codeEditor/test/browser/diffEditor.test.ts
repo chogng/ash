@@ -365,7 +365,11 @@ suite('diff browser component', () => {
 			await more.focus();
 			await more.press('Enter');
 			const view = page.getByRole('menuitem', { name: localized(locale, 'Diff View', '差异视图'), exact: true });
-			await page.keyboard.press('ArrowDown');
+			await expect(view).toBeVisible();
+			const menuItems = await page.getByRole('menu').locator('[role^="menuitem"]:visible').count();
+			for (let index = 0; index < menuItems && !await view.evaluate(item => item === document.activeElement); index++) {
+				await page.keyboard.press('ArrowDown');
+			}
 			await expect(view).toBeFocused();
 			await view.press('ArrowRight');
 			const inline = page.getByRole('menuitemcheckbox', { name: localized(locale, 'Inline', '行内'), exact: true });
@@ -2063,6 +2067,9 @@ suite('diff browser component', () => {
 				window.ashDiffIntegration.setViewMode(false, false, 900);
 			});
 			await expect(page.locator('#single .stanza-diff-inline-original-line')).toHaveCount(3);
+			const lastWord = page.locator('#single .stanza-diff-inline-original-line').last();
+			await lastWord.dblclick({ position: { x: 10, y: 8 } });
+			await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('second');
 			for (const reverse of [false, true]) {
 				const copied = await page.evaluate(reverse => {
 					const lines = document.querySelectorAll('#single .stanza-diff-inline-original-line');

@@ -590,11 +590,12 @@ pub(crate) fn project_completions(
         Some(CompletionResponse::List(list)) => (list.is_incomplete, list.items),
         None => (false, Vec::new()),
     };
+    let cursor = CompletionCursor::new(text, request_position);
     let mut preselect_seen = false;
     let items = items
         .into_iter()
         .take(MAX_COMPLETION_ITEMS)
-        .filter_map(|item| project_completion_item(item, request_position, text, encoding))
+        .filter_map(|item| project_completion_item(item, cursor.as_ref()?, text, encoding))
         .map(|mut item| {
             if item.preselect == Some(true) {
                 if preselect_seen {
@@ -1533,7 +1534,7 @@ fn location_range(range: Range) -> LanguageLocationRange {
 
 fn project_completion_item(
     item: CompletionItem,
-    request_position: LanguageDocumentPosition,
+    cursor: &CompletionCursor<'_>,
     text: &str,
     encoding: &PositionEncodingKind,
 ) -> Option<LanguageCompletionItem> {
@@ -1544,12 +1545,12 @@ fn project_completion_item(
     let documentation = item.documentation.map(documentation_text).filter(non_blank);
     let insert_text = item.insert_text.unwrap_or_else(|| item.label.clone());
     let edit = match item.text_edit {
-        Some(edit) => completion_edit(edit, text, encoding),
-        None => insertion_edit(request_position, text, &insert_text),
-    }?;
-    if !completion_edit_matches_request(&edit, request_position, text) {
-        return None;
-    }
+        Some(edit) => cursor.edit(edit, encoding)?,
+        None => LanguageTextEdit {
+            range: LanguageTextRange::new(cursor.offset..cursor.offset),
+            new_text: insert_text,
+        },
+    };
     let mut additional_text_edits = item
         .additional_text_edits
         .unwrap_or_default()
@@ -1669,32 +1670,49 @@ fn completion_edits_overlap(primary: &LanguageTextEdit, additional: &[LanguageTe
     ranges.windows(2).any(|pair| pair[1].start <= pair[0].end)
 }
 
-fn completion_edit_matches_request(
-    edit: &LanguageTextEdit,
-    request_position: LanguageDocumentPosition,
-    text: &str,
-) -> bool {
-    let Some(request_offset) = byte_offset_for_position(
-        text,
-        Position::new(request_position.row, request_position.byte_offset),
-        &PositionEncodingKind::UTF8,
-    ) else {
-        return false;
-    };
-    let request_row = usize::try_from(request_position.row).unwrap_or(usize::MAX);
-    let range = edit.range.byte_range();
-    range.start <= request_offset
-        && range.end >= request_offset
-        && text[..range.start]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count()
-            == request_row
-        && text[..range.end]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count()
-            == request_row
+/// All primary edits in a completion response must contain the same cursor on one line.
+struct CompletionCursor<'a> {
+    row: u32,
+    start: usize,
+    line: &'a str,
+    offset: usize,
+}
+
+impl<'a> CompletionCursor<'a> {
+    fn new(text: &'a str, position: LanguageDocumentPosition) -> Option<Self> {
+        let (start, line) = crate::projection::line_at(text, position.row as usize)?;
+        let column = position.byte_offset as usize;
+        line.is_char_boundary(column).then(|| Self {
+            row: position.row,
+            start,
+            line,
+            offset: start + column,
+        })
+    }
+
+    fn edit(
+        &self,
+        edit: CompletionTextEdit,
+        encoding: &PositionEncodingKind,
+    ) -> Option<LanguageTextEdit> {
+        let (range, new_text) = match edit {
+            CompletionTextEdit::Edit(edit) => (edit.range, edit.new_text),
+            CompletionTextEdit::InsertAndReplace(edit) => (edit.replace, edit.new_text),
+        };
+        let offset = |position: Position| {
+            if position.line != self.row {
+                return None;
+            }
+            crate::projection::byte_column(self.line, position.character as usize, encoding)
+                .map(|column| self.start + column)
+        };
+        let start = offset(range.start)?;
+        let end = offset(range.end)?;
+        (start <= self.offset && self.offset <= end).then(|| LanguageTextEdit {
+            range: LanguageTextRange::new(start..end),
+            new_text,
+        })
+    }
 }
 
 fn completion_character(value: &str) -> bool {
@@ -1729,42 +1747,6 @@ fn completion_item_kind(kind: Option<CompletionItemKind>) -> LanguageCompletionI
         Some(CompletionItemKind::TYPE_PARAMETER) => LanguageCompletionItemKind::TypeParameter,
         _ => LanguageCompletionItemKind::Text,
     }
-}
-
-fn insertion_edit(
-    position: LanguageDocumentPosition,
-    text: &str,
-    new_text: &str,
-) -> Option<LanguageTextEdit> {
-    let offset = byte_offset_for_position(
-        text,
-        Position::new(position.row, position.byte_offset),
-        &PositionEncodingKind::UTF8,
-    )?;
-    Some(LanguageTextEdit {
-        range: LanguageTextRange::new(offset..offset),
-        new_text: new_text.into(),
-    })
-}
-
-fn completion_edit(
-    edit: CompletionTextEdit,
-    text: &str,
-    encoding: &PositionEncodingKind,
-) -> Option<LanguageTextEdit> {
-    let (range, new_text) = match edit {
-        CompletionTextEdit::Edit(edit) => (edit.range, edit.new_text),
-        CompletionTextEdit::InsertAndReplace(edit) => (edit.replace, edit.new_text),
-    };
-    Some(LanguageTextEdit {
-        range: LanguageTextRange::new(byte_range_for_lsp_range(
-            text,
-            range.start,
-            range.end,
-            encoding,
-        )?),
-        new_text,
-    })
 }
 
 fn hover_contents(contents: HoverContents) -> LanguageHoverContent {

@@ -17,7 +17,7 @@ import { CodeEditorWidget } from '../../../codeEditor/codeEditorWidget.js';
 import { Position } from '../../../../../common/core/position.js';
 import { LineSource, RenderOptions, renderLines, type RenderLinesResult } from './renderLines.js';
 import { InlineDiffDeletedCodeMargin } from './inlineDiffDeletedCodeMargin.js';
-import { enableCopySelection } from './copySelection.js';
+import { enableCopySelection, getViewZoneSelection } from './copySelection.js';
 import { diffDeleteDecoration } from '../../registrations.contribution.js';
 
 interface DiffViewZone {
@@ -75,15 +75,7 @@ export class DiffEditorViewZones extends Disposable {
 			domNode: modifiedEditor.getDomNode(),
 			originalModel: model.original,
 			clipboardService,
-			getModelPositionAt: (element, offset) => {
-				const snapshot = this.inlineOriginalLines;
-				if (!snapshot || snapshot.version !== model.original.version) return undefined;
-				for (const line of snapshot.lines) {
-					const position = line.rendered?.getModelPositionAt(element, offset);
-					if (position) return new Position(line.lineNumber + position.lineNumber - 1, position.column);
-				}
-				return undefined;
-			},
+			getModelPositionAt: (element, offset) => this.originalPositionAt(element, offset),
 		}));
 		this._register(model.original.onDidChangeTokens(event => this.renderInlineOriginalLines(event.ranges)));
 		if (model.original.tokenization.semanticTokens) {
@@ -104,6 +96,24 @@ export class DiffEditorViewZones extends Disposable {
 			}
 		}));
 		this._register(toDisposable(() => this.clear()));
+	}
+
+	public getOriginalSelection(): string | undefined {
+		return getViewZoneSelection({
+			domNode: this.modifiedEditor.getDomNode(),
+			originalModel: this.model.original,
+			getModelPositionAt: (element, offset) => this.originalPositionAt(element, offset),
+		});
+	}
+
+	private originalPositionAt(element: HTMLElement, offset: number): Position | undefined {
+		const snapshot = this.inlineOriginalLines;
+		if (!snapshot || snapshot.version !== this.model.original.version) return undefined;
+		for (const line of snapshot.lines) {
+			const position = line.rendered?.getModelPositionAt(element, offset);
+			if (position) return new Position(line.lineNumber + position.lineNumber - 1, position.column);
+		}
+		return undefined;
 	}
 
 	public update(inlineView: boolean, wordWrap: boolean, rows: LineDiffRows, renderIndicators: boolean, comparison?: LineRangeMapping): void {
@@ -161,6 +171,8 @@ export class DiffEditorViewZones extends Disposable {
 					if (row.kind !== LineDiffKind.Unchanged && row.originalLineIndex !== undefined) {
 						const line = h(this.modifiedEditor.getDomNode().ownerDocument, 'div');
 						line.className = 'stanza-diff-inline-original-line';
+						// Keep native text selection in the deletion when the surrounding editor takes focus.
+						line.tabIndex = -1;
 						line.textContent = this.model.original.getLineContent(row.originalLineIndex + 1);
 						line.setAttribute('aria-label', localize('diffEditor.removedLine', 'Removed line {0}: {1}', row.originalLineIndex + 1, line.textContent));
 						// Deleted text has no modified-model line; its marker must share the zone's scroll and disposal lifecycle.

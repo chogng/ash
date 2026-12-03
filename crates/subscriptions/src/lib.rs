@@ -30,6 +30,11 @@ pub trait SubscriptionCatalog<M, E>: Send + Sync {
         connection: &ModelConnectionId,
         cancellation: &CancellationToken,
     ) -> Result<Vec<M>, E>;
+    /// Identifies transport failures for which initial discovery may recover promptly.
+    fn retry_initial_discovery(&self, _error: &E) -> bool {
+        false
+    }
+
     /// Reads a file-owned external credential scope without contacting its endpoint.
     fn external_scope(&self, connection: &ModelConnectionId) -> Result<Option<String>, E>;
 }
@@ -79,9 +84,7 @@ struct Observed<M, E> {
     models: BTreeMap<String, ModelsUpdate<M, E>>,
     external_models: BTreeMap<String, ExternalModelsUpdate<M, E>>,
     external_attempts: BTreeMap<String, Option<String>>,
-    // A failed request waits for the next remote interval instead of retrying
-    // on every local credential check.
-    model_attempts: BTreeMap<String, CatalogIdentity>,
+    model_attempts: BTreeMap<String, CatalogAttempt>,
     remote_attempts: BTreeMap<String, String>,
 }
 
@@ -102,6 +105,21 @@ struct CatalogIdentity {
     account_id: String,
     organization: Option<String>,
     plan: Option<String>,
+}
+
+struct CatalogAttempt {
+    identity: CatalogIdentity,
+    discovered: bool,
+    retry: Option<(Instant, Duration)>,
+}
+
+impl CatalogAttempt {
+    fn retry_after_failure(&mut self) {
+        let delay = self.retry.map_or(Duration::from_secs(1), |(_, delay)| {
+            (delay * 2).min(Duration::from_secs(30))
+        });
+        self.retry = Some((Instant::now() + delay, delay));
+    }
 }
 
 impl SubscriptionObserver {
@@ -130,14 +148,32 @@ impl SubscriptionObserver {
             .name("ash-subscription-observer".into())
             .spawn(move || {
                 let mut observed = Observed::default();
-                let mut next_remote = Instant::now();
+                let mut next_account = Instant::now();
+                let mut next_remote = next_account;
                 loop {
-                    let remote_due = Instant::now() >= next_remote;
-                    observed.check(&sources, remote_due, &token);
-                    if remote_due {
-                        next_remote = Instant::now() + REMOTE_CHECK_INTERVAL;
+                    let now = Instant::now();
+                    if now >= next_account {
+                        let remote_due = now >= next_remote;
+                        observed.check(&sources, remote_due, &token);
+                        next_account = Instant::now() + ACCOUNT_CHECK_INTERVAL;
+                        if remote_due {
+                            next_remote = Instant::now() + REMOTE_CHECK_INTERVAL;
+                        }
+                    } else {
+                        // A retry checks the current login identity without polling external credentials.
+                        observed.check_models(&sources, false, &token);
                     }
-                    if receiver.recv_timeout(ACCOUNT_CHECK_INTERVAL).is_ok() {
+                    let wake = observed
+                        .model_attempts
+                        .values()
+                        .filter_map(|attempt| attempt.retry.map(|(due, _)| due))
+                        .min()
+                        .unwrap_or(next_account)
+                        .min(next_account);
+                    if !matches!(
+                        receiver.recv_timeout(wake.saturating_duration_since(Instant::now())),
+                        Err(mpsc::RecvTimeoutError::Timeout)
+                    ) {
                         break;
                     }
                 }
@@ -274,7 +310,20 @@ impl<M: Clone + Eq, E: Clone + Eq + std::fmt::Debug> Observed<M, E> {
         if cancellation.is_cancelled() {
             return;
         }
+        self.check_models(sources, remote_due, cancellation);
+    }
+
+    fn check_models(
+        &mut self,
+        sources: &Sources<M, E>,
+        remote_due: bool,
+        cancellation: &CancellationToken,
+    ) {
+        if cancellation.is_cancelled() {
+            return;
+        }
         let Ok(state) = sources.login.read() else {
+            self.model_attempts.clear();
             log::warn!("Subscription account observation failed after metadata refresh");
             return;
         };
@@ -304,19 +353,48 @@ impl<M: Clone + Eq, E: Clone + Eq + std::fmt::Debug> Observed<M, E> {
                 organization: account.organization.clone(),
                 plan: account.plan.clone(),
             };
-            let identity_changed = self.model_attempts.get(connection) != Some(&identity);
-            if !remote_due && !identity_changed {
+            let changed = self
+                .model_attempts
+                .get(connection)
+                .is_none_or(|attempt| attempt.identity != identity);
+            if changed {
+                self.models.remove(connection);
+                self.model_attempts.insert(
+                    connection.into(),
+                    CatalogAttempt {
+                        identity,
+                        discovered: false,
+                        retry: None,
+                    },
+                );
+            }
+            let attempt = self
+                .model_attempts
+                .get_mut(connection)
+                .expect("account attempt was registered");
+            if !changed
+                && !remote_due
+                && !attempt.retry.is_some_and(|(due, _)| due <= Instant::now())
+            {
                 continue;
             }
-            if identity_changed {
-                self.models.remove(connection);
-            }
-            self.model_attempts.insert(connection.into(), identity);
             let id = ModelConnectionId::new(connection.to_owned())
                 .expect("registered subscription provider ID");
             let result = sources.catalog.refresh(&id, cancellation);
             if cancellation.is_cancelled() {
                 return;
+            }
+            match &result {
+                Err(error)
+                    if !attempt.discovered && sources.catalog.retry_initial_discovery(error) =>
+                {
+                    attempt.retry_after_failure()
+                }
+                Ok(_) => {
+                    attempt.discovered = true;
+                    attempt.retry = None;
+                }
+                Err(_) => attempt.retry = None,
             }
             if let Err(error) = &result {
                 log::warn!("Subscription model refresh failed: {error:?}");
@@ -333,6 +411,7 @@ impl<M: Clone + Eq, E: Clone + Eq + std::fmt::Debug> Observed<M, E> {
                     && current.status == AccountStatus::Ready
             }) {
                 self.models.remove(connection);
+                self.model_attempts.remove(connection);
                 continue;
             }
             let update = ModelsUpdate {

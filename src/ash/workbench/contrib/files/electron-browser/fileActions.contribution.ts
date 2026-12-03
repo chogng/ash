@@ -11,7 +11,9 @@ import { INativeHostService } from '../../../common/services.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { MultipleEditorsSelectedInGroupContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { IExplorerService } from '../browser/files.js';
+import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
+import { ExplorerFolderContext } from '../common/files.js';
+import { ExplorerFocusedContext, IExplorerService } from '../browser/files.js';
 import { revealResourcesInOS } from './fileCommands.js';
 import { resolveFileResource } from '../browser/fileCommands.js';
 
@@ -27,6 +29,24 @@ class DesktopFileDownloadService implements IDesktopFileDownloadService {
 }
 
 registerSingleton(IDesktopFileDownloadService, DesktopFileDownloadService, InstantiationType.Delayed);
+
+if (isMacintosh) {
+	const localFile = ContextKeyExpr.and(ContextKeyExpr.has('ashExplorerHasResource'), ExplorerFolderContext.isEqualTo(false), ResourceSchemeContext.isEqualTo(Schemas.file));
+	registerAction2(class QuickLookAction extends Action2 {
+		constructor() {
+			super({
+				id: 'explorer.quickLook', title: localize2('files.quickLook', 'Quick Look'),
+				keybinding: { primary: Keybinding.single(logicalKey('y', { primaryKey: true })), when: ContextKeyExpr.and(ExplorerFocusedContext.isEqualTo(true), localFile) },
+				menu: [{ id: MenuId.ExplorerContext, when: localFile, group: 'navigation', order: 21 }],
+			});
+		}
+
+		override async run(accessor: ServicesAccessor, arg?: unknown): Promise<void> {
+			const resource = arg === undefined ? accessor.get(IExplorerService).getContext()[0]?.resource : resolveFileResource(accessor, arg);
+			if (resource?.scheme === Schemas.file && !resource.authority) await accessor.get(INativeHostService).previewFile(resource.fsPath);
+		}
+	});
+}
 
 function revealLabel(): ILocalizedString {
 	return isWindows
