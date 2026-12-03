@@ -122,6 +122,127 @@ fn stalled_extension_packages_queries_leave_state_changes_available() {
 }
 
 #[test]
+fn stalled_language_requests_leave_syntax_edits_and_highlighting_available() {
+    let server = Arc::new(server());
+    let mut connection = server.connection();
+    let initialized = server.handle_json(
+        &mut connection,
+        &json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
+            "clientInfo":{"name":"language-dispatch-test", "version":"1"}, "capabilities":{},
+        }})
+        .to_string(),
+    );
+    assert!(serde_json::from_str::<Value>(&initialized).unwrap()["result"].is_object());
+    let opened = server.handle_json(
+        &mut connection,
+        &json!({"jsonrpc":"2.0", "id":2, "method":"syntax/openShared", "params":{
+            "documentId":"document", "language":"javascript", "revision":1, "text":"const value = 1;",
+        }})
+        .to_string(),
+    );
+    assert!(
+        serde_json::from_str::<Value>(&opened)
+            .unwrap()
+            .get("result")
+            .is_some()
+    );
+
+    thread::scope(|scope| {
+        let requests = RequestDispatcher::start(scope).unwrap();
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let unblock = ReleaseCatalog(Arc::clone(&release));
+        let (started, entered) = mpsc::channel();
+        let cancellation = CancellationSource::new();
+        for method in ["language/semanticTokens", "language/documentSymbols"] {
+            let lane = RequestLane::for_message(method, &Value::Null);
+            let ticket = requests.reserve(lane).unwrap();
+            let release = Arc::clone(&release);
+            let started = started.clone();
+            requests.schedule(
+                ticket,
+                &server.request_scheduler,
+                connection.connection_id,
+                None,
+                cancellation.token(),
+                lane,
+                PendingJob::Blocking(Box::new(move |_| {
+                    started.send(()).unwrap();
+                    let _released = release
+                        .1
+                        .wait_while(release.0.lock().unwrap(), |state| !*state)
+                        .unwrap();
+                    Ok(())
+                })),
+            );
+        }
+        for _ in 0..2 {
+            entered.recv_timeout(Duration::from_secs(3)).unwrap();
+        }
+
+        let (completed, received) = mpsc::channel();
+        let mut request_id = 2;
+        for (revision, end_offset, replacement) in [(2, 15, "\"ready\""), (3, 21, "1")] {
+            for (method, params) in [
+                (
+                    "syntax/update",
+                    json!({
+                        "documentId":"document", "previousRevision":revision - 1, "revision":revision,
+                        "edits":[{"startOffset":14, "endOffset":end_offset, "text":replacement}],
+                    }),
+                ),
+                (
+                    "syntax/query",
+                    json!({
+                        "documentId":"document", "operationId":format!("highlight-{revision}"), "revision":revision,
+                        "kind":"highlight", "tabSize":4, "ranges":[{"startLineIndex":0,"endLineIndex":1}],
+                        "lineIndex":null, "lines":[],
+                    }),
+                ),
+            ] {
+                request_id += 1;
+                let completed = completed.clone();
+                requests
+                    .dispatch(
+                        Arc::clone(&server),
+                        &connection,
+                        json!({"jsonrpc":"2.0", "id":request_id, "method":method, "params":params})
+                            .to_string(),
+                        move |response| {
+                            let _ = completed.send(response);
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+        let responses = (0..4)
+            .map(|_| received.recv_timeout(Duration::from_secs(3)))
+            .collect::<Result<Vec<_>, _>>();
+        drop(unblock);
+        requests.finish().unwrap();
+
+        let replies = responses
+            .unwrap()
+            .into_iter()
+            .map(|reply| serde_json::from_str::<Value>(&reply).unwrap())
+            .collect::<Vec<_>>();
+        assert!(replies.iter().all(|reply| reply.get("result").is_some()));
+        for (id, revision, capture) in [(4, 2, "string"), (6, 3, "number")] {
+            let reply = replies.iter().find(|reply| reply["id"] == id).unwrap();
+            assert_eq!(reply["result"]["revision"], revision);
+            assert!(
+                reply["result"]["rows"][0]["tokens"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|token| token["name"] == capture)
+            );
+        }
+    });
+    server.close_connection(connection);
+}
+
+#[test]
 fn check_ignore_dispatch_queries_authorized_paths_and_rejects_directory_escape() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;

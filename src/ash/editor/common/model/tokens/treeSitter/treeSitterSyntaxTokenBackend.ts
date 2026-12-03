@@ -11,6 +11,7 @@ import { raceCancellationError } from '../../../../../base/common/async.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { Range } from '../../../core/range.js';
+import { LineRange, LineRangeSet } from '../../../core/ranges/lineRange.js';
 import { BackgroundTokenizationState, SynchronousTokenizationUnavailableError } from '../../../tokenizationTextModelPart.js';
 import type { LanguageToken } from '../../../tokens/languageTokens.js';
 import type { TextModel } from '../../textModel.js';
@@ -24,18 +25,18 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	private readonly rows = new Map<number, readonly RelativeToken[]>();
 	private readonly accurate = new Set<number>();
 	private readonly styles = new Map<string, TreeSitterTokenStyle | undefined>();
-	private visible: readonly { startLineNumber: number; endLineNumber: number; }[] = [{ startLineNumber: 1, endLineNumber: 1 }];
+	private visible: readonly LineRange[] = [new LineRange(1, 2)];
 	private pending: Promise<void> = Promise.resolve();
 	private controller: AbortController | undefined;
 	private factsQuery: AbortController | undefined;
 	private factsRequest: { version: number; controller: AbortController; promise: Promise<TreeSitterFacts>; } | undefined;
 	private parsedVersion = -1;
+	private coveredRanges = new LineRangeSet();
 	private brackets: readonly TreeSitterBracket[] = [];
 	private count = 0;
 	private failure: unknown;
 	private queued = false;
-	private requestedVersion = -1;
-	private requestedRanges: readonly { startLineNumber: number; endLineNumber: number; }[] = [];
+	private requestedRanges: readonly LineRange[] = [];
 	constructor(
 		private readonly model: TextModel,
 		private readonly session: TreeSitterSyntaxSession,
@@ -45,10 +46,15 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		super();
 		this._register(session);
 		this.session.setTabSize(model.getOptions().tabSize);
-		this._register(model.onDidChangeOptions(() => { this.session.setTabSize(model.getOptions().tabSize); this.factsRequest?.controller.abort(); this.factsRequest = undefined; this.requestedVersion = -1; this.queueRefresh(); }));
+		this._register(model.onDidChangeOptions(event => {
+			if (!event.tabSize) return;
+			this.session.setTabSize(model.getOptions().tabSize);
+			this.invalidateQueries();
+			this.queueRefresh();
+		}));
 		this._register(model.onWillDispose(() => this.dispose()));
 		this._register(model.onDidChangeContent(change => {
-			this.controller?.abort(); this.factsRequest?.controller.abort(); this.factsRequest = undefined;
+			this.invalidateQueries();
 			this.session.update(change);
 			this.accurate.clear();
 			// Old paint data remains available while current-version syntax is prepared.
@@ -65,32 +71,49 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		}));
 		this.queueRefresh();
 	}
+	private invalidateQueries(): void {
+		this.controller?.abort();
+		this.controller = undefined;
+		this.factsRequest?.controller.abort();
+		this.factsRequest = undefined;
+		this.coveredRanges = new LineRangeSet();
+		this.brackets = [];
+	}
 	get execution(): 'rust' | 'worker' { return this.session.execution ?? 'worker'; }
 	get modelVersion(): number { return this.parsedVersion; }
 	get tokenCount(): number { return this.count; }
-	get backgroundTokenizationState(): BackgroundTokenizationState { return this.parsedVersion === this.model.version && this.visible.every(range => { for (let line = range.startLineNumber; line <= range.endLineNumber; line++) if (!this.accurate.has(line - 1)) return false; return true; }) ? BackgroundTokenizationState.Completed : BackgroundTokenizationState.InProgress; }
+	get backgroundTokenizationState(): BackgroundTokenizationState { return this.parsedVersion === this.model.version && this.visible.every(range => { for (let line = range.startLineNumber; line < range.endLineNumberExclusive; line++) if (!this.accurate.has(line - 1)) return false; return true; }) ? BackgroundTokenizationState.Completed : BackgroundTokenizationState.InProgress; }
 	get lines(): readonly { lineIndex: number; tokens: readonly LanguageToken[]; }[] { return [...this.rows.keys()].sort((a, b) => a - b).map(row => ({ lineIndex: row, tokens: this.getLanguageTokens(row + 1) })); }
 	async whenReady(signal: AbortSignal): Promise<void> {
+		let pending: Promise<void>;
 		do {
 			signal.throwIfAborted();
 			if (this.isDisposed) throw new Error('Syntax backend was disposed');
 			if (this.failure) throw this.failure;
 			await Promise.resolve();
-			await raceCancellationError(this.pending, signal, 'Syntax preparation cancelled');
-		} while (this.parsedVersion !== this.model.version);
+			pending = this.pending;
+			await raceCancellationError(pending, signal, 'Syntax preparation cancelled');
+			if (this.failure) throw this.failure;
+		} while (this.parsedVersion !== this.model.version || pending !== this.pending);
 	}
 	hasAccurateTokensForLine(line: number): boolean { return this.parsedVersion === this.model.version && this.accurate.has(line - 1); }
 	isCheapToTokenize(line: number): boolean { return this.hasAccurateTokensForLine(line); }
 	forceTokenization(line: number): void { if (!this.hasAccurateTokensForLine(line)) { this.refreshRange(line, line); throw new SynchronousTokenizationUnavailableError(line); } }
 	setVisibleLines(ranges: readonly { startLineNumber: number; endLineNumber: number; }[]): void {
-		this.visible = ranges.length ? ranges : [{ startLineNumber: 1, endLineNumber: 1 }];
-		if (this.visible.some(range => { for (let line = range.startLineNumber; line <= range.endLineNumber; line++) if (!this.hasAccurateTokensForLine(line)) return true; return false; })) this.queueRefresh();
+		const viewport = new LineRangeSet();
+		for (const range of ranges) viewport.addRange(new LineRange(range.startLineNumber, range.endLineNumber + 1));
+		this.visible = ranges.length ? viewport.ranges : [new LineRange(1, 2)];
+		this.queueRefresh();
 	}
 	refreshRange(startLineNumber: number, endLineNumber: number): void {
-		if (!this.hasAccurateTokensForLine(startLineNumber) || !this.hasAccurateTokensForLine(endLineNumber)) {
-			if (!this.visible.some(range => range.startLineNumber <= startLineNumber && range.endLineNumber >= endLineNumber)) this.visible = [...this.visible, { startLineNumber, endLineNumber }];
-			this.queueRefresh();
+		const range = new LineRange(startLineNumber, endLineNumber + 1);
+		if (this.coveredRanges.ranges.some(covered => covered.containsRange(range))) return;
+		if (!this.visible.some(visible => visible.containsRange(range))) {
+			const viewport = new LineRangeSet([...this.visible]);
+			viewport.addRange(range);
+			this.visible = viewport.ranges;
 		}
+		this.queueRefresh();
 	}
 	/** Returns accurate parser captures for token inspection without another parse or text copy. */
 	getTokenCaptures(line: number): readonly RelativeToken[] {
@@ -107,7 +130,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			return [{ range: new Range(line, token.start + 1, line, Math.min(length, token.end) + 1), tokenType, languageId: token.languageId, modifiers: modifiers ?? [], presentation }];
 		});
 	}
-	resetStyles(): void { this.styles.clear(); this.changeEmitter.fire(this.visible.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber }))); }
+	resetStyles(): void { this.styles.clear(); this.changeEmitter.fire(this.visible.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumberExclusive - 1 }))); }
 	tokenizeLinesAt(line: number, _lines: readonly string[]): readonly LanguageToken[][] { throw new SynchronousTokenizationUnavailableError(line); }
 	async tokenizeLinesAtAsync(line: number, lines: readonly string[], signal: AbortSignal): Promise<readonly (readonly LanguageToken[])[]> {
 		const result = await this.session.request('preview', { line, lines }, signal);
@@ -166,8 +189,8 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		return (result.selections ?? []).map(range => Range.lift(range));
 	}
 	private coversCurrentViewport(): boolean {
-		return !!this.controller && !this.controller.signal.aborted && this.requestedVersion === this.model.version
-			&& this.visible.every(range => this.requestedRanges.some(requested => requested.startLineNumber <= range.startLineNumber && requested.endLineNumber >= range.endLineNumber));
+		const covered = this.controller && !this.controller.signal.aborted ? this.requestedRanges : this.coveredRanges.ranges;
+		return this.visible.every(range => covered.some(requested => requested.containsRange(range)));
 	}
 	private queueRefresh(immediate = false): void {
 		if (this.isDisposed || this.coversCurrentViewport()) return;
@@ -180,21 +203,52 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		});
 	}
 	private refresh(): void {
+		const lineCount = this.model.getLineCount();
+		const viewport = new LineRangeSet();
+		for (const range of this.visible) {
+			viewport.addRange(new LineRange(
+				Math.max(1, Math.min(lineCount, range.startLineNumber)),
+				Math.max(2, Math.min(lineCount + 1, range.endLineNumberExclusive)),
+			));
+		}
+		const missing = viewport.ranges.flatMap(range => this.coveredRanges.subtractFrom(range).ranges);
+		if (!missing.length) {
+			this.controller?.abort();
+			this.controller = undefined;
+			return;
+		}
+		// The Worker allows at most 1,000 ranges. Subtraction can create more ranges than the viewport supplied.
+		const requested = missing.length > 1000 ? viewport.ranges : missing;
+		const ranges = requested.map(range => ({ startLineNumber: range.startLineNumber, endLineNumber: range.endLineNumberExclusive - 1 }));
 		this.controller?.abort();
 		// Rust observes cancellation during its traversal. A worker can only
 		// receive cancellation after its synchronous query has already finished.
 		if (this.session.execution === 'rust') this.factsQuery?.abort();
 		const controller = this.controller = new AbortController();
-		const ranges = this.visible.map(range => ({ startLineNumber: Math.max(1, Math.min(this.model.getLineCount(), range.startLineNumber)), endLineNumber: Math.max(1, Math.min(this.model.getLineCount(), range.endLineNumber)) }));
-		this.requestedVersion = this.model.version; this.requestedRanges = ranges;
+		this.requestedRanges = viewport.ranges;
 		this.pending = this.session.request('highlight', { ranges }, controller.signal).then(result => {
 			if (controller.signal.aborted || this.isDisposed || result.revision !== this.model.version) return;
+			this.controller = undefined;
 			for (const row of result.rows ?? []) { this.count += row.tokens.length - (this.rows.get(row.row)?.length ?? 0); this.rows.set(row.row, row.tokens); this.accurate.add(row.row); }
 			this.parsedVersion = result.revision;
-			this.brackets = result.brackets ?? [];
+			this.applyBracketCoverage(viewport, result.brackets ?? []);
 			for (const sample of result.measures) this.measure?.(sample);
 			this.changeEmitter.fire(ranges.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber })));
 		}, error => { if (!controller.signal.aborted && !this.isDisposed) { this.failure = error; this.errorEmitter.fire(error); } });
+	}
+	private applyBracketCoverage(coverage: LineRangeSet, brackets: readonly TreeSitterBracket[]): void {
+		// A query can return ancestors whose opening delimiter is outside the requested lines.
+		// Keep pairs intersecting this viewport and discard pairs from earlier, unrelated views.
+		const pairs = new Map<string, TreeSitterBracket>();
+		for (const source of [this.brackets, brackets]) {
+			for (const pair of source) {
+				if (!coverage.ranges.some(range => pair.range.startLineNumber < range.endLineNumberExclusive && range.startLineNumber <= pair.range.endLineNumber)) continue;
+				const { startLineNumber, startColumn, endLineNumber, endColumn } = pair.range;
+				pairs.set(`${startLineNumber}:${startColumn}:${endLineNumber}:${endColumn}:${pair.text}`, pair);
+			}
+		}
+		this.brackets = [...pairs.values()].sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
+		this.coveredRanges = coverage;
 	}
 
 	override dispose(): void { if (this.isDisposed) return; this.controller?.abort(); this.factsRequest?.controller.abort(); this.rows.clear(); super.dispose(); }

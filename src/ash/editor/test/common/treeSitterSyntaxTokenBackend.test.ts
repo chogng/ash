@@ -291,6 +291,87 @@ function workerFor(language: string): TreeSitterWorker {
 const ownedQueries: import('@vscode/tree-sitter-wasm').Query[] = [];
 after(() => { for (const query of ownedQueries) query.delete(); });
 
+test('renderer queries only uncovered viewport lines and retains crossing brackets for the current tab size', async () => {
+	using model = new TextModel('function outer() {\n\tif (ready) {\n\t\treturn "😀";\n\t}\n}\n\nfunction next() {\n\treturn 0;\n}');
+	using worker = workerFor('javascript');
+	worker.handleNotification({ kind: 'open', document: 1, revision: model.version, language: 'javascript', text: model.getValue(), eol: model.getEOL() });
+	const requests: unknown[] = [];
+	const invalidations: unknown[] = [];
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		update(change) { worker.handleNotification({ kind: 'update', document: 1, change }); },
+		setTabSize(tabSize) { worker.handleNotification({ kind: 'options', document: 1, tabSize }); },
+		request(operation, data, requestSignal) {
+			if (operation === 'highlight' && 'ranges' in data) requests.push(data.ranges);
+			return worker.handleRequest({ ...data, document: 1, revision: model.version, operation }, requestSignal);
+		},
+		dispose() { }, [Symbol.dispose]() { },
+	}, name => ({ tokenType: name }));
+	using listener = value.onDidChangeTokens(ranges => invalidations.push(...ranges));
+	const visit = async (startLineNumber: number, endLineNumber: number): Promise<void> => {
+		value.setVisibleLines([{ startLineNumber, endLineNumber }]);
+		await value.whenReady(signal());
+	};
+	const range = new Range(3, 1, 5, 2);
+	await visit(2, 4);
+	await visit(3, 5);
+	assert.deepEqual(requests.splice(0), [
+		[{ startLineNumber: 2, endLineNumber: 4 }],
+		[{ startLineNumber: 5, endLineNumber: 5 }],
+	]);
+	assert.deepEqual(invalidations.splice(0), [{ fromLineNumber: 2, toLineNumber: 4 }, { fromLineNumber: 5, toLineNumber: 5 }]);
+	const pairs = value.getBracketPairs(range);
+	assert.equal(pairs.filter(pair => pair.text === '{' && pair.opening.startLineNumber === 1).length, 1);
+	assert.equal(pairs.find(pair => pair.text === '{' && pair.opening.startLineNumber === 2)?.minIndent, 4);
+	assert.ok(value.getTokenCaptures(3).some(token => token.name === 'string'));
+
+	await visit(7, 9);
+	assert.deepEqual(value.getBracketPairs(range), []);
+	await visit(3, 5);
+	assert.deepEqual(value.getBracketPairs(range), pairs);
+	assert.deepEqual(requests.splice(0), [
+		[{ startLineNumber: 7, endLineNumber: 9 }],
+		[{ startLineNumber: 3, endLineNumber: 5 }],
+	]);
+
+	model.updateOptions({ tabSize: 2 });
+	await value.whenReady(signal());
+	assert.equal(value.getBracketPairs(range).find(pair => pair.text === '{' && pair.opening.startLineNumber === 2)?.minIndent, 2);
+	model.applyOperations([{ range: new Range(3, 10, 3, 10), text: '(' }]);
+	await value.whenReady(signal());
+	assert.equal(value.modelVersion, model.version);
+	await model.undo();
+	await value.whenReady(signal());
+	assert.equal(value.modelVersion, model.version);
+	assert.equal(value.getBracketPairs(range).find(pair => pair.text === '{' && pair.opening.startLineNumber === 2)?.minIndent, 2);
+	assert.deepEqual(requests, Array.from({ length: 3 }, () => [{ startLineNumber: 3, endLineNumber: 5 }]));
+});
+
+test('returning to a covered viewport cancels a disjoint in-flight query', async () => {
+	using model = new TextModel('first\nsecond\nthird');
+	const requested: AbortSignal[] = [];
+	const delayed = new DeferredPromise<void>();
+	using value = new TreeSitterSyntaxTokenBackend(model, {
+		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request(_operation, _data, requestSignal) {
+			requested.push(requestSignal);
+			if (requested.length > 1) await delayed.p;
+			return { revision: model.version, rows: [{ row: requested.length > 1 ? 2 : 0, tokens: [] }], measures: [] };
+		},
+	}, () => undefined);
+	await value.whenReady(signal());
+	value.setVisibleLines([{ startLineNumber: 3, endLineNumber: 3 }]);
+	await Promise.resolve();
+	assert.equal(requested.length, 2);
+	value.setVisibleLines([{ startLineNumber: 1, endLineNumber: 1 }]);
+	await Promise.resolve();
+	assert.equal(requested[1]!.aborted, true);
+	await delayed.complete();
+	await value.whenReady(signal());
+	assert.equal(requested.length, 2);
+	assert.equal(value.hasAccurateTokensForLine(1), true);
+	assert.equal(value.hasAccurateTokensForLine(3), false);
+});
+
 for (const language of ['javascript', 'typescript', 'rust']) test(`shared Worker ${language}: highlighting, folding, outline, diagnostics and selection reuse one incremental tree`, async () => {
 	using model = new TextModel(language === 'rust' ? 'fn hello() {\n  let label = "😀中文";\n}\n' : 'function hello() {\n  const label = "😀中文";\n}\n');
 	using worker = workerFor(language);

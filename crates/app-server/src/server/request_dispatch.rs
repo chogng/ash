@@ -145,12 +145,21 @@ pub(crate) enum RequestLane {
     Background,
     Control,
     Network,
+    Language,
 }
 
 impl RequestLane {
+    const ALL: [Self; 5] = [
+        Self::Interactive,
+        Self::Background,
+        Self::Control,
+        Self::Network,
+        Self::Language,
+    ];
+
     fn workers(self) -> usize {
         match self {
-            Self::Interactive => 2,
+            Self::Interactive | Self::Language => 2,
             Self::Background | Self::Control | Self::Network => 1,
         }
     }
@@ -161,6 +170,7 @@ impl RequestLane {
             Self::Background => 1,
             Self::Control => 2,
             Self::Network => 3,
+            Self::Language => 4,
         }
     }
 }
@@ -296,12 +306,7 @@ impl<'scope, 'env: 'scope> RequestDispatcher<'scope, 'env> {
         let network_runtime = runtime()?;
         let mut ready = Vec::new();
         let mut workers = Vec::new();
-        for lane in [
-            RequestLane::Interactive,
-            RequestLane::Background,
-            RequestLane::Control,
-            RequestLane::Network,
-        ] {
+        for lane in RequestLane::ALL {
             let capacity = lane.workers();
             let (sender, receiver) = mpsc::channel::<Ready>();
             let sender = Arc::new(sender);
@@ -435,12 +440,7 @@ impl<'scope, 'env: 'scope> RequestDispatcher<'scope, 'env> {
         };
         // Explicit stop frames end workers after all borrowed jobs drain, including when
         // the route owner still holds a dispatch handle.
-        for lane in [
-            RequestLane::Interactive,
-            RequestLane::Background,
-            RequestLane::Control,
-            RequestLane::Network,
-        ] {
+        for lane in RequestLane::ALL {
             for _ in 0..lane.workers() {
                 let _ = self.ready[lane.index()].send(Ready::Stop);
             }

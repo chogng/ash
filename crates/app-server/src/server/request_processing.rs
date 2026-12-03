@@ -74,6 +74,9 @@ impl RequestLane {
         match method {
             // Registered cancellation requests reserve control capacity by protocol convention.
             Some(method) if method.as_str().ends_with("/cancel") => Self::Control,
+            // Language service startup and requests can wait on another process. In particular,
+            // passive semantic tokens and outline requests must leave syntax edits and queries runnable.
+            Some(method) if method.as_str().starts_with("language/") => Self::Language,
             Some(ClientMethod::SessionRuntimeInvoke | ClientMethod::BrowserFaviconRead) => Self::Network,
             Some(method) if super::github_processor::GitHubRequestProcessor::handles(method)
                 || super::issue_operations::IssueRequestProcessor::handles(method) => Self::Network,
