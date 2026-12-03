@@ -26,6 +26,46 @@ fn persisted_permissions_are_explicit() {
 }
 
 #[test]
+fn profile_changes_only_narrow_an_issued_grant() {
+    let dir = Dir::open_local(std::env::temp_dir()).unwrap();
+    let id = dir.id();
+    let original = Permissions::new([Permission::ReadFiles, Permission::WriteFiles]);
+    let mut config = DirectoryGrantsConfig::default();
+    let inspected = config.grant_for_environment(dir.clone());
+    assert_eq!(inspected.source(), GrantSource::HostConfiguration);
+    assert_eq!(inspected.permissions(), &Permissions::inspection());
+    let native = Grant::for_environment(
+        dir.clone(),
+        GrantSource::HostConfiguration,
+        original.clone(),
+    );
+    config.entries.insert(id.clone(), original.clone());
+    let explicit = config.grant_for_environment(dir);
+    assert_eq!(explicit.source(), GrantSource::ExplicitUser);
+
+    config.entries.insert(id.clone(), Permissions::default());
+    assert_eq!(
+        config.restrict_issued_grant(&native),
+        Permissions::default()
+    );
+    config.entries.insert(
+        id.clone(),
+        Permissions::new([
+            Permission::ReadFiles,
+            Permission::WriteFiles,
+            Permission::ExecuteCommands,
+        ]),
+    );
+    assert_eq!(config.restrict_issued_grant(&explicit), original);
+    config.entries.remove(&id);
+    assert_eq!(config.restrict_issued_grant(&native), original);
+    assert_eq!(
+        config.restrict_issued_grant(&explicit),
+        Permissions::new([Permission::ReadFiles])
+    );
+}
+
+#[test]
 fn legacy_profile_key_preserves_fine_grained_and_empty_grants() {
     let dir = identity();
     let empty: DirId = format!("sha256:{}", "cd".repeat(32)).parse().unwrap();

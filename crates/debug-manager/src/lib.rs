@@ -1,5 +1,5 @@
-//! Owns DAP clients and transport lifetimes independently of product connections.
-//! App Server binds these handles to its authenticated connection and directory.
+//! Owns directory-authorized DAP sessions and their transports. The host supplies the
+//! authenticated owner when opening or resolving a handle.
 
 mod breakpoints;
 mod inspection;
@@ -58,6 +58,8 @@ pub enum DebugManagerError {
     Transport(#[from] DebugAdapterError),
     #[error(transparent)]
     Client(#[from] DebugClientError),
+    #[error("debug session belongs to another owner")]
+    NotOwner,
     #[error("debug session was not found")]
     NotFound,
     #[error("debug manager is busy")]
@@ -65,11 +67,14 @@ pub enum DebugManagerError {
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct DebugSessionId(String);
+pub struct DebugSessionId {
+    name: String,
+    owner: u64,
+}
 
 impl DebugSessionId {
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.name
     }
 }
 
@@ -155,36 +160,53 @@ impl DebugManager {
         })
     }
 
-    pub fn start(&self, command: DebugAdapterCommand) -> Result<DebugSessionId, DebugManagerError> {
-        self.insert(Transport::Adapter(self.runtime.start(command)?))
+    pub fn start(
+        &self,
+        owner: u64,
+        command: DebugAdapterCommand,
+    ) -> Result<DebugSessionId, DebugManagerError> {
+        self.insert(owner, Transport::Adapter(self.runtime.start(command)?))
     }
 
     pub fn connect(
         &self,
+        owner: u64,
         connection: DebugAdapterConnection,
     ) -> Result<DebugSessionId, DebugManagerError> {
-        self.insert(Transport::Adapter(self.runtime.connect(connection)?))
+        self.insert(owner, Transport::Adapter(self.runtime.connect(connection)?))
     }
 
     /// Inline implementations keep IO with their admitted extension instance.
     /// They supply messages to this same client, never a second DAP request table.
-    pub fn open_client_transport(&self) -> Result<DebugSessionId, DebugManagerError> {
+    pub fn open_client_transport(&self, owner: u64) -> Result<DebugSessionId, DebugManagerError> {
         self.ensure_active()?;
-        self.insert(Transport::Client)
+        self.insert(owner, Transport::Client)
     }
 
-    fn insert(&self, transport: Transport) -> Result<DebugSessionId, DebugManagerError> {
-        let mut sessions = self.sessions.lock().map_err(|_| DebugManagerError::Busy)?;
-        if sessions.len() >= MAX_SESSIONS {
+    fn insert(
+        &self,
+        owner: u64,
+        transport: Transport,
+    ) -> Result<DebugSessionId, DebugManagerError> {
+        let Some(mut sessions) = self
+            .sessions
+            .lock()
+            .ok()
+            .filter(|sessions| sessions.len() < MAX_SESSIONS)
+        else {
+            // A process or socket may already exist even when the session cannot be registered.
             if let Transport::Adapter(id) = transport {
                 self.runtime.close(&id)?;
             }
             return Err(DebugManagerError::Busy);
-        }
-        let id = DebugSessionId(format!(
-            "debug-session-{}",
-            self.next_session.fetch_add(1, Ordering::Relaxed)
-        ));
+        };
+        let id = DebugSessionId {
+            owner,
+            name: format!(
+                "debug-session-{}",
+                self.next_session.fetch_add(1, Ordering::Relaxed)
+            ),
+        };
         sessions.insert(
             id.clone(),
             Arc::new(Mutex::new(Session {
@@ -211,18 +233,58 @@ impl DebugManager {
         Ok(id)
     }
 
-    /// Bind a directory-authorized runtime to an already admitted session.
-    pub fn attach(
+    /// Resolve a client-supplied handle in this directory, before any DAP traffic is admitted.
+    pub fn owned_session(
+        &self,
+        owner: u64,
+        name: &str,
+    ) -> Result<DebugSessionId, DebugManagerError> {
+        let sessions = self.sessions.lock().map_err(|_| DebugManagerError::Busy)?;
+        let id = sessions
+            .keys()
+            .find(|id| id.as_str() == name)
+            .ok_or(DebugManagerError::NotFound)?;
+        if id.owner != owner {
+            return Err(DebugManagerError::NotOwner);
+        }
+        Ok(id.clone())
+    }
+
+    /// Admit the public session before its initialize request can reach the adapter.
+    pub fn initialize_admitted(
         self: &Arc<Self>,
         id: &DebugSessionId,
+        options: DebugInitialize,
+        public_id: String,
         registry: Arc<DebugSessions>,
-        owner: u64,
+    ) -> Result<(), DebugManagerError> {
+        let no_debug = options.arguments.get("noDebug").and_then(Value::as_bool);
+        self.attach(id, public_id, registry, no_debug)?;
+        self.initialize(id, options)
+    }
+
+    /// Bind a directory-authorized runtime to an already admitted session.
+    fn attach(
+        self: &Arc<Self>,
+        id: &DebugSessionId,
+        public_id: String,
+        registry: Arc<DebugSessions>,
         no_debug: Option<bool>,
     ) -> Result<(), DebugManagerError> {
+        if public_id.is_empty() || public_id.len() > 256 || public_id.contains('\0') {
+            return Err(DebugClientError::InvalidMessage.into());
+        }
         let session = self.session(id)?;
         let mut session = lock(&session)?;
-        registry.bind(owner, &session.public_id, self, id.clone(), no_debug)?;
-        session.registry = Some((registry, owner));
+        if session.lifecycle.snapshot.phase != DebugInitializationPhase::Uninitialized {
+            return Err(DebugClientError::InvalidMessage.into());
+        }
+        if session.registry.is_some() {
+            return Err(DebugClientError::Closed.into());
+        }
+        registry.bind(id.owner, &public_id, self, id.clone(), no_debug)?;
+        session.public_id = public_id;
+        session.registry = Some((registry, id.owner));
         Ok(())
     }
 
@@ -239,24 +301,6 @@ impl DebugManager {
                 }
             }
         }
-    }
-
-    /// Binds the Workbench-facing identity without changing the backend handle.
-    pub fn set_public_id(
-        &self,
-        id: &DebugSessionId,
-        public_id: String,
-    ) -> Result<(), DebugManagerError> {
-        if public_id.is_empty() || public_id.len() > 256 || public_id.contains('\0') {
-            return Err(DebugClientError::InvalidMessage.into());
-        }
-        let session = self.session(id)?;
-        let mut session = lock(&session)?;
-        if session.lifecycle.snapshot.phase != DebugInitializationPhase::Uninitialized {
-            return Err(DebugClientError::InvalidMessage.into());
-        }
-        session.public_id = public_id;
-        Ok(())
     }
 
     pub fn set_breakpoints(
@@ -321,7 +365,7 @@ impl DebugManager {
         Ok(session.inspections.read(inspection_id, epoch)?)
     }
 
-    pub fn initialize(
+    fn initialize(
         &self,
         id: &DebugSessionId,
         options: DebugInitialize,
@@ -712,16 +756,36 @@ impl DebugManager {
             .map_err(|_| DebugManagerError::Busy)?
             .remove(id);
         if let Some(session) = session {
-            let mut session = lock(&session)?;
-            if let Some((registry, owner)) = &session.registry {
-                let _ = registry.end_observed(*owner, &session.public_id);
-            }
-            session.client.close("Debug session closed");
-            session.exited = true;
-            match &session.transport {
-                Transport::Adapter(id) => self.runtime.close(id)?,
-                Transport::Client => {}
-            }
+            self.close_session(session)?;
+        }
+        Ok(())
+    }
+
+    /// Detach matching handles together, then close their transports outside the session table lock.
+    pub fn close_owner(&self, owner: u64) {
+        let sessions = {
+            let Ok(mut sessions) = self.sessions.lock() else {
+                return;
+            };
+            sessions
+                .extract_if(|id, _| id.owner == owner)
+                .map(|(_, session)| session)
+                .collect::<Vec<_>>()
+        };
+        for session in sessions {
+            let _ = self.close_session(session);
+        }
+    }
+
+    fn close_session(&self, session: Arc<Mutex<Session>>) -> Result<(), DebugManagerError> {
+        let mut session = lock(&session)?;
+        if let Some((registry, owner)) = &session.registry {
+            let _ = registry.end_observed(*owner, &session.public_id);
+        }
+        session.client.close("Debug session closed");
+        session.exited = true;
+        if let Transport::Adapter(id) = &session.transport {
+            self.runtime.close(id)?;
         }
         Ok(())
     }

@@ -3,23 +3,53 @@ use crate::ModelProgress;
 use async_utils::CancellationToken;
 use http_client::HttpBodySink;
 use http_client::HttpClient;
+use http_client::HttpClientConfig;
 use http_client::HttpClientError;
 use http_client::HttpMethod;
 use http_client::HttpRequest;
+use http_client::OutboundNetworkPolicy;
 use http_client::OutboundNetworkSnapshot;
+use http_client::RedirectPolicy;
 use http_client::ReqwestHttpClient;
+use http_client::ResponseBodyLimit;
+use http_client::Timeout;
+use http_client::TransportTimeouts;
 use serde::Deserialize;
 use sha2::Digest;
 use sha2::Sha256;
 use std::collections::HashSet;
 use std::io::Write;
+use std::num::NonZeroU8;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::time::Duration;
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
+
+/// Network limits for streaming and verifying a local dictation model.
+pub fn model_download_network(
+    policy: OutboundNetworkPolicy,
+) -> Result<OutboundNetworkSnapshot, HttpClientError> {
+    OutboundNetworkSnapshot::with_policy(
+        HttpClientConfig::new()
+            .with_redirect_policy(RedirectPolicy::Follow {
+                max_hops: NonZeroU8::new(4).expect("nonzero redirect limit"),
+            })
+            .with_streaming_response_body_limit(ResponseBodyLimit::new(
+                NonZeroUsize::new(300 * 1024 * 1024).expect("nonzero model limit"),
+            )?)
+            .with_timeouts(TransportTimeouts::new(
+                Timeout::After(Duration::from_secs(30)),
+                Timeout::Disabled,
+                Timeout::Disabled,
+                Timeout::After(Duration::from_secs(300)),
+            )),
+        policy,
+    )
+}
 
 /// Revision of the prepared Sherpa Paraformer package format accepted by this backend.
 pub const MODEL_PACKAGE_FORMAT_VERSION: u32 = 1;

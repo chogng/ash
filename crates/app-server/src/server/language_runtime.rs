@@ -1865,24 +1865,10 @@ impl AppServerLanguageRuntime {
                         let mut downloading = false;
                         let result = server.install(home, |request| {
                             use ash_http_client::HttpClient;
-                            use ash_http_client::HttpClientConfig;
-                            use ash_http_client::OutboundNetworkSnapshot;
-                            use ash_http_client::RedirectPolicy;
                             use ash_http_client::ReqwestHttpClient;
-                            use ash_http_client::ResponseBodyLimit;
-                            let config = HttpClientConfig::default()
-                                .with_response_body_limit(
-                                    ResponseBodyLimit::new(
-                                        std::num::NonZeroUsize::new(128 * 1024 * 1024).unwrap(),
-                                    )
-                                    .unwrap(),
-                                )
-                                .with_redirect_policy(RedirectPolicy::Follow {
-                                    max_hops: std::num::NonZeroU8::new(5).unwrap(),
-                                });
-                            let network = OutboundNetworkSnapshot::with_policy(
-                                config,
+                            let network = ash_package_store::capability_download_network(
                                 self.network_policy.clone(),
+                                Default::default(),
                             )
                             .map_err(|_| ash_package_store::CapabilityInstallError::Connection)?;
                             let http = ReqwestHttpClient::with_network(network).map_err(|_| {

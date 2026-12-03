@@ -242,38 +242,26 @@ impl<'a> CallRequestProcessor<'a> {
                 if matches!(params.role, call::CallRole::Owner | call::CallRole::Agent) {
                     return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
                 }
-                let mut sessions = self
+                let client = self
                     .calls
                     .sessions
                     .lock()
-                    .map_err(|_| failure("Call state unavailable".into()))?;
-                let session = sessions
-                    .get_mut(&(owner, params.resource_id))
-                    .ok_or_else(|| failure("Call not found".into()))?;
-                if let Some((role, revision, _)) = session.invitations.get(&params.operation_id) {
-                    if *role != params.role || *revision != params.revision {
-                        return Err(RpcError::new(-32004, AppServerErrorName::CommandConflict));
-                    }
-                } else {
-                    session.invitations.insert(
-                        params.operation_id.clone(),
-                        (
-                            params.role,
-                            params.revision,
-                            call::MemberCredential::generate().expose().to_owned(),
-                        ),
-                    );
-                }
-                let credential = session.invitations[&params.operation_id].2.clone();
-                let secret = call::MemberCredential::parse(credential.clone())
-                    .map_err(|e| failure(e.to_string()))?;
-                session
+                    .map_err(|_| failure("Call state unavailable".into()))?
+                    .get(&(owner, params.resource_id))
+                    .ok_or_else(|| failure("Call not found".into()))?
                     .client
-                    .invite(&params.operation_id, params.revision, &secret, params.role)
-                    .map_err(|e| failure(e.to_string()))?;
+                    .clone();
+                let credential = client
+                    .invite_member(&params.operation_id, params.revision, params.role)
+                    .map_err(|error| match error {
+                        call::InvitationError::OperationConflict => {
+                            RpcError::new(-32004, AppServerErrorName::CommandConflict)
+                        }
+                        call::InvitationError::Authority(error) => failure(error.to_string()),
+                    })?;
                 result(&CallInvitation {
-                    url: session.url.clone(),
-                    credential,
+                    url: client.url().to_owned(),
+                    credential: credential.expose().to_owned(),
                 })
             }
             ClientMethod::CallRemove => {

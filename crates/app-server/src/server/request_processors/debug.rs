@@ -33,7 +33,9 @@ use ash_debug_manager::DebugMessageDirection;
 use ash_debug_manager::DebugResponse;
 use serde_json::Value;
 
-use crate::debug_service::DebugAdapterServiceError;
+use ash_debug_manager::DebugManager;
+use ash_debug_manager::DebugSessionId;
+use std::sync::Arc;
 
 use super::ConnectionState;
 use super::RpcError;
@@ -43,6 +45,9 @@ use super::result;
 /// Coordinates the existing owners needed by the debug adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait DebugRequestProcessorContext: Send + Sync {
+    fn configured_debug_adapter_services(
+        &self,
+    ) -> Vec<std::sync::Arc<ash_debug_manager::DebugManager>>;
     fn debug_sessions(&self) -> std::sync::Arc<ash_debug_manager::DebugSessions>;
 
     fn debug_workspace_store(
@@ -52,7 +57,7 @@ pub(super) trait DebugRequestProcessorContext: Send + Sync {
     fn debug_adapter_service_for(
         &self,
         dir_id: Option<&str>,
-    ) -> Result<std::sync::Arc<crate::debug_service::DebugAdapterService>, super::RpcError>;
+    ) -> Result<std::sync::Arc<ash_debug_manager::DebugManager>, super::RpcError>;
 }
 
 pub(super) struct DebugRequestProcessor<'ctx, C: DebugRequestProcessorContext + ?Sized> {
@@ -220,7 +225,22 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
             _ => return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
         }
         .map_err(debug_manager_error)?;
-        result(&DebugAdapterStartResult { session_id })
+        result(&DebugAdapterStartResult {
+            session_id: session_id.as_str().to_owned(),
+        })
+    }
+
+    fn owned_session(
+        &self,
+        connection: &ConnectionState,
+        dir_id: Option<&str>,
+        session_id: &str,
+    ) -> Result<(Arc<DebugManager>, DebugSessionId), RpcError> {
+        let manager = self.context.debug_adapter_service_for(dir_id)?;
+        let session = manager
+            .owned_session(connection.connection_id, session_id)
+            .map_err(debug_manager_error)?;
+        Ok((manager, session))
     }
 
     pub(super) fn debug_adapter_send(
@@ -229,14 +249,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterSendParams = decode(params)?;
-        self.context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .send(
-                connection.connection_id,
-                &params.session_id,
-                &params.message,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        manager
+            .reply(&session, params.message)
+            .map_err(debug_manager_error)?;
         result(&())
     }
 
@@ -246,16 +263,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterReadParams = decode(params)?;
-        let read = self
-            .context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .read(
-                connection.connection_id,
-                &params.session_id,
-                params.after_sequence,
-                params.max_messages,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let read = manager
+            .read(&session, params.after_sequence, params.max_messages)
+            .map_err(debug_manager_error)?;
         result(&DebugAdapterReadResult {
             console_revision: read.console_revision,
             breakpoint_revision: read.breakpoint_revision,
@@ -282,16 +294,22 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         })
     }
 
+    pub(super) fn connection_closed(&self, connection_id: u64) {
+        self.context.debug_sessions().close_owner(connection_id);
+        for adapters in self.context.configured_debug_adapter_services() {
+            adapters.close_owner(connection_id);
+        }
+    }
+
     pub(super) fn debug_adapter_close(
         &self,
         connection: &ConnectionState,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterCloseParams = decode(params)?;
-        self.context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .close(connection.connection_id, &params.session_id)
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        manager.close(&session).map_err(debug_manager_error)?;
         result(&())
     }
 
@@ -301,15 +319,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugBreakpointsSetParams = decode(params)?;
-        self.context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .set_breakpoints(
-                connection.connection_id,
-                &params.session_id,
-                params.version,
-                params.intents,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        manager
+            .set_breakpoints(&session, params.version, params.intents)
+            .map_err(debug_manager_error)?;
         result(&())
     }
 
@@ -319,13 +333,9 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugAdapterCloseParams = decode(params)?;
-        result(
-            &self
-                .context
-                .debug_adapter_service_for(params.dir_id.as_deref())?
-                .breakpoints(connection.connection_id, &params.session_id)
-                .map_err(debug_service_error)?,
-        )
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        result(&manager.breakpoints(&session).map_err(debug_manager_error)?)
     }
 
     pub(super) fn debug_inspection_start(
@@ -334,16 +344,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugInspectionStartParams = decode(params)?;
-        let inspection_id = self
-            .context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .inspect(
-                connection.connection_id,
-                &params.session_id,
-                params.query,
-                params.inspection_revision,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let inspection_id = manager
+            .inspect(&session, params.query, params.inspection_revision)
+            .map_err(debug_manager_error)?;
         result(&match inspection_id {
             Some(inspection_id) => DebugInspectionStartResult::Started { inspection_id },
             None => DebugInspectionStartResult::Invalidated,
@@ -356,16 +361,12 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugInspectionReadParams = decode(params)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
         result(
-            &self
-                .context
-                .debug_adapter_service_for(params.dir_id.as_deref())?
-                .inspection(
-                    connection.connection_id,
-                    &params.session_id,
-                    params.inspection_id,
-                )
-                .map_err(debug_service_error)?,
+            &manager
+                .inspection(&session, params.inspection_id)
+                .map_err(debug_manager_error)?,
         )
     }
 
@@ -375,11 +376,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionInitializeParams = decode(params)?;
-        self.context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .initialize(
-                connection.connection_id,
-                &params.session_id,
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        manager
+            .initialize_admitted(
+                &session,
                 ash_debug_manager::DebugInitialize {
                     adapter_id: params.adapter_id,
                     request: match params.request {
@@ -397,7 +398,7 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
                 params.public_id,
                 self.context.debug_sessions(),
             )
-            .map_err(debug_service_error)?;
+            .map_err(debug_manager_error)?;
         result(&())
     }
 
@@ -407,15 +408,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionConfigureParams = decode(params)?;
-        let version = self
-            .context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .set_exceptions(
-                connection.connection_id,
-                &params.session_id,
-                params.exception_filters.unwrap_or_default(),
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let version = manager
+            .set_exceptions(&session, params.exception_filters.unwrap_or_default())
+            .map_err(debug_manager_error)?;
         result(&ash_app_server_protocol::protocol::debug::DebugExceptionsSetResult { version })
     }
 
@@ -425,14 +422,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionConfigureParams = decode(params)?;
-        self.context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .configure(
-                connection.connection_id,
-                &params.session_id,
-                params.exception_filters,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        manager
+            .configure(&session, params.exception_filters)
+            .map_err(debug_manager_error)?;
         result(&())
     }
 
@@ -442,16 +436,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionRequestParams = decode(params)?;
-        let request_id = self
-            .context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .request(
-                connection.connection_id,
-                &params.session_id,
-                &params.command,
-                params.arguments,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let request_id = manager
+            .request(&session, &params.command, params.arguments)
+            .map_err(debug_manager_error)?;
         result(&DebugSessionRequestResult { request_id })
     }
 
@@ -461,15 +450,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionResponseParams = decode(params)?;
-        let response = self
-            .context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
-            .response(
-                connection.connection_id,
-                &params.session_id,
-                params.request_id,
-            )
-            .map_err(debug_service_error)?;
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        let response = manager
+            .response(&session, params.request_id)
+            .map_err(debug_manager_error)?;
         result(&match response {
             DebugResponse::Pending => DebugSessionResponseResult::Pending,
             DebugResponse::Complete(response) => DebugSessionResponseResult::Complete { response },
@@ -483,11 +468,11 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: DebugSessionInputParams = decode(params)?;
-        self.context
-            .debug_adapter_service_for(params.dir_id.as_deref())?
+        let (manager, session) =
+            self.owned_session(connection, params.dir_id.as_deref(), &params.session_id)?;
+        manager
             .input(
-                connection.connection_id,
-                &params.session_id,
+                &session,
                 ash_debug_adapter::DebugAdapterRead {
                     messages: params
                         .messages
@@ -508,17 +493,8 @@ impl<'ctx, C: DebugRequestProcessorContext + ?Sized> DebugRequestProcessor<'ctx,
                     protocol_error: params.protocol_error,
                 },
             )
-            .map_err(debug_service_error)?;
+            .map_err(debug_manager_error)?;
         result(&())
-    }
-}
-
-fn debug_service_error(error: DebugAdapterServiceError) -> RpcError {
-    match error {
-        DebugAdapterServiceError::NotOwner => {
-            RpcError::new(-32072, AppServerErrorName::DebugAdapterNotOwner)
-        }
-        DebugAdapterServiceError::Runtime(error) => debug_manager_error(error),
     }
 }
 
@@ -537,6 +513,9 @@ fn debug_manager_error(error: DebugManagerError) -> RpcError {
                 RpcError::new(-32071, AppServerErrorName::DebugAdapterNotFound)
             }
         },
+        DebugManagerError::NotOwner => {
+            RpcError::new(-32072, AppServerErrorName::DebugAdapterNotOwner)
+        }
         DebugManagerError::NotFound => {
             RpcError::new(-32071, AppServerErrorName::DebugAdapterNotFound)
         }

@@ -99,14 +99,6 @@ fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload(
 }
 
 #[test]
-fn commit_message_context_redacts_credentials_line_by_line() {
-    assert_eq!(
-        super::redact_sensitive_text("safe\nAuthorization: Bearer value\nstill safe"),
-        "safe\n[redacted sensitive line]\nstill safe"
-    );
-}
-
-#[test]
 fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff() {
     use ash_config::ConfigCommandRequest;
     use ash_config::PreferencesUpdate;

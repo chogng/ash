@@ -1,5 +1,4 @@
 use super::Utf16PositionIndex;
-use super::byte_offset_for_utf16;
 use super::byte_range_for_utf16;
 use super::project;
 use super::syntax_language;
@@ -109,24 +108,10 @@ fn projects_only_requested_structural_selection_scopes() {
         .find(|selection| &source[selection.range.bytes.clone()] == "café")
         .expect("identifier scope");
     assert_eq!(
-        positions.project_range(&identifier.range).end.column_index,
+        super::project_range(&positions, &identifier.range)
+            .end
+            .column_index,
         7
-    );
-}
-
-#[test]
-fn rejects_utf16_positions_inside_surrogate_pairs() {
-    let document =
-        SyntaxDocument::open(SyntaxLanguage::Rust, DocumentRevision::new(1), "😀").unwrap();
-    assert_eq!(
-        byte_offset_for_utf16(
-            &document,
-            SyntaxPositionDto {
-                line_index: 0,
-                column_index: 1,
-            },
-        ),
-        None
     );
 }
 
@@ -510,118 +495,6 @@ fn shared_facts_transmit_small_patches_and_reset_missing_or_changed_bases() {
         1000
     );
     server.close_connection(connection);
-}
-
-#[test]
-fn rope_protocol_coordinates_match_utf16_across_chunks_and_reject_split_surrogates() {
-    let source = format!(
-        "{}fn café() {{\r\n  \"中文😀\";\r\n}}\n",
-        "// 😀中文\r\n".repeat(512)
-    );
-    let document =
-        SyntaxDocument::open(SyntaxLanguage::Rust, DocumentRevision::new(1), &source).unwrap();
-    let mut offsets = source
-        .char_indices()
-        .map(|(offset, _)| offset)
-        .collect::<Vec<_>>();
-    offsets.push(source.len());
-    let dense = Utf16PositionIndex::for_offsets(&document, offsets.clone());
-    for offset in offsets {
-        let prefix = &source[..offset];
-        let expected = SyntaxPositionDto {
-            line_index: prefix.bytes().filter(|byte| *byte == b'\n').count(),
-            column_index: prefix.rsplit('\n').next().unwrap().encode_utf16().count(),
-        };
-        assert_eq!(dense.position(offset), expected);
-        assert_eq!(byte_offset_for_utf16(&document, expected), Some(offset));
-        assert_eq!(
-            super::byte_offset_for_utf16_index(&document, prefix.encode_utf16().count()),
-            Some(offset)
-        );
-    }
-    let emoji = source.rfind('😀').unwrap();
-    let index = source[..emoji].encode_utf16().count();
-    assert_eq!(
-        super::byte_offset_for_utf16_index(&document, index + 1),
-        None
-    );
-    assert_eq!(
-        super::byte_offset_for_utf16_index(&document, document.text().len_utf16_cu() + 1),
-        None
-    );
-    let sparse = Utf16PositionIndex::for_offsets(&document, vec![0, emoji, source.len()]);
-    for offset in [0, emoji, source.len()] {
-        assert_eq!(sparse.position(offset), dense.position(offset));
-    }
-    assert_eq!(
-        byte_offset_for_utf16(
-            &document,
-            SyntaxPositionDto {
-                line_index: document.line_count(),
-                column_index: 0
-            }
-        ),
-        None
-    );
-}
-
-#[test]
-fn shared_rope_facts_keep_dense_utf16_coordinates_after_edits() {
-    let names = (0..200)
-        .map(|index| format!("café{index}"))
-        .collect::<Vec<_>>();
-    let declarations = names
-        .iter()
-        .map(|name| format!("fn {name}() {{ \"中文😀\"; }}"))
-        .collect::<Vec<_>>();
-    let source = declarations
-        .iter()
-        .map(|line| format!("// 😀\r\n{line}\r\n"))
-        .collect::<String>();
-    let mut document =
-        SyntaxDocument::open(SyntaxLanguage::Rust, DocumentRevision::new(1), source).unwrap();
-    for shift in 0..2 {
-        let facts = document
-            .editor_facts(4, &|| false)
-            .unwrap()
-            .delta(None, &[]);
-        let facts = AppliedFacts {
-            revision: document.revision().value(),
-            symbols: facts
-                .symbols
-                .items
-                .into_iter()
-                .map(|symbol| {
-                    (
-                        symbol.name,
-                        super::symbol_kind(symbol.kind),
-                        symbol.range,
-                        symbol.selection_range,
-                    )
-                })
-                .collect(),
-            folds: Vec::new(),
-            diagnostics: Vec::new(),
-        };
-        assert_eq!(facts.symbols.len(), names.len());
-        for (index, (name, _, range, selection)) in facts.symbols.iter().enumerate() {
-            let row = index * 2 + 1 + shift;
-            assert_eq!(name, &names[index]);
-            assert_eq!(
-                *range,
-                [row, 0, row, declarations[index].encode_utf16().count()]
-            );
-            assert_eq!(*selection, [row, 3, row, 3 + name.encode_utf16().count()]);
-        }
-        if shift == 0 {
-            document
-                .update_edits(
-                    DocumentRevision::new(2),
-                    &[ash_syntax::SyntaxEdit::insert(0, "// inserted😀\r\n")],
-                )
-                .unwrap();
-        }
-    }
 }
 
 #[test]

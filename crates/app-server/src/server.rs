@@ -1,5 +1,4 @@
 use crate::SlashCommandCatalog;
-use crate::attachment_upload_store::AttachmentUploadStore;
 use crate::browser_host::BrowserHost;
 use crate::browser_tool::BrowserToolPolicy;
 use crate::browser_tool::BrowserToolService;
@@ -20,6 +19,7 @@ use ash_app_server_transport::DEFAULT_MAX_MESSAGE_BYTES;
 use ash_app_server_transport::JsonlReader;
 use ash_app_server_transport::JsonlWriter;
 use ash_async_utils::CancellationToken;
+use ash_attachments::AttachmentUploads;
 use ash_config::ConfigStore;
 use ash_core::AgentTreeLimits;
 use ash_core::MultiAgentCoordinator;
@@ -303,7 +303,7 @@ mod voice_operations_tests;
 
 const OUTBOUND_MESSAGE_QUEUE_CAPACITY: usize = 256;
 
-use crate::mcp_runtime::McpRuntimeIntents;
+use ash_mcp_extension::McpRuntimeControl;
 pub(crate) use environment_runtime::DirGrantPolicy;
 use environment_runtime::EnvRuntime;
 pub(crate) use environment_runtime::EnvRuntimeControl;
@@ -350,7 +350,8 @@ pub struct AppServer {
     memory_diagnostics_processor: memory_diagnostics_processor::MemoryDiagnosticsRequestProcessor,
     memories: Option<Arc<memories::Memories>>,
     approval_environment: Option<Arc<guardian_environment::Environment>>,
-    pub(super) attachment_uploads: Mutex<AttachmentUploadStore>,
+    attachment_uploads: AttachmentUploads,
+    network_policy: ash_http_client::OutboundNetworkPolicy,
     calls: Arc<call_runtime::Calls>,
     voices: voice_operations::Voices,
     dictation: realtime_voice::DictationManager,
@@ -391,8 +392,7 @@ pub struct AppServer {
         Option<Arc<dyn ash_external_ext::packages::DynamicExtensionSourceProvider>>,
     extension_packages_extension_sources:
         Option<Arc<dyn ash_external_ext::packages::DynamicExtensionSourceProvider>>,
-    pub(super) mcp_runtime_intents: McpRuntimeIntents,
-    pub(super) mcp_status: Arc<RwLock<ash_mcp_extension::McpRuntimeStatusSnapshot>>,
+    pub(super) mcp_runtime: Arc<McpRuntimeControl>,
     language: Arc<Mutex<language_runtime::AppServerLanguageRuntime>>,
     syntax_processor: syntax_operations::SyntaxRequestProcessor,
     testing: testing::TestingService,
@@ -509,7 +509,7 @@ struct ConnectionMutableState {
     request_ids: request_processing::RequestIds,
     extension_packages_leases: BTreeSet<String>,
     directory_grants_host: bool,
-    file_uploads: BTreeMap<ash_protocol::CommandId, fs_operations::FileUpload>,
+    file_uploads: ash_file_system::FileImports<fs_operations::FileImportScope>,
     code_sessions_only: bool,
     window: Option<ash_protocol::WorkbenchWindow>,
 }
@@ -799,7 +799,7 @@ impl AppServer {
     fn browser_processor(&self) -> browser_processor::BrowserRequestProcessor<'_> {
         browser_processor::BrowserRequestProcessor::new(
             &self.browser_host,
-            &self.calls,
+            &self.network_policy,
             &self.local_env_host,
             &self.request_cancellations,
             &self.request_scheduler,
@@ -907,7 +907,7 @@ impl AppServer {
         environment_operations::EnvironmentRequestProcessor::new(
             self,
             &self.env_runtime,
-            &self.local_env_host,
+            self.config.as_deref(),
         )
     }
     fn extension_config_processor(
@@ -1001,8 +1001,7 @@ impl AppServer {
             &self.config,
             &self.local_env_host,
             &self.mcp_oauth,
-            &self.mcp_runtime_intents,
-            &self.mcp_status,
+            &self.mcp_runtime,
             &self.request_cancellations,
             &self.request_scheduler,
             &self.resources,
@@ -1133,6 +1132,7 @@ impl AppServer {
     fn dictation_processor(&self) -> dictation_operations::DictationRequestProcessor<'_> {
         dictation_operations::DictationRequestProcessor::new(
             &self.calls,
+            &self.network_policy,
             &self.config,
             &self.dictation,
             &self.dictation_models,
@@ -1251,6 +1251,7 @@ impl AppServer {
         voice_operations::VoiceRequestProcessor::new(
             self.voice_source(),
             &self.calls,
+            &self.network_policy,
             &self.config,
             &self.dictation,
             &self.home,
@@ -1342,13 +1343,14 @@ impl AppServer {
         diff_handler: crate::DiffRequestHandler,
     ) -> Self {
         let updates = Arc::new(UpdateBroker::default());
-        Self::new_with_updates(threads, model, updates, diff_handler)
+        Self::new_with_updates(threads, model, updates, Default::default(), diff_handler)
     }
 
     pub(crate) fn new_with_updates(
         threads: Arc<ThreadController>,
         model: Arc<dyn ModelService>,
         updates: Arc<UpdateBroker>,
+        network_policy: ash_http_client::OutboundNetworkPolicy,
         diff_handler: crate::DiffRequestHandler,
     ) -> Self {
         let mut builder = ash_extension_api::ExtensionRegistryBuilder::new();
@@ -1456,6 +1458,10 @@ impl AppServer {
             request_scheduler.clone(),
             request_cancellations.clone(),
         );
+        let mut channels = ash_collab::channel_client::ChannelAccount::default();
+        channels.set_network_policy(network_policy.clone());
+        let mut language = language_runtime::AppServerLanguageRuntime::new(updates.clone());
+        language.set_network_policy(network_policy.clone());
         let dictation = realtime_voice::DictationManager::default();
         let dictation_models = realtime_voice::DictationModelManager::with_dictation(&dictation);
         Self {
@@ -1495,13 +1501,14 @@ impl AppServer {
             diff_processor: diff_operations::DiffRequestProcessor::new(diff_handler),
             memories: None,
             approval_environment: None,
-            attachment_uploads: Mutex::new(AttachmentUploadStore::default()),
-            calls: Arc::new(call_runtime::Calls::default()),
+            attachment_uploads: AttachmentUploads::default(),
+            calls: Arc::new(call_runtime::Calls::new(network_policy.clone())),
+            network_policy,
             voices: voice_operations::Voices::default(),
             dictation,
             dictation_models,
             microphone_gate: Mutex::new(()),
-            channels: ash_collab::channel_client::ChannelAccount::default(),
+            channels,
             collaboration_processor: collaboration_operations::CollaborationRequestProcessor::new(
                 Arc::clone(&updates),
             ),
@@ -1533,13 +1540,8 @@ impl AppServer {
             plugin_extension_sources: None,
             prepared_extension_sources: None,
             extension_packages_extension_sources: None,
-            mcp_runtime_intents: McpRuntimeIntents::default(),
-            mcp_status: Arc::new(RwLock::new(
-                ash_mcp_extension::McpRuntimeStatusSnapshot::empty(1),
-            )),
-            language: Arc::new(Mutex::new(language_runtime::AppServerLanguageRuntime::new(
-                updates.clone(),
-            ))),
+            mcp_runtime: Arc::default(),
+            language: Arc::new(Mutex::new(language)),
             syntax_processor,
             testing: testing::TestingService::default(),
             approval_review_model: None,
@@ -1674,7 +1676,7 @@ impl AppServer {
     pub(crate) fn with_home(mut self, home: Arc<ash_home::AshHome>) -> Self {
         desktop_capabilities::install_native_grammar_resolver(
             home.root().to_owned(),
-            Arc::clone(&self.calls),
+            self.network_policy.clone(),
         );
         self.language
             .lock()
@@ -1992,29 +1994,15 @@ impl AppServer {
     }
 
     pub(crate) fn cancel_connection_requests(&self, connection: &ConnectionState) {
+        let id = connection.connection_id;
         connection.tcp_streams.close_all();
-        self.request_cancellations
-            .cancel_connection(connection.connection_id);
-        self.cancel_connection_logins(connection.connection_id);
-        self.request_scheduler
-            .cancel_connection(connection.connection_id);
+        self.request_cancellations.cancel_connection(id);
+        self.mcp_processor().cancel_connection_logins(id);
+        self.account_processor().cancel_connection_logins(id);
+        self.request_scheduler.cancel_connection(id);
         // Pending host calls must be woken before joining their request workers.
-        self.ide_registry
-            .unregister(&self.client_host, connection.connection_id);
-        self.browser_host.unregister(connection.connection_id);
-    }
-
-    fn cancel_connection_logins(&self, connection_id: u64) {
-        if let Some(oauth) = &self.mcp_oauth {
-            oauth.cancel_owner(connection_id);
-        }
-        if let Some(login) = &self.login {
-            for id in self.updates.take_connection_logins(connection_id) {
-                if let Ok(id) = ash_login::LoginId::new(id) {
-                    let _ = login.cancel(&id);
-                }
-            }
-        }
+        self.ide_processor().disconnect(id);
+        self.browser_processor().disconnect(id);
     }
 
     /// Releases connection-scoped subscriptions and runtime resources.
@@ -2022,89 +2010,40 @@ impl AppServer {
         if !connection.mark_closed() {
             return;
         }
-        if let Some(terminals) = self
-            .local_env_tool_ports()
-            .and_then(|ports| ports.command_terminals())
-        {
-            terminals.release_connection(connection.connection_id);
-        }
+        let id = connection.connection_id;
+        self.terminal_processor().release_command_terminals(id);
         connection.wire_log.lock().unwrap().close();
         connection.tcp_streams.close_all();
-        self.cancel_connection_logins(connection.connection_id);
-        self.memory_diagnostics_processor
-            .connection_closed(connection.connection_id);
-        self.feedback.close(connection.connection_id);
-        self.voices.close(connection.connection_id);
-        self.calls.close(connection.connection_id);
-        self.dictation.close(connection.connection_id);
-        self.request_scheduler
-            .cancel_connection(connection.connection_id);
-        self.request_cancellations
-            .cancel_connection(connection.connection_id);
-        self.syntax_processor
-            .connection_closed(connection.connection_id);
-        if let Ok(mut language) = self.language.lock() {
-            language.close_connection(connection.connection_id);
-        }
-        if let Ok(git) = self.git_runtime_service() {
-            git.close_connection(connection.connection_id);
-        }
-        if let Some(extension_packages) = &self.plugin_package_service {
-            let _change = self.updates.lock_extension_packages_change();
-            for lease_id in connection.extension_packages_leases() {
-                match extension_packages
-                    .release_capability(ash_core_plugins::ReleaseCapabilityRequest { lease_id })
-                {
-                    Ok(outcome) => self
-                        .extension_packages_processor()
-                        .reconcile_released_extension_packages_capability(
-                            outcome.installation_changed,
-                        ),
-                    Err(error) => {
-                        log::warn!(
-                            "failed to release Extensions capability on disconnect: {error}"
-                        );
-                    }
-                }
-            }
-        }
-        self.ide_registry
-            .unregister(&self.client_host, connection.connection_id);
-        self.browser_host.unregister(connection.connection_id);
-        if let Err(error) = self.synchronize_browser_tool_availability()
-            && let Some(host) = &self.local_env_host
-        {
-            host.record_tool_reconcile_failure(error);
-        }
-        let lost_dynamic_tools = self.updates.unregister(connection.connection_id);
+        self.mcp_processor().cancel_connection_logins(id);
+        self.account_processor().cancel_connection_logins(id);
+        self.memory_diagnostics_processor.connection_closed(id);
+        self.feedback.close(id);
+        self.voices.close(id);
+        self.calls.close(id);
+        self.dictation.close(id);
+        self.request_scheduler.cancel_connection(id);
+        self.request_cancellations.cancel_connection(id);
+        self.syntax_processor.connection_closed(id);
+        self.language_processor(id).connection_closed();
+        self.git_processor(&connection, None, None)
+            .connection_closed();
+        self.extension_packages_processor()
+            .connection_closed(&connection);
+        self.ide_processor().disconnect(id);
+        self.browser_processor().connection_closed(id);
+        let lost_dynamic_tools = self.updates.unregister(id);
         self.cancel_lost_dynamic_tool_owners(lost_dynamic_tools);
         connection.outbound_notifications.close();
-        self.resources_processor()
-            .connection_closed(connection.connection_id);
-        if let Ok(mut uploads) = self.attachment_uploads.lock() {
-            uploads.release_owner(connection.connection_id);
-        }
-        for terminals in self.configured_terminal_services() {
-            terminals.close_owner(connection.connection_id);
-        }
-        self.asset_processor
-            .connection_closed(connection.connection_id);
-        self.pdf.close_owner(connection.connection_id);
-        self.testing.close_owner(connection.connection_id);
-        self.debug_sessions.close_owner(connection.connection_id);
-        for debug_adapters in self.configured_debug_adapter_services() {
-            debug_adapters.close_owner(connection.connection_id);
-        }
-        let connection_extensions = connection_state(&connection).extension_hosts.take();
-        if let Some(extension_hosts) = connection_extensions {
-            extension_hosts.close_owner(connection.connection_id);
-            extension_hosts.shutdown();
-        }
-        if let Some(extension_hosts) = &self.extension_hosts {
-            extension_hosts.close_owner(connection.connection_id);
-        }
-        self.request_scheduler
-            .finish_connection(connection.connection_id);
+        self.resources_processor().connection_closed(id);
+        self.attachment_processor().connection_closed(id);
+        self.terminal_processor().connection_closed(id);
+        self.asset_processor.connection_closed(id);
+        self.pdf.close_owner(id);
+        self.testing.close_owner(id);
+        self.debug_processor().connection_closed(id);
+        self.extension_host_processor()
+            .connection_closed(&connection);
+        self.request_scheduler.finish_connection(id);
     }
 
     fn synchronize_browser_tool_availability(&self) -> Result<(), String> {
@@ -2508,7 +2447,7 @@ impl AppServer {
             .filter(|_| desktop_capabilities::is_declared(desktop_capabilities::DEBUG))
             .map(|home| desktop_capabilities::DebugAccess {
                 home: home.root().to_owned(),
-                calls: Arc::clone(&self.calls),
+                network_policy: self.network_policy.clone(),
             });
         let runtime = extension_host_runtime::ExtensionHostRuntime::start_with_debug(
             self.built_in_editor_extensions,
@@ -2612,10 +2551,7 @@ impl AppServer {
         self,
         snapshot: ash_mcp_extension::McpRuntimeStatusSnapshot,
     ) -> Self {
-        *self
-            .mcp_status
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
+        self.mcp_runtime.publish_status(snapshot);
         self
     }
 
@@ -2914,7 +2850,7 @@ impl AppServer {
         executable_configuration: ash_file_access::Authorization,
         process_execution: ash_file_access::Authorization,
     ) -> Result<Self, ash_debug_adapter::DebugAdapterError> {
-        let service = Arc::new(crate::debug_service::DebugAdapterService::new(
+        let service = Arc::new(ash_debug_manager::DebugManager::new(
             executable_configuration,
             process_execution,
             exec_server::terminal::safe_process_environment(),
@@ -2949,19 +2885,6 @@ impl AppServer {
         watcher: crate::local::ToolConfigWatcher,
     ) -> Self {
         self._tool_config_watcher = Some(watcher);
-        self
-    }
-
-    pub(crate) fn with_capability_network_policy(
-        mut self,
-        policy: ash_http_client::OutboundNetworkPolicy,
-    ) -> Self {
-        self.channels.set_network_policy(policy.clone());
-        self.calls.set_network_policy(policy.clone());
-        self.language
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .set_network_policy(policy);
         self
     }
 
@@ -3684,7 +3607,7 @@ impl AppServer {
                 browser_processor::BrowserRequestProcessor::read_favicon(
                     connection.authority,
                     &self.browser_favicons,
-                    self.calls.network_policy(),
+                    self.network_policy.clone(),
                     &request.params,
                     cancellation,
                 )

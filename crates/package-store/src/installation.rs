@@ -3,19 +3,44 @@
 use crate::PackageIdentity;
 use crate::PackageStore;
 use ash_http_client::HttpClient;
+use ash_http_client::HttpClientConfig;
+use ash_http_client::HttpClientError;
 use ash_http_client::HttpMethod;
 use ash_http_client::HttpRequest;
 use ash_http_client::HttpResponse;
+use ash_http_client::OutboundNetworkPolicy;
+use ash_http_client::OutboundNetworkSnapshot;
+use ash_http_client::RedirectPolicy;
+use ash_http_client::ResponseBodyLimit;
+use ash_http_client::TransportTimeouts;
 use ash_product_update::PackageFormat;
 use ash_product_update::VerifiedPackage;
 use fs2::FileExt;
 use serde::Deserialize;
 use serde::Serialize;
 use std::io::Read;
+use std::num::NonZeroU8;
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
 
 const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Apply the archive size and redirect limits before buffering a capability download.
+pub fn capability_download_network(
+    policy: OutboundNetworkPolicy,
+    timeouts: TransportTimeouts,
+) -> Result<OutboundNetworkSnapshot, HttpClientError> {
+    let config = HttpClientConfig::default()
+        .with_response_body_limit(ResponseBodyLimit::new(
+            NonZeroUsize::new(MAX_ARCHIVE_BYTES as usize).unwrap(),
+        )?)
+        .with_redirect_policy(RedirectPolicy::Follow {
+            max_hops: NonZeroU8::new(5).unwrap(),
+        })
+        .with_timeouts(timeouts);
+    OutboundNetworkSnapshot::with_policy(config, policy)
+}
 
 /// Upstream single-executable archive format. Archive paths only select input bytes.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]

@@ -14,22 +14,6 @@ fn frame(id: &str, value: u8) -> ScreenFrame {
 }
 
 #[test]
-fn slow_readers_get_only_latest_frames_and_removed_tracks_release_pixels() {
-    let mut screens = Screens::default();
-    screens.push(frame("one", 1));
-    screens.push(frame("one", 2));
-    screens.push(frame("two", 3));
-    screens.remove("two");
-    let (tracks, mut frames) = screens.take();
-    assert_eq!(tracks, ["one"]);
-    assert_eq!(frames.len(), 1);
-    assert_eq!(frames.pop().unwrap().rgba[0], 2);
-    assert!(screens.take().1.is_empty());
-    screens.remove_participant("speaker");
-    assert!(screens.take().0.is_empty());
-}
-
-#[test]
 fn transport_frames_are_valid_jpeg_with_rotation_applied() {
     let encoded = encode(frame("one", 120)).unwrap();
     let bytes = base64::engine::general_purpose::STANDARD

@@ -21,13 +21,13 @@ pub(super) struct Room {
     room: Option<MediaRoom>,
     mixer: AudioMixer,
     closing: Option<Operation<'static, ()>>,
-    screens: Arc<Mutex<super::call_video::Screens>>,
+    screens: Arc<Mutex<livekit_client::ScreenTracks>>,
     network_policy: OutboundNetworkPolicy,
 }
 impl Room {
     pub fn new(
         room: MediaRoom,
-        screens: Arc<Mutex<super::call_video::Screens>>,
+        screens: Arc<Mutex<livekit_client::ScreenTracks>>,
         network_policy: OutboundNetworkPolicy,
         provider: std::path::PathBuf,
         provider_lease: Option<ash_package_store::PackageLease>,

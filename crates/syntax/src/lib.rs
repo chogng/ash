@@ -1,13 +1,17 @@
 //! Incremental, presentation-independent source syntax analysis.
 
+mod coordinates;
 #[cfg(ash_desktop_native_grammars)]
 #[allow(unsafe_code)]
 mod desktop_grammars;
 mod document;
 mod error;
 mod language;
+mod session;
 mod snapshot;
 
+pub use coordinates::Utf16Position;
+pub use coordinates::Utf16PositionIndex;
 pub use document::{
     DocumentRevision, EditorBracket, EditorDiagnostic, EditorFacts, EditorFactsDelta,
     EditorFactsSplice, EditorFold, EditorRow, EditorSymbol, EditorToken, SyntaxDocument,
@@ -15,6 +19,8 @@ pub use document::{
 };
 pub use error::SyntaxError;
 pub use language::SyntaxLanguage;
+pub use session::RevisionedFactsDelta;
+pub use session::SyntaxSession;
 pub use snapshot::{
     AnalysisLimits, DocumentSymbol, DocumentSymbolKind, FoldingRange, SelectionRange,
     SyntaxDiagnostic, SyntaxDiagnosticKind, SyntaxPoint, SyntaxRange, SyntaxSnapshot, SyntaxToken,

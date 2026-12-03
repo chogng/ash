@@ -3007,15 +3007,25 @@ impl ThreadController {
         self.with_thread_snapshot(thread_id, |snapshot| Ok(snapshot.into_owned()))
     }
 
-    /// Keeps the execution target stable while the host retires an old directory binding.
-    pub fn with_execution_target(
+    /// Compares the recorded source root before worktree allocation or the checkout root afterwards.
+    pub fn has_local_execution_root(
         &self,
         thread_id: &ThreadId,
-        apply: impl FnOnce(Option<&ash_protocol::SessionExecutionTarget>),
-    ) -> Result<(), CoreError> {
+        directory: &std::path::Path,
+    ) -> Result<bool, CoreError> {
+        self.with_execution_target(thread_id, |target| {
+            matches!(target, Some(ash_protocol::SessionExecutionTarget::Local { root }) if root == directory)
+        })
+    }
+
+    /// Keeps the recorded execution target stable for the duration of the operation.
+    pub fn with_execution_target<R>(
+        &self,
+        thread_id: &ThreadId,
+        apply: impl FnOnce(Option<&ash_protocol::SessionExecutionTarget>) -> R,
+    ) -> Result<R, CoreError> {
         self.with_thread_snapshot(thread_id, |snapshot| {
-            apply(snapshot.execution_target.as_ref());
-            Ok(())
+            Ok(apply(snapshot.execution_target.as_ref()))
         })
     }
 

@@ -124,7 +124,7 @@ host adapter；修改 symbol category 时必须同步检查未来 workspace inde
 ## 共用后台树的按需查询
 
 Desktop 共享模式调用 `update_edits` 更新树而不计算整份 snapshot，并取得实际应用的 UTF-8 编辑范围。
-App Server 从旧 Rope 快照生成这些范围的 UTF-16 facts edits，避免把未变全文快照当作所有结构的删除和重建。
+`ash-syntax::SyntaxSession` 从编辑前的 Rope 快照计算有效替换范围的 UTF-16 坐标，并为客户端已确认的修订保留增量基线。App Server 按连接管理文档句柄并投递查询结果。
 同一查询前多次更新的解析计时累计返回，覆盖一次输入引起的多个模型 revision。`editor_highlight` 只查询
 视口并返回 UTF-16 行捕获，`editor_brackets` 返回视口及祖先括号，`editor_facts` 从同一树
 用解析器实际使用的 edited Tree 记录 changed ranges，与显式编辑范围一起定位顶层子树区间，

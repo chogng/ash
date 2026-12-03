@@ -7,8 +7,12 @@
 mod catalog;
 mod model;
 
+pub use catalog::DIRECTORY_INSTRUCTIONS;
 pub use catalog::InstructionCatalog;
+pub use catalog::MAX_ENTRIES;
+pub use catalog::MAX_FILE_BYTES;
 pub use catalog::NestedInstructions;
+pub use catalog::USER_INSTRUCTIONS;
 pub use model::InstructionArtifact;
 pub use model::InstructionCatalogSnapshot;
 pub use model::InstructionDiagnostic;

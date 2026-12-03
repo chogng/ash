@@ -537,13 +537,16 @@ impl AppServer {
             };
             // A hydrated Thread exposes its isolated checkout. An unhydrated conversation
             // exposes the source root until its first Turn allocates a worktree.
-            let mut source_matches = false;
-            self.threads.with_execution_target(thread_id, |target| {
-                source_matches = matches!(target, Some(ash_protocol::SessionExecutionTarget::Local { root }) if root == std::path::Path::new(&definition.directory))
-            }).map_err(|error| error.to_string())?;
+            let directory = std::path::Path::new(&definition.directory);
+            let source_matches = self
+                .threads
+                .has_local_execution_root(thread_id, directory)
+                .map_err(|error| error.to_string())?;
             if !source_matches
-                && !matches!(self.thread_directory(thread_id).map_err(|error| format!("{:?}",error.message))?,
-                Some(ash_protocol::SessionExecutionTarget::Local { root }) if root == std::path::Path::new(&definition.directory))
+                && !matches!(
+                    self.thread_directory(thread_id).map_err(|error| format!("{:?}", error.message))?,
+                    Some(ash_protocol::SessionExecutionTarget::Local { root }) if root == directory
+                )
             {
                 return Ok(false);
             }

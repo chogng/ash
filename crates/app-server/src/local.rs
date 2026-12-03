@@ -2145,15 +2145,17 @@ pub fn open_app_server_with_codebase_providers(
             .map_err(open_error)?,
     ));
     let server_construct = StartupTrace::span("directory-server-construct");
-    let server = match &profile_runtime {
-        Some(runtime) => AppServer::new_with_updates(
-            threads,
-            agent_model.clone(),
-            runtime.scoped_updates(update_dir)?,
-            diff_handler,
-        ),
-        None => AppServer::new(threads, agent_model, diff_handler),
-    }
+    let updates = match &profile_runtime {
+        Some(runtime) => runtime.scoped_updates(update_dir)?,
+        None => Arc::new(UpdateBroker::default()),
+    };
+    let server = AppServer::new_with_updates(
+        threads,
+        agent_model,
+        updates,
+        network_policy.clone(),
+        diff_handler,
+    )
     .with_ide_registry(
         profile_runtime
             .as_ref()
@@ -2182,8 +2184,7 @@ pub fn open_app_server_with_codebase_providers(
             Arc::clone(&profile_secrets),
         ),
     ))
-    .with_approval_review_model(Some(approval_review_model))
-    .with_capability_network_policy(network_policy.clone());
+    .with_approval_review_model(Some(approval_review_model));
     drop(server_construct);
     let mut server = if let Some(profile) = &profile_runtime {
         server.with_profile_config_store(
@@ -2375,9 +2376,9 @@ pub fn open_app_server_with_codebase_providers(
     let mcp_updates = McpCatalogUpdates::default().with_metrics(diagnostics.metrics());
     mcp_updates.bind_extensions(server.agent_extension_registry());
     let mcp_changes = mcp_updates.subscribe();
-    let mcp_runtime_intents = server.mcp_runtime_intents.clone();
-    let mcp_runtime_intent_changes = mcp_runtime_intents.subscribe();
-    let mcp_runtime_intent_snapshot = mcp_runtime_intents.snapshot();
+    let mcp_runtime = server.mcp_runtime.clone();
+    let mcp_runtime_intent_changes = mcp_runtime.subscribe();
+    let mcp_runtime_intent_snapshot = mcp_runtime.intents();
     let oauth_targets = match network_access(&user_config.values.network) {
         NetworkAccess::Any => ash_http_client::NetworkTargetPolicy::PublicInternetOnly,
         NetworkAccess::Hosts(_) => ash_http_client::NetworkTargetPolicy::Any,
@@ -2566,7 +2567,7 @@ pub fn open_app_server_with_codebase_providers(
         env_runtime,
         connector_runtime: Some(connector_sources),
         mcp_oauth,
-        mcp_runtime_intents,
+        mcp_runtime,
         mcp_updates,
         mcp_changes,
         mcp_runtime_intent_changes,
@@ -2619,7 +2620,7 @@ struct ToolConfigWatcherInputs {
     env_runtime: crate::server::EnvRuntimeControl,
     connector_runtime: Option<Arc<Mutex<LocalConnectorRuntime>>>,
     mcp_oauth: Arc<McpOAuthService>,
-    mcp_runtime_intents: crate::mcp_runtime::McpRuntimeIntents,
+    mcp_runtime: Arc<ash_mcp_extension::McpRuntimeControl>,
     mcp_updates: McpCatalogUpdates,
     mcp_changes: McpCatalogUpdateSubscription,
     mcp_runtime_intent_changes: std::sync::mpsc::Receiver<()>,
@@ -2636,7 +2637,7 @@ impl ToolConfigWatcher {
             env_runtime,
             connector_runtime,
             mcp_oauth,
-            mcp_runtime_intents,
+            mcp_runtime,
             mcp_updates,
             mcp_changes,
             mcp_runtime_intent_changes,
@@ -2845,7 +2846,7 @@ impl ToolConfigWatcher {
                                     }
                                 };
                             composed_plugin_generation = plugin_generation;
-                            let runtime_intents = mcp_runtime_intents.snapshot();
+                            let runtime_intents = mcp_runtime.intents();
                             compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
                                 &snapshot.values,
                                 catalog_generation,
@@ -2860,7 +2861,7 @@ impl ToolConfigWatcher {
                             )
                         }
                         None => {
-                            let runtime_intents = mcp_runtime_intents.snapshot();
+                            let runtime_intents = mcp_runtime.intents();
                             compose_mcp_tools_at_generation_with_runtime_intents_and_updates(
                                 &snapshot.values,
                                 catalog_generation,
@@ -2907,7 +2908,7 @@ impl ToolConfigWatcher {
                         env_tools.record_reconcile_failure(error.to_string());
                         continue;
                     }
-                    env_runtime.replace_mcp_status(mcp_status);
+                    mcp_runtime.publish_status(mcp_status);
                     catalog_dirty = false;
                 }
             })

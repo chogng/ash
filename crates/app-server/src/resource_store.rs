@@ -1,3 +1,4 @@
+use ash_file_system::MAX_FILE_TRANSFER_BYTES;
 use sha2::Digest;
 use sha2::Sha256;
 use std::collections::BTreeMap;
@@ -15,7 +16,6 @@ pub const MAX_RESOURCE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_READ_CHUNK_BYTES: usize = 262_144;
 const MAX_RESOURCES_PER_CONNECTION: usize = 128;
 const MAX_RESOURCE_BYTES_PER_CONNECTION: usize = 64 * 1024 * 1024;
-pub(crate) const MAX_FILE_TRANSFER_BYTES: usize = 2 * 1024 * 1024 * 1024;
 
 pub struct ResourceStore {
     next_id: AtomicU64,

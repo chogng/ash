@@ -1,0 +1,26 @@
+[package]
+name = "ash-instruction-import"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+ash-file-access = { workspace = true }
+ash-file-system = { workspace = true }
+ash-instructions = { workspace = true }
+dunce = { workspace = true }
+external-agent-migration = { workspace = true }
+pulldown-cmark = { workspace = true }
+serde = { workspace = true }
+serde-saphyr = { workspace = true, features = ["serialize"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

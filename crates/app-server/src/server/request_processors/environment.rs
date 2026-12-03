@@ -1,6 +1,5 @@
 use super::ConnectionState;
 use super::RpcError;
-use super::config_operations::config_operation_error;
 use super::decode;
 use super::directory_grants_protocol::DirectoryPathRequirement;
 use super::directory_grants_protocol::permission_dtos;
@@ -26,9 +25,7 @@ use ash_app_server_protocol::protocol::environment::SessionDirMutationResult;
 use ash_app_server_protocol::protocol::environment::SessionDirRemoveParams;
 use ash_app_server_protocol::protocol::environment::SessionDirectoryGrantSetParams;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
-use ash_config::ConfigCommandRequest;
 use ash_config::ConfigRevision;
-use ash_config::UserConfigCommand;
 use ash_file_access::Dir;
 use ash_file_access::GrantSource;
 use ash_file_access::Mutation;
@@ -64,11 +61,6 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         root: std::path::PathBuf,
         grant: Option<(ash_file_access::GrantSource, ash_file_access::Permissions)>,
     ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvRuntimeError>;
-    fn directory_grants_snapshot(
-        &self,
-    ) -> Result<ash_config::ResolvedConfigSnapshot, super::RpcError>;
-    fn directory_grants_store(&self) -> Result<&ash_config::ConfigStore, super::RpcError>;
-    fn env_runtime_control(&self) -> Option<super::environment_runtime::EnvRuntimeControl>;
     fn session_folder_grant(
         &self,
         session_id: &ash_protocol::SessionId,
@@ -117,31 +109,25 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         ),
         super::environment_runtime::EnvRuntimeError,
     >;
-    fn switch_local_dir_root_with_permissions(
-        &self,
-        root: std::path::PathBuf,
-        source: ash_file_access::GrantSource,
-        permissions: ash_file_access::Permissions,
-    ) -> Result<std::path::PathBuf, super::environment_runtime::EnvRuntimeError>;
 }
 
 pub(super) struct EnvironmentRequestProcessor<'ctx, C: EnvironmentRequestProcessorContext + ?Sized>
 {
     context: &'ctx C,
     env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
-    local_env_host: &'ctx Option<super::LocalEnvHost>,
+    config: Option<&'ctx ash_config::ConfigStore>,
 }
 
 impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestProcessor<'ctx, C> {
     pub(super) fn new(
         context: &'ctx C,
         env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
-        local_env_host: &'ctx Option<super::LocalEnvHost>,
+        config: Option<&'ctx ash_config::ConfigStore>,
     ) -> Self {
         Self {
             context,
             env_runtime,
-            local_env_host,
+            config,
         }
     }
 }
@@ -299,11 +285,7 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
                 return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
             }
             validate_path(&entry.path, DirectoryPathRequirement::Absolute)?;
-            let grant = self.resolve_dir_grant(connection, &entry.path, entry.grant)?;
-            let grant = self
-                .context
-                .authorize_local_dir_root(entry.path, grant)
-                .map_err(environment_runtime_error)?;
+            let grant = self.resolve_dir_grant(connection, entry.path, entry.grant)?;
             dirs.push((entry.id, grant));
         }
         let dirs = self
@@ -323,10 +305,10 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
     fn resolve_dir_grant(
         &self,
         connection: &ConnectionState,
-        path: &std::path::Path,
+        path: std::path::PathBuf,
         grant: DirGrantDto,
-    ) -> Result<Option<(GrantSource, Permissions)>, RpcError> {
-        Ok(match grant {
+    ) -> Result<ash_file_access::Grant, RpcError> {
+        let grant = match grant {
             DirGrantDto::Config => None,
             DirGrantDto::Host {
                 permissions: values,
@@ -343,75 +325,26 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
                 let dir = Dir::open_local(path)
                     .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
                 let permissions = permissions(values)?;
-                self.context
-                    .directory_grants_store()?
-                    .apply(ConfigCommandRequest {
+                let config = self
+                    .config
+                    .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
+                config
+                    .set_directory_grant(
                         command_id,
-                        expected_revision: ConfigRevision::new(expected_revision),
-                        command: UserConfigCommand::SetDirectoryGrant {
-                            dir: dir.id(),
-                            permissions: permissions.clone(),
-                            display_path: Some(dir.canonical_path().to_path_buf()),
-                        },
-                    })
-                    .map_err(config_operation_error)?;
-                Some((GrantSource::ExplicitUser, permissions))
+                        ConfigRevision::new(expected_revision),
+                        &dir,
+                        permissions,
+                    )
+                    .map_err(super::config_operations::config_operation_error)?;
+                // A receipt can outlive its grant. Bind the same opened directory to current authority.
+                return config
+                    .directory_grant_for_environment(dir)
+                    .map_err(super::config_operations::config_error);
             }
-        })
-    }
-
-    pub(crate) fn reconcile_active_directory_grant(&self) -> Result<(), RpcError> {
-        if self.local_env_host.is_none() {
-            return Ok(());
-        }
-        let snapshot = self.context.directory_grants_snapshot()?;
-        if let Some(runtime) = self.context.env_runtime_control() {
-            if runtime.is_web_session() {
-                return runtime
-                    .reconcile_user_directory_grants(&snapshot.values)
-                    .map_err(environment_runtime_error);
-            }
-            runtime
-                .reconcile_user_directory_routes(&snapshot.values)
-                .map_err(environment_runtime_error)?;
-        }
-        let active = self
-            .env_runtime
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .selected_grant
-            .clone();
-        let Some(active) = active else {
-            return Ok(());
         };
-        let configured = snapshot
-            .values
-            .directory_grants
-            .explicit_permissions_for(&active.dir().id())
-            .cloned();
-        if configured.as_ref() == Some(active.permissions()) {
-            return Ok(());
-        }
-        match configured {
-            Some(permissions) => self
-                .context
-                .switch_local_dir_root_with_permissions(
-                    active.dir().canonical_path().to_path_buf(),
-                    GrantSource::ExplicitUser,
-                    permissions,
-                )
-                .map(|_| ())
-                .map_err(environment_runtime_error),
-            None if active.source() == GrantSource::ExplicitUser => {
-                let Some(runtime) = self.context.env_runtime_control() else {
-                    return Ok(());
-                };
-                runtime
-                    .reconcile_user_directory_grants(&snapshot.values)
-                    .map_err(environment_runtime_error)
-            }
-            None => Ok(()),
-        }
+        self.context
+            .authorize_local_dir_root(path, grant)
+            .map_err(environment_runtime_error)
     }
 }
 

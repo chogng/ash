@@ -127,6 +127,10 @@ struct FactChange {
 }
 
 impl EditorFacts {
+    pub(crate) fn tab_size(&self) -> usize {
+        self.tab_size
+    }
+
     pub fn revision(&self) -> super::DocumentRevision {
         self.revision
     }

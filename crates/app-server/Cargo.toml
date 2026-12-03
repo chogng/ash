@@ -39,10 +39,7 @@ sleep_inhibitor.workspace = true
 core-api = { workspace = true }
 exec-server = { workspace = true, features = ["local-sandbox"] }
 exec-server-protocol = { workspace = true }
-external-agent-migration = { workspace = true }
-serde-saphyr = { workspace = true, features = ["serialize"] }
-pulldown-cmark = { workspace = true }
-ropey = { workspace = true }
+ash-instruction-import = { workspace = true }
 iana-time-zone = { workspace = true }
 sleep = { workspace = true }
 git-attribution = { workspace = true }
@@ -167,6 +164,7 @@ ash-web-search-extension = { workspace = true }
 worktree = { workspace = true }
 
 [dev-dependencies]
+pulldown-cmark = { workspace = true }
 arg0 = { workspace = true }
 ash-app-server-diff = { workspace = true }
 github-extension = { package = "ash-github-extension", path = "../../extensions/github" }

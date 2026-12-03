@@ -4,7 +4,6 @@ use super::connection_state;
 use super::decode;
 use super::resources_processor::resource_rpc_error;
 use super::result;
-use crate::resource_store::MAX_FILE_TRANSFER_BYTES;
 use crate::resource_store::ResourceError;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::fs::FsCancelBinaryReadParams;
@@ -51,12 +50,15 @@ use ash_file_access::Permission;
 use ash_file_system::ExistingTargetBehavior;
 use ash_file_system::FileDeleteMode;
 use ash_file_system::FileDeleteOutcome;
+use ash_file_system::FileImportError;
 use ash_file_system::FileMetadata;
 use ash_file_system::FileSystemError;
 use ash_file_system::FileType;
 use ash_file_system::FileWriteCondition;
 use ash_file_system::FileWriteMode;
 use ash_file_system::LocalFileSystem;
+use ash_file_system::MAX_FILE_IMPORT_CHUNK_BYTES;
+use ash_file_system::MAX_FILE_TRANSFER_BYTES;
 use ash_file_system::MissingTargetBehavior;
 use ash_file_system::SystemFileTransferOperation;
 use ash_file_system::TextDecodingOptions;
@@ -67,10 +69,8 @@ use ash_file_system::encode_text;
 use ash_file_system::file_revision;
 use base64::Engine;
 use serde_json::Value;
-use std::io::Seek;
 use std::io::Write;
 use std::time::Duration;
-use std::time::Instant;
 
 const MAX_EDITOR_FILE_BYTES: usize = 50 * 1024 * 1024;
 // Matches the text model resolver's limit, without a separate broad editor stat.
@@ -79,16 +79,24 @@ const MAX_DOCUMENT_FILE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_BINARY_EDITOR_FILE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_IN_MEMORY_BINARY_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 const BINARY_PREVIEW_RESOURCE_TTL: Duration = Duration::from_secs(300);
-const MAX_FILE_IMPORT_BYTES: u64 = MAX_FILE_TRANSFER_BYTES as u64;
-const MAX_FILE_IMPORT_CHUNK_BYTES: usize = 192 * 1024;
-const FILE_IMPORT_IDLE_LIMIT: Duration = Duration::from_secs(300);
 
-#[derive(Debug)]
-pub(super) struct FileUpload {
-    request: FsUploadStartParams,
-    staged: std::fs::File,
-    offset: u64,
-    last_activity: Instant,
+/// Directory selector bound when an import starts on this connection.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct FileImportScope {
+    dir_id: Option<String>,
+    session_directory: Option<(ash_protocol::SessionId, std::path::PathBuf)>,
+}
+
+impl From<&FsUploadParams> for FileImportScope {
+    fn from(params: &FsUploadParams) -> Self {
+        Self {
+            dir_id: params.dir_id.clone(),
+            session_directory: params
+                .session_directory
+                .as_ref()
+                .map(|selector| (selector.session_id.clone(), selector.path.clone())),
+        }
+    }
 }
 
 struct SnapshotWriter<'a> {
@@ -579,28 +587,13 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         }
         state
             .file_uploads
-            .retain(|_, upload| upload.last_activity.elapsed() < FILE_IMPORT_IDLE_LIMIT);
-        if state.file_uploads.contains_key(&request.upload.upload_id) {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        let reserved: u64 = state
-            .file_uploads
-            .values()
-            .map(|upload| upload.request.size_bytes)
-            .sum();
-        if state.file_uploads.len() >= 4 || request.size_bytes > MAX_FILE_IMPORT_BYTES - reserved {
-            return Err(resource_rpc_error(ResourceError::TooLarge));
-        }
-        let staged = tempfile::tempfile().map_err(upload_io_error)?;
-        state.file_uploads.insert(
-            request.upload.upload_id.clone(),
-            FileUpload {
-                request,
-                staged,
-                offset: 0,
-                last_activity: Instant::now(),
-            },
-        );
+            .start(
+                request.upload.upload_id.as_str(),
+                (&request.upload).into(),
+                request.path,
+                request.size_bytes,
+            )
+            .map_err(file_import_error)?;
         result(&())
     }
 
@@ -616,28 +609,15 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&params.data_base64)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        if bytes.is_empty() || bytes.len() > MAX_FILE_IMPORT_CHUNK_BYTES {
-            return Err(resource_rpc_error(ResourceError::InvalidChunkSize));
-        }
-        let mut state = connection_state(connection);
-        let upload = state
+        connection_state(connection)
             .file_uploads
-            .get_mut(&params.upload.upload_id)
-            .filter(|upload| {
-                upload.request.upload == params.upload
-                    && upload.last_activity.elapsed() < FILE_IMPORT_IDLE_LIMIT
-            })
-            .ok_or_else(|| resource_rpc_error(ResourceError::NotFound))?;
-        let end = upload.offset + bytes.len() as u64;
-        if params.offset != upload.offset || end > upload.request.size_bytes {
-            return Err(resource_rpc_error(ResourceError::InvalidOffset));
-        }
-        if let Err(error) = upload.staged.write_all(&bytes) {
-            state.file_uploads.remove(&params.upload.upload_id);
-            return Err(upload_io_error(error));
-        }
-        upload.offset = end;
-        upload.last_activity = Instant::now();
+            .write(
+                params.upload.upload_id.as_str(),
+                &FileImportScope::from(&params.upload),
+                params.offset,
+                &bytes,
+            )
+            .map_err(file_import_error)?;
         result(&())
     }
 
@@ -648,44 +628,24 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: FsUploadParams = decode(params)?;
-        let mut upload = {
-            let mut state = connection_state(connection);
-            if !state
-                .file_uploads
-                .get(&params.upload_id)
-                .is_some_and(|upload| upload.request.upload == params)
-            {
-                return Err(resource_rpc_error(ResourceError::NotFound));
-            }
-            state
-                .file_uploads
-                .remove(&params.upload_id)
-                .expect("checked upload")
-        };
-        if upload.offset != upload.request.size_bytes
-            || upload.last_activity.elapsed() >= FILE_IMPORT_IDLE_LIMIT
-        {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        upload.staged.rewind().map_err(upload_io_error)?;
-        let metadata = self
-            .file_system_for_request(
-                params.dir_id.as_deref(),
-                params.session_directory.as_ref(),
-                Permission::WriteFiles,
-            )?
-            .import_file(
-                &upload.request.path,
-                &mut upload.staged,
-                upload.offset,
-                cancellation,
-            )
-            .map_err(|error| match error {
-                FileSystemError::AlreadyExists(path) => {
-                    file_system_error(FileSystemError::RevisionConflict(path))
-                }
-                other => file_system_error(other),
-            })?;
+        let upload = connection_state(connection)
+            .file_uploads
+            .finish(params.upload_id.as_str(), &FileImportScope::from(&params))
+            .map_err(file_import_error)?;
+        let files = self.file_system_for_request(
+            params.dir_id.as_deref(),
+            params.session_directory.as_ref(),
+            Permission::WriteFiles,
+        )?;
+        let metadata =
+            upload
+                .publish(files.as_ref(), cancellation)
+                .map_err(|error| match error {
+                    FileSystemError::AlreadyExists(path) => {
+                        file_system_error(FileSystemError::RevisionConflict(path))
+                    }
+                    other => file_system_error(other),
+                })?;
         result(&metadata_result(metadata))
     }
 
@@ -695,17 +655,10 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: FsUploadParams = decode(params)?;
-        {
-            let mut state = connection_state(connection);
-            if state
-                .file_uploads
-                .get(&params.upload_id)
-                .is_some_and(|upload| upload.request.upload != params)
-            {
-                return Err(resource_rpc_error(ResourceError::NotFound));
-            }
-            state.file_uploads.remove(&params.upload_id);
-        }
+        connection_state(connection)
+            .file_uploads
+            .cancel(params.upload_id.as_str(), &FileImportScope::from(&params))
+            .map_err(file_import_error)?;
         self.request_cancellations
             .cancel_operation(connection.connection_id, params.upload_id.to_string());
         self.request_scheduler.cancel_waiting_requests();
@@ -899,8 +852,17 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
     }
 }
 
-fn upload_io_error(error: std::io::Error) -> RpcError {
-    file_system_error(FileSystemError::Io(error.to_string()))
+fn file_import_error(error: FileImportError) -> RpcError {
+    match error {
+        FileImportError::Duplicate | FileImportError::Incomplete => {
+            RpcError::new(-32602, AppServerErrorName::InvalidParams)
+        }
+        FileImportError::TooLarge => resource_rpc_error(ResourceError::TooLarge),
+        FileImportError::InvalidChunkSize => resource_rpc_error(ResourceError::InvalidChunkSize),
+        FileImportError::InvalidOffset => resource_rpc_error(ResourceError::InvalidOffset),
+        FileImportError::NotFound => resource_rpc_error(ResourceError::NotFound),
+        FileImportError::Io(error) => file_system_error(FileSystemError::Io(error.to_string())),
+    }
 }
 
 fn existing_behavior(value: FsExistingTargetBehavior) -> ExistingTargetBehavior {

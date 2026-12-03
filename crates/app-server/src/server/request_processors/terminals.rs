@@ -21,6 +21,9 @@ use serde_json::Value;
 /// Coordinates the existing owners needed by the terminals adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait TerminalRequestProcessorContext: Send + Sync {
+    fn configured_terminal_services(
+        &self,
+    ) -> Vec<std::sync::Arc<exec_server::terminal::TerminalService>>;
     fn command_terminals(&self) -> Option<std::sync::Arc<dyn CommandTerminalService>>;
     fn session_dir_authorization(
         &self,
@@ -50,6 +53,18 @@ impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor
 }
 
 impl<'ctx, C: TerminalRequestProcessorContext + ?Sized> TerminalRequestProcessor<'ctx, C> {
+    pub(super) fn release_command_terminals(&self, connection_id: u64) {
+        if let Some(terminals) = self.context.command_terminals() {
+            terminals.release_connection(connection_id);
+        }
+    }
+
+    pub(super) fn connection_closed(&self, connection_id: u64) {
+        for terminals in self.context.configured_terminal_services() {
+            terminals.close_owner(connection_id);
+        }
+    }
+
     pub(super) fn terminal_profile_list(&self, params: &Value) -> Result<Value, RpcError> {
         let params: wire::TerminalProfileListParams = decode(params)?;
         result(&TerminalProfileListResult {

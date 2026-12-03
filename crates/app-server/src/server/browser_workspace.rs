@@ -74,7 +74,7 @@ impl ConfigurationFile {
         }
         let permissions = match file.grant.source() {
             GrantSource::HostConfiguration | GrantSource::ExplicitUser => {
-                super::environment_runtime::web_session_permissions(&file.grant, config)
+                config.directory_grants.restrict_issued_grant(&file.grant)
             }
             GrantSource::OrganizationPolicy => return Ok(()),
         };
@@ -255,8 +255,10 @@ impl AppServer {
                 .ok_or(EnvRuntimeError::Unavailable)?
                 .read_snapshot()
                 .map_err(|error| EnvRuntimeError::Failed(error.0))?;
-            let mut permissions =
-                super::environment_runtime::web_session_permissions(previous, &snapshot.values);
+            let mut permissions = snapshot
+                .values
+                .directory_grants
+                .restrict_issued_grant(previous);
             // A detached proof cannot observe an intervening restrict-then-forget. After any
             // authority change, absence is no evidence that its original write consent survived.
             if authority_revision != Some(snapshot.revision)
@@ -266,7 +268,7 @@ impl AppServer {
                     .explicit_permissions_for(&previous.dir().id())
                     .is_none()
             {
-                let inspection = super::environment_runtime::inspection_permissions();
+                let inspection = ash_file_access::Permissions::inspection();
                 permissions = Permissions::new(
                     permissions
                         .entries()

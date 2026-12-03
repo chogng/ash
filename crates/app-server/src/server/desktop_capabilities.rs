@@ -1,5 +1,3 @@
-use std::num::NonZeroU8;
-use std::num::NonZeroUsize;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,25 +9,25 @@ use ash_external_ext::ExtensionHostLimits;
 use ash_external_ext::ExtensionHostProcess;
 use ash_external_ext::ExtensionLaunchCommand;
 use ash_external_ext::ProductExecutableLauncher;
-use ash_http_client::HttpClientConfig;
 use ash_http_client::OutboundNetworkPolicy;
 use ash_http_client::OutboundNetworkSnapshot;
-use ash_http_client::RedirectPolicy;
 use ash_http_client::ReqwestHttpClient;
-use ash_http_client::ResponseBodyLimit;
+use ash_http_client::Timeout;
+use ash_http_client::TransportTimeouts;
 use ash_install_context::InstallContext;
 use ash_package_store::CapabilitySource;
+use std::time::Duration;
 
 pub(super) const TYPESCRIPT: &str = "desktop-typescript";
 pub(super) const DEBUG: &str = "desktop-debug";
 
 pub(super) fn install_native_grammar_resolver(
     home: PathBuf,
-    calls: Arc<super::call_runtime::Calls>,
+    network_policy: OutboundNetworkPolicy,
 ) {
     ash_syntax::install_native_grammar_resolver(move |grammar| {
         let kind = format!("desktop-grammar-{grammar}");
-        let root = install(&home, calls.network_policy(), &kind)?;
+        let root = install(&home, network_policy.clone(), &kind)?;
         let lease =
             ash_package_store::PackageLease::acquire(&root).map_err(|error| error.to_string())?;
         ash_syntax::load_native_grammar(grammar, &root.join("ash-resources/grammar.dll"), lease)
@@ -39,7 +37,7 @@ pub(super) fn install_native_grammar_resolver(
 #[derive(Clone)]
 pub(super) struct DebugAccess {
     pub(super) home: PathBuf,
-    pub(super) calls: Arc<super::call_runtime::Calls>,
+    pub(super) network_policy: OutboundNetworkPolicy,
 }
 
 impl DebugAccess {
@@ -75,7 +73,7 @@ impl ExtensionHostLauncher for DebugLauncher {
         if command.executable() != Some(self.binary.as_path()) {
             return Err(ExtensionHostError::SpawnFailed);
         }
-        let root = install(&self.access.home, self.access.calls.network_policy(), DEBUG).map_err(
+        let root = install(&self.access.home, self.access.network_policy.clone(), DEBUG).map_err(
             |error| {
                 log::warn!("Desktop debugger capability: {error}");
                 ExtensionHostError::SpawnFailed
@@ -114,16 +112,62 @@ pub(super) fn install(
     policy: OutboundNetworkPolicy,
     kind: &str,
 ) -> Result<PathBuf, String> {
-    let config = HttpClientConfig::default()
-        .with_response_body_limit(
-            ResponseBodyLimit::new(NonZeroUsize::new(128 * 1024 * 1024).unwrap()).unwrap(),
-        )
-        .with_redirect_policy(RedirectPolicy::Follow {
-            max_hops: NonZeroU8::new(5).unwrap(),
-        });
-    let network =
-        OutboundNetworkSnapshot::with_policy(config, policy).map_err(|error| error.to_string())?;
+    let network = ash_package_store::capability_download_network(policy, Default::default())
+        .map_err(|error| error.to_string())?;
     let client = ReqwestHttpClient::with_network(network).map_err(|error| error.to_string())?;
     ash_package_store::install_capability(home, kind, CapabilitySource::ProductBound, &client)
         .map_err(|error| error.to_string())
+}
+
+/// The product selects the media package and its development overrides after host authorization.
+pub(super) fn media_executable(
+    home: &Path,
+    policy: OutboundNetworkPolicy,
+    binary: MediaExecutable,
+) -> Result<PathBuf, String> {
+    let (binary, variable) = match binary {
+        MediaExecutable::LiveKit => ("ash-livekit-client", "ASH_LIVEKIT_CLIENT_PATH"),
+        MediaExecutable::AudioHost => ("ash-voice-host", "ASH_VOICE_HOST_PATH"),
+    };
+    if let Some(path) = std::env::var_os(variable) {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() || !path.is_file() {
+            return Err("optional media runtime is not installed or available".into());
+        }
+        return path.canonicalize().map_err(|error| error.to_string());
+    }
+    let offline = std::env::var_os("ASH_MEDIA_PACKAGE").map(PathBuf::from);
+    let source = match offline.as_deref() {
+        Some(path) => ash_package_store::CapabilitySource::Directory(path),
+        None => ash_package_store::CapabilitySource::ProductBound,
+    };
+    ash_package_store::resolve_capability_executable(
+        home,
+        "media",
+        binary,
+        source,
+        &ReqwestHttpClient::with_network(media_download_network(policy)?)
+            .map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
+}
+
+pub(super) enum MediaExecutable {
+    LiveKit,
+    AudioHost,
+}
+
+pub(super) fn media_download_network(
+    policy: OutboundNetworkPolicy,
+) -> Result<OutboundNetworkSnapshot, String> {
+    ash_package_store::capability_download_network(
+        policy,
+        TransportTimeouts::new(
+            Timeout::After(Duration::from_secs(30)),
+            Timeout::Disabled,
+            Timeout::Disabled,
+            Timeout::After(Duration::from_secs(300)),
+        ),
+    )
+    .map_err(|error| error.to_string())
 }

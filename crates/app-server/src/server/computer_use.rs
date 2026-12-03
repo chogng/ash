@@ -65,10 +65,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 
-use super::call_runtime::Calls;
 use super::desktop_capabilities;
 use crate::client_host::ClientHost;
 use crate::tool_composition::ToolPort;
+use ash_http_client::OutboundNetworkPolicy;
 
 pub(super) const PACKAGE: &str = "desktop-computer-use";
 const REVISION: &str = "desktop-computer-use-window-grant-v1";
@@ -82,14 +82,14 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub(super) fn tool_port(
     clients: Arc<ClientHost>,
-    calls: Arc<Calls>,
+    network_policy: OutboundNetworkPolicy,
     home: Option<&ash_home::AshHome>,
 ) -> Option<ToolPort> {
     let context = InstallContext::current();
     let source = if desktop_capabilities::is_declared(PACKAGE) {
         Source::Download {
             home: home?.root().to_owned(),
-            calls,
+            network_policy,
         }
     } else {
         // The fixed development package and the live generation both own a bin directory.
@@ -115,7 +115,10 @@ pub(super) fn tool_port(
 
 enum Source {
     Bundled(PathBuf),
-    Download { home: PathBuf, calls: Arc<Calls> },
+    Download {
+        home: PathBuf,
+        network_policy: OutboundNetworkPolicy,
+    },
 }
 
 impl Source {
@@ -123,8 +126,11 @@ impl Source {
         let installed;
         let executable = match self {
             Self::Bundled(executable) => executable,
-            Self::Download { home, calls } => {
-                installed = desktop_capabilities::install(home, calls.network_policy(), PACKAGE)
+            Self::Download {
+                home,
+                network_policy,
+            } => {
+                installed = desktop_capabilities::install(home, network_policy.clone(), PACKAGE)
                     .map_err(CoreError::Execution)?
                     .join("bin")
                     .join(BINARY);

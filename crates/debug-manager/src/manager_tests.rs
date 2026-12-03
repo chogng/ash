@@ -36,6 +36,24 @@ pub(super) fn manager() -> DebugManager {
 }
 
 #[test]
+fn closing_an_owner_releases_only_their_session_handles() {
+    let manager = manager();
+    let first = manager.open_client_transport(7).unwrap();
+    let second = manager.open_client_transport(8).unwrap();
+    assert!(matches!(
+        manager.owned_session(8, first.as_str()),
+        Err(super::DebugManagerError::NotOwner)
+    ));
+    manager.close_owner(7);
+    assert!(matches!(
+        manager.owned_session(7, first.as_str()),
+        Err(super::DebugManagerError::NotFound)
+    ));
+    assert_eq!(manager.owned_session(8, second.as_str()).unwrap(), second);
+    assert!(manager.read(&second, 0, 1).is_ok());
+}
+
+#[test]
 fn real_tcp_adapter_completes_requests_without_a_view_reader_and_closes_the_socket() {
     let manager = manager();
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -74,7 +92,7 @@ fn real_tcp_adapter_completes_requests_without_a_view_reader_and_closes_the_sock
         assert_eq!(stream.read(&mut byte).unwrap(), 0);
     });
     let id = manager
-        .connect(DebugAdapterConnection::Server { port, host: None })
+        .connect(1, DebugAdapterConnection::Server { port, host: None })
         .unwrap();
     assert!(
         manager
@@ -126,7 +144,7 @@ fn real_tcp_adapter_completes_requests_without_a_view_reader_and_closes_the_sock
 #[test]
 fn inline_transport_uses_the_same_pairing_and_cannot_impersonate_an_adapter_process() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     let request = manager.request(&id, "custom", Some(json!(null))).unwrap();
     let read = manager.read(&id, 0, 128).unwrap();
     assert_eq!(read.messages[0].message["arguments"], json!(null));
@@ -144,7 +162,7 @@ fn inline_transport_uses_the_same_pairing_and_cannot_impersonate_an_adapter_proc
 #[test]
 fn observation_pages_report_gaps_and_never_advance_past_the_returned_page() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     for seq in 0..super::MAX_OBSERVATIONS as u64 + 88 {
         manager.input(&id, DebugAdapterRead {
             messages: vec![ash_debug_adapter::DebugAdapterMessage { sequence: seq, message: json!({"seq":seq,"type":"event","event":"output","body":{"output":"line"}}) }],
@@ -175,19 +193,19 @@ fn self_hosting_connections_fit_the_bounded_budget_and_release_their_slots() {
     for _ in 0..16 {
         sessions.push(
             manager
-                .connect(DebugAdapterConnection::Server { port, host: None })
+                .connect(1, DebugAdapterConnection::Server { port, host: None })
                 .unwrap(),
         );
         peers.push(listener.accept().unwrap().0);
     }
     assert!(
         manager
-            .connect(DebugAdapterConnection::Server { port, host: None })
+            .connect(1, DebugAdapterConnection::Server { port, host: None })
             .is_err()
     );
     manager.close(&sessions.pop().unwrap()).unwrap();
     let replacement = manager
-        .connect(DebugAdapterConnection::Server { port, host: None })
+        .connect(1, DebugAdapterConnection::Server { port, host: None })
         .unwrap();
     peers.push(listener.accept().unwrap().0);
     manager.terminate_all();
@@ -197,7 +215,7 @@ fn self_hosting_connections_fit_the_bounded_budget_and_release_their_slots() {
 #[test]
 fn source_catalog_observations_remain_available_through_a_startup_stop() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     for sequence in 0..5001 {
         let message = if sequence == 5000 {
             json!({"seq":sequence,"type":"event","event":"stopped","body":{"threadId":1,"reason":"breakpoint"}})
@@ -235,7 +253,7 @@ fn source_catalog_observations_remain_available_through_a_startup_stop() {
 #[test]
 fn malformed_transport_input_fails_every_waiter_without_replaying_a_command() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     let first = manager.request(&id, "launch", None).unwrap();
     let second = manager.request(&id, "evaluate", None).unwrap();
     manager.input(&id, DebugAdapterRead {
@@ -273,11 +291,11 @@ fn revoking_a_directory_grant_blocks_client_transport_calls_but_allows_cleanup()
         HashMap::new(),
     )
     .unwrap();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     execution.revoke();
     assert!(manager.request(&id, "launch", None).is_err());
     assert!(manager.read(&id, 0, 1).is_err());
-    assert!(manager.open_client_transport().is_err());
+    assert!(manager.open_client_transport(1).is_err());
     manager.close(&id).unwrap();
 }
 
@@ -328,7 +346,7 @@ fn initialization_gates_configuration_and_preserves_a_stop_before_launch_complet
     use super::DebugExecutionState;
     use super::DebugInitializationPhase;
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     begin(&manager, &id);
     assert!(
         manager
@@ -412,7 +430,7 @@ fn initialization_gates_configuration_and_preserves_a_stop_before_launch_complet
 fn dynamic_capabilities_merge_and_configuration_done_is_only_sent_when_negotiated() {
     use super::DebugInitializationPhase;
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     begin(&manager, &id);
     feed(
         &manager,
@@ -458,7 +476,7 @@ fn dynamic_capabilities_merge_and_configuration_done_is_only_sent_when_negotiate
 fn delayed_execution_responses_and_failed_steps_do_not_overwrite_new_stops() {
     use super::DebugExecutionState;
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     feed(
         &manager,
         &id,
@@ -510,7 +528,7 @@ fn delayed_execution_responses_and_failed_steps_do_not_overwrite_new_stops() {
 #[test]
 fn inspection_completion_is_invalidated_by_resume_and_invalidated_events() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     for event in ["continued", "invalidated"] {
         let request = manager
             .request(&id, "variables", Some(json!({"variablesReference":1})))
@@ -534,7 +552,7 @@ fn inspection_completion_is_invalidated_by_resume_and_invalidated_events() {
 fn launch_failure_ends_initialization_without_replaying_launch_or_configuring() {
     use super::DebugExecutionState;
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     begin(&manager, &id);
     feed(
         &manager,
@@ -564,7 +582,7 @@ fn launch_failure_ends_initialization_without_replaying_launch_or_configuring() 
 #[test]
 fn stopped_thread_identifiers_preserve_zero_and_negative_integers() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     for thread_id in [0, -1] {
         feed(
             &manager,
@@ -582,7 +600,7 @@ fn stopped_thread_identifiers_preserve_zero_and_negative_integers() {
 fn inspection_start_refuses_an_old_pause_before_sending_a_watch_expression() {
     use ash_debug_contract::DebugInspection;
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     feed(
         &manager,
         &id,
@@ -642,7 +660,7 @@ fn inspection_start_refuses_an_old_pause_before_sending_a_watch_expression() {
 #[test]
 fn raw_requests_cannot_bypass_the_breakpoint_intent_owner() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     for command in [
         "setExceptionBreakpoints",
         "setBreakpoints",
@@ -679,9 +697,10 @@ fn an_output_object_retains_its_original_pause_epoch_and_cannot_query_a_later_st
             },
         )
         .unwrap();
-    let id = manager.open_client_transport().unwrap();
-    manager.set_public_id(&id, "public".into()).unwrap();
-    manager.attach(&id, registry.clone(), 1, None).unwrap();
+    let id = manager.open_client_transport(1).unwrap();
+    manager
+        .attach(&id, "public".into(), registry.clone(), None)
+        .unwrap();
     feed(
         &manager,
         &id,
@@ -725,7 +744,7 @@ fn an_output_object_retains_its_original_pause_epoch_and_cannot_query_a_later_st
 #[test]
 fn request_identity_is_the_session_dap_sequence_used_by_cancel() {
     let manager = manager();
-    let id = manager.open_client_transport().unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     feed(
         &manager,
         &id,

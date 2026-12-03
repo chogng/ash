@@ -18,6 +18,8 @@ pub use installation::CapabilityInstallError;
 #[cfg(feature = "installation")]
 pub use installation::CapabilitySource;
 #[cfg(feature = "installation")]
+pub use installation::capability_download_network;
+#[cfg(feature = "installation")]
 pub use installation::install_capability;
 #[cfg(feature = "installation")]
 pub use installation::validate_capability_package;

@@ -5,6 +5,8 @@ use crate::{DocumentRevision, SyntaxLanguage};
 /// Failure produced while opening or incrementally updating a syntax document.
 #[derive(Debug, Error)]
 pub enum SyntaxError {
+    #[error("shared analysis requires a shared syntax session")]
+    RequiresSharedSession,
     #[error("the {language:?} tree-sitter grammar is unavailable: {reason}")]
     NativeGrammarUnavailable {
         language: SyntaxLanguage,

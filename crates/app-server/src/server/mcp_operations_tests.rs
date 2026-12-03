@@ -254,7 +254,7 @@ fn mcp_status_exposes_only_http_origins_for_configured_and_plugin_servers() {
 #[test]
 fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
     let (server, provider, _profile) = server();
-    let changes = server.mcp_runtime_intents.subscribe();
+    let changes = server.mcp_runtime.subscribe();
     let mut connection = server.connection();
     initialize_and_configure(&server, &mut connection);
 
@@ -334,8 +334,10 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
     assert_eq!(failed_revoke["error"]["message"], "McpOAuthOperationFailed");
     assert_eq!(
         server
-            .mcp_runtime_intents
-            .intent(&McpServerId::new("user:mcp:calendar").unwrap()),
+            .mcp_runtime
+            .intents()
+            .get(&McpServerId::new("user:mcp:calendar").unwrap())
+            .copied(),
         Some(McpServerRuntimeIntent::Disconnect)
     );
 
@@ -351,8 +353,10 @@ fn app_server_exposes_one_shot_mcp_oauth_and_reconciles_refresh_and_revoke() {
     assert_eq!(*provider.revocations.lock().unwrap(), 2);
     assert_eq!(
         server
-            .mcp_runtime_intents
-            .intent(&McpServerId::new("user:mcp:calendar").unwrap()),
+            .mcp_runtime
+            .intents()
+            .get(&McpServerId::new("user:mcp:calendar").unwrap())
+            .copied(),
         Some(McpServerRuntimeIntent::Disconnect)
     );
 }

@@ -172,6 +172,7 @@ members = [
     "crates/windows-sandbox-service",
     "crates/websocket-client",
     "crates/install-context",
+    "crates/instruction-import",
     "crates/instructions",
     "crates/keybinding",
     "crates/keyring-store",
@@ -592,6 +593,7 @@ ash-http-client = { path = "crates/http-client" }
 ash-websocket-client = { path = "crates/websocket-client" }
 ash-install-context = { path = "crates/install-context" }
 ash-installation = { path = "crates/installation" }
+ash-instruction-import = { path = "crates/instruction-import" }
 ash-instructions = { path = "crates/instructions" }
 ash-keyring-store = { path = "crates/keyring-store" }
 ash-kimi = { path = "crates/kimi" }

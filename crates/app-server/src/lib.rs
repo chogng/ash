@@ -1,14 +1,12 @@
 //! JSON-RPC application boundary between product clients and Ash's domain components.
 
 mod app_tools_host;
-mod attachment_upload_store;
 mod browser_favicons;
 mod browser_host;
 mod browser_tool;
 mod client_host;
 mod codebase_retrieval_context;
 mod codebase_retrieval_tool;
-mod debug_service;
 mod dir_grants;
 mod dynamic_tools;
 mod execution_environments;
@@ -19,7 +17,6 @@ mod host_resource_host;
 mod ide_registry;
 mod local;
 mod local_tools;
-mod mcp_runtime;
 mod model_catalog;
 mod model_provider_error;
 mod network_policy;

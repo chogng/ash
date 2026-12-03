@@ -1,3 +1,5 @@
+use super::desktop_capabilities;
+use super::desktop_capabilities::MediaExecutable;
 use super::notification_queue::NotificationQueue;
 use ash_app_server_protocol::protocol::call::CallConnection;
 use ash_app_server_protocol::protocol::call::CallControl;
@@ -39,10 +41,8 @@ type Reply = oneshot::Sender<Result<CallStatus, Failure>>;
 pub(super) struct Session {
     pub media: PathBuf,
     pub client: CallClient,
-    pub url: String,
     pub state: Arc<Mutex<CallStatus>>,
-    pub screens: Arc<Mutex<super::call_video::Screens>>,
-    pub invitations: BTreeMap<String, (call::CallRole, u64, String)>,
+    pub screens: Arc<Mutex<livekit_client::ScreenTracks>>,
     fingerprint: [u8; 32],
     commands: mpsc::Sender<(Option<CallControl>, Reply)>,
     worker: tokio::task::JoinHandle<()>,
@@ -68,7 +68,7 @@ pub(super) struct Calls {
     executor: OnceLock<tokio::runtime::Runtime>,
     pub sessions: Mutex<BTreeMap<(u64, String), Session>>,
     local: Mutex<Weak<LocalDeployment>>,
-    network_policy: std::sync::RwLock<OutboundNetworkPolicy>,
+    network_policy: OutboundNetworkPolicy,
 }
 
 impl Calls {
@@ -80,18 +80,13 @@ impl Calls {
         })
     }
 
-    pub fn set_network_policy(&self, policy: OutboundNetworkPolicy) {
-        *self
-            .network_policy
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = policy;
-    }
-
-    pub fn network_policy(&self) -> OutboundNetworkPolicy {
-        self.network_policy
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+    pub(super) fn new(network_policy: OutboundNetworkPolicy) -> Self {
+        Self {
+            executor: OnceLock::new(),
+            sessions: Mutex::default(),
+            local: Mutex::default(),
+            network_policy,
+        }
     }
 
     pub(super) fn executor(&self) -> Result<&tokio::runtime::Runtime, Failure> {
@@ -106,65 +101,6 @@ impl Calls {
         self.executor
             .get()
             .ok_or_else(|| "Call runtime unavailable".into())
-    }
-
-    /// Resolve only after a product-host media operation has passed authorization.
-    pub fn prepare_media(&self, home: &Path) -> Result<PathBuf, Failure> {
-        self.media_executable(home, "ash-livekit-client", "ASH_LIVEKIT_CLIENT_PATH")
-    }
-
-    pub fn audio_executable(&self, home: &Path) -> Result<PathBuf, Failure> {
-        self.media_executable(home, "ash-voice-host", "ASH_VOICE_HOST_PATH")
-    }
-
-    fn media_executable(
-        &self,
-        home: &Path,
-        binary: &str,
-        variable: &str,
-    ) -> Result<PathBuf, Failure> {
-        if let Some(path) = std::env::var_os(variable) {
-            let path = PathBuf::from(path);
-            if !path.is_absolute() || !path.is_file() {
-                return Err("optional media runtime is not installed or available".into());
-            }
-            return path.canonicalize().map_err(|error| error.to_string());
-        }
-        let offline = std::env::var_os("ASH_MEDIA_PACKAGE").map(PathBuf::from);
-        let source = match offline.as_deref() {
-            Some(path) => ash_package_store::CapabilitySource::Directory(path),
-            None => ash_package_store::CapabilitySource::ProductBound,
-        };
-        ash_package_store::resolve_capability_executable(
-            home,
-            "media",
-            binary,
-            source,
-            &ReqwestHttpClient::with_network(self.download_network()?)
-                .map_err(|error| error.to_string())?,
-        )
-        .map_err(|error| error.to_string())
-    }
-
-    pub fn download_network(&self) -> Result<OutboundNetworkSnapshot, Failure> {
-        let config = HttpClientConfig::default()
-            .with_response_body_limit(
-                ash_http_client::ResponseBodyLimit::new(
-                    std::num::NonZeroUsize::new(128 * 1024 * 1024).unwrap(),
-                )
-                .unwrap(),
-            )
-            .with_redirect_policy(ash_http_client::RedirectPolicy::Follow {
-                max_hops: std::num::NonZeroU8::new(5).unwrap(),
-            })
-            .with_timeouts(ash_http_client::TransportTimeouts::new(
-                ash_http_client::Timeout::After(Duration::from_secs(30)),
-                ash_http_client::Timeout::Disabled,
-                ash_http_client::Timeout::Disabled,
-                ash_http_client::Timeout::After(Duration::from_secs(300)),
-            ));
-        OutboundNetworkSnapshot::with_policy(config, self.network_policy())
-            .map_err(|error| error.to_string())
     }
 
     pub fn start(
@@ -207,12 +143,20 @@ impl Calls {
         if let CallDeployment::Server { url, .. } | CallDeployment::Invitation { url, .. } =
             &params.deployment
         {
-            self.network_policy()
+            self.network_policy
                 .check_url(url)
                 .map_err(|error| error.to_string())?;
         }
-        let media = self.prepare_media(home)?;
-        let audio_path = self.audio_executable(home)?;
+        let media = desktop_capabilities::media_executable(
+            home,
+            self.network_policy.clone(),
+            MediaExecutable::LiveKit,
+        )?;
+        let audio_path = desktop_capabilities::media_executable(
+            home,
+            self.network_policy.clone(),
+            MediaExecutable::AudioHost,
+        )?;
         let local = if matches!(params.deployment, CallDeployment::Local) {
             let mut slot = self.local.lock().map_err(|_| "Local service unavailable")?;
             let deployment = if let Some(deployment) = slot.upgrade() {
@@ -223,8 +167,12 @@ impl Calls {
                         &ServicePaths {
                             media: LocalDeployment::livekit_server(
                                 home,
-                                &ReqwestHttpClient::with_network(self.download_network()?)
-                                    .map_err(|error| error.to_string())?,
+                                &ReqwestHttpClient::with_network(
+                                    desktop_capabilities::media_download_network(
+                                        self.network_policy.clone(),
+                                    )?,
+                                )
+                                .map_err(|error| error.to_string())?,
                             )
                             .map_err(|error| error.to_string())?,
                             collaboration: executable(
@@ -259,7 +207,7 @@ impl Calls {
                 url.clone()
             }
         };
-        self.network_policy()
+        self.network_policy
             .check_url(&url)
             .map_err(|error| error.to_string())?;
         let credential = match &params.deployment {
@@ -273,7 +221,7 @@ impl Calls {
         } else {
             HttpClientConfig::default()
         };
-        let network = OutboundNetworkSnapshot::with_policy(config, self.network_policy())
+        let network = OutboundNetworkSnapshot::with_policy(config, self.network_policy.clone())
             .map_err(|_| "Call transport unavailable")?;
         let http: Arc<dyn ash_http_client::HttpClient> = Arc::new(
             ReqwestHttpClient::with_network(network).map_err(|_| "Call transport unavailable")?,
@@ -296,10 +244,10 @@ impl Calls {
             CallDeployment::Invitation { .. } => {}
         }
         let joined = client.join(&params.device_id).map_err(|e| e.to_string())?;
-        self.network_policy()
+        self.network_policy
             .check_url(&joined.server_url)
             .map_err(|error| error.to_string())?;
-        let policy = self.network_policy();
+        let policy = self.network_policy.clone();
         let opened = self.executor()?.block_on(async {
             let connect = async {
                 tokio::time::timeout(Duration::from_secs(20), async {
@@ -338,10 +286,10 @@ impl Calls {
             }
         });
         let opened = opened.and_then(|connected| {
-            self.network_policy()
+            self.network_policy
                 .check_url(&url)
                 .map_err(|error| error.to_string())?;
-            self.network_policy()
+            self.network_policy
                 .check_url(&joined.server_url)
                 .map_err(|error| error.to_string())?;
             Ok(connected)
@@ -377,12 +325,12 @@ impl Calls {
             error: None,
         };
         let state = Arc::new(Mutex::new(status.clone()));
-        let screens = Arc::new(Mutex::new(super::call_video::Screens::default()));
+        let screens = Arc::new(Mutex::new(livekit_client::ScreenTracks::default()));
         let worker_screens = screens.clone();
         let (commands, receiver) = mpsc::channel(16);
         let worker_state = state.clone();
         let worker_client = client.clone();
-        let worker_policy = self.network_policy();
+        let worker_policy = self.network_policy.clone();
         let room_policy = worker_policy.clone();
         let worker_url = url.clone();
         let media_url = joined.server_url.clone();
@@ -422,12 +370,10 @@ impl Calls {
                     media,
                     client,
                     fingerprint,
-                    url,
                     state,
                     screens,
                     commands,
                     worker,
-                    invitations: BTreeMap::new(),
                 },
             );
         Ok(opened)

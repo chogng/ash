@@ -527,7 +527,7 @@ fn watch_dir(
                         if let Some((relative, grant, authority)) = &exact_file {
                             let allowed = match grant.source() {
                                 ash_file_access::GrantSource::OrganizationPolicy => true,
-                                ash_file_access::GrantSource::ExplicitUser | ash_file_access::GrantSource::HostConfiguration => authority.as_ref().is_none_or(|store| store.read_snapshot().is_ok_and(|snapshot| super::environment_runtime::web_session_permissions(grant, &snapshot.values).allows(ash_file_access::Permission::WatchFiles))),
+                                ash_file_access::GrantSource::ExplicitUser | ash_file_access::GrantSource::HostConfiguration => authority.as_ref().is_none_or(|store| store.read_snapshot().is_ok_and(|snapshot| snapshot.values.directory_grants.restrict_issued_grant(grant).allows(ash_file_access::Permission::WatchFiles))),
                             };
                             if !allowed { grant.revoke(); }
                             if !grant.is_active() { continue; }

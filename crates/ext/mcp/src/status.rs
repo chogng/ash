@@ -1,6 +1,8 @@
-/// Runtime lifecycle state of one MCP server after the host's last successful reconcile.
+/// Connection state of a configured or active MCP server.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum McpServerRuntimeState {
+    Disabled,
+    Disconnected,
     Connected,
     Stale,
     Unavailable,
@@ -46,4 +48,11 @@ impl McpRuntimeStatusSnapshot {
 pub enum McpServerRuntimeIntent {
     Connect,
     Disconnect,
+}
+
+pub(crate) fn http_origin(url: &str) -> Option<String> {
+    url::Url::parse(url)
+        .ok()
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .map(|url| url.origin().ascii_serialization())
 }

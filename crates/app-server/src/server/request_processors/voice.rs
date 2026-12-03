@@ -2,6 +2,8 @@
 use super::ConnectionState;
 use super::RpcError;
 use super::decode;
+use super::desktop_capabilities;
+use super::desktop_capabilities::MediaExecutable;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::registry::ClientMethod;
@@ -332,6 +334,7 @@ impl Drop for Voices {
 pub(super) struct VoiceRequestProcessor<'a> {
     source: VoiceSource,
     calls: &'a super::Arc<super::call_runtime::Calls>,
+    network_policy: &'a ash_http_client::OutboundNetworkPolicy,
     config: &'a Option<super::Arc<super::ConfigStore>>,
     dictation: &'a realtime_voice::DictationManager,
     home: &'a Option<super::Arc<ash_home::AshHome>>,
@@ -346,6 +349,7 @@ impl<'a> VoiceRequestProcessor<'a> {
     pub(super) fn new(
         source: VoiceSource,
         calls: &'a super::Arc<super::call_runtime::Calls>,
+        network_policy: &'a ash_http_client::OutboundNetworkPolicy,
         config: &'a Option<super::Arc<super::ConfigStore>>,
         dictation: &'a realtime_voice::DictationManager,
         home: &'a Option<super::Arc<ash_home::AshHome>>,
@@ -358,6 +362,7 @@ impl<'a> VoiceRequestProcessor<'a> {
         Self {
             source,
             calls,
+            network_policy,
             config,
             dictation,
             home,
@@ -493,7 +498,7 @@ impl<'a> VoiceRequestProcessor<'a> {
             if session.cancellation.token().is_cancelled() {
                 return Err(cancelled());
             }
-            let (client, url) = {
+            let client = {
                 let calls = self
                     .calls
                     .sessions
@@ -502,7 +507,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                 let call = calls
                     .get(&(session.owner, call_id.clone()))
                     .ok_or_else(|| failed("Voice room is unavailable"))?;
-                (call.client.clone(), call.url.clone())
+                call.client.clone()
             };
             let human = client.join(&session.spec.device_id).map_err(|error| {
                 failed(format!(
@@ -526,11 +531,11 @@ impl<'a> VoiceRequestProcessor<'a> {
                 .map_err(|error| failed(format!("Inviting the voice agent failed: {error}")))?;
             let local_network = OutboundNetworkSnapshot::with_policy(
                 HttpClientConfig::default().with_proxy_policy(ProxyPolicy::Direct),
-                self.calls.network_policy(),
+                self.network_policy.clone(),
             )
             .map_err(|error| failed(error.to_string()))?;
             let agent_client = call::CallClient::new(
-                &url,
+                client.url(),
                 credential,
                 Arc::new(
                     ReqwestHttpClient::with_network(local_network)
@@ -552,7 +557,7 @@ impl<'a> VoiceRequestProcessor<'a> {
             let connector = ash_websocket_client::WebSocketConnector::new(
                 OutboundNetworkSnapshot::with_policy(
                     HttpClientConfig::new(),
-                    self.calls.network_policy(),
+                    self.network_policy.clone(),
                 )
                 .map_err(|error| failed(error.to_string()))?,
             );
@@ -587,7 +592,12 @@ impl<'a> VoiceRequestProcessor<'a> {
                 instructions.push_str("\n\nUser voice instructions:\n");
                 instructions.push_str(&profile_instructions);
             }
-            let media = self.calls.prepare_media(home.root()).map_err(failed)?;
+            let media = desktop_capabilities::media_executable(
+                home.root(),
+                self.network_policy.clone(),
+                MediaExecutable::LiveKit,
+            )
+            .map_err(failed)?;
             let agent = self.calls.executor().map_err(failed)?.block_on(async {
                 let open = async {
                     let mut model = runtime.connect_voice(&config, &selection, &instructions, &connector, ash_model_provider::VoiceSessionLimits::default(), &token).await.map_err(|error| error.to_string())?;

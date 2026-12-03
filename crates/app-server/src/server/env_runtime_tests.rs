@@ -2373,8 +2373,7 @@ fn user_config_permissions_reactivate_an_active_restricted_dir() {
         .unwrap();
     assert!(
         server
-            .environment_processor()
-            .reconcile_active_directory_grant()
+            .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
             .is_ok()
     );
 
@@ -2455,7 +2454,7 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
             expected_revision: trusted.revision,
             command: UserConfigCommand::SetDirectoryGrant {
                 dir: root.id(),
-                permissions: inspection_permissions(),
+                permissions: Permissions::inspection(),
                 display_path: None,
             },
         })
@@ -2542,7 +2541,7 @@ fn user_config_revocation_removes_local_semantic_model_access() {
             expected_revision: trusted.revision,
             command: UserConfigCommand::SetDirectoryGrant {
                 dir: root.id(),
-                permissions: inspection_permissions(),
+                permissions: Permissions::inspection(),
                 display_path: None,
             },
         })
@@ -2612,7 +2611,7 @@ fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
             expected_revision: trusted.revision,
             command: UserConfigCommand::SetDirectoryGrant {
                 dir: root.id(),
-                permissions: inspection_permissions(),
+                permissions: Permissions::inspection(),
                 display_path: None,
             },
         })
@@ -3520,7 +3519,10 @@ fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisi
     // The storage key remains compatible although all live RPC names change.
     std::fs::write(database.with_extension("toml"), format!("schemaVersion = 10\n[dirPermissions.entries]\n\"{}\" = [\"readFiles\", \"useLanguageServices\"]\n", root.id())).unwrap();
     let config = Arc::new(ConfigStore::open(&database).unwrap());
-    let server = server().with_config_store(Arc::clone(&config));
+    let server = server()
+        .with_config_store(Arc::clone(&config))
+        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .unwrap();
     let mut connection = server.product_host_connection();
     let next_request = AtomicUsize::new(1);
     let rpc = |connection: &mut ConnectionState, method: &str, params: serde_json::Value| {
@@ -3634,6 +3636,21 @@ fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisi
         )["result"]["permissions"],
         serde_json::json!([])
     );
+    // The environment may replay the same durable command after another client revoked its permissions.
+    let rebound = rpc(
+        &mut connection,
+        "env/dirs/set",
+        serde_json::json!({"dirs":[{
+            "id":"workspace", "path":dir.path, "grant":{
+                "type":"user", "commandId":"set-precise-grant", "expectedRevision":revision, "permissions":permissions
+            }
+        }]}),
+    );
+    assert_eq!(
+        rebound["result"]["dirs"][0]["permissions"],
+        serde_json::json!([]),
+        "{rebound}"
+    );
     assert_eq!(
         rpc(
             &mut connection,
@@ -3727,8 +3744,7 @@ fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         ]),
     );
     server
-        .environment_processor()
-        .reconcile_active_directory_grant()
+        .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
         .unwrap();
     assert!(server.language_dir_root_for(None, None).is_ok());
     grant(
@@ -3736,8 +3752,7 @@ fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         Permissions::new([Permission::ReadFiles, Permission::ExecuteCommands]),
     );
     server
-        .environment_processor()
-        .reconcile_active_directory_grant()
+        .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
         .unwrap();
     assert!(server.language_dir_root_for(None, None).is_err());
     let runtime = server.env_runtime.read().unwrap();
@@ -5347,7 +5362,7 @@ fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
                     expected_revision: revision,
                     command: UserConfigCommand::SetDirectoryGrant {
                         dir: root.id(),
-                        permissions: inspection_permissions(),
+                        permissions: Permissions::inspection(),
                         display_path: None,
                     },
                 })
@@ -5527,7 +5542,7 @@ fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
                 expected_revision: ConfigRevision::INITIAL,
                 command: UserConfigCommand::SetDirectoryGrant {
                     dir: roots[restricted_index].id(),
-                    permissions: inspection_permissions(),
+                    permissions: Permissions::inspection(),
                     display_path: None,
                 },
             })
@@ -5643,7 +5658,7 @@ fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_per
             expected_revision: ConfigRevision::INITIAL,
             command: UserConfigCommand::SetDirectoryGrant {
                 dir: dir.root().id(),
-                permissions: inspection_permissions(),
+                permissions: Permissions::inspection(),
                 display_path: None,
             },
         })
@@ -5760,7 +5775,7 @@ fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants(
             expected_revision: ConfigRevision::INITIAL,
             command: UserConfigCommand::SetDirectoryGrant {
                 dir: dir.root().id(),
-                permissions: inspection_permissions(),
+                permissions: Permissions::inspection(),
                 display_path: None,
             },
         })
@@ -5813,7 +5828,7 @@ fn desktop_host_configuration_authority_keeps_its_existing_scope() {
             expected_revision: ConfigRevision::INITIAL,
             command: UserConfigCommand::SetDirectoryGrant {
                 dir: dir.root().id(),
-                permissions: inspection_permissions(),
+                permissions: Permissions::inspection(),
                 display_path: None,
             },
         })

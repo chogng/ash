@@ -65,7 +65,7 @@ IDE 和 Agents 窗口的“开发人员：调试本地 App Server”附加到当
 
 ## 当前执行链
 
-`DebugSession` 通过上游同职责的 `browser/rawDebugSession.ts` 访问 Rust 请求 client，已退出 TS 请求编号、pending response table 和请求超时实现。`ash-debug-manager` 组合 `ash-debug-client` 与既有 `ash-debug-adapter`，App Server 只增加连接与目录绑定。每个会话只有一个请求配对 owner；stdio、TCP、pipe 和 inline 使用同一 client。tracker 从有界、双向、有序的观察日志取消息，其回调可重入请求而不阻塞协议配对；关闭前先收取观察记录，再按原生命周期释放 tracker 与 transport。
+`DebugSession` 通过上游同职责的 `browser/rawDebugSession.ts` 访问 Rust 请求 client，已退出 TS 请求编号、pending response table 和请求超时实现。`ash-debug-manager` 组合 `ash-debug-client` 与既有 `ash-debug-adapter`，App Server 按目录路由并传入已认证的连接 ID，调试管理器在会话表中记录和检查归属。每个会话只有一个请求配对 owner；stdio、TCP、pipe 和 inline 使用同一 client。tracker 从有界、双向、有序的观察日志取消息，其回调可重入请求而不阻塞协议配对；关闭前先收取观察记录，再按原生命周期释放 tracker 与 transport。
 
 初始化已由 Rust 状态机决定：initialize 响应触发 launch/attach，initialized 事件开放配置阶段；Workbench 提交当前断点后调用 completeConfiguration，Rust 选择受支持的异常过滤器（省略选择使用适配器默认值，显式空数组保持清空，noDebug 下发送空数组，未知过滤器拒绝提交）、发送 setExceptionBreakpoints，并按协商能力发送 configurationDone。配置完成后若已收到 stopped，即使 launch/attach 尚未回复，也开放检查和继续执行；迟到的失败仍结束会话。提前到达的 stopped 事件不会被迟到的 launch 或单步回复覆盖。初始化超时与失败也在 Rust 决定。capabilities 增量事件由后端合并归一化，read 返回带 revision 的只读会话快照。
 
@@ -182,7 +182,7 @@ flowchart LR
 | 工作区断点/Watch 定义、异常过滤器选择的存储、修订冲突和迁移回执                                         | Rust `DebugWorkspaceStore`；profile 数据库按 Workspace ID 隔离        |
 | 初始化/配置门禁、动态能力、执行状态、会话断点意图/绑定/主动事件、初始异常过滤器、Watch 和检查编排及失效 | `ash-debug-manager`；Workbench 仅持有带 revision 的只读运行快照       |
 | DAP 请求编号、响应配对、请求超时和反向请求应答编号                                                      | `ash-debug-client`                                                    |
-| 单会话 client/transport 生命周期、有界双向观察与输出分页                                                | `ash-debug-manager`                                                   |
+| 调试句柄的连接归属、单会话 client/transport 生命周期、有界双向观察与输出分页                            | `ash-debug-manager`                                                   |
 | `runInTerminal`、Tasks、保存与交互变量                                                                  | 原有 Workbench 领域 owner                                             |
 | Environment、目录 Grant、App Server 连接归属与 typed dispatch                                           | 原有授权和连接 owner                                                  |
 | 子进程、连接、framing、传输缓冲与回收                                                                   | `ash-debug-adapter`；inline 实现 IO 保留在其扩展宿主                  |

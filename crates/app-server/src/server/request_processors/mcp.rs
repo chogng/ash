@@ -14,9 +14,7 @@ use ash_app_server_protocol::protocol::mcp::McpServerRuntimeStateDto;
 use ash_app_server_protocol::protocol::mcp::McpServerStatusDto;
 use ash_app_server_protocol::protocol::mcp::McpServerStatusResult;
 use ash_config::McpServerConfig;
-use ash_config::McpServerEnablement;
 use ash_config::McpServerId;
-use ash_config::McpTransportConfig;
 use ash_mcp_extension::McpOAuthCompleteRequest;
 use ash_mcp_extension::McpOAuthError;
 use ash_mcp_extension::McpOAuthErrorKind;
@@ -26,12 +24,9 @@ use ash_mcp_extension::McpOAuthTarget;
 use ash_mcp_extension::McpServerRuntimeIntent;
 use ash_secrets::SecretValue;
 use serde_json::Value;
-use std::collections::BTreeMap;
 use std::time::Duration;
-use std::time::Instant;
 
 const MCP_OAUTH_DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const MCP_OAUTH_DISCONNECT_POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// Coordinates the existing owners needed by the mcp adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
@@ -76,8 +71,7 @@ pub(super) struct McpRequestProcessor<'ctx, C: McpRequestProcessorContext + ?Siz
     config: &'ctx Option<super::Arc<super::ConfigStore>>,
     local_env_host: &'ctx Option<super::LocalEnvHost>,
     mcp_oauth: &'ctx Option<super::Arc<ash_mcp_extension::McpOAuthService>>,
-    mcp_runtime_intents: &'ctx super::McpRuntimeIntents,
-    mcp_status: &'ctx super::Arc<super::RwLock<ash_mcp_extension::McpRuntimeStatusSnapshot>>,
+    mcp_runtime: &'ctx ash_mcp_extension::McpRuntimeControl,
     request_cancellations: &'ctx super::RequestCancellationRegistry,
     request_scheduler: &'ctx super::RequestScheduler,
     resources: &'ctx super::Arc<super::Mutex<super::ResourceStore>>,
@@ -90,8 +84,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         config: &'ctx Option<super::Arc<super::ConfigStore>>,
         local_env_host: &'ctx Option<super::LocalEnvHost>,
         mcp_oauth: &'ctx Option<super::Arc<ash_mcp_extension::McpOAuthService>>,
-        mcp_runtime_intents: &'ctx super::McpRuntimeIntents,
-        mcp_status: &'ctx super::Arc<super::RwLock<ash_mcp_extension::McpRuntimeStatusSnapshot>>,
+        mcp_runtime: &'ctx ash_mcp_extension::McpRuntimeControl,
         request_cancellations: &'ctx super::RequestCancellationRegistry,
         request_scheduler: &'ctx super::RequestScheduler,
         resources: &'ctx super::Arc<super::Mutex<super::ResourceStore>>,
@@ -102,8 +95,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             config,
             local_env_host,
             mcp_oauth,
-            mcp_runtime_intents,
-            mcp_status,
+            mcp_runtime,
             request_cancellations,
             request_scheduler,
             resources,
@@ -165,6 +157,12 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             })
             .ok_or_else(invalid_params)?;
         Ok((thread.sequence, origin, binding.clone()))
+    }
+
+    pub(super) fn cancel_connection_logins(&self, connection_id: u64) {
+        if let Some(oauth) = self.mcp_oauth {
+            oauth.cancel_owner(connection_id);
+        }
     }
 
     pub(super) fn tool_app_list(&self, params: &Value) -> Result<Value, RpcError> {
@@ -536,7 +534,8 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
                 current_target,
             })
             .map_err(mcp_oauth_callback_error)?;
-        self.reconcile_mcp(server_id.clone(), McpServerRuntimeIntent::Connect);
+        self.mcp_runtime
+            .reconcile(server_id.clone(), McpServerRuntimeIntent::Connect);
         result(&McpOAuthMutationResult {
             server_id: server_id.to_string(),
         })
@@ -612,7 +611,8 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         self.mcp_oauth_service()?
             .refresh(&target)
             .map_err(mcp_oauth_operation_error)?;
-        self.reconcile_mcp(server_id.clone(), McpServerRuntimeIntent::Connect);
+        self.mcp_runtime
+            .reconcile(server_id.clone(), McpServerRuntimeIntent::Connect);
         result(&McpOAuthMutationResult {
             server_id: server_id.to_string(),
         })
@@ -663,7 +663,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
                 AppServerErrorName::McpRuntimeUnavailable,
             ));
         }
-        self.mcp_runtime_intents.set(server_id.clone(), intent);
+        self.mcp_runtime.set_intent(server_id.clone(), intent);
         result(&McpServerRuntimeIntentResult {
             server_id: server_id.to_string(),
             intent: match intent {
@@ -680,77 +680,22 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
             .read_snapshot()
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let runtime = self
-            .mcp_status
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let mut servers = config
-            .values
-            .mcp
-            .servers
-            .values()
-            .map(|server| {
-                let runtime_server = runtime.server(server.id.as_str());
-                let runtime_intent = self.mcp_runtime_intents.intent(&server.id);
-                let state = match server.enablement {
-                    McpServerEnablement::Disabled => match runtime_intent {
-                        Some(McpServerRuntimeIntent::Connect) => runtime_server
-                            .map(runtime_state)
-                            .unwrap_or(McpServerRuntimeStateDto::Unavailable {
-                                reason: "MCP server is not present in the active runtime".into(),
-                            }),
-                        _ => McpServerRuntimeStateDto::Disabled,
-                    },
-                    McpServerEnablement::Enabled => match runtime_server {
-                        Some(status) => runtime_state(status),
-                        None => match runtime_intent {
-                            Some(McpServerRuntimeIntent::Disconnect) => {
-                                McpServerRuntimeStateDto::Disconnected
-                            }
-                            _ => McpServerRuntimeStateDto::Unavailable {
-                                reason: "MCP server is not present in the active runtime".into(),
-                            },
-                        },
-                    },
-                };
-                McpServerStatusDto {
-                    id: server.id.to_string(),
-                    display_name: server.display_name.clone(),
-                    http_origin: match &server.transport {
-                        McpTransportConfig::Stdio { .. } => None,
-                        McpTransportConfig::StreamableHttp { url } => url::Url::parse(url)
-                            .ok()
-                            .filter(|url| matches!(url.scheme(), "http" | "https"))
-                            .map(|url| url.origin().ascii_serialization()),
-                    },
-                    state,
-                    catalog_generation: runtime_server
-                        .map(|status| status.catalog_generation)
-                        .unwrap_or(runtime.catalog_generation),
-                    connection_generation: runtime_server
-                        .and_then(|status| status.connection_generation),
-                    tool_count: runtime_server.map(|status| status.tool_count).unwrap_or(0),
-                }
-            })
-            .map(|server| (server.id.to_string(), server))
-            .collect::<BTreeMap<_, _>>();
-        for runtime_server in &runtime.servers {
-            servers
-                .entry(runtime_server.server_id.clone())
-                .or_insert_with(|| McpServerStatusDto {
-                    id: runtime_server.server_id.clone(),
-                    display_name: runtime_server.display_name.clone(),
-                    http_origin: runtime_server.http_origin.clone(),
-                    state: runtime_state(runtime_server),
-                    catalog_generation: runtime_server.catalog_generation,
-                    connection_generation: runtime_server.connection_generation,
-                    tool_count: runtime_server.tool_count,
-                });
-        }
+        let status = self.mcp_runtime.status(&config.values.mcp);
         result(&McpServerStatusResult {
-            catalog_generation: runtime.catalog_generation,
-            servers: servers.into_values().collect(),
+            catalog_generation: status.catalog_generation,
+            servers: status
+                .servers
+                .into_iter()
+                .map(|server| McpServerStatusDto {
+                    state: runtime_state(&server),
+                    id: server.server_id,
+                    display_name: server.display_name,
+                    http_origin: server.http_origin,
+                    catalog_generation: server.catalog_generation,
+                    connection_generation: server.connection_generation,
+                    tool_count: server.tool_count,
+                })
+                .collect(),
         })
     }
 
@@ -776,36 +721,20 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         oauth_target(server)
     }
 
-    fn reconcile_mcp(&self, server_id: McpServerId, intent: McpServerRuntimeIntent) {
-        self.mcp_runtime_intents.set(server_id, intent);
-        self.mcp_runtime_intents.reconcile();
-    }
-
     fn disconnect_mcp_before_revoke(&self, server_id: &McpServerId) -> Result<(), RpcError> {
-        self.reconcile_mcp(server_id.clone(), McpServerRuntimeIntent::Disconnect);
-        if self._tool_config_watcher.is_none() {
-            return Ok(());
-        }
-        let deadline = Instant::now() + MCP_OAUTH_DISCONNECT_TIMEOUT;
-        loop {
-            let disconnected = self
-                .mcp_status
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .server(server_id.as_str())
-                .is_none_or(|status| {
-                    status.state == ash_mcp_extension::McpServerRuntimeState::Unavailable
-                });
-            if disconnected {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                return Err(RpcError::new(
-                    -32094,
-                    AppServerErrorName::McpOAuthOperationFailed,
-                ));
-            }
-            std::thread::sleep(MCP_OAUTH_DISCONNECT_POLL_INTERVAL);
+        self.mcp_runtime
+            .reconcile(server_id.clone(), McpServerRuntimeIntent::Disconnect);
+        if self._tool_config_watcher.is_none()
+            || self
+                .mcp_runtime
+                .wait_for_disconnect(server_id, MCP_OAUTH_DISCONNECT_TIMEOUT)
+        {
+            Ok(())
+        } else {
+            Err(RpcError::new(
+                -32094,
+                AppServerErrorName::McpOAuthOperationFailed,
+            ))
         }
     }
 }
@@ -875,6 +804,10 @@ fn invalid_params() -> RpcError {
 
 fn runtime_state(status: &ash_mcp_extension::McpServerRuntimeStatus) -> McpServerRuntimeStateDto {
     match status.state {
+        ash_mcp_extension::McpServerRuntimeState::Disabled => McpServerRuntimeStateDto::Disabled,
+        ash_mcp_extension::McpServerRuntimeState::Disconnected => {
+            McpServerRuntimeStateDto::Disconnected
+        }
         ash_mcp_extension::McpServerRuntimeState::Connected => McpServerRuntimeStateDto::Connected,
         ash_mcp_extension::McpServerRuntimeState::Stale => McpServerRuntimeStateDto::Stale,
         ash_mcp_extension::McpServerRuntimeState::Unavailable => {

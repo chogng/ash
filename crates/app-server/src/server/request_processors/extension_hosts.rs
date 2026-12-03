@@ -82,6 +82,18 @@ impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
 impl<'ctx, C: ExtensionHostRequestProcessorContext + ?Sized>
     ExtensionHostRequestProcessor<'ctx, C>
 {
+    pub(super) fn connection_closed(&self, connection: &ConnectionState) {
+        // Take the per-window runtime before waiting for any extension process to exit.
+        let window_hosts = super::connection_state(connection).extension_hosts.take();
+        if let Some(hosts) = window_hosts {
+            hosts.close_owner(connection.connection_id);
+            hosts.shutdown();
+        }
+        if let Some(hosts) = self.extension_hosts {
+            hosts.close_owner(connection.connection_id);
+        }
+    }
+
     pub(super) fn extension_host_start(
         &self,
         connection: &ConnectionState,

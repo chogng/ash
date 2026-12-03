@@ -3,6 +3,7 @@
 mod auth;
 mod composition;
 mod connector;
+mod control;
 mod elicitation;
 mod plugin;
 mod runtime;
@@ -42,6 +43,7 @@ pub use connector::RuntimeInvocationFence;
 pub use connector::RuntimeInvocationLease;
 pub use connector::StandaloneMcpServer;
 pub use connector::connector_mcp_server_id;
+pub use control::McpRuntimeControl;
 pub use plugin::PluginConnectorMcpRuntimeProvider;
 pub use status::{
     McpRuntimeStatusSnapshot, McpServerRuntimeIntent, McpServerRuntimeState, McpServerRuntimeStatus,

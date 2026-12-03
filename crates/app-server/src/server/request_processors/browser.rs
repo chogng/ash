@@ -28,10 +28,10 @@ impl network_proxy::TcpAuthorization for BrowserTcpAuthorization {
     }
 }
 
-/// Browser ownership and network authorization use the same host and call policy as tools.
+/// Routes browser operations to their owning host and checks the live outbound policy.
 pub(super) struct BrowserRequestProcessor<'a> {
     browser_host: &'a Arc<super::BrowserHost>,
-    calls: &'a Arc<super::call_runtime::Calls>,
+    network_policy: &'a OutboundNetworkPolicy,
     local_env_host: &'a Option<super::LocalEnvHost>,
     cancellations: &'a super::RequestCancellationRegistry,
     scheduler: &'a super::RequestScheduler,
@@ -39,14 +39,14 @@ pub(super) struct BrowserRequestProcessor<'a> {
 impl<'a> BrowserRequestProcessor<'a> {
     pub(super) fn new(
         browser_host: &'a Arc<super::BrowserHost>,
-        calls: &'a Arc<super::call_runtime::Calls>,
+        network_policy: &'a OutboundNetworkPolicy,
         local_env_host: &'a Option<super::LocalEnvHost>,
         cancellations: &'a super::RequestCancellationRegistry,
         scheduler: &'a super::RequestScheduler,
     ) -> Self {
         Self {
             browser_host,
-            calls,
+            network_policy,
             local_env_host,
             cancellations,
             scheduler,
@@ -120,8 +120,7 @@ impl<'a> BrowserRequestProcessor<'a> {
                 )
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
                 let permit = self
-                    .calls
-                    .network_policy()
+                    .network_policy
                     .acquire(&format!("https://{}/", destination.authority()))
                     .map_err(|_| RpcError::new(-32000, AppServerErrorName::ResourceNotOwner))?;
                 super::request_dispatch::runtime()
@@ -187,6 +186,19 @@ impl<'a> BrowserRequestProcessor<'a> {
             _ => Err(RpcError::new(-32601, AppServerErrorName::MethodNotFound)),
         }
     }
+    pub(super) fn disconnect(&self, connection_id: u64) {
+        self.browser_host.unregister(connection_id);
+    }
+
+    pub(super) fn connection_closed(&self, connection_id: u64) {
+        self.disconnect(connection_id);
+        if let Err(error) = self.synchronize_tool_availability()
+            && let Some(host) = self.local_env_host
+        {
+            host.record_tool_reconcile_failure(error);
+        }
+    }
+
     pub(super) fn configure(
         &self,
         connection: &ConnectionState,
@@ -209,7 +221,7 @@ impl<'a> BrowserRequestProcessor<'a> {
     ) -> Result<Value, RpcError> {
         let params: ash_app_server_protocol::protocol::browser::BrowserNetworkAuthorizeParams =
             decode(params)?;
-        let policy = self.calls.network_policy();
+        let policy = self.network_policy;
         let allowed = !params.network_token.is_empty()
             && params.network_token.len() <= 256
             && !params.url.is_empty()

@@ -1,4 +1,6 @@
 use super::*;
+use crate::accumulator::TranscriptAccumulator;
+use crate::accumulator::TranscriptApplyResult;
 use ash_protocol::ItemDelta;
 
 #[test]
@@ -1218,4 +1220,40 @@ fn tool_arguments_accumulate_transiently_and_cannot_overwrite_the_bound_call() {
         ),
         TranscriptApplyResult::Ignored
     );
+}
+
+#[test]
+fn live_transcripts_forget_only_the_moved_thread_or_deleted_session() {
+    let live = LiveThreadTranscripts::default();
+    let first = thread_with_turn(turn_id(), ash_protocol::TurnStatus::Running);
+    let mut sibling = first.clone();
+    sibling.thread_id = ThreadId::new("sibling").unwrap();
+    let mut other = first.clone();
+    other.session_id = SessionId::new("other").unwrap();
+
+    for thread in [&first, &sibling, &other] {
+        let mut update = transient(
+            1,
+            ThreadUpdate::ItemDelta {
+                turn_id: turn_id(),
+                item_id: item_id("item-1"),
+                delta: ItemDelta::AgentMessage {
+                    text: "live".into(),
+                },
+            },
+        );
+        update.thread_id = thread.thread_id.clone();
+        update.session_id = thread.session_id.clone();
+        assert!(live.apply(&update).is_some());
+        assert_eq!(live.snapshot(thread, true, &[]).entries.len(), 1);
+        assert!(live.snapshot(thread, false, &[]).entries.is_empty());
+    }
+
+    live.remove_thread(&first.session_id, &first.thread_id);
+    assert!(live.snapshot(&first, true, &[]).entries.is_empty());
+    assert_eq!(live.snapshot(&sibling, true, &[]).entries.len(), 1);
+    assert_eq!(live.snapshot(&other, true, &[]).entries.len(), 1);
+    live.remove_session(&first.session_id);
+    assert!(live.snapshot(&sibling, true, &[]).entries.is_empty());
+    assert_eq!(live.snapshot(&other, true, &[]).entries.len(), 1);
 }

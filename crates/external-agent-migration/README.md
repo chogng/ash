@@ -15,7 +15,7 @@
 `AgentPathInspection`（已知路径的元数据检查）和 `MigrationPlan`（读取有界源格式后的类型化迁移
 计划，覆盖 instructions、settings、skills、commands、agents、rules、MCP servers、hooks、plugins
 与 memory 文件）。本 crate 不递归扫描未知目录、不修改 Ash 配置，也不导入认证、会话、日志或
-历史记录；把 plan fragment 映射到 Ash 领域并应用，仍是调用方 adapter 的职责。
+历史记录；指令导入由 `ash-instruction-import` 将计划转换为 Ash 文件、复核摘要并发布。App Server 负责会话目录授权。
 
 ## 1. Crate 边界与依赖方向
 

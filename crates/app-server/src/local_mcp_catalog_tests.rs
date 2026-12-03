@@ -311,7 +311,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
         network_policy.clone(),
     )
     .unwrap();
-    let intents = crate::mcp_runtime::McpRuntimeIntents::default();
+    let intents = Arc::clone(&server.mcp_runtime);
     let _watcher = ToolConfigWatcher::start(ToolConfigWatcherInputs {
         config: config.clone(),
         network,
@@ -325,7 +325,7 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
             [],
         )),
         mcp_runtime_intent_changes: intents.subscribe(),
-        mcp_runtime_intents: intents,
+        mcp_runtime: intents,
         mcp_changes: changes,
         mcp_updates: updates,
     });

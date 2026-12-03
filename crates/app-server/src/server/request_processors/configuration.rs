@@ -141,7 +141,10 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
     fn grep_index_context(
         &self,
     ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError>;
-    fn reconcile_active_directory_grant(&self) -> Result<(), super::RpcError>;
+    fn reconcile_active_directory_grant(
+        &self,
+        config: &ash_config::ResolvedConfig,
+    ) -> Result<(), super::environment_runtime::EnvRuntimeError>;
     fn reconcile_codebase_runtime(&self)
     -> Result<(), super::environment_runtime::EnvRuntimeError>;
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig);
@@ -181,18 +184,10 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
 }
 
 impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ctx, C> {
-    pub(super) fn directory_grants_store(&self) -> Result<&'ctx ash_config::ConfigStore, RpcError> {
+    fn config_store(&self) -> Result<&ash_config::ConfigStore, RpcError> {
         self.config
             .as_deref()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))
-    }
-
-    pub(super) fn directory_grants_snapshot(
-        &self,
-    ) -> Result<ash_config::ResolvedConfigSnapshot, RpcError> {
-        self.directory_grants_store()?
-            .read_snapshot()
-            .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))
     }
 
     pub(super) fn directory_grants_read(
@@ -205,7 +200,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         validate_path(&params.path, DirectoryPathRequirement::Absolute)?;
         let dir = Dir::open_local(params.path)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let snapshot = self.directory_grants_snapshot()?;
+        let snapshot = self.config_store()?.read_snapshot().map_err(config_error)?;
         let configured = snapshot
             .values
             .directory_grants
@@ -236,7 +231,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         connection: &ConnectionState,
     ) -> Result<Value, RpcError> {
         connection.require_directory_grants_host()?;
-        let snapshot = self.directory_grants_snapshot()?;
+        let snapshot = self.config_store()?.read_snapshot().map_err(config_error)?;
         let entries = snapshot
             .values
             .directory_grants
@@ -268,22 +263,17 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         validate_path(&params.path, DirectoryPathRequirement::Absolute)?;
         let dir = Dir::open_local(params.path)
             .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-        let command = UserConfigCommand::SetDirectoryGrant {
-            dir: dir.id(),
-            permissions: permissions(params.permissions)?,
-            display_path: Some(dir.canonical_path().to_path_buf()),
-        };
+        let permissions = permissions(params.permissions)?;
         let outcome = self
-            .directory_grants_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command,
-            })
+            .config_store()?
+            .set_directory_grant(
+                params.command_id,
+                ConfigRevision::new(params.expected_revision),
+                &dir,
+                permissions,
+            )
             .map_err(config_operation_error)?;
-        let command_result = config_command_result(outcome);
-        self.context.reconcile_active_directory_grant()?;
-        result(&command_result)
+        self.finish_directory_grant_change(outcome)
     }
 
     pub(super) fn directory_grants_forget(
@@ -294,16 +284,26 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
         connection.require_directory_grants_host()?;
         let params: DirectoryGrantsForgetParams = decode(params)?;
         let outcome = self
-            .directory_grants_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::ForgetDirectoryGrant { dir: params.dir },
-            })
+            .config_store()?
+            .forget_directory_grant(
+                params.command_id,
+                ConfigRevision::new(params.expected_revision),
+                params.dir,
+            )
             .map_err(config_operation_error)?;
-        let command_result = config_command_result(outcome);
-        self.context.reconcile_active_directory_grant()?;
-        result(&command_result)
+        self.finish_directory_grant_change(outcome)
+    }
+
+    fn finish_directory_grant_change(
+        &self,
+        outcome: ash_config::ConfigCommandResult,
+    ) -> Result<Value, RpcError> {
+        // A replay also reconciles against current permissions, never the old command payload.
+        let snapshot = self.config_store()?.read_snapshot().map_err(config_error)?;
+        self.context
+            .reconcile_active_directory_grant(&snapshot.values)
+            .map_err(super::environment_operations::environment_runtime_error)?;
+        result(&config_command_result(outcome))
     }
 
     pub(super) fn issue_configure(&self, value: &Value) -> Result<Value, RpcError> {

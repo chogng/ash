@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+use crate::Attachments;
+use ash_protocol::AttachmentRef;
 use ash_protocol::AudioMediaType;
 use ash_protocol::ImageMediaType;
 
@@ -12,8 +15,14 @@ const MAX_BUFFERED_ATTACHMENT_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MAX_BUFFERED_ATTACHMENT_UPLOAD_BYTES_PER_CONNECTION: usize = 32 * 1024 * 1024;
 const ATTACHMENT_UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+/// In-flight attachment bytes for one host. Owners release only their own unfinished uploads.
 #[derive(Default)]
-pub struct AttachmentUploadStore {
+pub struct AttachmentUploads {
+    state: Mutex<UploadState>,
+}
+
+#[derive(Default)]
+struct UploadState {
     next_id: u64,
     uploads: BTreeMap<String, AttachmentUpload>,
 }
@@ -25,11 +34,6 @@ pub enum AttachmentUploadContent {
 }
 
 #[derive(Debug)]
-pub struct CompletedAttachmentUpload {
-    pub content: AttachmentUploadContent,
-    pub bytes: Vec<u8>,
-}
-
 struct AttachmentUpload {
     owner_connection_id: u64,
     content: AttachmentUploadContent,
@@ -38,19 +42,23 @@ struct AttachmentUpload {
     last_activity: Instant,
 }
 
-impl AttachmentUploadStore {
+impl AttachmentUploads {
     pub fn start(
-        &mut self,
+        &self,
         owner_connection_id: u64,
         content: AttachmentUploadContent,
         expected_bytes: usize,
     ) -> Result<String, AttachmentUploadError> {
-        self.expire_stale();
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| AttachmentUploadError::Unavailable)?;
+        state.expire_stale();
         if expected_bytes == 0 || expected_bytes > attachment_store::MAX_ATTACHMENT_BYTES {
             return Err(AttachmentUploadError::InvalidSize);
         }
-        if self.uploads.len() >= MAX_CONCURRENT_ATTACHMENT_UPLOADS
-            || self
+        if state.uploads.len() >= MAX_CONCURRENT_ATTACHMENT_UPLOADS
+            || state
                 .uploads
                 .values()
                 .filter(|upload| upload.owner_connection_id == owner_connection_id)
@@ -59,9 +67,9 @@ impl AttachmentUploadStore {
         {
             return Err(AttachmentUploadError::ResourceLimit);
         }
-        self.next_id = self.next_id.saturating_add(1);
-        let upload_id = format!("attachment-upload_{:016x}", self.next_id);
-        self.uploads.insert(
+        state.next_id = state.next_id.saturating_add(1);
+        let upload_id = format!("attachment-upload_{:016x}", state.next_id);
+        state.uploads.insert(
             upload_id.clone(),
             AttachmentUpload {
                 owner_connection_id,
@@ -75,14 +83,18 @@ impl AttachmentUploadStore {
     }
 
     pub fn write(
-        &mut self,
+        &self,
         owner_connection_id: u64,
         upload_id: &str,
         offset: usize,
         chunk: &[u8],
     ) -> Result<usize, AttachmentUploadError> {
-        self.expire_stale();
-        let upload = self.upload_ref(owner_connection_id, upload_id)?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| AttachmentUploadError::Unavailable)?;
+        state.expire_stale();
+        let upload = state.upload_ref(owner_connection_id, upload_id)?;
         if chunk.is_empty()
             || chunk.len() > MAX_ATTACHMENT_UPLOAD_CHUNK_BYTES
             || offset != upload.bytes.len()
@@ -90,12 +102,12 @@ impl AttachmentUploadStore {
         {
             return Err(AttachmentUploadError::InvalidChunk);
         }
-        let total_buffered = self
+        let total_buffered = state
             .uploads
             .values()
             .map(|upload| upload.bytes.len())
             .sum::<usize>();
-        let owner_buffered = self
+        let owner_buffered = state
             .uploads
             .values()
             .filter(|upload| upload.owner_connection_id == owner_connection_id)
@@ -107,48 +119,76 @@ impl AttachmentUploadStore {
         {
             return Err(AttachmentUploadError::ResourceLimit);
         }
-        let upload = self.upload_mut(owner_connection_id, upload_id)?;
+        let upload = state.upload_mut(owner_connection_id, upload_id)?;
         upload.bytes.extend_from_slice(chunk);
         upload.last_activity = Instant::now();
         Ok(upload.bytes.len())
     }
 
+    /// Remove the completed buffer under the lock, then validate and persist it outside the lock.
     pub fn finish(
-        &mut self,
+        &self,
         owner_connection_id: u64,
         upload_id: &str,
-    ) -> Result<CompletedAttachmentUpload, AttachmentUploadError> {
-        self.expire_stale();
-        let upload = self.upload_ref(owner_connection_id, upload_id)?;
+        attachments: &Attachments,
+    ) -> Result<AttachmentRef, AttachmentUploadError> {
+        let upload = self.take_complete(owner_connection_id, upload_id)?;
+        match upload.content {
+            AttachmentUploadContent::Image { media_type } => attachments
+                .import_bytes(upload.bytes, media_type)
+                .map(AttachmentRef::Image),
+            AttachmentUploadContent::Audio { media_type } => attachments
+                .import_audio_bytes(upload.bytes, media_type)
+                .map(AttachmentRef::Audio),
+        }
+        .map_err(|_| AttachmentUploadError::InvalidContent)
+    }
+
+    fn take_complete(
+        &self,
+        owner_connection_id: u64,
+        upload_id: &str,
+    ) -> Result<AttachmentUpload, AttachmentUploadError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| AttachmentUploadError::Unavailable)?;
+        state.expire_stale();
+        let upload = state.upload_ref(owner_connection_id, upload_id)?;
         if upload.bytes.len() != upload.expected_bytes {
             return Err(AttachmentUploadError::Incomplete);
         }
-        let upload = self
+        Ok(state
             .uploads
             .remove(upload_id)
-            .expect("an upload validated immediately before removal exists");
-        Ok(CompletedAttachmentUpload {
-            content: upload.content,
-            bytes: upload.bytes,
-        })
+            .expect("checked under the same lock"))
     }
 
     pub fn cancel(
-        &mut self,
+        &self,
         owner_connection_id: u64,
         upload_id: &str,
     ) -> Result<(), AttachmentUploadError> {
-        self.expire_stale();
-        self.upload_ref(owner_connection_id, upload_id)?;
-        self.uploads.remove(upload_id);
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| AttachmentUploadError::Unavailable)?;
+        state.expire_stale();
+        state.upload_ref(owner_connection_id, upload_id)?;
+        state.uploads.remove(upload_id);
         Ok(())
     }
 
-    pub fn release_owner(&mut self, owner_connection_id: u64) {
-        self.uploads
-            .retain(|_, upload| upload.owner_connection_id != owner_connection_id);
+    pub fn release_owner(&self, owner_connection_id: u64) {
+        if let Ok(mut state) = self.state.lock() {
+            state
+                .uploads
+                .retain(|_, upload| upload.owner_connection_id != owner_connection_id);
+        }
     }
+}
 
+impl UploadState {
     fn upload_ref(
         &self,
         owner_connection_id: u64,
@@ -194,9 +234,11 @@ pub enum AttachmentUploadError {
     InvalidSize,
     InvalidChunk,
     Incomplete,
+    InvalidContent,
+    Unavailable,
     ResourceLimit,
 }
 
 #[cfg(test)]
-#[path = "attachment_upload_store_tests.rs"]
+#[path = "uploads_tests.rs"]
 mod tests;

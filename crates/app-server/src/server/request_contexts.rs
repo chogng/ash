@@ -109,9 +109,11 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError> {
         AppServer::grep_index_context(self)
     }
-    fn reconcile_active_directory_grant(&self) -> Result<(), super::RpcError> {
-        self.environment_processor()
-            .reconcile_active_directory_grant()
+    fn reconcile_active_directory_grant(
+        &self,
+        config: &ash_config::ResolvedConfig,
+    ) -> Result<(), super::environment_runtime::EnvRuntimeError> {
+        AppServer::reconcile_active_directory_grant(self, config)
     }
     fn reconcile_codebase_runtime(
         &self,
@@ -129,6 +131,12 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
 }
 
 impl super::debug_operations::DebugRequestProcessorContext for AppServer {
+    fn configured_debug_adapter_services(
+        &self,
+    ) -> Vec<std::sync::Arc<ash_debug_manager::DebugManager>> {
+        AppServer::configured_debug_adapter_services(self)
+    }
+
     fn debug_sessions(&self) -> std::sync::Arc<ash_debug_manager::DebugSessions> {
         self.debug_sessions.clone()
     }
@@ -147,7 +155,7 @@ impl super::debug_operations::DebugRequestProcessorContext for AppServer {
     fn debug_adapter_service_for(
         &self,
         dir_id: Option<&str>,
-    ) -> Result<std::sync::Arc<crate::debug_service::DebugAdapterService>, super::RpcError> {
+    ) -> Result<std::sync::Arc<ash_debug_manager::DebugManager>, super::RpcError> {
         AppServer::debug_adapter_service_for(self, dir_id)
     }
 }
@@ -183,17 +191,6 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         grant: Option<(ash_file_access::GrantSource, ash_file_access::Permissions)>,
     ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvRuntimeError> {
         AppServer::authorize_local_dir_root(self, root, grant)
-    }
-    fn directory_grants_snapshot(
-        &self,
-    ) -> Result<ash_config::ResolvedConfigSnapshot, super::RpcError> {
-        self.config_processor().directory_grants_snapshot()
-    }
-    fn directory_grants_store(&self) -> Result<&ash_config::ConfigStore, super::RpcError> {
-        self.config_processor().directory_grants_store()
-    }
-    fn env_runtime_control(&self) -> Option<super::environment_runtime::EnvRuntimeControl> {
-        AppServer::env_runtime_control(self)
     }
     fn list_session_dirs(
         &self,
@@ -258,14 +255,6 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             expected_revision,
             permissions,
         )
-    }
-    fn switch_local_dir_root_with_permissions(
-        &self,
-        root: std::path::PathBuf,
-        source: ash_file_access::GrantSource,
-        permissions: ash_file_access::Permissions,
-    ) -> Result<std::path::PathBuf, super::environment_runtime::EnvRuntimeError> {
-        AppServer::switch_local_dir_root_with_permissions(self, root, source, permissions)
     }
 }
 
@@ -709,6 +698,12 @@ impl super::symphony_tracker::SymphonyTrackerRequestProcessorContext for AppServ
 }
 
 impl super::terminal_operations::TerminalRequestProcessorContext for AppServer {
+    fn configured_terminal_services(
+        &self,
+    ) -> Vec<std::sync::Arc<exec_server::terminal::TerminalService>> {
+        AppServer::configured_terminal_services(self)
+    }
+
     fn command_terminals(
         &self,
     ) -> Option<std::sync::Arc<dyn crate::local_tools::CommandTerminalService>> {

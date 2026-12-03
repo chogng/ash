@@ -1006,7 +1006,8 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     directory: self.context.thread_directory(&thread.thread_id)?,
                     transcript: self
                         .updates
-                        .thread_transcript_snapshot(&thread, true, &metadata.voice_transcripts)
+                        .transcripts
+                        .snapshot(&thread, true, &metadata.voice_transcripts)
                         .with_message_times(&metadata.message_times),
                     thread,
                     updates,

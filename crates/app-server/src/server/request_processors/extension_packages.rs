@@ -89,6 +89,22 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
 }
 
 impl<'a> ExtensionPackagesRequestProcessor<'a> {
+    pub(super) fn connection_closed(&self, connection: &ConnectionState) {
+        let Some(packages) = self.plugin_package_service else {
+            return;
+        };
+        let _change = self.updates.lock_extension_packages_change();
+        for lease_id in connection.extension_packages_leases() {
+            match packages.release_capability(ReleaseCapabilityRequest { lease_id }) {
+                Ok(outcome) => self
+                    .reconcile_released_extension_packages_capability(outcome.installation_changed),
+                Err(error) => {
+                    log::warn!("failed to release Extensions capability on disconnect: {error}")
+                }
+            }
+        }
+    }
+
     pub(super) fn extension_packages_built_in_providers(
         &self,
         connection: &ConnectionState,
@@ -638,10 +654,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             .ok_or_else(|| RpcError::new(-32100, AppServerErrorName::ExtensionsUnavailable))
     }
 
-    pub(super) fn reconcile_released_extension_packages_capability(
-        &self,
-        installation_changed: bool,
-    ) {
+    fn reconcile_released_extension_packages_capability(&self, installation_changed: bool) {
         if installation_changed {
             self.reconcile_extension_packages_consumers();
             self.publish_committed_extension_packages_change();

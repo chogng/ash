@@ -1214,7 +1214,7 @@ fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
                         call(connection, "browser/network/authorize", params.clone())["allowed"],
                         true
                     );
-                    let policy = server.calls.network_policy();
+                    let policy = server.network_policy.clone();
                     policy.update(ash_http_client::NetworkAccess::Hosts(
                         ["example.test".to_owned()].into_iter().collect(),
                     ));

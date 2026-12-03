@@ -65,19 +65,15 @@ fn parent_end_closes_resources_across_directory_managers_and_refuses_late_bindin
         .unwrap();
     let parent_manager = Arc::new(crate::tests::manager());
     let child_manager = Arc::new(crate::tests::manager());
-    let parent = parent_manager.open_client_transport().unwrap();
-    let child = child_manager.open_client_transport().unwrap();
+    let parent = parent_manager.open_client_transport(7).unwrap();
+    let child = child_manager.open_client_transport(7).unwrap();
     // Backend handles can coincide in two directories; public identities cannot.
     assert_eq!(parent, child);
     parent_manager
-        .set_public_id(&parent, "parent".into())
-        .unwrap();
-    child_manager.set_public_id(&child, "child".into()).unwrap();
-    parent_manager
-        .attach(&parent, registry.clone(), 7, None)
+        .attach(&parent, "parent".into(), registry.clone(), None)
         .unwrap();
     child_manager
-        .attach(&child, registry.clone(), 7, None)
+        .attach(&child, "child".into(), registry.clone(), None)
         .unwrap();
     registry.end(7, "parent").unwrap();
     assert_eq!(
@@ -89,13 +85,10 @@ fn parent_end_closes_resources_across_directory_managers_and_refuses_late_bindin
         crate::DebugExecutionState::Terminated
     );
     assert!(child_manager.request(&child, "custom:echo", None).is_err());
-    let late = child_manager.open_client_transport().unwrap();
-    child_manager
-        .set_public_id(&late, "preparing".into())
-        .unwrap();
+    let late = child_manager.open_client_transport(7).unwrap();
     assert!(
         child_manager
-            .attach(&late, registry.clone(), 7, None)
+            .attach(&late, "preparing".into(), registry.clone(), None)
             .is_err()
     );
     registry.reserve(8, admission("parent", None)).unwrap();
@@ -238,10 +231,14 @@ fn parent_revocation_closes_a_child_socket_without_waiting_for_a_renderer() {
     });
     let manager = Arc::new(crate::tests::manager());
     let id = manager
-        .connect(ash_debug_adapter::DebugAdapterConnection::Server { port, host: None })
+        .connect(
+            1,
+            ash_debug_adapter::DebugAdapterConnection::Server { port, host: None },
+        )
         .unwrap();
-    manager.set_public_id(&id, "child".into()).unwrap();
-    manager.attach(&id, registry.clone(), 1, None).unwrap();
+    manager
+        .attach(&id, "child".into(), registry.clone(), None)
+        .unwrap();
     registry.end(1, "parent").unwrap();
     peer.join().unwrap();
 }
@@ -281,16 +278,21 @@ fn resolved_parent_launch_facts_are_visible_before_its_descriptor_can_start_a_ch
         .unwrap();
     assert_eq!(child.no_debug, Some(true));
     let manager = Arc::new(crate::tests::manager());
-    let id = manager.open_client_transport().unwrap();
-    manager.set_public_id(&id, "parent".into()).unwrap();
+    let id = manager.open_client_transport(1).unwrap();
     assert!(
         manager
-            .attach(&id, registry.clone(), 1, Some(false))
+            .attach(&id, "parent".into(), registry.clone(), Some(false))
             .is_err()
     );
     manager
-        .attach(&id, registry.clone(), 1, Some(true))
+        .attach(&id, "parent".into(), registry.clone(), Some(true))
         .unwrap();
+    registry.reserve(1, admission("another", None)).unwrap();
+    assert!(
+        manager
+            .attach(&id, "another".into(), registry.clone(), None)
+            .is_err()
+    );
     assert!(registry.prepare(1, "parent", Some(false)).is_err());
     registry.end(1, "parent").unwrap();
     assert!(registry.prepare(1, "child", Some(false)).is_err());

@@ -704,6 +704,7 @@ dependencies = [
  "ash-http-test-support",
  "ash-image-generation",
  "ash-install-context",
+ "ash-instruction-import",
  "ash-instructions",
  "ash-keyring-store",
  "ash-kimi",
@@ -776,7 +777,6 @@ dependencies = [
  "cc",
  "dirs",
  "dunce",
- "external-agent-migration",
  "futures",
  "getrandom 0.2.17",
  "git-turn-changes",
@@ -787,9 +787,7 @@ dependencies = [
  "pollster 1.0.1",
  "pulldown-cmark 0.13.6",
  "rfd",
- "ropey",
  "serde",
- "serde-saphyr",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2353,6 +2351,22 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "ash-instruction-import"
+version = "0.1.0"
+dependencies = [
+ "ash-file-access",
+ "ash-file-system",
+ "ash-instructions",
+ "dunce",
+ "external-agent-migration",
+ "pulldown-cmark 0.13.6",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
  "tempfile",
 ]
 

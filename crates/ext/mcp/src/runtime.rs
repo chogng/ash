@@ -353,10 +353,9 @@ fn run_worker(
         .map(|definition| {
             let http_origin = match definition.transport() {
                 McpServerTransport::Stdio(_) => None,
-                McpServerTransport::StreamableHttp(server) => url::Url::parse(server.uri())
-                    .ok()
-                    .filter(|url| matches!(url.scheme(), "http" | "https"))
-                    .map(|url| url.origin().ascii_serialization()),
+                McpServerTransport::StreamableHttp(server) => {
+                    crate::status::http_origin(server.uri())
+                }
             };
             (
                 definition.id().clone(),

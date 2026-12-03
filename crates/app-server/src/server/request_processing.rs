@@ -162,7 +162,7 @@ impl AppServer {
         if method == ClientMethod::BrowserFaviconRead {
             let authority = connection.authority;
             let favicons = self.browser_favicons.clone();
-            let policy = self.calls.network_policy();
+            let policy = self.network_policy.clone();
             return Box::pin(async move {
                 Some(
                     tokio::task::spawn_blocking(move || {

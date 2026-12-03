@@ -1822,7 +1822,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .map_err(core_error)?;
         let transcript = self
             .updates
-            .thread_transcript_snapshot(&thread, include_transient, &metadata.voice_transcripts)
+            .transcripts
+            .snapshot(&thread, include_transient, &metadata.voice_transcripts)
             .with_message_times(&metadata.message_times);
         result(&SessionThreadReadResult {
             directory: self.context.thread_directory(&params.thread_id)?,
@@ -1945,7 +1946,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .map_err(core_error)?;
         let transcript = self
             .updates
-            .thread_transcript_snapshot(&thread, include_transient, &metadata.voice_transcripts)
+            .transcripts
+            .snapshot(&thread, include_transient, &metadata.voice_transcripts)
             .with_message_times(&metadata.message_times);
         let replay_after = if bounded_history {
             params.after_sequence.max(thread.sequence)

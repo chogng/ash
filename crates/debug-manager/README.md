@@ -1,7 +1,8 @@
 # `ash-debug-manager`
 
-Directory-authorized DAP client and transport lifetime owner. App Server adds the
-authenticated connection binding; Workbench consumes it through its domain adapter.
+The manager owns directory-authorized DAP sessions, their connection bindings and
+transport lifetimes. App Server supplies the authenticated connection and routes
+requests to the directory manager. Workbench uses its domain adapter.
 The [system design](../../docs/debugging.md#目标分层) describes the full
 manager target. The manager owns request dispatch, transport resources,
 initialization/configuration gates, normalized capabilities (including incremental

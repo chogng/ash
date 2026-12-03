@@ -18,9 +18,9 @@ use super::RpcError;
 use super::decode;
 use super::resources_processor::resource_rpc_error;
 use super::result;
-use crate::attachment_upload_store::AttachmentUploadContent;
-use crate::attachment_upload_store::AttachmentUploadError;
-use crate::attachment_upload_store::MAX_ATTACHMENT_UPLOAD_CHUNK_BYTES;
+use ash_attachments::AttachmentUploadContent;
+use ash_attachments::AttachmentUploadError;
+use ash_attachments::MAX_ATTACHMENT_UPLOAD_CHUNK_BYTES;
 use ash_protocol::AttachmentRef;
 use ash_protocol::ContentPart;
 use ash_protocol::ThreadItem;
@@ -38,7 +38,7 @@ pub(super) trait AttachmentRequestProcessorContext: Send + Sync {
 
 pub(super) struct AttachmentRequestProcessor<'ctx, C: AttachmentRequestProcessorContext + ?Sized> {
     context: &'ctx C,
-    attachment_uploads: &'ctx super::Mutex<super::AttachmentUploadStore>,
+    attachment_uploads: &'ctx ash_attachments::AttachmentUploads,
     resources: &'ctx super::Arc<super::Mutex<super::ResourceStore>>,
     threads: &'ctx super::Arc<super::ThreadController>,
 }
@@ -46,7 +46,7 @@ pub(super) struct AttachmentRequestProcessor<'ctx, C: AttachmentRequestProcessor
 impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProcessor<'ctx, C> {
     pub(super) fn new(
         context: &'ctx C,
-        attachment_uploads: &'ctx super::Mutex<super::AttachmentUploadStore>,
+        attachment_uploads: &'ctx ash_attachments::AttachmentUploads,
         resources: &'ctx super::Arc<super::Mutex<super::ResourceStore>>,
         threads: &'ctx super::Arc<super::ThreadController>,
     ) -> Self {
@@ -60,6 +60,10 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
 }
 
 impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProcessor<'ctx, C> {
+    pub(super) fn connection_closed(&self, connection_id: u64) {
+        self.attachment_uploads.release_owner(connection_id);
+    }
+
     pub(super) fn attachment_resource_open(
         &self,
         connection: &ConnectionState,
@@ -183,8 +187,6 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
             usize::try_from(encoded_bytes).map_err(|_| invalid_attachment_params())?;
         let upload_id = self
             .attachment_uploads
-            .lock()
-            .map_err(|_| internal_attachment_error())?
             .start(connection.connection_id, content, expected_bytes)
             .map_err(upload_error)?;
         result(&AttachmentUploadStartResult {
@@ -208,8 +210,6 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
         let offset = usize::try_from(params.offset).map_err(|_| invalid_attachment_params())?;
         let next_offset = self
             .attachment_uploads
-            .lock()
-            .map_err(|_| internal_attachment_error())?
             .write(connection.connection_id, &params.upload_id, offset, &chunk)
             .map_err(upload_error)?;
         result(&AttachmentUploadWriteResult {
@@ -223,25 +223,14 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
         params: &Value,
     ) -> Result<Value, RpcError> {
         let params: AttachmentUploadFinishParams = decode(params)?;
-        let upload = self
+        let attachment = self
             .attachment_uploads
-            .lock()
-            .map_err(|_| internal_attachment_error())?
-            .finish(connection.connection_id, &params.upload_id)
+            .finish(
+                connection.connection_id,
+                &params.upload_id,
+                &self.threads.attachments(),
+            )
             .map_err(upload_error)?;
-        let attachments = self.threads.attachments();
-        let attachment = match upload.content {
-            AttachmentUploadContent::Image { media_type } => AttachmentRef::Image(
-                attachments
-                    .import_bytes(upload.bytes, media_type)
-                    .map_err(|_| invalid_attachment_params())?,
-            ),
-            AttachmentUploadContent::Audio { media_type } => AttachmentRef::Audio(
-                attachments
-                    .import_audio_bytes(upload.bytes, media_type)
-                    .map_err(|_| invalid_attachment_params())?,
-            ),
-        };
         result(&AttachmentMaterializeResult { attachment })
     }
 
@@ -252,8 +241,6 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
     ) -> Result<Value, RpcError> {
         let params: AttachmentUploadCancelParams = decode(params)?;
         self.attachment_uploads
-            .lock()
-            .map_err(|_| internal_attachment_error())?
             .cancel(connection.connection_id, &params.upload_id)
             .map_err(upload_error)?;
         result(&())
@@ -272,8 +259,17 @@ impl<'ctx, C: AttachmentRequestProcessorContext + ?Sized> AttachmentRequestProce
     }
 }
 
-fn upload_error(_: AttachmentUploadError) -> RpcError {
-    invalid_attachment_params()
+fn upload_error(error: AttachmentUploadError) -> RpcError {
+    match error {
+        AttachmentUploadError::Unavailable => internal_attachment_error(),
+        AttachmentUploadError::NotFound
+        | AttachmentUploadError::NotOwner
+        | AttachmentUploadError::InvalidSize
+        | AttachmentUploadError::InvalidChunk
+        | AttachmentUploadError::Incomplete
+        | AttachmentUploadError::InvalidContent
+        | AttachmentUploadError::ResourceLimit => invalid_attachment_params(),
+    }
 }
 
 fn invalid_attachment_params() -> RpcError {

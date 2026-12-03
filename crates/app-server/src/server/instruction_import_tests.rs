@@ -9,6 +9,8 @@ use ash_file_access::Permissions;
 use ash_protocol::CommandId;
 use core_api::StartThreadRequest;
 use serde_json::json;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 struct Model;
@@ -212,29 +214,6 @@ fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
 }
 
 #[test]
-fn instruction_import_rebases_links_without_changing_code_or_external_urls() {
-    let mappings = BTreeMap::from([(
-        PathBuf::from(".github/instructions/rust.instructions.md"),
-        PathBuf::from(".ash/instructions/copilot-rust.md"),
-    )]);
-    let body = "[Rust](rust.instructions.md#tests) [Docs](../../docs/build.md) [Web](https://example.com)\n\n[reference][rule]\n\n[rule]: rust.instructions.md\n\n```md\n[code](rust.instructions.md)\n```";
-    let rewritten = rewrite_links(
-        body,
-        Path::new(".github/instructions/main.instructions.md"),
-        Path::new(".ash/instructions/main.md"),
-        &mappings,
-    );
-    assert!(
-        rewritten.contains("[Rust](copilot-rust.md#tests)"),
-        "{rewritten}"
-    );
-    assert!(rewritten.contains("[Docs](../../docs/build.md)"));
-    assert!(rewritten.contains("[Web](https://example.com)"));
-    assert!(rewritten.contains("[rule]: copilot-rust.md"));
-    assert!(rewritten.contains("[code](rust.instructions.md)"));
-}
-
-#[test]
 fn instruction_import_preserves_manual_selection_and_rejects_invalid_targets() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
@@ -317,97 +296,6 @@ fn instruction_import_refuses_symlink_targets_even_within_the_project() {
             .join(".ash/instructions/copilot-rust.md")
             .exists()
     );
-}
-
-#[test]
-fn instruction_import_does_not_publish_rules_that_exceed_catalog_capacity() {
-    let root = tempfile::tempdir().unwrap();
-    fixture(root.path());
-    std::fs::create_dir_all(root.path().join(".ash/instructions")).unwrap();
-    for index in 0..128 {
-        std::fs::write(
-            root.path()
-                .join(format!(".ash/instructions/rule-{index}.md")),
-            "---\nload: on-demand\n---\nExisting",
-        )
-        .unwrap();
-    }
-    let (server, directory) = setup(root.path());
-    let preview = server
-        .instruction_import_processor()
-        .instruction_import_preview(
-            &json!({"scope":"directory","source":"copilot","directory":directory,"sources":[]}),
-        )
-        .unwrap();
-    assert!(
-        preview["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|item| item["status"] == "unsupported")
-    );
-    server
-        .instruction_import_processor().instruction_import(&json!({"scope":"directory","source":"copilot","directory":directory,"sources":[],"digest":preview["digest"]}))
-        .unwrap();
-    assert!(!root.path().join("ASH.md").exists());
-}
-
-#[test]
-fn instruction_import_uses_one_pipeline_for_claude_codex_and_cursor() {
-    for (source, path, body, target, automatic) in [
-        (
-            "claude",
-            ".claude/rules/global.md",
-            "Claude global",
-            ".ash/instructions/claude-global.md",
-            "Claude global",
-        ),
-        (
-            "cursor",
-            ".cursor/rules/ui.mdc",
-            "---\nglobs: '**/*.ts'\nalwaysApply: false\n---\nCursor scoped",
-            ".ash/instructions/cursor-ui.md",
-            "Cursor scoped",
-        ),
-        (
-            "codex",
-            "AGENTS.override.md",
-            "Codex rule",
-            "ASH.md",
-            "Codex rule",
-        ),
-    ] {
-        let root = tempfile::tempdir().unwrap();
-        let file = root.path().join(path);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, body).unwrap();
-        let (server, directory) = setup(root.path());
-        let preview = server
-            .instruction_import_processor()
-            .instruction_import_preview(
-                &json!({"scope":"directory","source":source,"directory":directory,"sources":[]}),
-            )
-            .unwrap();
-        assert_eq!(preview["items"][0]["target"], target);
-        assert_eq!(preview["items"][0]["status"], "ready", "{preview}");
-        let result = server.instruction_import_processor().instruction_import(&json!({"scope":"directory","source":source,"directory":directory,"sources":[],"digest":preview["digest"]})).unwrap();
-        assert_eq!(result["items"][0]["status"], "imported", "{result}");
-        let catalog = ash_instructions::InstructionCatalog::discover(root.path()).snapshot();
-        assert!(catalog.diagnostics().is_empty());
-        assert!(
-            catalog
-                .automatic_content(&[PathBuf::from("src/main.ts")])
-                .unwrap()
-                .contains(automatic)
-        );
-        if source == "cursor" {
-            assert!(
-                catalog
-                    .automatic_content(&[PathBuf::from("src/main.rs")])
-                    .is_none()
-            );
-        }
-    }
 }
 
 #[test]

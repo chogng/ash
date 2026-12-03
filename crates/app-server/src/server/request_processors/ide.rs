@@ -61,6 +61,11 @@ impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> 
 }
 
 impl<'ctx, C: IdeRequestProcessorContext + ?Sized> IdeRequestProcessor<'ctx, C> {
+    pub(super) fn disconnect(&self, connection_id: u64) {
+        self.ide_registry
+            .unregister(self.client_host, connection_id);
+    }
+
     pub(super) fn ide_request(
         &self,
         connection: &ConnectionState,

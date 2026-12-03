@@ -4621,7 +4621,7 @@ fn directory_edit_before_watcher_start_is_applied_without_another_event() {
     )
     .unwrap();
     let mcp_updates = McpCatalogUpdates::default();
-    let intents = crate::mcp_runtime::McpRuntimeIntents::default();
+    let intents = Arc::clone(&server.mcp_runtime);
     let _watcher = ToolConfigWatcher::start(ToolConfigWatcherInputs {
         config,
         network,
@@ -4637,7 +4637,7 @@ fn directory_edit_before_watcher_start_is_applied_without_another_event() {
         mcp_changes: mcp_updates.subscribe(),
         mcp_updates,
         mcp_runtime_intent_changes: intents.subscribe(),
-        mcp_runtime_intents: intents,
+        mcp_runtime: intents,
     });
     // Startup codebase preparation shares this poller; observe the policy itself afterward.
     let deadline = std::time::Instant::now() + Duration::from_secs(30);

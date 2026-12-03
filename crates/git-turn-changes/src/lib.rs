@@ -2,11 +2,13 @@
 
 mod commit;
 mod ledger;
+mod message;
 mod model;
 mod store;
 mod summary;
 mod watcher;
 
+pub use message::CommitMessageError;
 pub use model::CaptureState;
 pub use model::ChangeFile;
 pub use model::ChangeFileKind;

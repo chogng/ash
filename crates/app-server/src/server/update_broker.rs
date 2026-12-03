@@ -46,12 +46,11 @@ use ash_protocol::ThreadId;
 use ash_protocol::ThreadUpdate;
 use ash_protocol::ThreadUpdateEnvelope;
 use ash_protocol::TurnId;
+use ash_thread_transcript::LiveThreadTranscripts;
 use ash_thread_transcript::ThreadTranscriptChange;
 use ash_thread_transcript::ThreadTranscriptEntry;
 use ash_thread_transcript::ThreadTranscriptTextAppend;
 use ash_thread_transcript::ThreadTranscriptUpdateEnvelope;
-use ash_thread_transcript::TranscriptAccumulator;
-use ash_thread_transcript::TranscriptApplyResult;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
 use core_api::HookService;
@@ -81,7 +80,7 @@ pub(crate) struct UpdateBroker {
     hooks: Arc<RwLock<Option<Arc<dyn HookService>>>>,
     hook_events: Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
     state: Arc<Mutex<BrokerState>>,
-    transcripts: Arc<Mutex<BTreeMap<(SessionId, ThreadId), TranscriptAccumulator>>>,
+    pub(super) transcripts: Arc<LiveThreadTranscripts>,
     next_connection_id: Arc<AtomicU64>,
     next_scope_id: Arc<AtomicU64>,
     extension_packages_instance_id: Arc<str>,
@@ -220,7 +219,7 @@ impl Default for UpdateBroker {
             hooks: Arc::new(RwLock::new(None)),
             hook_events: Arc::new(Mutex::new(None)),
             state: Arc::new(Mutex::new(BrokerState::default())),
-            transcripts: Arc::new(Mutex::new(BTreeMap::new())),
+            transcripts: Arc::default(),
             next_connection_id: Arc::new(AtomicU64::new(1)),
             next_scope_id: Arc::new(AtomicU64::new(2)),
             extension_packages_instance_id: Arc::from(new_extension_packages_instance_id()),
@@ -617,9 +616,7 @@ impl UpdateBroker {
             }
             reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
         }
-        if let Ok(mut transcripts) = self.transcripts.lock() {
-            transcripts.remove(&(source.clone(), thread_id.clone()));
-        }
+        self.transcripts.remove_thread(source, thread_id);
     }
 
     pub(super) fn publish_session_deleted(&self, session_id: &SessionId) {
@@ -695,9 +692,7 @@ impl UpdateBroker {
             }
             reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
         }
-        if let Ok(mut transcripts) = self.transcripts.lock() {
-            transcripts.retain(|(transcript_session_id, _), _| transcript_session_id != session_id);
-        }
+        self.transcripts.remove_session(session_id);
     }
 
     pub(super) fn subscribe_room(&self, connection_id: u64, room_id: String) {
@@ -1071,7 +1066,7 @@ impl UpdateBroker {
     }
 
     pub(super) fn publish_thread_update(&self, update: ThreadUpdateEnvelope) {
-        let transcript = self.assemble_transcript_update(&update);
+        let transcript = self.transcripts.apply(&update);
         match &update.update {
             ThreadUpdate::Committed { .. } => {
                 self.publish_thread(&update.thread_id, std::slice::from_ref(&update));
@@ -1083,46 +1078,6 @@ impl UpdateBroker {
         if let Some((transcript, append)) = transcript {
             self.publish_thread_transcript(&transcript, append.as_ref());
         }
-    }
-
-    fn assemble_transcript_update(
-        &self,
-        update: &ThreadUpdateEnvelope,
-    ) -> Option<(
-        ThreadTranscriptUpdateEnvelope,
-        Option<ThreadTranscriptTextAppend>,
-    )> {
-        let Ok(mut transcripts) = self.transcripts.lock() else {
-            return None;
-        };
-        let accumulator = transcripts
-            .entry((update.session_id.clone(), update.thread_id.clone()))
-            .or_insert_with(|| {
-                TranscriptAccumulator::new(update.session_id.clone(), update.thread_id.clone())
-            });
-        let (result, append) = accumulator.apply_with_text_append(update);
-        match result {
-            TranscriptApplyResult::Applied(update) => Some((update, append)),
-            TranscriptApplyResult::Ignored => None,
-        }
-    }
-
-    pub(super) fn thread_transcript_snapshot(
-        &self,
-        thread: &ash_protocol::Thread,
-        include_transient: bool,
-        voice_transcripts: &[ash_protocol::VoiceTranscript],
-    ) -> ash_thread_transcript::ThreadTranscriptSnapshot {
-        if include_transient
-            && let Ok(transcripts) = self.transcripts.lock()
-            && let Some(accumulator) =
-                transcripts.get(&(thread.session_id.clone(), thread.thread_id.clone()))
-            && let Some(snapshot) = accumulator.snapshot(thread)
-        {
-            return snapshot.with_voice_transcripts(voice_transcripts);
-        }
-        ash_thread_transcript::ThreadTranscriptSnapshot::from_thread(thread)
-            .with_voice_transcripts(voice_transcripts)
     }
 
     fn publish_thread_transcript(

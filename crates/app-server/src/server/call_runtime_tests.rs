@@ -10,7 +10,6 @@ use ash_http_client::HttpResponse;
 use ash_http_client::NetworkAccess;
 use ash_http_client::OutboundNetworkPolicy;
 use call::Operation;
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -24,8 +23,7 @@ use tokio::sync::oneshot;
 
 #[test]
 fn blocked_call_host_is_rejected_before_starting_local_devices() {
-    let calls = Calls::default();
-    calls.set_network_policy(OutboundNetworkPolicy::new(NetworkAccess::Hosts(
+    let calls = Calls::new(OutboundNetworkPolicy::new(NetworkAccess::Hosts(
         BTreeSet::new(),
     )));
     let error = calls
@@ -242,10 +240,8 @@ impl RunningCall {
             Session {
                 media: "unused".into(),
                 client,
-                url: "http://localhost:1".into(),
                 state,
                 screens: Arc::default(),
-                invitations: BTreeMap::new(),
                 fingerprint: [0; 32],
                 commands,
                 worker,

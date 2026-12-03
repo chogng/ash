@@ -1,6 +1,8 @@
 use super::ConnectionState;
 use super::RpcError;
 use super::decode;
+use super::desktop_capabilities;
+use super::desktop_capabilities::MediaExecutable;
 use super::result;
 use ash_app_server_protocol::protocol::dictation::DictationAudioInput;
 use ash_app_server_protocol::protocol::dictation::DictationAudioParams;
@@ -42,6 +44,7 @@ use super::update_broker::notification;
 /// Composition retains their lifetimes; this adapter cannot access other server state.
 pub(super) struct DictationRequestProcessor<'a> {
     calls: &'a super::Arc<super::call_runtime::Calls>,
+    network_policy: &'a ash_http_client::OutboundNetworkPolicy,
     config: &'a Option<super::Arc<super::ConfigStore>>,
     dictation: &'a realtime_voice::DictationManager,
     dictation_models: &'a realtime_voice::DictationModelManager,
@@ -54,6 +57,7 @@ pub(super) struct DictationRequestProcessor<'a> {
 impl<'a> DictationRequestProcessor<'a> {
     pub(super) fn new(
         calls: &'a super::Arc<super::call_runtime::Calls>,
+        network_policy: &'a ash_http_client::OutboundNetworkPolicy,
         config: &'a Option<super::Arc<super::ConfigStore>>,
         dictation: &'a realtime_voice::DictationManager,
         dictation_models: &'a realtime_voice::DictationModelManager,
@@ -64,6 +68,7 @@ impl<'a> DictationRequestProcessor<'a> {
     ) -> Self {
         Self {
             calls,
+            network_policy,
             config,
             dictation,
             dictation_models,
@@ -93,15 +98,15 @@ impl<'a> DictationRequestProcessor<'a> {
         let input_devices = if params.audio_input.is_some() {
             Vec::new()
         } else {
-            let audio_host = self
-                .calls
-                .audio_executable(
-                    self.home
-                        .as_ref()
-                        .ok_or_else(|| dictation_error("Ash home is unavailable".into()))?
-                        .root(),
-                )
-                .map_err(dictation_error)?;
+            let audio_host = desktop_capabilities::media_executable(
+                self.home
+                    .as_ref()
+                    .ok_or_else(|| dictation_error("Ash home is unavailable".into()))?
+                    .root(),
+                self.network_policy.clone(),
+                MediaExecutable::AudioHost,
+            )
+            .map_err(dictation_error)?;
             self.dictation
                 .input_devices(&audio_host)
                 .map_err(dictation_error)?
@@ -157,14 +162,15 @@ impl<'a> DictationRequestProcessor<'a> {
         let audio_host = if params.audio_input.is_some() {
             std::path::PathBuf::new()
         } else {
-            self.calls
-                .audio_executable(
-                    self.home
-                        .as_ref()
-                        .ok_or_else(|| dictation_error("Ash home is unavailable".into()))?
-                        .root(),
-                )
-                .map_err(dictation_error)?
+            desktop_capabilities::media_executable(
+                self.home
+                    .as_ref()
+                    .ok_or_else(|| dictation_error("Ash home is unavailable".into()))?
+                    .root(),
+                self.network_policy.clone(),
+                MediaExecutable::AudioHost,
+            )
+            .map_err(dictation_error)?
         };
         let request = match params.backend {
             DictationBackend::Codex {} => {
@@ -176,7 +182,7 @@ impl<'a> DictationRequestProcessor<'a> {
                     .map_err(|error| dictation_error(error.to_string()))?;
                 let network = ash_http_client::OutboundNetworkSnapshot::with_policy(
                     ash_http_client::HttpClientConfig::new(),
-                    self.calls.network_policy(),
+                    self.network_policy.clone(),
                 )
                 .map_err(|error| dictation_error(error.to_string()))?;
                 DictationRequest::Subscription(SubscriptionDictationRequest {
@@ -190,11 +196,15 @@ impl<'a> DictationRequestProcessor<'a> {
             DictationBackend::Local { model_id } => {
                 DictationRequest::Local(LocalDictationRequest {
                     home: self.profile_root()?,
-                    media_network: self.calls.download_network().map_err(dictation_error)?,
+                    media_network: desktop_capabilities::media_download_network(
+                        self.network_policy.clone(),
+                    )
+                    .map_err(dictation_error)?,
                     model_id,
                     model_root: self.dictation_model_root()?,
                     audio_host,
-                    network: self.dictation_model_network()?,
+                    network: realtime_voice::model_download_network(self.network_policy.clone())
+                        .map_err(|error| dictation_error(error.to_string()))?,
                     input_device: params.input_device,
                 })
             }
@@ -239,7 +249,7 @@ impl<'a> DictationRequestProcessor<'a> {
                     });
                 let network = ash_http_client::OutboundNetworkSnapshot::with_policy(
                     ash_http_client::HttpClientConfig::new(),
-                    self.calls.network_policy(),
+                    self.network_policy.clone(),
                 )
                 .map_err(|error| dictation_error(error.to_string()))?;
                 let prompt = if matches!(&protocol, CloudTranscriptionProvider::OpenAi) {
@@ -475,7 +485,8 @@ impl<'a> DictationRequestProcessor<'a> {
         let warm = matches!(params.operation, DictationModelOperation::Warm);
         let operation = match params.operation {
             DictationModelOperation::Prepare => realtime_voice::ModelOperation::Prepare {
-                network: self.dictation_model_network()?,
+                network: realtime_voice::model_download_network(self.network_policy.clone())
+                    .map_err(|error| dictation_error(error.to_string()))?,
             },
             DictationModelOperation::Import { source_directory } => {
                 realtime_voice::ModelOperation::Import {
@@ -494,7 +505,10 @@ impl<'a> DictationRequestProcessor<'a> {
                 params.resource_id,
                 realtime_voice::ModelRequest {
                     home: self.profile_root()?,
-                    media_network: self.calls.download_network().map_err(dictation_error)?,
+                    media_network: desktop_capabilities::media_download_network(
+                        self.network_policy.clone(),
+                    )
+                    .map_err(dictation_error)?,
                     model_root: self.dictation_model_root()?,
                     model_id: params.model_id,
                     operation,
@@ -539,32 +553,6 @@ impl<'a> DictationRequestProcessor<'a> {
             .ok_or_else(|| dictation_error("Ash home is unavailable".into()))?
             .root()
             .join("dictation-models"))
-    }
-
-    fn dictation_model_network(
-        &self,
-    ) -> Result<ash_http_client::OutboundNetworkSnapshot, RpcError> {
-        ash_http_client::OutboundNetworkSnapshot::with_policy(
-            ash_http_client::HttpClientConfig::new()
-                .with_redirect_policy(ash_http_client::RedirectPolicy::Follow {
-                    max_hops: std::num::NonZeroU8::new(4).expect("nonzero redirect limit"),
-                })
-                .with_streaming_response_body_limit(
-                    ash_http_client::ResponseBodyLimit::new(
-                        std::num::NonZeroUsize::new(300 * 1024 * 1024)
-                            .expect("nonzero model limit"),
-                    )
-                    .map_err(|error| dictation_error(error.to_string()))?,
-                )
-                .with_timeouts(ash_http_client::TransportTimeouts::new(
-                    ash_http_client::Timeout::After(std::time::Duration::from_secs(30)),
-                    ash_http_client::Timeout::Disabled,
-                    ash_http_client::Timeout::Disabled,
-                    ash_http_client::Timeout::After(std::time::Duration::from_secs(300)),
-                )),
-            self.calls.network_policy(),
-        )
-        .map_err(|error| dictation_error(error.to_string()))
     }
 }
 

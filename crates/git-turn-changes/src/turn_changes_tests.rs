@@ -114,6 +114,14 @@ fn file() -> ChangeFile {
     }
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn commit_message_request_requires_the_target_turn_boundary_before_reading_git() {
+    assert!(matches!(
+        open_change_set().commit_message_request([]).await,
+        Err(crate::CommitMessageError::MissingTurnBoundary)
+    ));
+}
+
 #[test]
 fn sealed_change_set_preserves_manual_draft_when_generation_finishes() {
     let mut change_set = open_change_set();

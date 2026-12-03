@@ -108,7 +108,7 @@ pub(super) struct DirRuntime {
     _file_system_watcher: Option<FileSystemWatcher>,
     content_search: Option<Arc<ContentSearchService>>,
     terminals: Option<Arc<exec_server::terminal::TerminalService>>,
-    debug_adapters: Option<Arc<crate::debug_service::DebugAdapterService>>,
+    debug_adapters: Option<Arc<ash_debug_manager::DebugManager>>,
 }
 
 impl DirRuntime {
@@ -149,7 +149,7 @@ impl DirRuntime {
         self,
         retained_search: Option<&Arc<ContentSearchService>>,
         retained_terminals: Option<&Arc<exec_server::terminal::TerminalService>>,
-        retained_debug_adapters: Option<&Arc<crate::debug_service::DebugAdapterService>>,
+        retained_debug_adapters: Option<&Arc<ash_debug_manager::DebugManager>>,
     ) {
         if let Some(search) = self.content_search
             && !retained_search.is_some_and(|retained| Arc::ptr_eq(retained, &search))
@@ -208,7 +208,7 @@ pub(super) struct ExecutionRuntime {
     /// Terminal-only host grant for a native window without a selected directory.
     projectless_terminal_grant: Option<Grant>,
     pub(super) session_terminals: Option<Arc<exec_server::terminal::TerminalService>>,
-    pub(super) debug_adapters: Option<Arc<crate::debug_service::DebugAdapterService>>,
+    pub(super) debug_adapters: Option<Arc<ash_debug_manager::DebugManager>>,
 }
 
 pub(super) struct SessionDirEntryWatcher {
@@ -404,7 +404,6 @@ pub(crate) struct EnvRuntimeControl {
     turn_backend: Arc<dyn ash_core::TurnExecutionBackend>,
     updates: Arc<super::update_broker::UpdateBroker>,
     hooks: Arc<DeclarativeHookRuntime>,
-    mcp_status: Arc<RwLock<ash_mcp_extension::McpRuntimeStatusSnapshot>>,
     config: Option<Arc<ConfigStore>>,
     grant_policy: DirGrantPolicy,
     env_config: Arc<RwLock<EnvRuntimeConfig>>,
@@ -618,13 +617,6 @@ impl EnvRuntimeControl {
                 Ok(())
             }
         }
-    }
-
-    pub(crate) fn replace_mcp_status(&self, snapshot: ash_mcp_extension::McpRuntimeStatusSnapshot) {
-        *self
-            .mcp_status
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot;
     }
 
     pub(crate) fn reconcile_codebase_runtime(&self) -> Result<(), EnvRuntimeError> {
@@ -1119,14 +1111,14 @@ impl DirGrantPolicy {
         config: &ash_config::ResolvedConfig,
     ) -> Option<Permissions> {
         if self.is_web_session() {
-            return Some(web_session_permissions(grant, config));
+            return Some(config.directory_grants.restrict_issued_grant(grant));
         }
         (grant.source() == GrantSource::ExplicitUser).then(|| {
             config
                 .directory_grants
                 .explicit_permissions_for(&grant.dir().id())
                 .cloned()
-                .unwrap_or_else(inspection_permissions)
+                .unwrap_or_else(Permissions::inspection)
         })
     }
 
@@ -1141,12 +1133,15 @@ impl DirGrantPolicy {
             dir,
             GrantSource::HostConfiguration,
             Permissions::new(
-                inspection_permissions()
+                Permissions::inspection()
                     .entries()
                     .chain([Permission::WriteFiles]),
             ),
         );
-        let permissions = web_session_permissions(&grant, &snapshot.values);
+        let permissions = snapshot
+            .values
+            .directory_grants
+            .restrict_issued_grant(&grant);
         Ok(Grant::for_environment(
             grant.dir().clone(),
             GrantSource::HostConfiguration,
@@ -1155,55 +1150,24 @@ impl DirGrantPolicy {
     }
 
     fn grant(&self, dir: Dir) -> Result<Grant, EnvRuntimeError> {
-        let (source, permissions) = match self {
+        match self {
             #[cfg(test)]
-            Self::InspectOnly => (GrantSource::HostConfiguration, inspection_permissions()),
+            Self::InspectOnly => Ok(Grant::for_environment(
+                dir,
+                GrantSource::HostConfiguration,
+                Permissions::inspection(),
+            )),
             #[cfg(test)]
-            Self::HostSelectedDirs(source) => (*source, host_directory_capabilities()),
-            Self::UserConfig(config) | Self::WebSession(config) => {
-                let snapshot = config
-                    .read_snapshot()
-                    .map_err(|error| EnvRuntimeError::Failed(error.0))?;
-                match snapshot
-                    .values
-                    .directory_grants
-                    .explicit_permissions_for(&dir.id())
-                {
-                    Some(permissions) => (GrantSource::ExplicitUser, permissions.clone()),
-                    None => (GrantSource::HostConfiguration, inspection_permissions()),
-                }
-            }
-        };
-        Ok(Grant::for_environment(dir, source, permissions))
+            Self::HostSelectedDirs(source) => Ok(Grant::for_environment(
+                dir,
+                *source,
+                host_directory_capabilities(),
+            )),
+            Self::UserConfig(config) | Self::WebSession(config) => config
+                .directory_grant_for_environment(dir)
+                .map_err(|error| EnvRuntimeError::Failed(error.0)),
+        }
     }
-}
-
-/// Native consent is a ceiling, never a replacement for an explicit user restriction. Keeping
-/// the already-issued set makes removal or later expansion of Config unable to restore powers.
-pub(super) fn web_session_permissions(
-    grant: &Grant,
-    config: &ash_config::ResolvedConfig,
-) -> Permissions {
-    let configured = config
-        .directory_grants
-        .explicit_permissions_for(&grant.dir().id())
-        .cloned()
-        .or_else(|| (grant.source() == GrantSource::ExplicitUser).then(inspection_permissions));
-    Permissions::new(grant.permissions().entries().filter(|permission| {
-        configured
-            .as_ref()
-            .is_none_or(|permissions| permissions.allows(*permission))
-    }))
-}
-
-pub(super) fn inspection_permissions() -> Permissions {
-    Permissions::new([
-        Permission::ReadFiles,
-        Permission::WatchFiles,
-        Permission::BrowseFiles,
-        Permission::SearchFiles,
-        Permission::InspectRepository,
-    ])
 }
 
 fn host_directory_capabilities() -> Permissions {
@@ -1745,7 +1709,7 @@ impl AppServer {
             #[cfg(all(windows, target_arch = "x86_64"))]
             super::computer_use::tool_port(
                 Arc::clone(&self.client_host),
-                Arc::clone(&self.calls),
+                self.network_policy.clone(),
                 self.home.as_deref(),
             ),
             #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -1839,7 +1803,6 @@ impl AppServer {
             turn_backend: self.turn_backend.clone(),
             updates: Arc::clone(&self.updates),
             hooks: Arc::clone(&host.hooks),
-            mcp_status: Arc::clone(&self.mcp_status),
             config: self.config.clone(),
             grant_policy: host.grants.clone(),
             env_config: Arc::clone(&self.env_config),
@@ -1908,7 +1871,7 @@ impl AppServer {
                     .ok_or(EnvRuntimeError::Unavailable)?
                     .read_snapshot()
                     .map_err(|error| EnvRuntimeError::Failed(error.0))?;
-                let inspection = inspection_permissions();
+                let inspection = Permissions::inspection();
                 let unchanged_or_explicit = snapshot.revision == authority_revision
                     || snapshot
                         .values
@@ -1935,13 +1898,56 @@ impl AppServer {
             Grant::for_environment(
                 authorization.dir().clone(),
                 authorization.source(),
-                web_session_permissions(&authorization, &snapshot.values),
+                snapshot
+                    .values
+                    .directory_grants
+                    .restrict_issued_grant(&authorization),
             )
         } else {
             authorization
         };
         drop(grant_span);
         self.activate_and_warm_dir_runtime(authorization, host)
+    }
+
+    /// Bring active directory routes and the selected runtime up to date with a committed configuration.
+    pub(super) fn reconcile_active_directory_grant(
+        &self,
+        config: &ash_config::ResolvedConfig,
+    ) -> Result<(), EnvRuntimeError> {
+        let Some(runtime) = self.env_runtime_control() else {
+            return Ok(());
+        };
+        if runtime.is_web_session() {
+            return runtime.reconcile_user_directory_grants(config);
+        }
+        runtime.reconcile_user_directory_routes(config)?;
+        let active = self
+            .env_runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .selected_grant
+            .clone();
+        let Some(active) = active else {
+            return Ok(());
+        };
+        match config
+            .directory_grants
+            .explicit_permissions_for(&active.dir().id())
+        {
+            Some(permissions) if permissions != active.permissions() => {
+                self.switch_local_dir_root_with_permissions(
+                    active.dir().canonical_path().to_owned(),
+                    GrantSource::ExplicitUser,
+                    permissions.clone(),
+                )?;
+                Ok(())
+            }
+            None if active.source() == GrantSource::ExplicitUser => {
+                runtime.reconcile_user_directory_grants(config)
+            }
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn switch_local_dir_root_with_permissions(
@@ -2065,7 +2071,10 @@ impl AppServer {
                 .read_snapshot()
                 .map_err(|error| EnvRuntimeError::Failed(error.0))?;
             for (_, grant) in &mut dirs {
-                let permissions = web_session_permissions(grant, &snapshot.values);
+                let permissions = snapshot
+                    .values
+                    .directory_grants
+                    .restrict_issued_grant(grant);
                 if &permissions != grant.permissions() {
                     *grant =
                         Grant::for_environment(grant.dir().clone(), grant.source(), permissions)
@@ -2280,7 +2289,7 @@ impl AppServer {
                     None
                 } else {
                     Some(Arc::new(
-                        crate::debug_service::DebugAdapterService::new(
+                        ash_debug_manager::DebugManager::new(
                             grant
                                 .authorize(Permission::LoadConfig)
                                 .map_err(|_| EnvRuntimeError::PermissionRequired)?,
@@ -3145,7 +3154,7 @@ impl AppServer {
         // Optional services must not prevent an otherwise authorized directory from starting.
         let debug_adapters = if authorization.permissions().allows(Permission::LoadConfig) {
             Some(Arc::new(
-                crate::debug_service::DebugAdapterService::new(
+                ash_debug_manager::DebugManager::new(
                     authorization
                         .authorize(Permission::LoadConfig)
                         .map_err(|_| EnvRuntimeError::PermissionRequired)?,
@@ -4151,7 +4160,7 @@ impl AppServer {
     pub(super) fn debug_adapter_service_for(
         &self,
         dir_id: Option<&str>,
-    ) -> Result<Arc<crate::debug_service::DebugAdapterService>, RpcError> {
+    ) -> Result<Arc<ash_debug_manager::DebugManager>, RpcError> {
         let runtime = self.directory_runtime_for_request()?;
         if let Some(dir_id) = dir_id {
             return runtime
@@ -4169,7 +4178,7 @@ impl AppServer {
 
     pub(super) fn configured_debug_adapter_services(
         &self,
-    ) -> Vec<Arc<crate::debug_service::DebugAdapterService>> {
+    ) -> Vec<Arc<ash_debug_manager::DebugManager>> {
         let runtime = self
             .env_runtime
             .read()
@@ -4481,7 +4490,7 @@ fn retire_env_runtime(
     mut runtime: EnvRuntime,
     retained_search: Option<&Arc<ContentSearchService>>,
     retained_terminals: Option<&Arc<exec_server::terminal::TerminalService>>,
-    retained_debug_adapters: Option<&Arc<crate::debug_service::DebugAdapterService>>,
+    retained_debug_adapters: Option<&Arc<ash_debug_manager::DebugManager>>,
 ) {
     runtime.workspace.grep_warmup = None;
     let warmup_workers = std::mem::take(&mut runtime.workspace.grep_warmup_workers);

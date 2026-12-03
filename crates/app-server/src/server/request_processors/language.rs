@@ -206,6 +206,12 @@ impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor
 }
 
 impl<'ctx, C: LanguageRequestProcessorContext + ?Sized> LanguageRequestProcessor<'ctx, C> {
+    pub(super) fn connection_closed(&self) {
+        if let Ok(mut runtime) = self.language.lock() {
+            runtime.close_connection(self.connection_id);
+        }
+    }
+
     fn runtime(
         &self,
     ) -> Result<

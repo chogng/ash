@@ -183,7 +183,7 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
                 TurnStatus::Completed
             }
         );
-        let transcript = server.updates.thread_transcript_snapshot(
+        let transcript = server.updates.transcripts.snapshot(
             &snapshot.public_thread(),
             true,
             &snapshot.voice_transcripts,

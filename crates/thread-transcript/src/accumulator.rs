@@ -33,17 +33,17 @@ const TRUNCATION_MARKER: &str = "\n… transient output truncated …";
 
 /// Result of feeding one internal Thread update into a transcript accumulator.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum TranscriptApplyResult {
+pub(super) enum TranscriptApplyResult {
     Applied(ThreadTranscriptUpdateEnvelope),
     Ignored,
 }
 
 /// Collects internal Thread deltas and emits complete transcript entry mutations.
 ///
-/// App Server owns one accumulator per active Thread. Each upsert carries complete text.
+/// Each upsert carries complete text.
 /// A client holding the previous revision can also apply a pure text append.
 #[derive(Clone, Debug)]
-pub struct TranscriptAccumulator {
+pub(super) struct TranscriptAccumulator {
     session_id: SessionId,
     thread_id: ThreadId,
     durable_sequence: u64,
@@ -257,7 +257,7 @@ impl TranscriptAccumulator {
         Some(snapshot)
     }
 
-    pub fn clear_transient(&mut self) -> Vec<String> {
+    fn clear_transient(&mut self) -> Vec<String> {
         let entry_ids = self.transient_order.drain(..).collect::<Vec<_>>();
         self.transient_entries.clear();
         entry_ids

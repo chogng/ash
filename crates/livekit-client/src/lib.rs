@@ -6,6 +6,7 @@ mod resample;
 #[cfg(test)]
 mod resample_tests;
 mod room;
+mod screen_tracks;
 mod types;
 
 pub use mixer::AudioMixer;
@@ -15,6 +16,7 @@ pub use resample::AudioRate;
 pub use resample::AudioResampler;
 pub use room::MediaRoom;
 pub use room::screen_sources;
+pub use screen_tracks::ScreenTracks;
 pub use types::*;
 
 /// Checks room endpoints at both the caller and the media process boundaries.

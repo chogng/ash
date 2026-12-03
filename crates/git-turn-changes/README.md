@@ -11,6 +11,7 @@
 | `ledger.rs`、`watcher.rs`     | 按 Session / Thread / Turn / repository 捕获、封存和保留 tree/blob；工具写入生命周期与文件刷新 |
 | `summary.rs`                  | 对比 Thread 起点与当前有效检查点；净变更、跨仓库文件身份与版本戳                               |
 | `model.rs`                    | 不可变变化证据、捕获与消息状态、revision；提交进度是读取时计算的结果                           |
+| `message.rs`                  | 按目标回合的终止事件截取上下文，从封存的 Git 树生成 diff，脱敏后构造提交说明的模型请求         |
 | `commit.rs`                   | 文件选择、归属与版本校验、按捕获顺序重放、固定预览、提交记录和发布恢复                         |
 | `store.rs`、`TurnCommitStore` | 完整记录 CAS、原子选择占用、命令回执与发布回执的存储契约                                       |
 

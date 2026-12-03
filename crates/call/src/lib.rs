@@ -30,6 +30,8 @@ pub use runtime::SessionRuntime;
 #[cfg(feature = "runtime")]
 pub use client::CallClient;
 #[cfg(feature = "runtime")]
+pub use client::InvitationError;
+#[cfg(feature = "runtime")]
 pub use client::MediaJoin;
 #[cfg(feature = "runtime")]
 pub use deployment::LocalDeployment;

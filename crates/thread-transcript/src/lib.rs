@@ -1,10 +1,10 @@
 //! Backend-owned assembly of render-neutral Thread transcript entries.
 
 mod accumulator;
+mod live;
 mod model;
 
-pub use accumulator::TranscriptAccumulator;
-pub use accumulator::TranscriptApplyResult;
+pub use live::LiveThreadTranscripts;
 pub use model::ThreadTranscriptChange;
 pub use model::ThreadTranscriptEntry;
 pub use model::ThreadTranscriptSnapshot;

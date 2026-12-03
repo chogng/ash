@@ -15,6 +15,7 @@ Plugin 安装 authority、Connector 账号 authority、Core durable Thread 状�
 | 模块                | 当前职责                                                                            | 不得承担                                                             |
 | ------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `composition.rs`    | declaration materialization、运行时构造、Core 工具/策略适配、调用 authority fence   | OAuth provider wire、Plugin 安装、Core durable event                 |
+| `control.rs`        | 保存进程内连接意图和已生效的目录快照，唤醒重建订阅者并等待断连                      | 持久化配置、RPC 编解码                                               |
 | `runtime.rs`        | 在专用 Tokio worker 上拥有 `ash-mcp` runtime，并桥接同步工具调用                    | 产品配置或审批决策                                                   |
 | `connector.rs`      | Connector/Plugin server publication 与运行时 invocation fence 契约                  | Connector 登录状态机                                                 |
 | `plugin.rs`         | 从 exact active package 构造 package-rooted MCP/Connector server                    | package 下载、grant 或 enablement mutation                           |

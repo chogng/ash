@@ -84,8 +84,7 @@ pub enum InstructionLoadPolicy {
 - `Contextual`：只有当前资源或工作上下文命中 pattern 时加载。
 - `OnDemand`：在用户显式附加、Agent 成功读取准确文件或上层已验证引用选择时加载。描述仅用于发现。
 
-外部格式中的 `applyTo`、`globs`、`alwaysApply` 等字段由 `external-agent-migration` adapter 转换成这三种
-语义。`applyTo: "**"` 仍是“恰好匹配所有文件的上下文规则”，不能偷偷改写成 Global；真正的
+`external-agent-migration` 解析外部格式中的 `applyTo`、`globs` 和 `alwaysApply`。`ash-instruction-import` 将解析结果写成对应的 Ash 加载策略。`applyTo: "**"` 仍是“恰好匹配所有文件的上下文规则”，不能偷偷改写成 Global；真正的
 Global 必须由来源格式中明确等价的语义产生。
 
 Ash 原生 `patterns` 对应 `applyTo` 的文件匹配用途。当前只使用本 Turn 已成功读取、并由 App Server
@@ -161,7 +160,8 @@ Codex、Claude、Copilot、Cursor 以及未来明确支持的其他生态中的 
 flowchart LR
     external["外部 Agent 生态<br/>已知目录与格式"] --> inspect["external-agent-migration<br/>discover / inspect / parse / normalize"]
     inspect --> preview["App Server import coordinator<br/>preview / conflict / user confirmation"]
-    preview --> instruction["Instruction authority"]
+    inspect --> importRules["ash-instruction-import<br/>转换 / 冲突预览 / 摘要复核"]
+    importRules --> instruction["已授权目录内的 Ash Instruction 文件"]
     preview --> skill["Skill authority / Config source"]
     preview --> agent["Agent definition authority"]
     preview --> config["MCP / Plugin / Hook / other Config authorities"]

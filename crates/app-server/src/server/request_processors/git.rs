@@ -192,6 +192,12 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         }
     }
 
+    pub(super) fn connection_closed(&self) {
+        if let Ok(runtime) = self.context.git_runtime_service() {
+            runtime.close_connection(self.connection.connection_id);
+        }
+    }
+
     fn git_runtime_service(&self) -> Result<Arc<GitRuntime>, RpcError> {
         if let Some(runtime) = self.admitted_git_runtime {
             return Ok(Arc::clone(runtime));

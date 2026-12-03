@@ -12,14 +12,31 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 /// Member-scoped authority client. Media credentials never enter the product UI.
 #[derive(Clone)]
 pub struct CallClient {
     url: String,
     credential: Arc<MemberCredential>,
+    invitations: Arc<Mutex<BTreeMap<String, Invitation>>>,
     transport: Arc<dyn HttpClient>,
+}
+
+struct Invitation {
+    role: CallRole,
+    revision: u64,
+    credential: Arc<MemberCredential>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum InvitationError {
+    #[error("invitation operation already used with different parameters")]
+    OperationConflict,
+    #[error(transparent)]
+    Authority(#[from] CallError),
 }
 
 #[derive(Deserialize)]
@@ -59,10 +76,15 @@ impl CallClient {
             return Err(CallError::Invalid);
         }
         Ok(Self {
-            url: url.trim_end_matches('/').into(),
+            url: url.to_owned(),
+            invitations: Arc::default(),
             credential: Arc::new(credential),
             transport,
         })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
     }
 
     pub fn create(&self, administrator: &str, operation: &str) -> Result<CallSnapshot, CallError> {
@@ -104,6 +126,36 @@ impl CallClient {
         role: CallRole,
     ) -> Result<CallSnapshot, CallError> {
         self.member_request("invite", json!({"operationId":operation, "revision":revision, "memberCredential":credential.expose(), "role":role}))
+    }
+
+    /// Reserves the credential before contacting the authority. A retry after a lost
+    /// response must submit the same credential, including through a cloned client.
+    pub fn invite_member(
+        &self,
+        operation: &str,
+        revision: u64,
+        role: CallRole,
+    ) -> Result<Arc<MemberCredential>, InvitationError> {
+        let credential = {
+            let mut invitations = self
+                .invitations
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let invitation =
+                invitations
+                    .entry(operation.to_owned())
+                    .or_insert_with(|| Invitation {
+                        role,
+                        revision,
+                        credential: Arc::new(MemberCredential::generate()),
+                    });
+            if invitation.role != role || invitation.revision != revision {
+                return Err(InvitationError::OperationConflict);
+            }
+            Arc::clone(&invitation.credential)
+        };
+        self.invite(operation, revision, &credential, role)?;
+        Ok(credential)
     }
 
     pub fn update_document(
@@ -181,7 +233,7 @@ impl CallClient {
     ) -> Result<T, CallError> {
         let request = HttpRequest::new(
             method,
-            format!("{}{path}", self.url),
+            format!("{}{path}", self.url.trim_end_matches('/')),
             vec![
                 HttpHeader::new("Authorization", format!("Bearer {token}")),
                 HttpHeader::new("Content-Type", "application/json"),
@@ -214,3 +266,7 @@ impl CallClient {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod tests;

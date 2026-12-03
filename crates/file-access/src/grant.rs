@@ -43,6 +43,17 @@ impl Permissions {
         }
     }
 
+    /// Read-only directory capabilities for inspection before additional permissions are granted.
+    pub fn inspection() -> Self {
+        Self::new([
+            Permission::ReadFiles,
+            Permission::WatchFiles,
+            Permission::BrowseFiles,
+            Permission::SearchFiles,
+            Permission::InspectRepository,
+        ])
+    }
+
     pub fn allows(&self, permission: Permission) -> bool {
         self.entries.contains(&permission)
     }

@@ -11000,7 +11000,15 @@ fn browser_tcp_revokes_existing_streams_without_revoking_other_hosts() {
     let hosts =
         |names: &[&str]| NetworkAccess::Hosts(names.iter().map(|s| (*s).to_owned()).collect());
     let policy = OutboundNetworkPolicy::new(hosts(&["127.0.0.1", "localhost"]));
-    let server = server().with_capability_network_policy(policy.clone());
+    let server = AppServer::new_with_updates(
+        Arc::new(ThreadController::with_store(Arc::new(
+            InMemoryThreadStore::default(),
+        ))),
+        Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
+        Arc::default(),
+        policy.clone(),
+        ash_app_server_diff::compute,
+    );
     let mut owner = server.product_host_connection();
     initialize(&server, &mut owner);
     let mut id = 1;
