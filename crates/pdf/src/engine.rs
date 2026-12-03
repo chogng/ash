@@ -304,13 +304,11 @@ pub(super) fn execute(
             .set_origin(-(region.x as i32), -(region.y as i32))
             .limit_render_image_cache_size(true)
             .render_annotations(true);
-        // A fixed filter avoids testing several filters for every row while zoom is in flight.
         let (image_size, image_sha256) = write_raster(
             &page,
             config,
             region.width as i32,
             region.height as i32,
-            FilterType::Up,
             &request.image,
         )?;
         return Ok(PdfPage {
@@ -518,18 +516,10 @@ pub(super) fn execute(
             config.set_origin(-(region.x as i32), -(region.y as i32)),
             region.width as i32,
             region.height as i32,
-            FilterType::Up,
             &request.image,
         )?
     } else if include_geometry {
-        write_raster(
-            &page,
-            config,
-            width,
-            height,
-            FilterType::Adaptive,
-            &request.image,
-        )?
+        write_raster(&page, config, width, height, &request.image)?
     } else {
         (0, format!("{:x}", Sha256::digest([])))
     };
@@ -569,7 +559,6 @@ fn write_raster(
     config: PdfRenderConfig,
     width: i32,
     height: i32,
-    filter: FilterType,
     path: &Path,
 ) -> Result<(usize, String), String> {
     // BGRA has no row padding. PDFium writes RGBA with reversed byte order.
@@ -581,16 +570,12 @@ fn write_raster(
         page.render_into_bitmap_with_config(&mut bitmap, &config)
             .map_err(pdf_error)?;
     }
-    // Region rasters trade bytes across the process boundary for sharper frames.
     // Opaque pixels do not need an alpha channel, and equal RGB channels can
     // use grayscale without altering the decoded colors.
-    let color = if filter == FilterType::Up {
-        compact_opaque_raster(&mut pixels)
-    } else {
-        ExtendedColorType::Rgba8
-    };
+    let color = compact_opaque_raster(&mut pixels);
     let mut output = ArtifactWriter::new(path, MAX_PAGE_IMAGE_BYTES)?;
-    PngEncoder::new_with_quality(&mut output, CompressionType::Fast, filter)
+    // A fixed filter avoids scoring several filters for every row of the preview.
+    PngEncoder::new_with_quality(&mut output, CompressionType::Fast, FilterType::Up)
         .write_image(&pixels, width as u32, height as u32, color)
         .map_err(|error| error.to_string())?;
     output.finish()

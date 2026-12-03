@@ -72,7 +72,6 @@ class CiWorkflowTests(unittest.TestCase):
             environment = {
                 **os.environ,
                 "PLATFORMS": "windows",
-                "MACOS_SIGNING_READY": "false",
                 "GITHUB_OUTPUT": str(output),
             }
             subprocess.run([sys.executable, "-c", plan], env=environment, check=True)
@@ -103,7 +102,7 @@ class CiWorkflowTests(unittest.TestCase):
             output.unlink()
             subprocess.run(
                 [sys.executable, "-c", plan],
-                env={**environment, "PLATFORMS": "all", "MACOS_SIGNING_READY": "true"},
+                env={**environment, "PLATFORMS": "all"},
                 check=True,
             )
             values = dict(

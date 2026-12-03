@@ -130,12 +130,12 @@ Smoke tests use disposable, credential-free profiles with explicitly selected
 private-file secret storage. They do not require a desktop keyring or change the
 product's default encrypted storage policy.
 
-For signed macOS publication, set repository variable `ASH_MACOS_SIGNING_IDENTITY`
+macOS publication uses ad hoc signing by default. For Developer ID signing and notarization, set repository variable `ASH_MACOS_SIGNING_IDENTITY`
 to the Developer ID Application identity and configure these repository Actions secrets:
 `ASH_MACOS_CERTIFICATE_P12` (base64 certificate and private key),
 `ASH_MACOS_CERTIFICATE_PASSWORD`, `ASH_MACOS_NOTARY_KEY_P8` (base64 team API key),
 `ASH_MACOS_NOTARY_KEY_ID`, and `ASH_MACOS_NOTARY_ISSUER`. Secrets never enter source
-or release archives. Linux-only publication does not require these Apple credentials.
+or release archives.
 
 Remote packages retain editing, Agent execution, Node and Code Mode. Their fixed
 `--media-distribution none` policy does not build, download or include local media,

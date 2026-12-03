@@ -6,7 +6,7 @@ import { pruneElectronLocales } from './packageLocales.ts';
 import { disableElectronNodeInspector } from './packageFuses.ts';
 import { prepareElectronAddons } from './addons.ts';
 import { spawn } from 'node:child_process';
-import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { constants, copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { AshApplicationId } from '../../src/ash/code/common/application.ts';
 import { APP_SERVER_PROTOCOL_MAJOR, APP_SERVER_SCHEMA_HASH } from '../../.build/protocol/typescript/protocol.ts';
@@ -23,6 +23,7 @@ const options = parseOptions(process.argv.slice(2));
 const remoteRelease = options.remoteRelease ?? process.env.ASH_REMOTE_RELEASE_BINDING;
 if (!remoteRelease) throw new Error('Remote release binding is required: --remote-release FILE or ASH_REMOTE_RELEASE_BINDING');
 const signingIdentity = process.env.ASH_MACOS_SIGNING_IDENTITY;
+const adHoc = signingIdentity === '-';
 const updatePublicKey = process.env.ASH_UPDATE_PUBLIC_KEY;
 if (!updatePublicKey || !/^[a-fA-F0-9]{64}$/u.test(updatePublicKey)) throw new Error('ASH_UPDATE_PUBLIC_KEY must be a 64-digit Ed25519 public key');
 if (!options.unsigned && !signingIdentity) throw new Error('ASH_MACOS_SIGNING_IDENTITY is required; use --unsigned only for local testing');
@@ -65,7 +66,11 @@ try {
 		], repositoryRoot);
 	}
 	const backend = join(stage, 'desktop-backend');
-	await run(process.env.PYTHON ?? 'python3', ['-B', join(repositoryRoot, 'build', 'desktop', 'package_runtime.py'), '--source', sourceBackend, '--output', backend, '--electron-version', electronMetadata.version, '--remote-release', resolve(remoteRelease)], repositoryRoot);
+	await run(process.env.PYTHON ?? 'python3', [
+		'-B', join(repositoryRoot, 'build', 'desktop', 'package_runtime.py'),
+		'--source', sourceBackend, '--output', backend, '--electron-version', electronMetadata.version,
+		'--remote-release', resolve(remoteRelease), '--strip-pdfium-symbols',
+	], repositoryRoot);
 	await validateBackend(backend, electronMetadata.version);
 	const updateArtifact = join(stage, 'update-host.json');
 	await run(process.env.PYTHON ?? 'python3', [
@@ -105,7 +110,12 @@ try {
 		prune: false,
 		derefSymlinks: true,
 		extraResource: resources,
-		...(options.unsigned ? {} : { osxSign: { identity: signingIdentity! } }),
+		...(options.unsigned ? {} : {
+			osxSign: adHoc ? {
+				identity: '-', identityValidation: false, preAutoEntitlements: false,
+				optionsForFile: () => ({ hardenedRuntime: false, timestamp: 'none' }),
+			} : { identity: signingIdentity! }
+		}),
 		ignore: path => ignoreApplicationFile(path),
 		afterExtract: [async extracted => {
 			await pruneElectronLocales(extracted);
@@ -133,15 +143,24 @@ try {
 		throw new Error('The packaged macOS Dock icon does not match Ash artwork');
 	}
 	if (!options.unsigned) {
-		// Embedded signatures change helper bytes. Refresh their identity, then seal the containing app again.
+		// Refresh the signed backend in its own staging tree. Contents/Resources also
+		// contains Electron's application and assets, which have a separate manifest.
+		const signedResources = join(bundlePath, 'Contents', 'Resources');
+		const backendManifest = join(backend, 'ash-package.json');
+		const { files } = JSON.parse(await readFile(backendManifest, 'utf8'));
+		for (const relative of Object.keys(files)) {
+			await copyFile(join(signedResources, relative), join(backend, relative), constants.COPYFILE_FICLONE);
+		}
 		await run(process.env.PYTHON ?? 'python3', [
 			'-B', join(repositoryRoot, 'build', 'sign.py'),
-			'--package-dir', join(bundlePath, 'Contents', 'Resources'), '--target', target, '--verify-only',
+			'--package-dir', backend, '--target', target, '--verify-only',
 		], repositoryRoot);
+		await copyFile(backendManifest, join(signedResources, 'ash-package.json'));
 		// Packager has signed nested Mach-O files, including the Rust host helpers.
 		// Hash their final bytes before sealing the updated package.json in the app.
 		await writeApplicationChecksums(join(bundlePath, 'Contents', 'Resources', 'app'));
-		await run('codesign', ['--force', '--sign', signingIdentity!, '--timestamp', '--options', 'runtime', '--preserve-metadata=entitlements,requirements,flags', bundlePath], repositoryRoot);
+		const signatureOptions = adHoc ? ['--timestamp=none'] : ['--timestamp', '--options', 'runtime'];
+		await run('codesign', ['--force', '--sign', signingIdentity!, ...signatureOptions, '--preserve-metadata=entitlements,requirements,flags', bundlePath], repositoryRoot);
 		await run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', bundlePath], repositoryRoot);
 	}
 	console.log(`Packaged macOS application: ${bundlePath}`);

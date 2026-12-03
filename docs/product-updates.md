@@ -122,9 +122,10 @@ Idle
 `buildId` → 生成最终安装包或压缩包 → macOS 公证或 Windows 安装包签名 → 为最终产物生成
 Ed25519 更新描述 → 发布。签过名后再改一个字节，后面的摘要和签名都必须重做。
 
-macOS 使用 Developer ID Application 证书、Hardened Runtime 和安全时间戳。最终的 `.app`、
-`.pkg` 或 `.dmg` 必须提交公证；Ash Code 的 `.zip` 提交公证但无法附加离线票据，Desktop 的
-`.pkg` / `.dmg` 在公证后还必须运行 `stapler staple` 和 `stapler validate`。Windows 使用代码签名
+macOS 默认使用 ad hoc 签名，不提交 Apple 公证。配置 `ASH_MACOS_SIGNING_IDENTITY` 后，发布使用
+Developer ID Application 证书、Hardened Runtime 和安全时间戳，并提交最终压缩包公证。Desktop
+在公证后将票据附到 `.app`，验证票据后重新压缩。通过浏览器下载 ad hoc 包时，首次打开可能需要在
+macOS 的「隐私与安全性」中手动允许。Windows 使用代码签名
 证书、SHA-256 文件摘要和 RFC 3161 时间戳。GitHub Release 使用 Azure Artifact Signing 与 OIDC，
 Windows 代码签名私钥不进入 GitHub secret，也不落到 runner 文件系统；本地或自管 runner 仍可让
 `system_signing.py` 按证书指纹使用已经安装在用户证书库中的证书。
@@ -150,8 +151,9 @@ Windows 代码签名私钥不进入 GitHub secret，也不落到 runner 文件�
 | `ASH_UPDATE_PUBLIC_KEY`           | repository variable               | 随产品分发的 Ed25519 公钥               |
 | `ASH_UPDATE_SIGNING_KEY`          | secret                            | 只在发布工作流使用的 Ed25519 私钥种子   |
 
-没有这些凭据时，Release 工作流应直接失败，而不是上传一个看似成功但系统不信任的包。证书到期后，
-带可信时间戳的旧版本仍可验证；新版本必须换用续期后的证书。Ed25519 密钥与系统证书分别轮换，不能
+Windows 签名和 Ed25519 更新凭据缺失时，Release 工作流停止。macOS 配置 Developer ID 后也必须
+提供配套证书与公证凭据。证书到期后，带可信时间戳的旧版本仍可验证。新版本必须换用续期后的证书。
+Ed25519 密钥与系统证书分别轮换，不能
 把 P12/PFX 私钥当成更新描述私钥。
 
 ## 三端安装边界
@@ -262,8 +264,7 @@ Remote runtime 的下载、兼容握手、安装与回滚继续由 `ash-remote-c
 ### 发布系统
 
 - 六个平台目标完整、版本与 tag 一致、产物不可覆盖；
-- macOS 可执行文件通过 `codesign --verify --strict`，最终产物通过公证；可附加票据的 Desktop
-  产物还必须通过 `stapler validate`；
+- macOS 可执行文件通过 `codesign --verify --strict`。Developer ID 构建通过公证，Desktop 产物还须通过 `stapler validate`。
 - Windows 每个 Ash 可执行文件和最终安装器通过 `signtool verify /pa /all /v`，且签名包含
   SHA-256 RFC 3161 时间戳；
 - 私钥缺失或公私钥不匹配时停止发布；

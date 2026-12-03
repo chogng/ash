@@ -124,6 +124,12 @@ export async function exercisePackagedWorkbench(
 			} else await page.context().tracing.stop();
 		}
 	} finally {
-		await test.step(`${stage}: stop delivered backend`, () => (failed ? desktop.close() : desktop.quit()));
+		await test.step(`${stage}: stop delivered backend`, async () => {
+			try {
+				if (!failed) await desktop.quit();
+			} finally {
+				await desktop.close();
+			}
+		});
 	}
 }

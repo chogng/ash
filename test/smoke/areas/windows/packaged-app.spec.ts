@@ -45,7 +45,7 @@ test('Desktop package disables the Main inspector, omits standalone Node and ret
 		expect(before.status).toBe('running');
 		await desktop.quit();
 		const afterQuit = await lifecycle('version');
-		expect(afterQuit.pid).toBe(before.pid);
+		expect(afterQuit).toMatchObject({ status: 'running', pid: before.pid });
 		const restarted = await lifecycle('restart');
 		expect(restarted.status).toBe('restarted');
 		expect(restarted.pid).not.toBe(before.pid);

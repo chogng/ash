@@ -5,16 +5,18 @@ from pathlib import Path
 
 
 def sign_command(artifact: Path, identity: str) -> list[str]:
-    return [
+    command = [
         os.environ.get("ASH_MACOS_CODESIGN") or "codesign",
         "--force",
         "--sign",
         identity,
-        "--timestamp",
-        "--options",
-        "runtime",
-        str(artifact),
     ]
+    command.extend(
+        ["--timestamp=none"]
+        if identity == "-"
+        else ["--timestamp", "--options", "runtime"]
+    )
+    return [*command, str(artifact)]
 
 
 def verify_command(artifact: Path) -> list[str]:

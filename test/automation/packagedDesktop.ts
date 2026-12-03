@@ -15,6 +15,7 @@ interface PackagedDesktop {
 	readonly page: Page;
 	readonly process: ChildProcess;
 	readonly diagnostics: WorkbenchDiagnostics;
+	/** Ask Electron to quit and wait for its exit. The caller still owns teardown. */
 	quit(): Promise<void>;
 	close(): Promise<void>;
 }
@@ -117,7 +118,6 @@ export async function launchPackagedDesktop(options: Omit<ElectronLaunchOptions,
 					assert.equal(child.exitCode, 0, `Packaged Ash did not quit cleanly (${child.signalCode})\n${output}`);
 				} finally {
 					clearTimeout(timeout);
-					await close();
 				}
 			},
 		};

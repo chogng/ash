@@ -226,8 +226,11 @@ async function install(archive: string, installation: string, userData: string):
 		await run('ditto', ['-x', '-k', archive, installation], { timeout: 300_000 });
 		const bundle = join(installation, 'Ash.app');
 		await run('codesign', ['--verify', '--deep', '--strict', bundle], { timeout: 120_000 });
-		await run('spctl', ['--assess', '--type', 'execute', bundle], { timeout: 120_000 });
-		await run('xcrun', ['stapler', 'validate', bundle], { timeout: 120_000 });
+		const { stderr } = await run('codesign', ['--display', '--verbose=2', bundle], { timeout: 120_000 });
+		if (!/^Signature=adhoc$/mu.test(stderr)) {
+			await run('spctl', ['--assess', '--type', 'execute', bundle], { timeout: 120_000 });
+			await run('xcrun', ['stapler', 'validate', bundle], { timeout: 120_000 });
+		}
 	}
 }
 

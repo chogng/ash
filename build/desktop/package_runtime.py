@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -24,7 +25,7 @@ from build.lib.desktop_capabilities import (
     stage_computer_use,
     stage_native_grammars,
 )
-from build.lib.targets import target_spec
+from build.lib.targets import OperatingSystem, target_spec
 from build.lib.v8 import resolve_v8_cargo_env
 from build.release.remote import read_binding
 
@@ -97,6 +98,8 @@ def build_desktop_runtime(
     remote_release: Path | None = None,
     windows_electron_icu: Path | None = None,
     capability_archives: Path | None = None,
+    *,
+    strip_pdfium_symbols: bool = False,
 ) -> Path:
     source, output = source.resolve(), output.resolve()
     if source == output or source in output.parents or output in source.parents:
@@ -107,8 +110,11 @@ def build_desktop_runtime(
         raise ValueError("Invalid Desktop Electron version")
     metadata = json.loads((source / "ash-package.json").read_text(encoding="utf-8"))
     spec = target_spec(metadata["target"])
-    if not (spec.is_windows or "apple-darwin" in spec.target):
+    macos = spec.operating_system == OperatingSystem.MACOS
+    if not (spec.is_windows or macos):
         raise ValueError("Desktop release runtime requires Windows or macOS")
+    if strip_pdfium_symbols and not macos:
+        raise ValueError("PDFium symbol stripping requires a macOS Desktop runtime")
     validate_package_directory(source, spec)
     if remote_release is not None:
         metadata["remoteRuntimeCatalog"] = read_binding(remote_release, metadata)
@@ -150,6 +156,14 @@ def build_desktop_runtime(
                 )
             else:
                 shutil.copy2(entry, output / entry.name)
+        if strip_pdfium_symbols:
+            library = output / "ash-resources/pdfium/libpdfium.dylib"
+            # Preserve the exported entry points required by the PDF worker. Refresh the
+            # signature for local unsigned bundles before generating the runtime manifest.
+            subprocess.run(["/usr/bin/strip", "-x", library], check=True)
+            subprocess.run(
+                ["/usr/bin/codesign", "--force", "--sign", "-", library], check=True
+            )
         metadata["components"].pop("node", None)
         metadata["components"].pop("remoteServer", None)
         if capability_archives is not None:
@@ -216,6 +230,7 @@ if __name__ == "__main__":
     parser.add_argument("--remote-release", type=Path, required=True)
     parser.add_argument("--windows-electron-icu", type=Path)
     parser.add_argument("--capability-archive-dir", type=Path)
+    parser.add_argument("--strip-pdfium-symbols", action="store_true")
     args = parser.parse_args()
     print(
         build_desktop_runtime(
@@ -227,5 +242,6 @@ if __name__ == "__main__":
             args.capability_archive_dir.resolve()
             if args.capability_archive_dir is not None
             else None,
+            strip_pdfium_symbols=args.strip_pdfium_symbols,
         )
     )

@@ -496,7 +496,7 @@ The shared runtime builder never includes the `ash` command. Code release jobs p
 runtime to [`build/code/package.py`](code/package.py), which adds `bin/ash[.exe]` and the Ed25519
 update trust key, then recomputes the complete package identity. They then run
 `build/sign.py`, `build/code/archive.py`, and `ash-update-sign`. macOS and Windows sign and verify every executable before package hashes and
-`buildId` are recomputed. macOS produces a rootless `.zip` for Apple notarization; Linux and
+`buildId` are recomputed. macOS produces a rootless `.zip` and uses ad hoc signing by default. Configuring a Developer ID enables Apple notarization. Linux and
 Windows produce rootless `.tar.gz` archives. The archives are deterministic; the initial installer checks its named SHA-256 sidecar, while later updates require
 the signed descriptor and recheck every package file. CI reads the public key from the
 `ASH_UPDATE_PUBLIC_KEY` repository variable and the matching 32-byte hex or base64 signing seed
@@ -513,8 +513,7 @@ public-key` with `ASH_UPDATE_SIGNING_KEY` present only in that process. Store th
 `ASH_UPDATE_PUBLIC_KEY`; do not commit the seed or place it in build arguments.
 
 System signing credentials and the reason they are separate from the Ed25519 update key are
-documented in `docs/product-updates.md`. Missing macOS or Windows credentials stop a
-Release before upload.
+documented in `docs/product-updates.md`. Missing Windows credentials or credentials for an explicitly configured Developer ID stop a Release before upload.
 
 Ash Code and Remote runtime `.tar.gz` writers share [`archive.py`](lib/archive.py),
 which sets gzip level 6, clears the original filename, and fixes the gzip timestamp at zero.

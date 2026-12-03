@@ -46,7 +46,6 @@ jobs:
         env:
           PLATFORMS: ${{ inputs.platforms }}
           VERIFY_RUNTIME_RUN: ${{ inputs.verify_runtime_run }}
-          MACOS_SIGNING_READY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY != '' && secrets.ASH_MACOS_CERTIFICATE_P12 != '' && secrets.ASH_MACOS_CERTIFICATE_PASSWORD != '' && secrets.ASH_MACOS_NOTARY_KEY_P8 != '' && secrets.ASH_MACOS_NOTARY_KEY_ID != '' && secrets.ASH_MACOS_NOTARY_ISSUER != '' }}
         run: |
           python3 - <<'PY'
           import json, os, re
@@ -55,8 +54,6 @@ jobs:
           replay = os.environ.get('VERIFY_RUNTIME_RUN', '')
           if replay and (scope != 'windows' or not re.fullmatch(r'[1-9][0-9]*', replay)):
               raise SystemExit('Runtime recheck requires platforms=windows and a numeric workflow run ID')
-          if scope == 'all' and os.environ['MACOS_SIGNING_READY'] != 'true':
-              raise SystemExit('Configure the macOS signing variable and five Apple secrets documented in remote-server/README.md, or select platforms=linux/windows')
           platforms = [
               {'runner': 'macos-26', 'target': 'aarch64-apple-darwin'},
               {'runner': 'macos-26-intel', 'target': 'x86_64-apple-darwin'},
@@ -157,7 +154,7 @@ jobs:
       - name: Verify connection, editing, terminal and Agent without media installation
         run: ${{ matrix.python }} -B build/remote_smoke.py --package-dir .build/remote-release/runtime --report .build/remote-release/smoke.json
       - name: Import macOS release certificate
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && vars.ASH_MACOS_SIGNING_IDENTITY != ''
         env:
           ASH_MACOS_CERTIFICATE_P12: ${{ secrets.ASH_MACOS_CERTIFICATE_P12 }}
           ASH_MACOS_CERTIFICATE_PASSWORD: ${{ secrets.ASH_MACOS_CERTIFICATE_PASSWORD }}
@@ -179,10 +176,10 @@ jobs:
       - name: Sign macOS Remote executables
         if: runner.os == 'macOS'
         env:
-          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY }}
+          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY || '-' }}
         run: python3 -B build/sign.py --package-dir .build/remote-release/runtime --target "${{ matrix.target }}"
       - name: Notarize macOS Remote executables before archiving
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && vars.ASH_MACOS_SIGNING_IDENTITY != ''
         env:
           ASH_MACOS_NOTARY_KEY_P8: ${{ secrets.ASH_MACOS_NOTARY_KEY_P8 }}
           ASH_MACOS_NOTARY_KEY_ID: ${{ secrets.ASH_MACOS_NOTARY_KEY_ID }}

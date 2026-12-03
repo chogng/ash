@@ -270,7 +270,7 @@ jobs:
             --report ".build/releases/search-smoke-${{ matrix.target }}.json"
 
       - name: Import macOS release credentials
-        if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS'
+        if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS' && vars.ASH_MACOS_SIGNING_IDENTITY != ''
         shell: bash
         env:
           ASH_MACOS_CERTIFICATE_P12: ${{ secrets.ASH_MACOS_CERTIFICATE_P12 }}
@@ -306,7 +306,7 @@ jobs:
         if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS'
         shell: bash
         env:
-          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY }}
+          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY || '-' }}
         run: |
           ${{ matrix.python }} -B build/sign.py \
             --package-dir ".build/releases/ash-code-${{ matrix.target }}" \
@@ -328,7 +328,7 @@ jobs:
             --output ".build/releases/ash-app-server-${{ matrix.target }}.${{ matrix.archive }}"
 
       - name: Notarize macOS release archives
-        if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS'
+        if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS' && vars.ASH_MACOS_SIGNING_IDENTITY != ''
         shell: bash
         run: |
           ${{ matrix.python }} -B build/darwin/notarize.py \
@@ -397,27 +397,30 @@ jobs:
         if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS'
         shell: bash
         env:
-          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY }}
+          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY || '-' }}
           ASH_UPDATE_PUBLIC_KEY: ${{ vars.ASH_UPDATE_PUBLIC_KEY }}
           ASH_REMOTE_RELEASE_BINDING: ${{ github.workspace }}/.build/remote-release/remote-release.json
         run: pnpm run package:desktop:darwin
 
-      - name: Notarize and stage macOS Desktop
+      - name: Stage macOS Desktop and notarize Developer ID builds
         if: github.event_name == 'release' && matrix.release_package != false && runner.os == 'macOS'
         shell: bash
         env:
           ASH_UPDATE_PUBLIC_KEY: ${{ vars.ASH_UPDATE_PUBLIC_KEY }}
           ASH_UPDATE_SIGNING_KEY: ${{ secrets.ASH_UPDATE_SIGNING_KEY }}
+          ASH_MACOS_SIGNING_IDENTITY: ${{ vars.ASH_MACOS_SIGNING_IDENTITY }}
         run: |
           arch="$(node -p 'process.arch')"
           bundle="dist/Ash-darwin-${arch}/Ash.app"
           archive=".build/releases/Ash-darwin-${arch}.zip"
           ditto -c -k --sequesterRsrc --keepParent "$bundle" "$archive"
-          python3 -B build/darwin/notarize.py "$archive"
-          xcrun stapler staple "$bundle"
-          xcrun stapler validate "$bundle"
-          rm "$archive"
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "$archive"
+          if [[ -n "$ASH_MACOS_SIGNING_IDENTITY" ]]; then
+            python3 -B build/darwin/notarize.py "$archive"
+            xcrun stapler staple "$bundle"
+            xcrun stapler validate "$bundle"
+            rm "$archive"
+            ditto -c -k --sequesterRsrc --keepParent "$bundle" "$archive"
+          fi
           .build/cargo/debug/ash-update-sign \
             --repository chogng/ash \
             --product ash-desktop \
