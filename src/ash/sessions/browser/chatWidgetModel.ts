@@ -1228,16 +1228,13 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private async loadCatalogs(): Promise<void> {
-		const generation = ++this.modelsGeneration;
-		const [models] = await Promise.allSettled([this.languageModels.listModelCatalog(), this.loadSlashCommands(), this.loadSkillSelectors(), this.loadDefaultApprovalMode(), this.loadModelDefaults()]);
-		if (this.isDisposed) return;
-		if (generation === this.modelsGeneration && models.status === 'fulfilled') {
-			this.acceptModelCatalog(models.value);
-		} else if (generation === this.modelsGeneration && models.status === 'rejected') {
-			this.modelsError = String(models.reason);
-		}
-		this._onDidChange.fire();
-		this.refreshModelAvailability();
+		// Initialization waits for all sources, but each publishes its own result as it settles.
+		await Promise.allSettled([
+			this.loadModels(),
+			this.loadSlashCommands(),
+			this.loadSkillSelectors(),
+			this.loadDefaultApprovalMode(),
+		]);
 	}
 
 	private async loadSlashCommands(): Promise<void> {

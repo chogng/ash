@@ -1678,6 +1678,24 @@ for (const kind of ['Code', 'Cowork'] as const) {
 }
 
 
+for (const kind of ['Code', 'Cowork'] as const) test(`${kind} publishes refreshed model choices while skill discovery is pending`, async () => {
+	const f = fixture(kind);
+	using resources = f.resources;
+	await f.model.initialize();
+	const skills = new DeferredPromise<readonly IAgentSkill[]>();
+	const entry = { model: { provider: 'test', model: 'current' }, displayName: 'Current', longContext: null };
+	f.prompts.findAgentSkills = () => skills.p;
+	f.models.listModelCatalog = async () => [entry];
+	try {
+		f.reconnect();
+		await waitFor(() => f.model.inputState.models.some(choice => choice.model.model === entry.model.model));
+		assert.equal(f.model.inputState.skillSelectorsLoading, true);
+	} finally {
+		await skills.complete([]);
+	}
+	await waitFor(() => !f.model.inputState.skillSelectorsLoading);
+});
+
 for (const kind of ['Code', 'Cowork'] as const) test(`${kind} retains Skill catalog loading until the newest owned read settles`, async () => {
 	using skillsChanged = new Emitter<void>();
 	const first = new DeferredPromise<readonly IAgentSkill[]>();

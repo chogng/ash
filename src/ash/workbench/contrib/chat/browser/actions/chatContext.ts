@@ -23,6 +23,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { GitHubIssueState, IGitHubService, type GitHubRepository } from '../../../../../platform/github/common/githubService.js';
+import { parseGitHubLinkPath } from '../../../../../platform/github/common/githubUrls.js';
 import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { showToolsPicker, toolSetLabel } from './chatToolPicker.js';
@@ -378,19 +379,25 @@ export class GitHubContextValuePick implements IChatContextValueItem {
 	}
 
 	private repositoryPick(query: string, host: string, accountId: string): RepositoryPick | undefined {
-		let path = query.trim();
-		if (path.startsWith('https://')) {
+		const input = query.trim();
+		let path = `/${input}`;
+		if (input.startsWith('https://')) {
 			try {
-				const url = new URL(path);
-				if (url.host.toLowerCase() !== host.toLowerCase() || url.username || url.password || url.search || url.hash) return undefined;
-				path = url.pathname.replace(/^\//, '').replace(/\/$/, '');
+				const url = new URL(input);
+				if (url.host.toLowerCase() !== host.toLowerCase() || url.username || url.password) return undefined;
+				path = url.pathname;
 			} catch { return undefined; }
 		}
-		const match = /^([\w.-]+)\/([\w.-]+)(?:\/(issues|pull)\/([1-9]\d*))?$/.exec(path);
-		if (!match || match[3] && match[3] !== (this.kind === 'issue' ? 'issues' : 'pull')) return undefined;
-		const number = match[4] ? Number(match[4]) : undefined;
-		if (number !== undefined && !Number.isSafeInteger(number)) return undefined;
-		return { label: path, repository: { host, accountId, owner: match[1], name: match[2].replace(/\.git$/, '') }, number };
+		const target = parseGitHubLinkPath(path);
+		if (!target || target.kind !== 'repository' && target.kind !== this.kind) return undefined;
+		// Repository picks also accept clone URLs. Issue and PR paths already name the repository.
+		const name = target.kind === 'repository' ? target.repo.replace(/\.git$/, '') : target.repo;
+		if (!name) return undefined;
+		return {
+			label: path.slice(1).replace(/\/$/, ''),
+			repository: { host, accountId, owner: target.owner, name },
+			number: target.kind === 'repository' ? undefined : target.number,
+		};
 	}
 }
 

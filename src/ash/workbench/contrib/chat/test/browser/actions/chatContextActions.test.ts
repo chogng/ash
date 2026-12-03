@@ -690,13 +690,14 @@ suite('chatContextActions browser component', () => {
 			const chooser = page.waitForEvent('filechooser');
 			await page.getByRole('dialog').getByRole('option', { name: chinese ? '添加附件' : 'Attach files', exact: true }).click();
 			await (await chooser).setFiles({ name: 'first.ts', mimeType: 'text/plain', buffer: Buffer.from('First captured snapshot') });
+			const file = page.getByRole('button', { name: chinese ? '打开 first.ts' : 'Open first.ts', exact: true });
+			await expect(file).toBeVisible();
 			await openAttachmentSearch(page, add);
 			await page.getByRole('dialog').getByRole('option', { name: chinese ? '会话…' : 'Sessions…', exact: true }).click();
 			await page.getByRole('dialog').getByRole('option', { name: 'Earlier design', exact: true }).click();
 			const input = page.getByRole('textbox', { name: 'Chat message', exact: true });
 			await input.press('ControlOrMeta+Home');
 			await input.press('Tab');
-			const file = page.getByRole('button', { name: chinese ? '打开 first.ts' : 'Open first.ts', exact: true });
 			await expect(file).toBeFocused();
 			await file.press('Tab');
 			const removeFile = page.getByRole('button', { name: chinese ? '移除 first.ts' : 'Remove first.ts', exact: true });
@@ -890,20 +891,25 @@ suite('chatContextActions browser component', () => {
 		await openAttachmentSearch(page);
 		const picker = page.getByRole('dialog');
 		await picker.getByRole('option', { name: 'Issue…', exact: true }).click();
-		for (const link of ['https://other.test/team/alpha/issues/12', 'https://github.com/team/alpha/pull/12']) {
+		for (const link of [
+			'https://other.test/team/alpha/issues/12',
+			'https://github.com/team/alpha/pull/12',
+			'https://user@github.com/team/alpha/issues/12',
+			'https://github.com/team/alpha/issues/9007199254740992',
+		]) {
 			await picker.getByRole('combobox').fill(link);
 			await expect(picker.getByRole('option')).toHaveCount(1);
 			await expect(picker.getByRole('option', { name: 'Go back ↩', exact: true })).toBeVisible();
 			await expect(page.getByLabel('GitHub reads')).toHaveText('[]');
 		}
-		await picker.getByRole('combobox').fill('other/project');
-		await picker.getByRole('option', { name: 'other/project', exact: true }).click();
+		await picker.getByRole('combobox').fill('other/project.docs.git');
+		await picker.getByRole('option', { name: 'other/project.docs.git', exact: true }).click();
 		await expect(picker.getByRole('combobox')).toHaveAttribute('placeholder', 'Search issues or enter #number');
 		await picker.getByRole('combobox').fill('#99');
 		await picker.getByRole('option', { name: /#99 Attachment issue/ }).click();
 		await expect(picker).toHaveCount(0);
 		await page.locator('[data-action-id="ash.chat.input.send"] button').press('Enter');
-		await expect(page.getByLabel('Submission')).toContainText('https://github.com/other/project/issues/99');
+		await expect(page.getByLabel('Submission')).toContainText('https://github.com/other/project.docs/issues/99');
 	});
 
 	test('GitHub body search retains server matches even when the title does not match', async function () {
@@ -931,11 +937,11 @@ suite('chatContextActions browser component', () => {
 		const picker = page.getByRole('dialog');
 		await picker.getByRole('option', { name: 'Issue…', exact: true }).click();
 		await picker.getByRole('option', { name: /work-developer github.company.test/ }).click();
-		await picker.getByRole('combobox').fill('https://github.company.test/team/project/issues/8');
-		await picker.getByRole('option', { name: 'team/project/issues/8', exact: true }).click();
+		await picker.getByRole('combobox').fill('https://github.company.test/team/project.docs/issues/8/?view=compact#issuecomment-42');
+		await picker.getByRole('option', { name: 'team/project.docs/issues/8', exact: true }).click();
 		await expect(picker).toHaveCount(0);
 		const reads = JSON.parse((await page.getByLabel('GitHub reads').textContent())!);
-		expect(reads).toEqual([{ type: 'issue', repository: { host: 'github.company.test', accountId: 'work-account', owner: 'team', name: 'project' }, number: 8 }]);
+		expect(reads).toEqual([{ type: 'issue', repository: { host: 'github.company.test', accountId: 'work-account', owner: 'team', name: 'project.docs' }, number: 8 }]);
 	});
 
 	test('GitHub requires an account and a later context selection still succeeds', async function () {

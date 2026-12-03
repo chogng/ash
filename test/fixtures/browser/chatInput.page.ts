@@ -96,6 +96,8 @@ import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.j
 import { ICommandService, CommandsRegistry } from '../../../src/ash/platform/commands/common/commands.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { FileKind, IFileService } from '../../../src/ash/platform/files/common/files.js';
+import { IUriIdentityService } from '../../../src/ash/platform/uriIdentity/common/uriIdentity.js';
+import { TestUriIdentityServices } from '../../../src/ash/platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { IWorkspaceContextService } from '../../../src/ash/platform/workspace/common/workspace.js';
 import { TestWorkspaceService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
 import { IEditorGroupsService } from '../../../src/ash/workbench/services/editor/common/editorGroupsService.js';
@@ -231,6 +233,8 @@ const themeName = new URLSearchParams(location.search).get('theme') as keyof typ
 const theme = resources.add(new TestThemeService(themes[themeName ?? 'dark']));
 resources.add(bindTestColorTheme(theme, document.body));
 const services = resources.add(new InstantiationService());
+const uriIdentityServices = resources.add(new TestUriIdentityServices());
+services.registerInstance(IUriIdentityService, uriIdentityServices.get(IUriIdentityService));
 const agentScreenshot = new URLSearchParams(location.search).has('agentScreenshot');
 const screenshotContainer = document.querySelector('main')!;
 if (agentScreenshot) screenshotContainer.classList.add('ash-sessions-window');

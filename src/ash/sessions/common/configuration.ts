@@ -131,6 +131,7 @@ export const SessionsConfiguration = Object.freeze({
 			return value;
 		},
 		setting: {
+			included: false,
 			valueType: 'boolean',
 			get title() { return localize('sessions.storage.suggestionTitle', 'Worktree cleanup suggestions'); },
 			get description() { return localize('sessions.storage.suggestionDescription', 'Suggest cleaning up archived session worktrees when they use substantial disk space.'); },

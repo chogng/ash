@@ -6,8 +6,12 @@ export type GitHubLinkTarget =
 
 /** Parses GitHub resource paths after the caller has selected the host. */
 export function parseGitHubLinkTarget(resource: URI): GitHubLinkTarget | undefined {
-	if (resource.scheme !== 'https') return undefined;
-	const match = /^\/([\w.-]+)\/([\w.-]+)(?:\/(issues|pull)\/([1-9]\d*)|\/?)$/u.exec(resource.path);
+	return resource.scheme === 'https' ? parseGitHubLinkPath(resource.path) : undefined;
+}
+
+/** The resource identity is the path within the selected GitHub host. */
+export function parseGitHubLinkPath(path: string): GitHubLinkTarget | undefined {
+	const match = /^\/([\w.-]+)\/([\w.-]+)(?:\/(issues|pull)\/([1-9]\d*))?\/?$/u.exec(path);
 	if (!match) return undefined;
 	const [, owner, repo, section, index] = match;
 	if (!section) return { kind: 'repository', owner, repo };

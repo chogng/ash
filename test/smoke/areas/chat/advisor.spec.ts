@@ -110,10 +110,11 @@ test('Model visibility changes in Language Models refresh the existing Chat cata
 
 test('Disconnected model picker explains the empty catalog and opens settings', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
 	const page = workbench.page;
-	if (!await page.locator('.ash-chat-view-pane').isVisible()) {
+	const chat = page.locator('.ash-chat-view-pane');
+	if (!await chat.isVisible()) {
 		await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 	}
-	const selector = page.locator('.ash-chat-input-model-action');
+	const selector = chat.locator('.ash-chat-input-model-action');
 	await expect(selector).toBeEnabled();
 	await expect(selector.locator('.ash-dropdown-menu-indicator')).toHaveCount(0);
 	await selector.click();
@@ -130,7 +131,8 @@ test('Disconnected model picker explains the empty catalog and opens settings', 
 	await expect(selector).toBeFocused();
 	await selector.click();
 	await openSettings.click();
-	await expect(page.locator('.ash-settings-editor')).toBeVisible();
+	const settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
+	await expect(settings.getByRole('treeitem', { selected: true }).filter({ has: page.locator('[data-settings-category-id="models"]') })).toBeVisible();
 });
 
 test('Model catalog descriptions reach keyboard help and accessible view', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
