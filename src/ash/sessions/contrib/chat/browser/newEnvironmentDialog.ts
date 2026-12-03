@@ -229,13 +229,13 @@ export class NewEnvironmentDialog extends Disposable {
 			filter.value = '';
 			renderRecent();
 			recent.hidden = false;
-			addButton.domNode.setAttribute('aria-expanded', 'true');
+			addButton.element.setAttribute('aria-expanded', 'true');
 			filter.focus();
 		}), 'quiet');
-		addButton.domNode.setAttribute('aria-expanded', 'false');
+		addButton.element.setAttribute('aria-expanded', 'false');
 		const closeRecent = () => {
 			recent.hidden = true;
-			addButton.domNode.setAttribute('aria-expanded', 'false');
+			addButton.element.setAttribute('aria-expanded', 'false');
 		};
 		const chooseFolder = () => void run(async () => {
 			closeRecent();

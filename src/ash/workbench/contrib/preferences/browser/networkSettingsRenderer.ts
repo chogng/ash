@@ -101,8 +101,8 @@ export class NetworkSettingsRenderer extends SettingsPageRenderer<SettingsSectio
 		this.domainList.className = 'ash-network-settings-details';
 		this.domainList.id = `ash-network-domains-${generateUuid()}`;
 		this.domainList.hidden = true;
-		this.show.domNode.setAttribute('aria-controls', this.domainList.id);
-		this.show.domNode.setAttribute('aria-expanded', 'false');
+		this.show.element.setAttribute('aria-controls', this.domainList.id);
+		this.show.element.setAttribute('aria-expanded', 'false');
 		this.domains.append(actions, this.domainList);
 		this._register(this.copy.onDidClick(() => { void this.copyDomains(); }));
 		this._register(this.show.onDidClick(() => {
@@ -294,7 +294,7 @@ export class NetworkSettingsRenderer extends SettingsPageRenderer<SettingsSectio
 		this.copy.enabled = !!this.snapshot?.targets.length && !this.busy;
 		this.copy.label = localize('network.copy', 'Copy domains');
 		this.show.label = this.showDomains ? localize('network.hide', 'Hide') : localize('network.show', 'Show');
-		this.show.domNode.setAttribute('aria-expanded', String(this.showDomains));
+		this.show.element.setAttribute('aria-expanded', String(this.showDomains));
 		this.domainList.hidden = !this.showDomains;
 		this.refreshButton.label = localize('network.refresh', 'Refresh');
 		this.runButton.label = localize('network.run', 'Run diagnostic');

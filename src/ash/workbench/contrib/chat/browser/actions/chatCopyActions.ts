@@ -43,7 +43,7 @@ class ChatCopyFeedback extends Disposable {
 	async copy(run: () => unknown, isCurrent: () => boolean): Promise<void> {
 		if (this.copying || !isCurrent()) return;
 		this.copying = true;
-		this.button.domNode.setAttribute('aria-busy', 'true');
+		this.button.element.setAttribute('aria-busy', 'true');
 		this.clear.cancel();
 		this.button.icon = Lxicon.copy;
 		this.status.textContent = '';
@@ -57,7 +57,7 @@ class ChatCopyFeedback extends Disposable {
 			if (!this.isDisposed && isCurrent()) this.status.textContent = localize('chat.message.copyFailed', 'Could not copy message: {0}', String(error));
 		} finally {
 			this.copying = false;
-			this.button.domNode.removeAttribute('aria-busy');
+			this.button.element.removeAttribute('aria-busy');
 		}
 	}
 }

@@ -196,7 +196,7 @@ export class SessionsStorageContent extends Disposable {
 
 	async show(): Promise<'restore' | 'delete' | undefined> {
 		const closed = this.dialog.show();
-		this.refreshButton.domNode.focus({ preventScroll: true });
+		this.refreshButton.element.focus({ preventScroll: true });
 		void this.refresh();
 		await closed;
 		return this.sessionAction;
@@ -255,7 +255,7 @@ export class SessionsStorageContent extends Disposable {
 		if ((await confirmation.show()).button !== 0 || this.isDisposed) return;
 		this.cleaning = true;
 		this.worktreeSummary.focus();
-		this.refreshButton.domNode.setAttribute('aria-disabled', 'true');
+		this.refreshButton.element.setAttribute('aria-disabled', 'true');
 		for (const { checkbox } of this.worktrees) checkbox.enabled = false;
 		this.updateCleanupButton();
 		this.cleanupStatus.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.storage.cleaning' }, 'Cleaning up selected worktrees…');
@@ -278,7 +278,7 @@ export class SessionsStorageContent extends Disposable {
 	private async refresh(): Promise<void> {
 		if (this.request || this.cleaning) return;
 		const request = this.request = new AbortController();
-		this.refreshButton.domNode.setAttribute('aria-disabled', 'true');
+		this.refreshButton.element.setAttribute('aria-disabled', 'true');
 		this.updateCleanupButton();
 		this.status.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.storage.measuring' }, 'Measuring storage…');
 		try {
@@ -320,7 +320,7 @@ export class SessionsStorageContent extends Disposable {
 		} finally {
 			this.request = undefined;
 			if (!request.signal.aborted) {
-				this.refreshButton.domNode.removeAttribute('aria-disabled');
+				this.refreshButton.element.removeAttribute('aria-disabled');
 				this.updateCleanupButton();
 			}
 		}

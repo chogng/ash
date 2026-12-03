@@ -400,7 +400,7 @@ class MoreActionViewItem extends DropdownMenuActionViewItem {
 
 	protected override createButton(container: HTMLElement, options: IButtonOptions): Button {
 		const button = super.createButton(container, { ...options, iconOnly: !this.labeled });
-		button.domNode.classList.add('ash-sessions-activity-item', 'ash-sessions-activity-more');
+		button.element.classList.add('ash-sessions-activity-item', 'ash-sessions-activity-more');
 		return button;
 	}
 }
@@ -416,9 +416,9 @@ class PinnableMenuActionViewItem extends MenuActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
 		container.classList.add('ash-sessions-navigation-menu-row');
-		this.button.domNode.classList.add('ash-sessions-navigation-menu-primary');
+		this.button.element.classList.add('ash-sessions-navigation-menu-primary');
 		this.pinItem.render(container);
-		this._register(addDisposableListener(this.button.domNode, 'keydown', event => {
+		this._register(addDisposableListener(this.button.element, 'keydown', event => {
 			if (event.key !== 'ArrowRight') return;
 			event.preventDefault();
 			this.pinItem.focus();
@@ -441,7 +441,7 @@ class SidebarPinActionViewItem extends ButtonActionViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		const button = this.button.domNode;
+		const button = this.button.element;
 		button.classList.add('ash-sessions-navigation-menu-pin');
 		button.setAttribute('role', 'menuitem');
 		this._register(autorun(reader => {

@@ -311,7 +311,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 			class PageViewItem extends ButtonActionViewItem {
 				override render(container: HTMLElement): void {
 					super.render(container);
-					this.button.domNode.dataset.pageTitle = 'true';
+					this.button.element.dataset.pageTitle = 'true';
 				}
 			}
 			using presentation = services.get(IActionViewItemService).register(Menus.TitleBarPageContent, command.id,

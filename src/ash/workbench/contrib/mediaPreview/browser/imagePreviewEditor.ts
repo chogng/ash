@@ -84,7 +84,7 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 			label: localize('media.image.retry', 'Retry'),
 			onClick: () => this.retry(),
 		}));
-		this.retryButton.domNode.classList.add('ash-image-preview-retry');
+		this.retryButton.element.classList.add('ash-image-preview-retry');
 		this.textButton = this._register(new Button(this.summaryDomNode, {
 			...defaultButtonStyles,
 			label: localize('mediaPreview.openAsText', 'Open as read-only text'),
@@ -245,9 +245,9 @@ export class ImagePreviewEditor extends EditorPane implements IEditorPane, IEdit
 		this.updateAriaLabel();
 		const failed = this.loadFailure !== undefined;
 		const focused = this.domNode.ownerDocument.activeElement;
-		const restoreFocus = !failed && (focused === this.retryButton.domNode || focused === this.textButton.domNode);
-		this.retryButton.domNode.hidden = !failed;
-		this.retryButton.domNode.classList.toggle('hidden', !failed);
+		const restoreFocus = !failed && (focused === this.retryButton.element || focused === this.textButton.element);
+		this.retryButton.element.hidden = !failed;
+		this.retryButton.element.classList.toggle('hidden', !failed);
 		this.textButton.hidden = !failed;
 		if (restoreFocus) this.viewer.domNode.focus();
 		this.summaryDomNode.setAttribute('role', this.loadFailure === undefined ? 'status' : 'alert');

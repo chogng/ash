@@ -134,7 +134,7 @@ class ScreenCaptureSetupDialog extends Disposable {
 						: this.body.textContent ?? '', () => {
 							if (this.isDisposed) { return; }
 							if (focused?.isConnected && !focused.closest('[hidden]')) { focused.focus(); }
-							else { this.recheck.domNode.focus(); }
+							else { this.recheck.element.focus(); }
 						}, this.options.verbositySetting);
 					if (type === AccessibleViewType.View) { provider.onDidChangeContent = this.contentChanged.event; }
 					return provider;
@@ -160,9 +160,9 @@ class ScreenCaptureSetupDialog extends Disposable {
 		this.guidance.textContent = restricted ? localize('appWindowScreenshotSetup.restrictedDescription', 'Screen Recording is restricted on this Mac. Contact the administrator to allow access.')
 			: this.returned && !allowed ? localize('appWindowScreenshotSetup.restartDescription', 'If Screen Recording was enabled in System Settings, restart Ash to apply it.')
 				: localize('appWindowScreenshotSetup.settingsDescription', 'In System Settings, enable Ash under Privacy & Security, Screen Recording.');
-		this.allow.domNode.hidden = allowed || restricted;
+		this.allow.element.hidden = allowed || restricted;
 		this.allow.label = this.returned ? localize('appWindowScreenshotSetup.openSettings', 'Open Settings') : localize('appWindowScreenshotSetup.allow', 'Allow in Settings');
-		this.restart.domNode.hidden = allowed || restricted || !this.returned;
+		this.restart.element.hidden = allowed || restricted || !this.returned;
 		this.recheck.enabled = !this.checking;
 		this.allow.enabled = !this.allowing;
 		if (allowed) { this.closeWhenAllowed.schedule(); }

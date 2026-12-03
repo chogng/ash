@@ -234,7 +234,7 @@ export class ScmMergeEditorPane extends EditorPane implements IEditorPane {
 
 	public override focus(): void {
 		if (this.resultLoaded) this.mergeView.focus();
-		else (this.fileChoiceButtons[0]?.domNode ?? this.statusDomNode).focus();
+		else (this.fileChoiceButtons[0]?.element ?? this.statusDomNode).focus();
 	}
 
 	public async save(): Promise<void> { await this.resultEditor.save(); }

@@ -30,9 +30,9 @@ export class ProjectAppearancePicker extends Disposable {
 			label, title: label, icon: defaultIcon, iconOnly: true, presentation: 'quiet',
 			onClick: () => this.show(label),
 		}));
-		this.button.domNode.classList.add('ash-project-appearance-trigger');
-		this.button.domNode.setAttribute('aria-haspopup', 'dialog');
-		this.button.domNode.setAttribute('aria-expanded', 'false');
+		this.button.element.classList.add('ash-project-appearance-trigger');
+		this.button.element.setAttribute('aria-haspopup', 'dialog');
+		this.button.element.setAttribute('aria-expanded', 'false');
 		this.updatePreview();
 	}
 
@@ -55,7 +55,7 @@ export class ProjectAppearancePicker extends Disposable {
 			return;
 		}
 		const store = this.popup.value = new DisposableStore();
-		const anchor = this.button.domNode;
+		const anchor = this.button.element;
 		const document = anchor.ownerDocument;
 		const window = getWindow(anchor);
 		const panel = h(document, 'div', {
@@ -135,7 +135,7 @@ export class ProjectAppearancePicker extends Disposable {
 
 	private updatePreview(): void {
 		const { color, icon } = this.draft;
-		const node = this.button.domNode;
+		const node = this.button.element;
 		this.button.icon = icon && getRegisteredIcon(icon, node.ownerDocument) || this.defaultIcon;
 		node.style.color = color ? `var(${colorCssVariable(color)})` : '';
 	}

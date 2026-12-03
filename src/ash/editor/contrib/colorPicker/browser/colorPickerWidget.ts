@@ -61,7 +61,7 @@ export class ColorPickerWidget extends Disposable implements IContentWidget {
 			size: 'small',
 			onClick: onApply,
 		}));
-		this.applyButton.domNode.classList.add('stanza-editor-color-picker-apply');
+		this.applyButton.element.classList.add('stanza-editor-color-picker-apply');
 		this.domNode = h(ownerDocument, 'div', {
 			className: 'stanza-editor-color-picker',
 			attributes: { role: 'dialog', 'aria-label': localize('colorPicker.title', 'Color picker'), 'aria-modal': 'false' },

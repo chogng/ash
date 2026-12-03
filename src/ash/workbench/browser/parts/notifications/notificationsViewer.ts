@@ -220,7 +220,7 @@ export class NotificationTemplateRenderer extends Disposable {
 						onClick: () => { void runPrimaryNotificationAction(action, actionRunner, () => remove(current.id, true)); },
 					}));
 					button.enabled = action.enabled;
-					button.domNode.classList.add('ash-notification-action');
+					button.element.classList.add('ash-notification-action');
 				}
 				details.append(primaryContainer);
 			}
@@ -240,7 +240,7 @@ class NotificationExpandActionViewItem extends ButtonActionViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.setAttribute('aria-expanded', String(this.expanded));
+		this.button.element.setAttribute('aria-expanded', String(this.expanded));
 	}
 }
 
@@ -252,11 +252,11 @@ class NotificationCloseActionViewItem extends ButtonActionViewItem {
 
 	public override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.classList.add(this.presentation === 'toast' ? 'ash-notification-close' : 'ash-notifications-remove');
+		this.button.element.classList.add(this.presentation === 'toast' ? 'ash-notification-close' : 'ash-notifications-remove');
 		if (this.presentation === 'toast') {
-			this.button.domNode.dataset.notificationClose = String(this.id);
+			this.button.element.dataset.notificationClose = String(this.id);
 		} else {
-			this.button.domNode.dataset.notificationRemove = String(this.id);
+			this.button.element.dataset.notificationRemove = String(this.id);
 		}
 	}
 }

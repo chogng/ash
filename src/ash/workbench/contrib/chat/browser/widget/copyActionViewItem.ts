@@ -39,7 +39,7 @@ export class CopyActionViewItem extends ButtonActionViewItem {
 		if (!operation || operation.isCurrent?.() === false) return;
 
 		this.copying = true;
-		this.button.domNode.setAttribute('aria-busy', 'true');
+		this.button.element.setAttribute('aria-busy', 'true');
 		this.clearFeedback.cancel();
 		this.setCopied(false);
 		try {
@@ -52,7 +52,7 @@ export class CopyActionViewItem extends ButtonActionViewItem {
 			if (!this.isDisposed && operation.isCurrent?.() !== false) operation.onError(error);
 		} finally {
 			this.copying = false;
-			if (!this.isDisposed) this.button.domNode.removeAttribute('aria-busy');
+			if (!this.isDisposed) this.button.element.removeAttribute('aria-busy');
 		}
 	}
 

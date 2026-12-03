@@ -346,22 +346,22 @@ export class ArtifactEditorView extends Disposable {
 
 	private renderCard(card: ArtifactCard, container: HTMLElement): HTMLElement {
 		const button = this.artifactCards.add(new Button(container, { ...defaultButtonStyles, label: card.title, title: card.title, onClick: () => { void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
-		button.domNode.classList.add('ash-artifacts-card', card.kind);
-		button.domNode.setAttribute('aria-label', `${card.title}, ${card.detail}`);
-		button.domNode.dataset.artifactId = card.resource?.toString() ?? card.workspaceKey ?? `${card.kind}:${card.title}`;
-		if (card.workspaceKey) { button.domNode.dataset.artifactWorkspace = card.workspaceKey; }
-		if (card.artifactResource) button.domNode.dataset.artifactResource = card.artifactResource;
-		button.domNode.prepend(this.createIllustration(card.kind));
+		button.element.classList.add('ash-artifacts-card', card.kind);
+		button.element.setAttribute('aria-label', `${card.title}, ${card.detail}`);
+		button.element.dataset.artifactId = card.resource?.toString() ?? card.workspaceKey ?? `${card.kind}:${card.title}`;
+		if (card.workspaceKey) { button.element.dataset.artifactWorkspace = card.workspaceKey; }
+		if (card.artifactResource) button.element.dataset.artifactResource = card.artifactResource;
+		button.element.prepend(this.createIllustration(card.kind));
 		const timestamp = card.modifiedAt ?? card.createdAt;
 		const date = h(this.domNode.ownerDocument, 'time', { className: 'ash-artifacts-card-detail', attributes: { id: artifactResultsIds.nextId() } }) as HTMLTimeElement;
 		if (timestamp !== undefined) date.dateTime = new Date(timestamp).toISOString();
 		const formatted = artifactDate(timestamp);
 		date.textContent = formatted.label;
 		date.title = formatted.title;
-		button.domNode.setAttribute('aria-describedby', date.id);
-		button.domNode.append(date);
+		button.element.setAttribute('aria-describedby', date.id);
+		button.element.append(date);
 		this.dates.push({ element: date, timestamp });
-		return button.domNode;
+		return button.element;
 	}
 
 	public initialize(): void {

@@ -27,9 +27,9 @@ export class ChatResourcePill extends Disposable {
 		const button = this._register(createChatPillButton(container, {
 			label: '', ariaLabel: title, title, presentation: 'secondary',
 		}));
-		button.domNode.classList.add('ash-chat-resource-pill');
+		button.element.classList.add('ash-chat-resource-pill');
 		const labels = resourceLabels ?? this._register(labelService.createGroup());
-		const label = this._register(labels.create(button.domNode));
+		const label = this._register(labels.create(button.element));
 		if (entry.resource) {
 			// The button owns the hover. An empty title suppresses the label's automatic path hover.
 			label.setResource({ name: entry.label, resource: entry.resource }, { fileKind: FileKind.File, title: '' });
@@ -40,14 +40,14 @@ export class ChatResourcePill extends Disposable {
 		this._register(button.onDidClick(async () => {
 			if (opening) return;
 			opening = true;
-			button.domNode.setAttribute('aria-busy', 'true');
+			button.element.setAttribute('aria-busy', 'true');
 			try {
 				await entry.open();
 			} catch (error) {
 				onUnexpectedError(error);
 			} finally {
 				opening = false;
-				button.domNode.removeAttribute('aria-busy');
+				button.element.removeAttribute('aria-busy');
 			}
 		}));
 	}

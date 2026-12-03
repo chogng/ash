@@ -90,6 +90,6 @@ export abstract class AbstractToolConfirmationSubPart extends Disposable {
 			...defaultButtonStyles, label, presentation,
 			onClick: () => { void this.resolve({ type: 'approval', response: { decision } }).catch(() => undefined); },
 		}));
-		button.domNode.classList.add(presentation === 'primary' ? 'ash-chat-send-button' : 'ash-chat-secondary-button');
+		button.element.classList.add(presentation === 'primary' ? 'ash-chat-send-button' : 'ash-chat-secondary-button');
 	}
 }

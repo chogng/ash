@@ -202,11 +202,11 @@ class AgentSessionRow extends Disposable {
 		const openMenu = (anchor: ContextMenuAnchor) => {
 			if (!this.item) return;
 			this.domNode.classList.add('menu-visible');
-			this.more.domNode.setAttribute('aria-expanded', 'true');
+			this.more.element.setAttribute('aria-expanded', 'true');
 			showMenu({
 				item: this.item, anchor, onHide: () => {
 					this.domNode.classList.remove('menu-visible');
-					this.more.domNode.setAttribute('aria-expanded', 'false');
+					this.more.element.setAttribute('aria-expanded', 'false');
 				}
 			});
 		};
@@ -215,26 +215,26 @@ class AgentSessionRow extends Disposable {
 		this.domNode.append(actions);
 		this.more = this._register(new Button(actions, {
 			...defaultButtonStyles, buttonSecondaryForeground: 'currentColor', presentation: 'quiet', icon: Lxicon.ellipsis, iconOnly: true,
-			label: localize('sessions.list.more', 'More actions'), onClick: event => { event.stopPropagation(); openMenu(this.more.domNode); },
+			label: localize('sessions.list.more', 'More actions'), onClick: event => { event.stopPropagation(); openMenu(this.more.element); },
 		}));
-		this.more.domNode.classList.add('ash-agent-session-more');
-		this._register(addDisposableListener(this.more.domNode, 'keydown', event => {
+		this.more.element.classList.add('ash-agent-session-more');
+		this._register(addDisposableListener(this.more.element, 'keydown', event => {
 			if (event.key === 'Enter' || event.key === ' ' || event.key.startsWith('Arrow')) event.stopPropagation();
 			if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
 				event.preventDefault();
 				event.stopPropagation();
-				openMenu(this.more.domNode);
+				openMenu(this.more.element);
 			}
 		}));
-		this.more.domNode.setAttribute('aria-haspopup', 'menu');
-		this.more.domNode.setAttribute('aria-expanded', 'false');
+		this.more.element.setAttribute('aria-haspopup', 'menu');
+		this.more.element.setAttribute('aria-expanded', 'false');
 		this._register(toDisposable(() => this.domNode.remove()));
 	}
 
 	public get id(): string { return this.item!.id; }
 
 	public setTabbable(tabbable: boolean): void {
-		this.more.domNode.tabIndex = tabbable ? 0 : -1;
+		this.more.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	update(item: IAgentSession): void {

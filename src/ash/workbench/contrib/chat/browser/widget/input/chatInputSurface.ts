@@ -123,8 +123,8 @@ export class ChatInputButtonViewItem extends ButtonActionViewItem {
 			const document = container.ownerDocument;
 			const dots = h(document, 'span', { className: 'ash-chat-input-voice-connecting-dots', attributes: { 'aria-hidden': 'true' } });
 			dots.append(h(document, 'span'), h(document, 'span'), h(document, 'span'));
-			this.button.domNode.prepend(dots);
-			setAriaAttribute(this.button.domNode, 'label', this.action.tooltip);
+			this.button.element.prepend(dots);
+			setAriaAttribute(this.button.element, 'label', this.action.tooltip);
 		}
 	}
 }

@@ -171,7 +171,7 @@ export class EffectPropertiesWidget extends Disposable {
 			this.selection.editingWidth = false;
 			this.focusCanvas();
 		}, () => !!this.blur?.progressive && this.blur.visible !== false, () => !!this.blur?.progressive);
-		this.updates.push(() => editBlur.domNode.setAttribute('aria-pressed', String(this.selection.editingBlur)));
+		this.updates.push(() => editBlur.element.setAttribute('aria-pressed', String(this.selection.editingBlur)));
 		this.number(localize('sessions.design.shadowX', 'Shadow X'), () => this.shadow?.x, value => this.shadow && this.edit({
 			...this.shadow,
 			x: value
@@ -286,7 +286,7 @@ export class EffectPropertiesWidget extends Disposable {
 		}));
 		this.updates.push(() => {
 			button.enabled = this.editable && enabled();
-			button.domNode.hidden = !visible();
+			button.element.hidden = !visible();
 		});
 		return button;
 	}

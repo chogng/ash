@@ -49,7 +49,7 @@ class SidebarToggleActionViewItem extends ButtonActionViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.setAttribute('aria-controls', this.sidebar.domNode.id);
+		this.button.element.setAttribute('aria-controls', this.sidebar.domNode.id);
 		this.setExpanded(this.sidebar.visible);
 		this._register(this.sidebar.onDidChangeVisibility(visible => this.setExpanded(visible)));
 		this._register(addDisposableListener(this.sidebar.domNode, 'keydown', event => {
@@ -63,6 +63,6 @@ class SidebarToggleActionViewItem extends ButtonActionViewItem {
 
 	private setExpanded(expanded: boolean): void {
 		this.button.toggleClassName('checked', expanded);
-		this.button.domNode.setAttribute('aria-expanded', String(expanded));
+		this.button.element.setAttribute('aria-expanded', String(expanded));
 	}
 }

@@ -36,7 +36,7 @@ export class ChatReadOnlyBanner extends Disposable {
 	render(visible: boolean, sessionId: string | undefined): void {
 		this.domNode.hidden = !visible;
 		this.sessionId = sessionId;
-		this.action.domNode.hidden = !sessionId;
+		this.action.element.hidden = !sessionId;
 		const restoring = !!sessionId && this.restoringSessionId === sessionId;
 		this.action.enabled = !!sessionId && !restoring;
 		this.domNode.setAttribute('aria-busy', String(restoring));

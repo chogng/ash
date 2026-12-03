@@ -122,7 +122,7 @@ export class CompositeActionViewItem extends ActionViewItem {
 				iconOnly: this.options.navigationLabel !== 'visible',
 				onClick: () => { void Promise.resolve(this.action.run()).catch(onUnexpectedError); },
 			}));
-			if (this.options.navigationClassName) { this.button.domNode.classList.add(this.options.navigationClassName); }
+			if (this.options.navigationClassName) { this.button.element.classList.add(this.options.navigationClassName); }
 			const update = (): void => {
 				const button = this.button!;
 				button.label = this.action.label;
@@ -130,12 +130,12 @@ export class CompositeActionViewItem extends ActionViewItem {
 				button.enabled = this.action.enabled;
 				container.classList.toggle('checked', this.action.checked === true);
 				button.toggleClassName('selected', this.action.checked === true);
-				if (this.action.checked) { button.domNode.setAttribute('aria-current', 'page'); }
-				else { button.domNode.removeAttribute('aria-current'); }
+				if (this.action.checked) { button.element.setAttribute('aria-current', 'page'); }
+				else { button.element.removeAttribute('aria-current'); }
 			};
 			update();
 			if (this.options.onDidChange) { this._register(this.options.onDidChange(update)); }
-			this.setupDelayedHover(this.button.domNode, () => this.action.tooltip);
+			this.setupDelayedHover(this.button.element, () => this.action.tooltip);
 			return;
 		}
 		container.classList.add('ash-composite-bar-item');
@@ -198,7 +198,7 @@ export class CompositeActionViewItem extends ActionViewItem {
 	}
 
 	override setTabbable(tabbable: boolean): void {
-		(this.button?.domNode ?? this.container).tabIndex = tabbable ? 0 : -1;
+		(this.button?.element ?? this.container).tabIndex = tabbable ? 0 : -1;
 	}
 
 	private get container(): HTMLElement {

@@ -271,7 +271,7 @@ export class TeamsPanel extends Disposable {
 			label,
 			presentation: 'secondary',
 			onClick: () => { void action(); },
-		})).domNode;
+		})).element;
 	}
 
 	private paragraph(parent: HTMLElement, text: string): void {

@@ -132,10 +132,10 @@ export class MenuBar extends Disposable {
 		}
 		const available = this.container.clientWidth;
 		if (available <= 0) return;
-		const widths = this.buttons.map(entry => entry.button.domNode.getBoundingClientRect().width);
+		const widths = this.buttons.map(entry => entry.button.element.getBoundingClientRect().width);
 		if (widths.reduce((sum, width) => sum + width, 0) <= available) return;
 		this.overflowButton.hidden = false;
-		let used = this.overflowButton.domNode.getBoundingClientRect().width;
+		let used = this.overflowButton.element.getBoundingClientRect().width;
 		for (const [index, entry] of this.buttons.entries()) {
 			used += widths[index]!;
 			if (used > available) {
@@ -176,7 +176,7 @@ export class MenuBar extends Disposable {
 	private render(): void {
 		const active = getActiveElement(this.container.ownerDocument);
 		const hadFocus = this.element.contains(active) || this.activeIndex !== undefined;
-		const previousIndex = this.activeIndex ?? this.buttons.find(entry => entry.button.domNode.contains(active))?.index;
+		const previousIndex = this.activeIndex ?? this.buttons.find(entry => entry.button.element.contains(active))?.index;
 		this.closeMenu(false);
 		this.buttonResources.clear();
 		this.buttons.length = 0;
@@ -193,8 +193,8 @@ export class MenuBar extends Disposable {
 			this.configureButton(button, index);
 			const mnemonic = this.mnemonic(menu.label);
 			if (this.options.enableMnemonics && mnemonic) {
-				button.domNode.setAttribute('aria-keyshortcuts', `Alt+${mnemonic}`);
-				const caption = button.domNode.querySelector('.ash-button-label');
+				button.element.setAttribute('aria-keyshortcuts', `Alt+${mnemonic}`);
+				const caption = button.element.querySelector('.ash-button-label');
 				const offset = readableLabel.toLocaleLowerCase().indexOf(mnemonic);
 				if (caption) {
 					const key = h(this.container.ownerDocument, 'u');
@@ -219,11 +219,11 @@ export class MenuBar extends Disposable {
 	}
 
 	private configureButton(button: Button, index: number): void {
-		button.domNode.classList.add('ash-menubar-menu-button');
-		button.domNode.setAttribute('role', 'menuitem');
-		button.domNode.setAttribute('aria-haspopup', 'menu');
-		button.domNode.setAttribute('aria-expanded', 'false');
-		button.domNode.tabIndex = index === 0 || index === MenuBar.OVERFLOW_INDEX && this.options.compactMode ? 0 : -1;
+		button.element.classList.add('ash-menubar-menu-button');
+		button.element.setAttribute('role', 'menuitem');
+		button.element.setAttribute('aria-haspopup', 'menu');
+		button.element.setAttribute('aria-expanded', 'false');
+		button.element.tabIndex = index === 0 || index === MenuBar.OVERFLOW_INDEX && this.options.compactMode ? 0 : -1;
 	}
 
 	private toggleMenu(index: number, selectFirst: boolean): void {
@@ -253,14 +253,14 @@ export class MenuBar extends Disposable {
 		}, this.menuStyle));
 		this.activeIndex = index;
 		this.activeMenu = menu;
-		button.domNode.classList.add('active');
-		button.domNode.setAttribute('aria-expanded', 'true');
+		button.element.classList.add('active');
+		button.element.setAttribute('aria-expanded', 'true');
 		lifetime.add(menu.onDidCancel(() => this.closeMenu(true)));
 		lifetime.add(menu.onDidBlur(() => this.closeMenu(false)));
 		lifetime.add(menu.onWillRun(() => this.closeMenu(true)));
 		lifetime.add(view.onDidHide(() => this.closeMenu(false)));
 		const shown = view.show({
-			anchor: button.domNode, content: menu.getContainer(), presentation: 'menu',
+			anchor: button.element, content: menu.getContainer(), presentation: 'menu',
 			anchorAlignment: this.options.compactMode?.horizontal === HorizontalDirection.Left ? AnchorAlignment.Right : AnchorAlignment.Left,
 			anchorPosition: this.options.compactMode?.vertical === VerticalDirection.Above ? AnchorPosition.Above : AnchorPosition.Below,
 			gap: 2, focusRestore: ContextViewFocusRestore.Previous,
@@ -271,7 +271,7 @@ export class MenuBar extends Disposable {
 				const bar = this.element.getBoundingClientRect();
 				if (clientY < bar.top || clientY >= bar.bottom) return;
 				const category = this.visibleButtons().find(({ button }) => {
-					const { left, right, top, bottom } = button.domNode.getBoundingClientRect();
+					const { left, right, top, bottom } = button.element.getBoundingClientRect();
 					return clientX >= left && clientX < right && clientY >= top && clientY < bottom;
 				});
 				if (category && category.index !== index) this.openMenu(category.index, false);
@@ -288,8 +288,8 @@ export class MenuBar extends Disposable {
 		this.activeIndex = undefined;
 		this.activeMenu = undefined;
 		for (const { button } of this.visibleButtons()) {
-			button.domNode.classList.remove('active');
-			button.domNode.setAttribute('aria-expanded', 'false');
+			button.element.classList.remove('active');
+			button.element.setAttribute('aria-expanded', 'false');
 		}
 		this.popup.clear();
 		if (restoreFocus && index !== undefined) {
@@ -326,7 +326,7 @@ export class MenuBar extends Disposable {
 		const target = event.composedPath()[0];
 		if (!isHTMLElement(target)) return;
 		const buttons = this.visibleButtons();
-		const current = buttons.findIndex(entry => entry.button.domNode.contains(target));
+		const current = buttons.findIndex(entry => entry.button.element.contains(target));
 		const inRootMenu = this.activeMenu?.getContainer().contains(target) === true;
 		if (current < 0 && !inRootMenu) return;
 		if (event.key === 'ArrowDown' && current >= 0) this.openMenu(buttons[current]!.index, true);

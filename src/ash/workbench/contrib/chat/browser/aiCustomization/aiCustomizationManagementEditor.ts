@@ -216,7 +216,7 @@ export class AICustomizationManagementEditor extends EditorPane {
 		const actions = h(document, 'div');
 		actions.className = 'ash-hooks-toolbar';
 		const ask = this.button(actions, 'ask-event');
-		ask.domNode.dataset.hookTrigger = event;
+		ask.element.dataset.hookTrigger = event;
 		domNode.append(summary, description, actions, empty, hooks);
 		const row = { domNode, summary, description, empty, hooks, ask };
 		this.eventRows.set(event, row);
@@ -331,9 +331,9 @@ export class AICustomizationManagementEditor extends EditorPane {
 			label: '',
 			presentation: 'secondary',
 		}));
-		button.domNode.dataset.hookAction = action;
-		if (hookId) button.domNode.dataset.hookId = hookId;
-		resources.add(button.onDidClick(() => { void this.performAction(button.domNode); }));
+		button.element.dataset.hookAction = action;
+		if (hookId) button.element.dataset.hookId = hookId;
+		resources.add(button.onDidClick(() => { void this.performAction(button.element); }));
 		return button;
 	}
 
@@ -365,7 +365,7 @@ export class AICustomizationManagementEditor extends EditorPane {
 		this.edit.enabled = this.scope.value === 'user' ? this.canEditUserConfiguration() : !!source && this.canEdit(source);
 		this.ask.enabled = !!source;
 		for (const row of this.eventRows.values()) row.ask.enabled = !!source;
-		this.edit.domNode.title = source && !this.canEdit(source) ? this.label('editUnavailable', 'Edit this configuration on its owning host, or ask Ash to configure it.') : source?.configPath ?? '';
+		this.edit.element.title = source && !this.canEdit(source) ? this.label('editUnavailable', 'Edit this configuration on its owning host, or ask Ash to configure it.') : source?.configPath ?? '';
 	}
 
 	private async performAction(button: HTMLButtonElement): Promise<void> {

@@ -347,7 +347,7 @@ export class MergeEditor extends Disposable {
 				label: localize({ bundle: 'ash', key: 'mergeEditor.block' }, 'Conflict {0}', hunk.index + 1),
 				onClick: () => { this.activeHunk = hunk.index; this.revealHunk(hunk); },
 			}));
-			select.domNode.classList.add('ash-merge-hunk-select');
+			select.element.classList.add('ash-merge-hunk-select');
 			const state = h(this.domNode.ownerDocument, 'span');
 			state.className = 'ash-merge-hunk-state';
 			state.textContent = hunk.unresolved ? resolutionLabel('unresolved') : resolutionLabel(hunk.resolution);
@@ -431,7 +431,7 @@ export class MergeEditor extends Disposable {
 							// View zones start hidden. Restore keyboard focus only after the
 							// editor paints the replacement actions into a visible zone.
 							onDomNodeTop: () => {
-								if (focusButton && node.contains(focusButton.domNode) && node.hasAttribute('data-visible-view-zone')) {
+								if (focusButton && node.contains(focusButton.element) && node.hasAttribute('data-visible-view-zone')) {
 									focusButton.focus();
 									focusButton = undefined;
 								}

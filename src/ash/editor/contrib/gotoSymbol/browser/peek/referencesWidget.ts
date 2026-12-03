@@ -149,13 +149,13 @@ class ReferencesTree extends Disposable {
 					ariaLabel: reference.ariaMessage,
 					presentation: 'quiet',
 				}));
-				button.domNode.classList.add('stanza-editor-language-location');
-				button.domNode.setAttribute('role', 'option');
-				button.domNode.setAttribute('aria-selected', 'false');
-				this.buttons.set(reference, button.domNode);
+				button.element.classList.add('stanza-editor-language-location');
+				button.element.setAttribute('role', 'option');
+				button.element.setAttribute('aria-selected', 'false');
+				this.buttons.set(reference, button.element);
 				this.rows.add(button.onDidClick(() => this.selected.fire(reference)));
-				this.rows.add(addDisposableListener(button.domNode, 'focus', () => {
-					for (const candidate of this.buttons.values()) { candidate.setAttribute('aria-selected', String(candidate === button.domNode)); }
+				this.rows.add(addDisposableListener(button.element, 'focus', () => {
+					for (const candidate of this.buttons.values()) { candidate.setAttribute('aria-selected', String(candidate === button.element)); }
 					this.focused.fire(reference);
 				}));
 			}

@@ -295,9 +295,9 @@ export class AutomationsCardsWidget extends Disposable {
 		}));
 		return {
 			element, update: (text: string, retryable: boolean) => {
-				if (!retryable && getActiveElement(document) === button.domNode) this.element.focus({ preventScroll: true });
+				if (!retryable && getActiveElement(document) === button.element) this.element.focus({ preventScroll: true });
 				message.textContent = text;
-				button.domNode.hidden = !retryable;
+				button.element.hidden = !retryable;
 				element.hidden = !text;
 			}
 		};
@@ -307,7 +307,7 @@ export class AutomationsCardsWidget extends Disposable {
 		if (this.selection.get()) this.details.querySelector<HTMLElement>('h2')?.focus();
 		else if (this.cards.size) this.search.focus();
 		else {
-			const template = this.templates.find(button => button.enabled && !button.domNode.closest('[hidden]'));
+			const template = this.templates.find(button => button.enabled && !button.element.closest('[hidden]'));
 			if (template) template.focus();
 			else this.element.focus();
 		}
@@ -504,7 +504,7 @@ export class AutomationsCardsWidget extends Disposable {
 			const host = providers.find(provider => provider.id === run.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
 			const title = multipleHosts ? localize('automations.hostedTitle', '{0} · {1}', run.definition.name, host) : run.definition.name;
 			row.details.label = title;
-			row.details.domNode.setAttribute('aria-label', localize('automations.viewRun', 'View run: {0}', title));
+			row.details.element.setAttribute('aria-label', localize('automations.viewRun', 'View run: {0}', title));
 			row.details.setTitle(title);
 			row.state.textContent = automationRunStatusLabel(run.status);
 			row.element.dataset.status = run.status;
@@ -513,13 +513,13 @@ export class AutomationsCardsWidget extends Disposable {
 			row.text.textContent = run.message ?? '';
 			row.text.hidden = !run.message;
 			row.open.label = run.status === 'needsInput' ? localize('automations.continueChat', 'Continue in Chat') : localize('automations.openConversation', 'Open conversation');
-			row.open.domNode.hidden = !run.sessionId || !run.threadId;
+			row.open.element.hidden = !run.sessionId || !run.threadId;
 			const session = this.runSession(run);
-			row.visibility.domNode.hidden = !session;
+			row.visibility.element.hidden = !session;
 			row.visibility.label = session && this.listModel.isSessionListed(session)
 				? localize('sessions.list.hideAutomationSession', 'Hide from Sessions List')
 				: localize('sessions.list.showAutomationSession', 'Show in Sessions List');
-			row.stop.domNode.hidden = !this.automations.canStopRun(run);
+			row.stop.element.hidden = !this.automations.canStopRun(run);
 			row.stop.enabled = row.open.enabled = !this.pending.has(run.id);
 		}
 		this.orderRows(this.history, runs.map(run => this.rows.get(run.id)!.element));
@@ -692,7 +692,7 @@ export class AutomationsCardsWidget extends Disposable {
 					}
 					button.label = localize('automations.runLink', '{0} · {1} · Version {2}', new Date(item.scheduledAt).toLocaleString(getNLSLanguage()), automationRunStatusLabel(item.status), item.revision);
 				}
-				this.orderRows(history, runs.map(run => links.get(run.id)!.domNode));
+				this.orderRows(history, runs.map(run => links.get(run.id)!.element));
 			}));
 		} else {
 			const scheduled = fact(localize('automations.scheduledTime', 'Scheduled time'));

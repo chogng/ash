@@ -50,8 +50,8 @@ export class StartDebugActionViewItem extends ActionViewItem {
 				});
 			},
 		});
-		this.startButton = start.domNode;
-		start.domNode.style.color = `var(${colorCssVariable(debugIconStartForeground)})`;
+		this.startButton = start.element;
+		start.element.style.color = `var(${colorCssVariable(debugIconStartForeground)})`;
 		const label = this.label = h(container.ownerDocument, 'span');
 		label.className = 'ash-debug-configuration-label';
 		const dropdown = this.dropdown = this._register(this.instantiationService.createInstance(ActionWidgetDropdown, container, {

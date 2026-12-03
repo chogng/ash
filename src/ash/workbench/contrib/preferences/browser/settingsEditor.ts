@@ -181,9 +181,9 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			size: 'small',
 			onClick: () => this.showFolderTargetMenu(),
 		}));
-		this.folderTargetButton.domNode.classList.add('ash-settings-target-folder');
-		this.folderTargetButton.domNode.setAttribute('aria-haspopup', 'menu');
-		this.folderTargetButton.domNode.setAttribute('aria-expanded', 'false');
+		this.folderTargetButton.element.classList.add('ash-settings-target-folder');
+		this.folderTargetButton.element.setAttribute('aria-haspopup', 'menu');
+		this.folderTargetButton.element.setAttribute('aria-expanded', 'false');
 		this.targetLanguage = h(ownerDocument, 'span');
 		this.targetLanguage.className = 'ash-settings-target-language';
 		this.targetControls.append(this.targetLanguage);
@@ -457,13 +457,13 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private showFolderTargetMenu(): void {
-		if (this.folderTargetButton.domNode.getAttribute('aria-expanded') === 'true') return;
-		this.folderTargetButton.domNode.setAttribute('aria-expanded', 'true');
+		if (this.folderTargetButton.element.getAttribute('aria-expanded') === 'true') return;
+		this.folderTargetButton.element.setAttribute('aria-expanded', 'true');
 		try {
 			this.contextMenuProvider.showContextMenu({
-				getAnchor: () => this.folderTargetButton.domNode,
+				getAnchor: () => this.folderTargetButton.element,
 				getCheckedActionsRepresentation: () => 'radio',
-				onHide: () => this.folderTargetButton.domNode.setAttribute('aria-expanded', 'false'),
+				onHide: () => this.folderTargetButton.element.setAttribute('aria-expanded', 'false'),
 				getActions: () => this.workspace.getWorkspace().folders.map((folder, index) => ({
 					id: `settings.target.${index}`,
 					label: folder.name,
@@ -474,7 +474,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 				})),
 			});
 		} catch (error) {
-			this.folderTargetButton.domNode.setAttribute('aria-expanded', 'false');
+			this.folderTargetButton.element.setAttribute('aria-expanded', 'false');
 			throw error;
 		}
 	}

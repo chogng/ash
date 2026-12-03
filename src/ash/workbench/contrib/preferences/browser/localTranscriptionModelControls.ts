@@ -229,13 +229,13 @@ export class LocalTranscriptionModelControls extends Disposable {
 			modelPreparationText(DictationModelState.Downloading, 1),
 			modelPreparationText(DictationModelState.Loading),
 		].map(label => h(document, 'span', label)));
-		action.domNode.append(cancelLabel, widthSamples);
+		action.element.append(cancelLabel, widthSamples);
 		const row: ModelRow = Object.assign(toDisposable(() => resources.dispose()), { element, state, language, languageTags, size, action, cancelLabel, snapshot });
-		resources.add(addDisposableListener(action.domNode, 'pointerleave', () => action.toggleClassName('awaiting-pointer-exit', false)));
+		resources.add(addDisposableListener(action.element, 'pointerleave', () => action.toggleClassName('awaiting-pointer-exit', false)));
 		resources.add(action.onDidClick(event => {
 			const model = row.snapshot.model;
 			if (isModelPreparing(row.snapshot.status) || this.pending.get(model) === 'install') {
-				if (event.pointerType !== 'mouse' || !action.domNode.classList.contains('awaiting-pointer-exit')) {
+				if (event.pointerType !== 'mouse' || !action.element.classList.contains('awaiting-pointer-exit')) {
 					void this.cancelPreparation(model);
 				}
 			} else if (row.snapshot.available) {
@@ -281,13 +281,13 @@ export class LocalTranscriptionModelControls extends Disposable {
 		action.presentation = showUninstall ? 'danger' : 'secondary';
 		action.toggleClassName('ash-local-transcription-model-install-progress', installing);
 		if (!installing) action.toggleClassName('awaiting-pointer-exit', false);
-		if (progress === undefined) action.domNode.style.removeProperty('--ash-dictation-download-progress');
-		else action.domNode.style.setProperty('--ash-dictation-download-progress', `${progress * 100}%`);
-		setAriaAttribute(action.domNode, 'label', installing ? row.cancelLabel.textContent : undefined);
+		if (progress === undefined) action.element.style.removeProperty('--ash-dictation-download-progress');
+		else action.element.style.setProperty('--ash-dictation-download-progress', `${progress * 100}%`);
+		setAriaAttribute(action.element, 'label', installing ? row.cancelLabel.textContent : undefined);
 		if (installing) {
-			if (action.domNode.getAttribute('aria-description') !== modelState) action.domNode.setAttribute('aria-description', modelState);
+			if (action.element.getAttribute('aria-description') !== modelState) action.element.setAttribute('aria-description', modelState);
 		} else {
-			action.domNode.removeAttribute('aria-description');
+			action.element.removeAttribute('aria-description');
 		}
 	}
 

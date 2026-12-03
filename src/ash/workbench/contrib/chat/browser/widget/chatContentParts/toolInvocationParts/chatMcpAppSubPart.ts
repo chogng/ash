@@ -43,7 +43,7 @@ export class ChatMcpAppSubPart extends Disposable {
 		this.close = this._register(new Button(this.domNode, {
 			...defaultButtonStyles, label: localize('chat.mcpApp.close', 'Close interactive view'), presentation: 'secondary',
 		}));
-		this.close.domNode.hidden = true;
+		this.close.element.hidden = true;
 		this.error = h(document, 'p');
 		this.error.setAttribute('role', 'status');
 		this.error.hidden = true;
@@ -62,12 +62,12 @@ export class ChatMcpAppSubPart extends Disposable {
 				? localize('chat.mcpApp.openFailed', 'Could not open the interactive view: {0}', String(state.error))
 				: '';
 			if (status === 'loading') {
-				this.launch.domNode.setAttribute('aria-busy', 'true');
+				this.launch.element.setAttribute('aria-busy', 'true');
 			} else {
-				this.launch.domNode.removeAttribute('aria-busy');
+				this.launch.element.removeAttribute('aria-busy');
 			}
-			this.launch.domNode.hidden = status === 'loaded';
-			this.close.domNode.hidden = status !== 'loaded' && status !== 'loading';
+			this.launch.element.hidden = status === 'loaded';
+			this.close.element.hidden = status !== 'loaded' && status !== 'loading';
 			this.viewport.hidden = status !== 'loaded';
 		}));
 		this._register(this.launch.onDidClick(() => {

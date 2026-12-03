@@ -57,7 +57,7 @@ export class DocumentFindContribution extends DocumentFormattingControls impleme
 		this.element.append(this.count);
 		this.panel = h(this.element.ownerDocument, 'div');
 		this.panel.className = 'stanza-document-find-fields';
-		this.panel.append(...Array.from(this.element.children).filter(child => child !== open.domNode));
+		this.panel.append(...Array.from(this.element.children).filter(child => child !== open.element));
 		this.panel.hidden = true;
 		this.element.append(this.panel);
 		this._register(this.query.onDidChange(() => this.context.invalidateView()));

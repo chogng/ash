@@ -52,14 +52,14 @@ export class ChecksWidget extends Disposable {
 				if (key) setChecksCollapsed(storage, key, !this.body.hidden);
 			},
 		}));
-		this.header.domNode.setAttribute('aria-expanded', 'true');
+		this.header.element.setAttribute('aria-expanded', 'true');
 		this.body = h(container.ownerDocument, 'div', { className: 'ash-sessions-checks-body' });
 		this.body.setAttribute('aria-live', 'polite');
 		this.element.append(this.body);
 		const updateCollapsed = (): void => {
 			const key = selectionKey();
 			this.body.hidden = !!key && readCollapsedChecks(storage).has(key);
-			this.header.domNode.setAttribute('aria-expanded', String(!this.body.hidden));
+			this.header.element.setAttribute('aria-expanded', String(!this.body.hidden));
 		};
 		const migrate = () => { void migrateChecksCollapseState(storage).catch(error => log.warn('Could not migrate Checks collapse state', error)); };
 		migrate();

@@ -34,7 +34,7 @@ function fixture(searchable: boolean): ReturnType<typeof defineComponentFixture>
 				selectedIds = ids;
 				state.textContent = ids.join(', ');
 			}));
-			const open = (): void => dropdown.show({ anchor: button.domNode, ariaLabel: 'Days', sections, selectedIds, searchable });
+			const open = (): void => dropdown.show({ anchor: button.element, ariaLabel: 'Days', sections, selectedIds, searchable });
 			disposableStore.add(button.onDidClick(open));
 			open();
 			// Capture the settled popup without the entrance animation's retained

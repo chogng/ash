@@ -30,11 +30,11 @@ export class ArtifactDetailsCard extends Disposable {
 		const section = h(document, 'section');
 		const heading = h(document, 'h3', { className: 'ash-session-artifact-card-heading' });
 		const disclosure = this._register(new Button(heading, { label, size: 'small' }));
-		disclosure.domNode.id = createUuid();
-		section.setAttribute('aria-labelledby', disclosure.domNode.id);
+		disclosure.element.id = createUuid();
+		section.setAttribute('aria-labelledby', disclosure.element.id);
 		this.content = h(document, 'div', { className: 'ash-session-artifact-card-content' });
 		this.content.id = createUuid();
-		disclosure.domNode.setAttribute('aria-controls', this.content.id);
+		disclosure.element.setAttribute('aria-controls', this.content.id);
 		section.append(heading, this.content);
 		container.append(section);
 		this._register(toDisposable(() => section.remove()));
@@ -42,10 +42,10 @@ export class ArtifactDetailsCard extends Disposable {
 		this._register(autorun(reader => {
 			const open = expanded.read(reader);
 			if (!open && this.content.contains(document.activeElement)) {
-				disclosure.domNode.focus({ preventScroll: true });
+				disclosure.element.focus({ preventScroll: true });
 			}
 			disclosure.icon = open ? Lxicon.chevronDown : Lxicon.chevronRight;
-			disclosure.domNode.setAttribute('aria-expanded', String(open));
+			disclosure.element.setAttribute('aria-expanded', String(open));
 			this.content.hidden = !open;
 		}));
 	}

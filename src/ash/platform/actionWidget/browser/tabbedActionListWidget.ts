@@ -275,7 +275,7 @@ export class TabbedActionListWidget extends Disposable {
 				...defaultButtonStyles, presentation: 'secondary', label: detailOptions.backLabel,
 				onClick: () => this.hideDetails(),
 			}));
-			back.domNode.classList.add('ash-tabbed-action-list-back');
+			back.element.classList.add('ash-tabbed-action-list-back');
 			const content = h(document, 'section');
 			content.className = 'ash-tabbed-action-list-detail-content';
 			content.setAttribute('aria-label', detailOptions.label);

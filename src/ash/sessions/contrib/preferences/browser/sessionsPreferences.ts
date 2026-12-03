@@ -515,9 +515,9 @@ export class SessionsPreferences extends Disposable {
 						pageScrollable.scrollTo(0, 0);
 					},
 				}));
-				button.domNode.classList.add('ash-sessions-settings-navigation-item');
-				button.domNode.dataset.settingsCategoryId = category.id;
-				button.domNode.setAttribute('aria-controls', page.id);
+				button.element.classList.add('ash-sessions-settings-navigation-item');
+				button.element.dataset.settingsCategoryId = category.id;
+				button.element.setAttribute('aria-controls', page.id);
 				buttons.push(button);
 			}
 		}
@@ -549,8 +549,8 @@ export class SessionsPreferences extends Disposable {
 			for (const [index, button] of buttons.entries()) {
 				const isCurrent = query.isEmpty && index === activeCategory;
 				button.toggleClassName('is-current', isCurrent);
-				if (isCurrent) button.domNode.setAttribute('aria-current', 'page');
-				else button.domNode.removeAttribute('aria-current');
+				if (isCurrent) button.element.setAttribute('aria-current', 'page');
+				else button.element.removeAttribute('aria-current');
 			}
 			pageScrollable.layout();
 		};
@@ -575,7 +575,7 @@ export class SessionsPreferences extends Disposable {
 			pageScrollable.scrollTo(0, 0);
 		};
 		resources.add(addDisposableListener(navigation, 'keydown', event => {
-			const current = buttons.findIndex(button => button.domNode === ownerDocument.activeElement);
+			const current = buttons.findIndex(button => button.element === ownerDocument.activeElement);
 			if (current < 0) return;
 			const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
 				: event.key === 'ArrowDown' ? (current + 1) % buttons.length
@@ -584,7 +584,7 @@ export class SessionsPreferences extends Disposable {
 			event.preventDefault();
 			event.stopPropagation();
 			buttons[next].focus();
-			buttons[next].domNode.click();
+			buttons[next].element.click();
 		}));
 		resources.add(searchInput.onKeyDown(event => {
 			if (event.key === 'Escape' && searchInput.value) {

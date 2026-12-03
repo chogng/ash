@@ -75,7 +75,7 @@ export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
 		this.field.inert = !expanded;
 		this.field.setAttribute('aria-hidden', String(!expanded));
 		this.button.hidden = expanded;
-		this.button.domNode.setAttribute('aria-expanded', String(expanded));
+		this.button.element.setAttribute('aria-expanded', String(expanded));
 		this.field.parentElement!.classList.toggle('expanded', expanded);
 		this.setTabbable(this.tabbable);
 	}
@@ -88,7 +88,7 @@ export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
 		this.tabbable = tabbable;
 		super.setTabbable(tabbable && !this.expanded);
 		this.input.tabIndex = tabbable && this.expanded ? 0 : -1;
-		this.closeButton.domNode.tabIndex = tabbable && this.expanded ? 0 : -1;
+		this.closeButton.element.tabIndex = tabbable && this.expanded ? 0 : -1;
 	}
 
 	override focus(): void {

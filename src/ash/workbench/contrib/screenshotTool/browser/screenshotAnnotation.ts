@@ -239,7 +239,7 @@ export class ScreenshotAnnotationEditor extends Disposable {
 					iconOnly: !!icon,
 					presentation: primary ? 'primary' : 'quiet',
 					onClick: run,
-				})).domNode;
+				})).element;
 				// The editor sits in the dialog top layer, above Workbench's managed hover container.
 				control.title = label;
 				control.classList.add('ash-screenshot-icon-button');

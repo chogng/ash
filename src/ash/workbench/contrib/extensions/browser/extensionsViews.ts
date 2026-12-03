@@ -521,8 +521,8 @@ abstract class ExtensionsListViewPane extends ViewPane {
 			size: 'small',
 			onClick: () => { void this.refresh(true); },
 		}));
-		this.more.domNode.classList.add('extensions-marketplace-more');
-		this.more.domNode.hidden = true;
+		this.more.element.classList.add('extensions-marketplace-more');
+		this.more.element.hidden = true;
 	}
 
 	public async open(options: ExtensionsOpenOptions = {}): Promise<void> {
@@ -540,7 +540,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		this.catalogNote = '';
 		this.resultTotal = undefined;
 		if (this.sourceControls) { this.sourceControls.hidden = !discovering; }
-		if (this.more) { this.more.domNode.hidden = true; }
+		if (this.more) { this.more.element.hidden = true; }
 	}
 
 	private async openItem(item: ExtensionsListItem): Promise<void> {
@@ -573,7 +573,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 	public setSearch(query: string): void { this.query = query; if (this.discovery) { this.setDiscovery(false); void this.refresh(); } else { this.filter(); } }
 
 	public async refresh(append = false): Promise<void> {
-		const restoreMoreFocus = append && mainWindow.document.activeElement === this.more?.domNode;
+		const restoreMoreFocus = append && mainWindow.document.activeElement === this.more?.element;
 		this.pageCursor = append ? this.nextCursor : undefined;
 		if (append && !this.pageCursor) { return; }
 		this.refreshPending = false;
@@ -606,9 +606,9 @@ abstract class ExtensionsListViewPane extends ViewPane {
 			}
 			if (this.more) {
 				this.more.enabled = true;
-				this.more.domNode.hidden = !this.discovery || !this.nextCursor;
-				if (restoreMoreFocus && (mainWindow.document.activeElement === mainWindow.document.body || mainWindow.document.activeElement === this.more.domNode)) {
-					if (this.more.domNode.hidden) { this.list.domFocus(); } else { this.more.domNode.focus(); }
+				this.more.element.hidden = !this.discovery || !this.nextCursor;
+				if (restoreMoreFocus && (mainWindow.document.activeElement === mainWindow.document.body || mainWindow.document.activeElement === this.more.element)) {
+					if (this.more.element.hidden) { this.list.domFocus(); } else { this.more.element.focus(); }
 				}
 			}
 			this.filter();
@@ -616,7 +616,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 			if (!this.isDisposed && generation === this.generation && !this.refreshPending) {
 				if (!append) { this.items = []; this.filter(); }
 				this.status.textContent = error instanceof Error ? error.message : String(error);
-				if (this.more) { this.more.domNode.hidden = true; }
+				if (this.more) { this.more.element.hidden = true; }
 			}
 		} finally {
 			if (!this.isDisposed && generation === this.generation) {

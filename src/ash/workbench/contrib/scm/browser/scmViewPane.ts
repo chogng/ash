@@ -428,7 +428,7 @@ export class ScmViewPane extends ViewPane {
 			if (actionButton instanceof ButtonWithDropdown) {
 				const dropdown = actionButton.dropdownButton;
 				dropdown.toggleClassName('ash-scm-commit-dropdown', true);
-				dropdown.domNode.setAttribute('aria-label', localize('scm.actionButton.moreActions', 'More commit actions'));
+				dropdown.element.setAttribute('aria-label', localize('scm.actionButton.moreActions', 'More commit actions'));
 				dropdown.setTitle(localize('scm.actionButton.moreActions', 'More commit actions'));
 			}
 			this.commitTooltip = '';

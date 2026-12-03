@@ -120,7 +120,7 @@ export class TerminalEditor extends EditorPane {
 				host.classList.add('ash-terminal-editor-split-pane');
 				const label = localize('terminal.editor.closePaneAtPosition', 'Close Terminal Pane {0}', this.hosts.size);
 				closeButton = lifetime.add(new Button(host, { label, title: label, icon: Lxicon.close, iconOnly: true, size: 'small' }));
-				closeButton.domNode.classList.add('ash-terminal-editor-close-pane');
+				closeButton.element.classList.add('ash-terminal-editor-close-pane');
 				let closing = false;
 				lifetime.add(closeButton.onDidClick(() => {
 					if (closing) return;
@@ -129,7 +129,7 @@ export class TerminalEditor extends EditorPane {
 				}));
 			}
 			lifetime.add(addDisposableListener(host, 'focusin', event => {
-				if (event.target === closeButton?.domNode) return;
+				if (event.target === closeButton?.element) return;
 				if (this.input) this.input.activeResource = resource;
 				this.terminals.setActiveInstance(instance);
 				this.updateSplitAvailability();

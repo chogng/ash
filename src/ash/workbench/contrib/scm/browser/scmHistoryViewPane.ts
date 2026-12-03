@@ -426,11 +426,11 @@ export class SCMHistoryViewPane extends ViewPane {
 							super.render(container);
 						}
 						protected override setupTooltip(): void {
-							const hover = this.setupHover(this.button.domNode, presentation.get().tooltip);
+							const hover = this.setupHover(this.button.element, presentation.get().tooltip);
 							const update = (): void => {
 								const { label, tooltip } = presentation.get();
 								this.button.label = label;
-								this.button.domNode.setAttribute('aria-description', label);
+								this.button.element.setAttribute('aria-description', label);
 								hover.update(tooltip);
 							};
 							this._register(presentation.onDidChange(update));

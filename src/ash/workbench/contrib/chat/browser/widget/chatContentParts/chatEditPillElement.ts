@@ -25,16 +25,16 @@ export class ChatEditPillElement extends Disposable {
 		this.actions = h(document, 'div', { className: 'ash-chat-edit-file-actions' });
 		this.item.append(this.actions);
 		this.review = this._register(createChatPillButton(this.actions, { label: '', icon: Lxicon.file, presentation: 'quiet' }));
-		this.review.domNode.classList.add('ash-chat-changed-file');
+		this.review.element.classList.add('ash-chat-changed-file');
 		this.added = h(document, 'span', { className: 'ash-changes-stats-added' });
 		this.removed = h(document, 'span', { className: 'ash-changes-stats-removed' });
-		this.review.domNode.append(h(document, 'span', { className: 'ash-changes-stats', attributes: { 'aria-hidden': 'true' } }, this.added, ' ', this.removed));
+		this.review.element.append(h(document, 'span', { className: 'ash-changes-stats', attributes: { 'aria-hidden': 'true' } }, this.added, ' ', this.removed));
 		this._register(this.review.onDidClick(() => { void this.file?.review(); }));
 		this._register(toDisposable(() => this.item.remove()));
 	}
 
 	focusReview(): void {
-		this.review.domNode.focus({ preventScroll: true });
+		this.review.element.focus({ preventScroll: true });
 	}
 
 	render(file: ChatTurnFileChange): void {
@@ -49,11 +49,11 @@ export class ChatEditPillElement extends Disposable {
 				this.review.label = label;
 				this.review.setTitle(label);
 			}
-			this.review.domNode.setAttribute('aria-label', localize('chat.turnChanges.openFile', 'Open changes for {0}, added {1}, removed {2}', label, file.additions, file.deletions));
+			this.review.element.setAttribute('aria-label', localize('chat.turnChanges.openFile', 'Open changes for {0}, added {1}, removed {2}', label, file.additions, file.deletions));
 			const edit = describeWorkspaceEdit(file.kind);
 			this.review.icon = edit?.icon ?? Lxicon.file;
-			if (edit) this.review.domNode.setAttribute('aria-description', edit.label);
-			else this.review.domNode.removeAttribute('aria-description');
+			if (edit) this.review.element.setAttribute('aria-description', edit.label);
+			else this.review.element.removeAttribute('aria-description');
 			this.added.textContent = `+${file.additions}`;
 			this.removed.textContent = `−${file.deletions}`;
 		}

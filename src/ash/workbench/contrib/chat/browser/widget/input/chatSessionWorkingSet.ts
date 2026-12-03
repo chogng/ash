@@ -43,8 +43,8 @@ export class ChatSessionWorkingSet extends Disposable {
 			...defaultButtonStyles, label, icon: Lxicon.chevronDown, iconOnly: true, title: label,
 			presentation: 'quiet', size: 'small', onClick: () => this.setExpanded(!this.expanded),
 		}));
-		this.toggle.domNode.setAttribute('aria-controls', id);
-		this.toggle.domNode.setAttribute('aria-expanded', 'false');
+		this.toggle.element.setAttribute('aria-controls', id);
+		this.toggle.element.setAttribute('aria-expanded', 'false');
 		this.toggle.hidden = true;
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
@@ -62,7 +62,7 @@ export class ChatSessionWorkingSet extends Disposable {
 		if (snapshot?.owner === this.snapshot?.owner && snapshot?.revision === this.snapshot?.revision
 			&& snapshot?.repositories === this.snapshot?.repositories) return;
 		const active = this.domNode.ownerDocument.activeElement;
-		const hadFocus = this.domNode.contains(active) || this.toggle.domNode === active;
+		const hadFocus = this.domNode.contains(active) || this.toggle.element === active;
 		if (snapshot?.owner !== this.snapshot?.owner) this.setExpanded(false);
 		this.snapshot = snapshot;
 		this.toggle.hidden = !snapshot;
@@ -73,7 +73,7 @@ export class ChatSessionWorkingSet extends Disposable {
 
 	private setExpanded(expanded: boolean): void {
 		this.expanded = expanded && this.snapshot !== undefined;
-		this.toggle.domNode.setAttribute('aria-expanded', String(this.expanded));
+		this.toggle.element.setAttribute('aria-expanded', String(this.expanded));
 		this.toggle.icon = this.expanded ? Lxicon.chevronUp : Lxicon.chevronDown;
 		this.domNode.hidden = !this.expanded;
 		setChatInputStackSlot(this.domNode, this.expanded ? ChatInputStackSlot.Standalone : ChatInputStackSlot.Empty);

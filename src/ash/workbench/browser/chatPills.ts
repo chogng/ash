@@ -15,7 +15,7 @@ export const chatPillsRowClassName = 'ash-chat-pills-row';
 /** Creates a native pill trigger with the shared Button focus and tooltip behavior. */
 export function createChatPillButton(container: HTMLElement, options: IButtonOptions): Button {
 	const button = new Button(container, { ...defaultButtonStyles, size: 'small', ...options });
-	button.domNode.classList.add(chatPillButtonClassName);
+	button.element.classList.add(chatPillButtonClassName);
 	return button;
 }
 

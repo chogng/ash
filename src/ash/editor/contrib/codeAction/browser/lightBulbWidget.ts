@@ -65,7 +65,7 @@ export class LightBulbWidget extends Disposable implements IContentWidget {
 	private updateLabel(): void {
 		const binding = this.keybindings.lookupKeybinding('editor.action.quickFix');
 		const shortcut = binding ? getKeybindingLabel(binding) : undefined;
-		this.button.domNode.title = shortcut
+		this.button.element.title = shortcut
 			? localize('codeAction.lightbulbShortcut', 'Show code actions ({0})', shortcut)
 			: localize('codeAction.lightbulb', 'Show code actions');
 	}

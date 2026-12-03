@@ -30,7 +30,7 @@ export class SettingsSearchMenu extends Disposable {
 			title: localize({ bundle: 'ash.settings', key: 'search.filter' }, 'Filter Settings'),
 			onClick: () => this.show(),
 		}));
-		this.domNode = this.button.domNode;
+		this.domNode = this.button.element;
 		this.button.toggleClassName('ash-settings-search-filter', true);
 		this.domNode.setAttribute('aria-haspopup', 'menu');
 		this.domNode.setAttribute('aria-expanded', 'false');

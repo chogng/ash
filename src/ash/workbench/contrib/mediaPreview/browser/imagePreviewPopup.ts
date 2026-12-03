@@ -190,7 +190,7 @@ export class ImagePreviewPopup {
 			const pending = resources.add(new MutableDisposable<DisposableStore>());
 			const displayedUrl = resources.add(new MutableDisposable<IDisposable>());
 			const updateDot = (index: number, current: boolean) => {
-				const dot = dots[index]!.domNode;
+				const dot = dots[index]!.element;
 				dot.classList.toggle('current', current);
 				if (current) dot.setAttribute('aria-current', 'true');
 				else dot.removeAttribute('aria-current');

@@ -78,7 +78,7 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 	override focus(): void { this.button.focus(); }
 
 	override setTabbable(tabbable: boolean): void {
-		this.button.domNode.tabIndex = tabbable ? 0 : -1;
+		this.button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	get reservesIconColumn(): boolean {
@@ -86,7 +86,7 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 	}
 
 	protected createIconSlot(placement: 'leading' | 'trailing'): HTMLElement {
-		const button = this.button.domNode;
+		const button = this.button.element;
 		const slot = h(button.ownerDocument, 'span', {
 			className: `ash-menu-${placement}-slot`,
 			attributes: { 'aria-hidden': 'true' },
@@ -119,7 +119,7 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 
 	protected get displayedAction(): IAction {
 		if (!this.action.alt) return this.action;
-		const targetWindow = this.button.domNode.ownerDocument.defaultView;
+		const targetWindow = this.button.element.ownerDocument.defaultView;
 		return getActionForAltMode(this.action, targetWindow ? ModifierKeyEmitter.getInstance(targetWindow).keyStatus : {});
 	}
 
@@ -129,14 +129,14 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 
 	update(): boolean {
 		const action = this.displayedAction;
-		const lostFocus = !action.enabled && getActiveElement(this.button.domNode.ownerDocument) === this.button.domNode;
+		const lostFocus = !action.enabled && getActiveElement(this.button.element.ownerDocument) === this.button.element;
 		this.button.enabled = action.enabled;
-		this.button.domNode.classList.toggle('ash-menu-destructive-action', action.destructive === true);
+		this.button.element.classList.toggle('ash-menu-destructive-action', action.destructive === true);
 		const parsed = parseMenuLabel(action.label, this.menuOptions.enableMnemonics === true);
 		if (this.renderedLabel !== action.label || this.renderedLabelDescription !== action.labelDescription) {
 			this.button.setLabel(parsed.label, action.labelDescription);
-			this.button.domNode.setAttribute('aria-label', action.labelDescription ? `${parsed.label} ${action.labelDescription}` : parsed.label);
-			const label = this.button.domNode.querySelector<HTMLElement>('.ash-button-label');
+			this.button.element.setAttribute('aria-label', action.labelDescription ? `${parsed.label} ${action.labelDescription}` : parsed.label);
+			const label = this.button.element.querySelector<HTMLElement>('.ash-button-label');
 			if (label && this.menuOptions.enableMnemonics && parsed.index !== undefined) {
 				const key = h(label.ownerDocument, 'u');
 				key.textContent = parsed.label[parsed.index]!;
@@ -145,15 +145,15 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 			this.renderedLabel = action.label;
 			this.renderedLabelDescription = action.labelDescription;
 		}
-		if (this.mnemonic) this.button.domNode.setAttribute('aria-keyshortcuts', this.mnemonic);
-		else this.button.domNode.removeAttribute('aria-keyshortcuts');
+		if (this.mnemonic) this.button.element.setAttribute('aria-keyshortcuts', this.mnemonic);
+		else this.button.element.removeAttribute('aria-keyshortcuts');
 		const iconSource = this.menuOptions.getIcon?.(action) ?? action.icon;
 		if (this.renderedIcon !== iconSource) {
 			this.actionIcon?.remove();
 			this.actionIcon = undefined;
 			// A submenu with trailing icons reserves its only slot for the arrow.
 			if (this.iconSlot && iconSource) {
-				const icon = this.actionIcon = h(this.button.domNode.ownerDocument, 'span', { className: 'ash-menu-action-icon' });
+				const icon = this.actionIcon = h(this.button.element.ownerDocument, 'span', { className: 'ash-menu-action-icon' });
 				if (URI.isUri(iconSource)) {
 					const image = h(icon.ownerDocument, 'img');
 					image.alt = '';
@@ -166,8 +166,8 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 		}
 		if (this.actionIcon) this.actionIcon.style.color = action.iconColor ?? '';
 		if (this.renderedClass !== action.class) {
-			for (const name of this.renderedClass?.split(/\s+/).filter(Boolean) ?? []) this.button.domNode.classList.remove(name);
-			for (const name of action.class?.split(/\s+/).filter(Boolean) ?? []) this.button.domNode.classList.add(name);
+			for (const name of this.renderedClass?.split(/\s+/).filter(Boolean) ?? []) this.button.element.classList.remove(name);
+			for (const name of action.class?.split(/\s+/).filter(Boolean) ?? []) this.button.element.classList.add(name);
 			this.renderedClass = action.class;
 		}
 		return lostFocus;
@@ -179,7 +179,7 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 		if (this.shortcutValue !== keybinding) {
 			this.shortcut.clear();
 			if (keybinding) {
-				const label = this.shortcut.value = new KeybindingLabel(this.button.domNode, {
+				const label = this.shortcut.value = new KeybindingLabel(this.button.element, {
 					...this.menuOptions.keybindingLabelStyles, keybinding,
 				});
 				label.element.classList.add('ash-menu-keybinding');
@@ -210,7 +210,7 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 		super.render(container);
 		this.iconSlot = this.createIconSlot(this.iconPlacement === 'trailing' ? 'trailing' : 'leading');
 		this.checkSlot = this.iconPlacement === 'leading-with-trailing-check' ? this.createIconSlot('trailing') : this.iconSlot;
-		if (this.menuOptions.ariaDescription) this.button.domNode.setAttribute('aria-description', this.menuOptions.ariaDescription);
+		if (this.menuOptions.ariaDescription) this.button.element.setAttribute('aria-description', this.menuOptions.ariaDescription);
 		if (this.menuOptions.inlineActions?.length) {
 			container.classList.add('has-inline-actions');
 			const actions = this.rowActions = this._register(new ActionBar(container, {
@@ -234,13 +234,13 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 		const lostFocus = super.update();
 		const action = this.displayedAction;
 		this.button.checked = action.checked;
-		this.button.domNode.removeAttribute('aria-pressed');
+		this.button.element.removeAttribute('aria-pressed');
 		const checked = action.checked !== undefined;
-		this.button.domNode.setAttribute('role', checked
+		this.button.element.setAttribute('role', checked
 			? this.menuOptions.checkedActionRepresentation === 'radio' ? 'menuitemradio' : 'menuitemcheckbox'
 			: 'menuitem');
-		if (checked) this.button.domNode.setAttribute('aria-checked', String(action.checked));
-		else this.button.domNode.removeAttribute('aria-checked');
+		if (checked) this.button.element.setAttribute('aria-checked', String(action.checked));
+		else this.button.element.removeAttribute('aria-checked');
 		const slot = this.checkSlot;
 		if (slot) {
 			const placement = this.iconPlacement === 'leading' ? 'leading' : 'trailing';
@@ -253,8 +253,8 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 			}
 		}
 		if (action.badge && !this.badge) {
-			this.badge = h(this.button.domNode.ownerDocument, 'span', { className: 'ash-menu-badge' });
-			this.button.domNode.append(this.badge);
+			this.badge = h(this.button.element.ownerDocument, 'span', { className: 'ash-menu-badge' });
+			this.button.element.append(this.badge);
 		}
 		if (this.badge) {
 			this.badge.textContent = action.badge ?? '';
@@ -265,7 +265,7 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 	}
 
 	override runAction(event?: MouseEvent | KeyboardEvent): unknown {
-		const targetWindow = this.button.domNode.ownerDocument.defaultView;
+		const targetWindow = this.button.element.ownerDocument.defaultView;
 		const action = getActionForAltMode(this.action, event ?? (this.action.alt && targetWindow ? ModifierKeyEmitter.getInstance(targetWindow).keyStatus : {}));
 		if (!action.enabled) return;
 		try {
@@ -291,7 +291,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		if (this.pointerInside) this.open(false);
 	}, 250));
 	private readonly hideScheduler = this._register(new RunOnceScheduler(() => {
-		const activeElement = getActiveElement(this.button.domNode.ownerDocument);
+		const activeElement = getActiveElement(this.button.element.ownerDocument);
 		if (this.ownsTrigger(activeElement) || (isNode(activeElement) && this.contains(activeElement))) return;
 		this.close();
 	}, 750));
@@ -337,15 +337,15 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		} else {
 			this._register(this.contextView.onDidHide(reason => this.onSubmenuHidden(reason)));
 		}
-		this.button.domNode.setAttribute('role', 'menuitem');
-		this.button.domNode.classList.add('ash-submenu-trigger');
-		this.button.domNode.setAttribute('aria-haspopup', 'menu');
-		this.button.domNode.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('role', 'menuitem');
+		this.button.element.classList.add('ash-submenu-trigger');
+		this.button.element.setAttribute('aria-haspopup', 'menu');
+		this.button.element.setAttribute('aria-expanded', 'false');
 		const indicator = h(ownerDocument, 'span');
 		indicator.className = this.iconPlacement === 'leading' ? 'ash-submenu-indicator' : 'ash-submenu-indicator ash-menu-trailing-slot';
 		indicator.setAttribute('aria-hidden', 'true');
 		appendIcon(Lxicon.menuSubmenu, indicator);
-		this.button.domNode.append(indicator);
+		this.button.element.append(indicator);
 		this._register(addDisposableListener(container, 'mouseenter', (event) => {
 			this.lastPointerPosition = { x: event.clientX, y: event.clientY };
 		}));
@@ -391,7 +391,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		// Build only the requested level instead of eagerly traversing the action graph.
 		if (!this.menu) {
 			const sharedView = this.options.submenuOptions?.submenuContextView;
-			const host = sharedView ? h(this.button.domNode.ownerDocument, 'div') : this.contextView.element;
+			const host = sharedView ? h(this.button.element.ownerDocument, 'div') : this.contextView.element;
 			this.menu = this._register(new Menu(host, this.submenuAction.actions, {
 				...this.options.submenuOptions,
 				buttonStyles: this.options.buttonStyles,
@@ -431,7 +431,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			const loadActions = this.submenuAction.loadActions;
 			if (loadActions) this.menu.setActions(this.submenuAction.actions);
 			// A popup can be rendered before it mounts. Use its overlay host once the anchor is attached.
-			const overlayHost = this.button.domNode.closest('.ash-context-view')?.parentNode;
+			const overlayHost = this.button.element.closest('.ash-context-view')?.parentNode;
 			if (!this.options.submenuOptions?.submenuContextView && !this.contextViewContainer && overlayHost && this.contextView.element.parentNode !== overlayHost) {
 				overlayHost.appendChild(this.contextView.element);
 			}
@@ -440,7 +440,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			const rowSelector = ':scope > .ash-action-view-item > .ash-button';
 			const alignBottom = this.options.submenuOptions?.submenuVerticalAlignment === 'bottom';
 			const shown = this.contextView.show({
-				anchor: this.button.domNode,
+				anchor: this.button.element,
 				content,
 				anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 				// Resolve the alignment row at layout time because loading can replace it.
@@ -465,7 +465,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 				onHide: this.options.submenuOptions?.submenuContextView ? reason => this.onSubmenuHidden(reason) : undefined,
 			});
 			if (!shown) return;
-			this.button.domNode.setAttribute('aria-expanded', 'true');
+			this.button.element.setAttribute('aria-expanded', 'true');
 			if (loadActions) {
 				const menu = this.menu;
 				const version = ++this.loadVersion;
@@ -508,7 +508,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 		this.showScheduler.cancel();
 		this.hideScheduler.cancel();
 		this.menu?.closeSubmenus();
-		this.button.domNode.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('aria-expanded', 'false');
 		if (reason === ContextViewHideReason.Escape) this.button.focus();
 	}
 
@@ -532,7 +532,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 	}
 
 	ownsTrigger(target: Element | null): boolean {
-		return target === this.button.domNode;
+		return target === this.button.element;
 	}
 }
 

@@ -237,7 +237,7 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 			...defaultButtonStyles,
 			label,
 			onClick: () => { if (!this.context.documentController.isBusy) { run(); } },
-		})); button.enabled = enabled && !this.context.documentController.isBusy; button.domNode.dataset.prototypeControl = key;
+		})); button.enabled = enabled && !this.context.documentController.isBusy; button.element.dataset.prototypeControl = key;
 	}
 	private control<T extends HTMLInputElement | HTMLSelectElement>(key: string, label: string, input: T, run: () => void): T {
 		input.dataset.prototypeControl = key; input.setAttribute('aria-label', label); input.disabled = this.context.documentController.isBusy;

@@ -426,7 +426,7 @@ export class ChangesViewPane extends ViewPane {
 			const message = rows.length ? localize('sessions.changes.count', '{0} changed files', rows.length) : localize('sessions.changes.empty', 'No changes in this conversation.');
 			const blocked = this.blockedCheckout;
 			const unavailable = this.rows.some(row => 'summary' in row && row.summary.commitState === 'recoveryUnavailable');
-			if (!blocked && this.retryCheckout.domNode === this.contentElement.ownerDocument.activeElement) {
+			if (!blocked && this.retryCheckout.element === this.contentElement.ownerDocument.activeElement) {
 				this.focus();
 			}
 			this.retryCheckout.hidden = !blocked?.commitId;

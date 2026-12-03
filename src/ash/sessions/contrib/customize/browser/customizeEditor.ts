@@ -267,7 +267,7 @@ export class CustomizeEditorPane extends EditorPane {
 			if (this.collection === 'discover') {
 				this.request?.dispose(true);
 				this.cursor = undefined;
-				this.more.domNode.hidden = true;
+				this.more.element.hidden = true;
 				this.refresh.schedule();
 			} else this.renderCards();
 		};
@@ -436,9 +436,9 @@ export class CustomizeEditorPane extends EditorPane {
 				},
 			}),
 		);
-		this.retry.domNode.hidden = true;
+		this.retry.element.hidden = true;
 		this.grid = h(document, 'div', { className: 'ash-customize-grid' });
-		this.panel.append(header, this.message, this.retry.domNode, this.grid);
+		this.panel.append(header, this.message, this.retry.element, this.grid);
 		this.more = this._register(
 			new Button(this.panel, {
 				...defaultButtonStyles,
@@ -448,7 +448,7 @@ export class CustomizeEditorPane extends EditorPane {
 				},
 			}),
 		);
-		this.more.domNode.hidden = true;
+		this.more.element.hidden = true;
 		this._register(addDisposableListener(this.grid, 'keydown', event => this.navigateCards(event)));
 		this.details = h(document, 'div', { className: 'ash-customize-details' });
 		this.details.hidden = true;
@@ -635,7 +635,7 @@ export class CustomizeEditorPane extends EditorPane {
 		}
 		this.panel.setAttribute('aria-busy', 'true');
 		this.more.enabled = false;
-		this.retry.domNode.hidden = true;
+		this.retry.element.hidden = true;
 		this.setMessage(localize('customize.loading', 'Loading resources…'), !this.cards.length);
 		try {
 			const result =
@@ -657,9 +657,9 @@ export class CustomizeEditorPane extends EditorPane {
 		} catch (error) {
 			if (request.token.isCancellationRequested || !this.shown || isCancellationError(error)) return;
 			this.cursor = undefined;
-			this.more.domNode.hidden = true;
+			this.more.element.hidden = true;
 			this.setMessage(localize('customize.loadFailed', 'Could not load resources: {0}', String(error)));
-			this.retry.domNode.hidden = false;
+			this.retry.element.hidden = false;
 		} finally {
 			if (this.request === request && !request.token.isCancellationRequested) {
 				this.panel.setAttribute('aria-busy', 'false');
@@ -1009,7 +1009,7 @@ export class CustomizeEditorPane extends EditorPane {
 					},
 				}),
 			);
-			name.domNode.classList.add('ash-customize-card-name');
+			name.element.classList.add('ash-customize-card-name');
 			const description = h(
 				this.grid.ownerDocument,
 				'p',
@@ -1028,7 +1028,7 @@ export class CustomizeEditorPane extends EditorPane {
 				this.cardResources.add(this.hover.setupDelayedHover(metadata, { content: card.metadata }));
 			}
 			this.cardResources.add(this.hover.setupDelayedHover(description, { content: card.description }));
-			this.cardResources.add(this.hover.setupDelayedHover(name.domNode, { content: card.name }));
+			this.cardResources.add(this.hover.setupDelayedHover(name.element, { content: card.name }));
 			article.append(icon, content);
 			const open = this.cardResources.add(
 				new Button(article, {
@@ -1042,14 +1042,14 @@ export class CustomizeEditorPane extends EditorPane {
 					iconOnly: true,
 					onClick: () => {
 						void this.run(async () => {
-							const document = open.domNode.ownerDocument;
-							const restoreFocus = document.activeElement === open.domNode;
+							const document = open.element.ownerDocument;
+							const restoreFocus = document.activeElement === open.element;
 							open.enabled = false;
 							try {
 								if (card.install) await card.install();
 								else await this.showCardDetails(card);
 							} finally {
-								if (open.domNode.isConnected) open.enabled = true;
+								if (open.element.isConnected) open.enabled = true;
 								// The review dialog cannot restore focus to the disabled install button.
 								if (restoreFocus && this.shown && document.activeElement === document.body) {
 									const row = [...this.grid.children].find(
@@ -1062,8 +1062,8 @@ export class CustomizeEditorPane extends EditorPane {
 					},
 				}),
 			);
-			open.domNode.classList.add('ash-customize-card-open');
-			open.domNode.classList.toggle('installed', !!card.installed);
+			open.element.classList.add('ash-customize-card-open');
+			open.element.classList.toggle('installed', !!card.installed);
 			open.setTitle(open.label);
 			this.grid.append(article);
 		}
@@ -1082,7 +1082,7 @@ export class CustomizeEditorPane extends EditorPane {
 			.filter(Boolean)
 			.join('\n');
 		this.setMessage(message || localize('customize.count', '{0} resources', cards.length), !!message);
-		this.more.domNode.hidden = !this.cursor;
+		this.more.element.hidden = !this.cursor;
 		if (focusedId) {
 			const row = [...this.grid.children].find(row => (row as HTMLElement).dataset.resourceId === focusedId);
 			if (row) row.querySelector<HTMLButtonElement>('button')?.focus();
@@ -1184,7 +1184,7 @@ export class CustomizeEditorPane extends EditorPane {
 				: this.category === 'connectors'
 					? localize('customize.connectors', 'Connectors')
 					: localize('customize.plugins', 'Plugins');
-		this.back.domNode.setAttribute(
+		this.back.element.setAttribute(
 			'aria-label',
 			localize('customize.backToCollection', 'Back to {0}', this.back.label),
 		);

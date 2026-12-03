@@ -181,7 +181,7 @@ export class MenuEntryActionViewItem extends ButtonActionViewItem {
 		this.button.enabled = nextAction.enabled;
 		this.button.checked = nextAction.checked;
 		this.button.setTitle(nextAction.tooltip);
-		setAriaAttribute(this.button.domNode, 'label', nextAction.label);
+		setAriaAttribute(this.button.element, 'label', nextAction.label);
 	}
 }
 

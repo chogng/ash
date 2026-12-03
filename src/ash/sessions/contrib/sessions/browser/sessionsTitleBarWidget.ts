@@ -122,7 +122,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			label: '',
 			onClick: event => {
 				if (indicator.blockedSessions.get().length) {
-					picker.value = showBlockedSessionsList(quickInput, navigation, indicator, mode.get() === 'code' ? fixes : undefined, notifications, button.domNode);
+					picker.value = showBlockedSessionsList(quickInput, navigation, indicator, mode.get() === 'code' ? fixes : undefined, notifications, button.element);
 					return;
 				}
 				const target = renameTarget(sessions.activeSelection);
@@ -133,7 +133,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				beginSessionEdit(target, event.detail === 0);
 			},
 		}));
-		button.domNode.classList.add('ash-titlebar-interactive-region');
+		button.element.classList.add('ash-titlebar-interactive-region');
 		const titleMenuHost = this.titleMenuHost = h(element.ownerDocument, 'div');
 		titleContainer.append(titleMenuHost);
 		const titleAction = this._register(new Action('sessions.titlebar.chatActions'));
@@ -144,7 +144,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const setMenuOpen = (visible: boolean) => { element.classList.toggle('session-menu-open', visible); };
 		this._register(titleMenu.onDidChangeVisibility(setMenuOpen));
 		let combinedMenu = false;
-		const titleHovers = [button.domNode, titleMenu.element].map(target => this._register(hovers.setupHover({ target, content: undefined })));
+		const titleHovers = [button.element, titleMenu.element].map(target => this._register(hovers.setupHover({ target, content: undefined })));
 		let edit: { readonly target: TitleRename; readonly restoreFocus: boolean; saving: boolean; } | undefined;
 		const input = renderInlineRenameInput(titleContainer, {
 			label: localize('sessions.titlebar.sessionName', 'Session name'),
@@ -225,7 +225,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const request = { key, cancellation };
 			activeMenu = request;
 			setMenuOpen(true);
-			const anchor = menuButton.domNode;
+			const anchor = menuButton.element;
 			anchor.setAttribute('aria-expanded', 'true');
 			const close = (reason?: ContextViewHideReason) => {
 				if (activeMenu !== request) return;
@@ -331,9 +331,9 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			label: localize('sessions.list.moreActions', 'More Sessions Actions'),
 			onClick: event => showCodeMenu(event.detail === 0),
 		}));
-		menuButton.domNode.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-menu');
-		menuButton.domNode.setAttribute('aria-haspopup', 'menu');
-		menuButton.domNode.setAttribute('aria-expanded', 'false');
+		menuButton.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-menu');
+		menuButton.element.setAttribute('aria-haspopup', 'menu');
+		menuButton.element.setAttribute('aria-expanded', 'false');
 		const actionsHost = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });
 		element.append(actionsHost);
 		this._register(instantiation.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.SessionTitleBar, {
@@ -369,7 +369,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			menuButton.hidden = !codeMode || !hasActions;
 			button.enabled = !entry || hasActions && canAct(entry);
 			titleAction.enabled = button.enabled;
-			button.domNode.classList.toggle('ash-sessions-titlebar-editable', hasActions);
+			button.element.classList.toggle('ash-sessions-titlebar-editable', hasActions);
 			updateTitleVisibility();
 			if (!combinedMenu || element.hidden || !titleAction.enabled || key !== displayedKey) titleMenu.hide();
 			displayedKey = key;
@@ -387,7 +387,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			if (entry) {
 				button.icon = undefined;
 				button.label = entry.title;
-				button.domNode.setAttribute('aria-label', entry.title);
+				button.element.setAttribute('aria-label', entry.title);
 				titleMenu.setLabel(entry.title, localize('sessions.titlebar.chatActions', 'Chat actions ({0})', entry.title));
 				for (const hover of titleHovers) hover.update(entry.title);
 				return;
@@ -398,7 +398,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 					: localize('sessions.blocked.many', '{0} sessions require attention', count);
 				button.icon = Lxicon.warning;
 				button.label = attention;
-				button.domNode.setAttribute('aria-label', attention);
+				button.element.setAttribute('aria-label', attention);
 				for (const hover of titleHovers) hover.update(attention);
 				return;
 			}
@@ -437,11 +437,11 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const accessibleName = title === undefined
 				? localize('sessions.titlebar.showHistory', 'Show Session History ({0})', contextLabel)
 				: localize('sessions.titlebar.renameSession', 'Rename session ({0})', title);
-			button.domNode.setAttribute('aria-label', accessibleName);
+			button.element.setAttribute('aria-label', accessibleName);
 			titleMenu.setLabel(button.label, localize('sessions.titlebar.chatActions', 'Chat actions ({0})', button.label));
 			const workspaceDetails = path && branch ? localize('sessions.titlebar.branch', '{0} · {1}', path, branch) : path || contextLabel;
 			const hoverContent = () => {
-				const titleLabel = (combinedMenu ? titleMenu.element : button.domNode).querySelector('.ash-button-label');
+				const titleLabel = (combinedMenu ? titleMenu.element : button.element).querySelector('.ash-button-label');
 				return titleLabel && titleLabel.scrollWidth > titleLabel.clientWidth
 					? button.label
 					: workspaceDetails;
@@ -460,7 +460,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 	}
 
 	override setTabbable(tabbable: boolean): void {
-		this.titleButton.domNode.tabIndex = tabbable ? 0 : -1;
+		this.titleButton.element.tabIndex = tabbable ? 0 : -1;
 		this.titleMenu.setTabbable(tabbable);
 	}
 }

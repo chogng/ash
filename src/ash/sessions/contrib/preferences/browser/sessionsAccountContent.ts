@@ -96,8 +96,8 @@ class AccountRow extends Disposable {
 		if (this.button.hasFocus()) { this.restoreFocus = true; }
 		this.button.label = label;
 		this.button.enabled = !operation || !!operation.loginId && !operation.cancelling;
-		this.button.domNode.setAttribute('aria-label', localize('sessions.account.actionLabel', '{0}: {1}', label, [entry.title, entry.description].filter(Boolean).join(' · ')));
-		this.button.domNode.setAttribute('aria-busy', String(!!operation));
+		this.button.element.setAttribute('aria-label', localize('sessions.account.actionLabel', '{0}: {1}', label, [entry.title, entry.description].filter(Boolean).join(' · ')));
+		this.button.element.setAttribute('aria-busy', String(!!operation));
 		const document = this.header.ownerDocument;
 		if (this.button.enabled && this.restoreFocus && document.activeElement === document.body) { this.button.focus(); }
 		if (document.activeElement !== document.body) { this.restoreFocus = false; }

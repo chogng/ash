@@ -179,7 +179,7 @@ export class ResourcePropertiesWidget extends Disposable {
 			...defaultButtonStyles,
 			label,
 			onClick: () => this.run(action),
-		})); button.enabled = !this.controller.isBusy; button.domNode.dataset.resourceControl = key;
+		})); button.enabled = !this.controller.isBusy; button.element.dataset.resourceControl = key;
 	}
 	private select(parent: HTMLElement, key: string, label: string, value: string, choices: readonly (readonly [string, string])[], change: (value: string) => unknown): void {
 		const input = h(this.domNode.ownerDocument, 'select', { attributes: { 'aria-label': label, 'data-resource-control': key }, properties: { disabled: this.controller.isBusy } }, ...choices.map(([value, label]) => h(this.domNode.ownerDocument, 'option', { properties: { value } }, label))); input.value = value;

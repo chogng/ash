@@ -182,7 +182,7 @@ export class ProjectTextInput extends Disposable {
 		// Native caret placement in the URL field must not be handled as an editor gesture.
 		this._register(addDisposableListener(this.linkField, 'pointerdown', event => event.stopPropagation()));
 		this._register(addDisposableListener(this.linkField, 'mousedown', event => event.stopPropagation()));
-		this._register(addDisposableListener(confirmLink.domNode, 'mousedown', event => {
+		this._register(addDisposableListener(confirmLink.element, 'mousedown', event => {
 			if (event.button === 0) event.preventDefault();
 		}));
 		this.selectionWidget = {

@@ -183,7 +183,7 @@ class ToolResultPager extends Disposable {
 		}
 		this.page = undefined;
 		this.offsets.length = 0;
-		this.next.domNode.focus();
+		this.next.element.focus();
 		this.renderControls();
 		this.updateText();
 	}
@@ -211,14 +211,14 @@ class ToolResultPager extends Disposable {
 		this.status.textContent = status ?? (this.page
 			? localize('chat.tool.outputPage', 'Output page {0}', this.offsets.length)
 			: localize('chat.tool.outputPreview', 'Output preview'));
-		this.previous.domNode.hidden = !this.page;
+		this.previous.element.hidden = !this.page;
 		this.previous.label = this.offsets.length > 1
 			? localize('chat.tool.outputPreviousPage', 'Previous page')
 			: localize('chat.tool.outputBackToPreview', 'Back to preview');
-		this.previous.domNode.setAttribute('aria-disabled', String(this.pending));
+		this.previous.element.setAttribute('aria-disabled', String(this.pending));
 		this.next.label = this.page
 			? localize('chat.tool.outputNextPage', 'Next page')
 			: localize('chat.tool.outputRead', 'Read full output');
-		this.next.domNode.setAttribute('aria-disabled', String(this.pending || !!this.page && this.page.nextOffset === undefined));
+		this.next.element.setAttribute('aria-disabled', String(this.pending || !!this.page && this.page.nextOffset === undefined));
 	}
 }

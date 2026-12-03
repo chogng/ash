@@ -97,7 +97,7 @@ export class ChatDebugFlowChartView extends Disposable {
 		this.nodes.clear(); this.canvas.replaceChildren();
 		const all = Object.values(this.graph?.nodes ?? {}).filter(node => !this.filters.active || this.model?.matched.has(this.model.graphTarget(node)?.id ?? ''));
 		const visible = all.slice(0, this.limit);
-		this.more.domNode.hidden = visible.length === all.length;
+		this.more.element.hidden = visible.length === all.length;
 		this.notice.textContent = this.graph ? [
 			localize('chatDebug.graphScope', '{0} of {1} nodes. Arrows show saved relationships; layout does not establish execution order.', visible.length, all.length),
 			...this.graph.warnings,
@@ -142,12 +142,12 @@ export class ChatDebugFlowChartView extends Disposable {
 				...defaultButtonStyles, presentation: 'secondary', label: node.label,
 				onClick: () => { if (target) { this.selectEvent.fire(target.id); } },
 			}));
-			button.domNode.classList.add('ash-chat-debug-flow-node');
-			button.domNode.dataset.graphNode = node.id;
-			button.domNode.setAttribute('aria-label', localize('chatDebug.graphNode', '{0} · Thread {1}', node.label, node.threadId));
-			button.domNode.setAttribute('aria-disabled', String(!target));
+			button.element.classList.add('ash-chat-debug-flow-node');
+			button.element.dataset.graphNode = node.id;
+			button.element.setAttribute('aria-label', localize('chatDebug.graphNode', '{0} · Thread {1}', node.label, node.threadId));
+			button.element.setAttribute('aria-disabled', String(!target));
 			const position = positions.get(node.id)!;
-			Object.assign(button.domNode.style, { left: `${position.x}px`, top: `${position.y}px`, width: `${width}px`, height: `${height}px` });
+			Object.assign(button.element.style, { left: `${position.x}px`, top: `${position.y}px`, width: `${width}px`, height: `${height}px` });
 			if (focused === node.id) { button.focus(); }
 		}
 		this.scroll.layout();

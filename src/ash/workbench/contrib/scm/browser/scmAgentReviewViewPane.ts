@@ -64,13 +64,13 @@ export class ScmAgentReviewViewPane extends ViewPane {
 		}));
 		this.findIssues.element.classList.add('ash-scm-find-issues');
 		const more = localize('scm.review.moreActions', 'Choose Review Scope');
-		this.findIssues.dropdownButton.domNode.setAttribute('aria-label', more);
+		this.findIssues.dropdownButton.element.setAttribute('aria-label', more);
 		this.findIssues.dropdownButton.setTitle(more);
 		this._register(addDisposableListener(this.findIssues.element, 'focusin', () => {
 			const hint = this.configuration.getValue<boolean>(AccessibilityVerbositySettingId.Scm) === false
 				? '' : localize('scm.review.helpHint', 'Press Alt+F1 for Agent Review accessibility help.');
-			this.findIssues.primaryButton.domNode.setAttribute('aria-description', hint);
-			this.findIssues.dropdownButton.domNode.setAttribute('aria-description', hint);
+			this.findIssues.primaryButton.element.setAttribute('aria-description', hint);
+			this.findIssues.dropdownButton.element.setAttribute('aria-description', hint);
 		}));
 		this._register(this.scmViewService.onDidChangeActiveRepository(() => this.updateEnabled()));
 		this._register(this.configuration.onDidChangeConfiguration(() => this.updateEnabled()));

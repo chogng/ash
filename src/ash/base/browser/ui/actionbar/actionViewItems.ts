@@ -96,9 +96,9 @@ export abstract class ActionViewItem extends Disposable {
 			hoverGroupId: options.hoverGroupId ?? this.hoverGroupId,
 			hoverAnchorPosition: options.hoverAnchorPosition ?? this.actionViewItemOptions.hoverAnchorPosition,
 		}));
-		if (this.actionViewItemOptions.buttonClassName) button.domNode.classList.add(this.actionViewItemOptions.buttonClassName);
+		if (this.actionViewItemOptions.buttonClassName) button.element.classList.add(this.actionViewItemOptions.buttonClassName);
 		if (options.title) {
-			this.setupDelayedHover(button.domNode, options.title);
+			this.setupDelayedHover(button.element, options.title);
 		}
 		return button;
 	}
@@ -158,7 +158,7 @@ export class ButtonActionViewItem extends ActionViewItem {
 				if (!event || 'enabled' in event) { this.button.enabled = this.action.enabled; }
 				if (!event || 'label' in event) {
 					this.button.label = this.action.label;
-					setAriaAttribute(this.button.domNode, 'label', this.action.label);
+					setAriaAttribute(this.button.element, 'label', this.action.label);
 				}
 				if (!event || 'icon' in event) { this.button.icon = this.action.icon; }
 				if (!event || 'checked' in event) { this.button.checked = this.action.checked; }
@@ -172,7 +172,7 @@ export class ButtonActionViewItem extends ActionViewItem {
 	}
 
 	override setTabbable(tabbable: boolean): void {
-		this.button.domNode.tabIndex = tabbable ? 0 : -1;
+		this.button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	protected get button(): Button {

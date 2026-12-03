@@ -356,7 +356,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.message.parentElement!.hidden = !message && !loadingProject;
 		// Keep loading announcements available without adding a row that shifts the page.
 		this.message.parentElement!.classList.toggle('loading', loadingProject && !message);
-		this.retry.domNode.hidden = !message;
+		this.retry.element.hidden = !message;
 		this.retry.enabled = !state.loading && !state.busy;
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
 		if (projectId !== undefined) {
@@ -392,7 +392,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private button(parent: HTMLElement, options: IButtonOptions, key?: string): Button {
 		const button = this.content.add(new Button(parent, { ...defaultButtonStyles, ...options }));
 		if (key) {
-			button.domNode.dataset.projectControl = key;
+			button.element.dataset.projectControl = key;
 		}
 		return button;
 	}
@@ -574,6 +574,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		}
 		this.message.textContent = message;
 		this.message.parentElement!.hidden = false;
-		this.retry.domNode.hidden = true;
+		this.retry.element.hidden = true;
 	}
 }

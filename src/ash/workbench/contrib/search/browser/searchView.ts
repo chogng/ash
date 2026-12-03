@@ -149,7 +149,7 @@ export class SearchView extends ViewPane {
 		filters.className = 'ash-search-filters';
 		form.append(detailsRow, filters);
 		filters.id = `ash-search-filters-${options.id}`;
-		this.detailsButton.domNode.setAttribute('aria-controls', filters.id);
+		this.detailsButton.element.setAttribute('aria-controls', filters.id);
 		const includes = h(document, 'label');
 		includes.className = 'ash-search-filter-field';
 		includes.append(createText(document, localize('search.includes', 'files to include')));
@@ -329,7 +329,7 @@ export class SearchView extends ViewPane {
 		}
 		this.filtersElement.hidden = !expanded;
 		this.filtersElement.classList.toggle('expanded', expanded);
-		this.detailsButton.domNode.setAttribute('aria-expanded', String(expanded));
+		this.detailsButton.element.setAttribute('aria-expanded', String(expanded));
 		this.detailsButton.icon = expanded ? Lxicon.chevronDown : Lxicon.chevronRight;
 		this.updateFilterSummary();
 	}

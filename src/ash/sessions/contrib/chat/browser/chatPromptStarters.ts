@@ -67,7 +67,7 @@ export class ChatPromptStarters extends Disposable {
 				...defaultButtonStyles, label: category.label, icon: category.icon, presentation: 'secondary', size: 'small',
 				onClick: () => this.openCategory(category, button),
 			}));
-			button.domNode.setAttribute('aria-expanded', 'false');
+			button.element.setAttribute('aria-expanded', 'false');
 		}
 		const editor = input.inputEditor;
 		if (editor) this._register(editor.onDidChangeModelContent(() => this.updateVisibility()));
@@ -86,7 +86,7 @@ export class ChatPromptStarters extends Disposable {
 
 	private openCategory(category: ReturnType<typeof getCategories>[number], trigger: Button): void {
 		this.activeCategory = trigger;
-		trigger.domNode.setAttribute('aria-expanded', 'true');
+		trigger.element.setAttribute('aria-expanded', 'true');
 		this.categories.hidden = true;
 		const document = this.element.ownerDocument;
 		const panel = h(document, 'div', { className: 'ash-chat-prompt-starter-panel' });
@@ -120,16 +120,16 @@ export class ChatPromptStarters extends Disposable {
 					this.input.focus();
 				},
 			}));
-			button.domNode.setAttribute('aria-description', prompt.text);
-			this.panel.add(addDisposableListener(button.domNode, 'mouseenter', () => preview(prompt.text)));
-			this.panel.add(addDisposableListener(button.domNode, 'mouseleave', () => {
-				if (document.activeElement !== button.domNode) preview();
+			button.element.setAttribute('aria-description', prompt.text);
+			this.panel.add(addDisposableListener(button.element, 'mouseenter', () => preview(prompt.text)));
+			this.panel.add(addDisposableListener(button.element, 'mouseleave', () => {
+				if (document.activeElement !== button.element) preview();
 			}));
-			this.panel.add(addDisposableListener(button.domNode, 'focus', () => preview(prompt.text)));
-			this.panel.add(addDisposableListener(button.domNode, 'blur', () => preview()));
+			this.panel.add(addDisposableListener(button.element, 'focus', () => preview(prompt.text)));
+			this.panel.add(addDisposableListener(button.element, 'blur', () => preview()));
 			firstPrompt ??= button;
 		}
-		firstPrompt?.domNode.focus();
+		firstPrompt?.element.focus();
 	}
 
 	private closeCategory(restoreFocus = false): void {
@@ -138,7 +138,7 @@ export class ChatPromptStarters extends Disposable {
 		this.activeCategory = undefined;
 		this.panel.clear();
 		this.categories.hidden = false;
-		trigger.domNode.setAttribute('aria-expanded', 'false');
-		if (restoreFocus) trigger.domNode.focus();
+		trigger.element.setAttribute('aria-expanded', 'false');
+		if (restoreFocus) trigger.element.focus();
 	}
 }

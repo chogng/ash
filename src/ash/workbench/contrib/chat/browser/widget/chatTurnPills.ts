@@ -27,20 +27,20 @@ export class ChatLoadedSkillsActionViewItem extends ActionViewItem {
 			label: count, title: label, ariaLabel: label, icon: Lxicon.skill, iconOnly: false,
 			onClick: () => this.runActionWithContext(this.action, this),
 		});
-		button.domNode.classList.add(chatPillButtonClassName);
-		button.domNode.setAttribute('aria-haspopup', 'dialog');
-		button.domNode.setAttribute('aria-expanded', 'false');
+		button.element.classList.add(chatPillButtonClassName);
+		button.element.setAttribute('aria-haspopup', 'dialog');
+		button.element.setAttribute('aria-expanded', 'false');
 	}
 
 	override focus(): void { this.button?.focus(); }
 	override setTabbable(tabbable: boolean): void {
-		if (this.button) this.button.domNode.tabIndex = tabbable ? 0 : -1;
+		if (this.button) this.button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	/** Opens details scoped to the exact reply and its toolbar lifetime. */
 	show(contextView: IContextViewService): void {
 		const response = this.actionContext;
-		const anchor = this.button?.domNode;
+		const anchor = this.button?.element;
 		if (!(response instanceof ChatResponseActionContext) || !response.visible || !anchor?.isConnected) return;
 		const skills = response.item.loadedSkills;
 		if (!skills?.length) return;

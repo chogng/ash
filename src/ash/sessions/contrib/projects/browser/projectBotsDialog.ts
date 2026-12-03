@@ -88,12 +88,12 @@ export async function showProjectBotsDialog(container: HTMLElement, store: Dispo
 			});
 		},
 	}));
-	add.domNode.setAttribute('aria-expanded', 'false');
-	add.domNode.setAttribute('aria-controls', catalog.id);
+	add.element.setAttribute('aria-expanded', 'false');
+	add.element.setAttribute('aria-controls', catalog.id);
 
 	function setCatalogOpen(open: boolean): void {
 		catalog.hidden = !open;
-		add.domNode.setAttribute('aria-expanded', String(open));
+		add.element.setAttribute('aria-expanded', String(open));
 	}
 
 	function row(root: HTMLElement, name: string, detail: string) {

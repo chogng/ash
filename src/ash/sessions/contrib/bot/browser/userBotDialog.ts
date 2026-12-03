@@ -57,7 +57,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	}));
 	const portrait = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
 	renderBotAvatar(portrait, currentAvatar, Lxicon.bot);
-	avatar.domNode.prepend(portrait);
+	avatar.element.prepend(portrait);
 	const name = field(localize('sessions.bots.userBotName', 'Bot name'), false);
 	name.inputElement.maxLength = 64;
 	name.value = existing?.name ?? '';
@@ -88,7 +88,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 		...defaultButtonStyles, presentation: 'primary', type: 'submit',
 		label: existing ? localize('sessions.bots.saveUserBot', 'Save') : createUserBotLabel,
 	}));
-	submit.domNode.setAttribute('form', form.id);
+	submit.element.setAttribute('form', form.id);
 	store.add(token.onCancellationRequested(() => dialog.dispose()));
 	store.add(addDisposableListener(form, 'submit', async event => {
 		event.preventDefault();

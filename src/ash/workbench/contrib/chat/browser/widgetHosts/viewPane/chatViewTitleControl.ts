@@ -219,11 +219,11 @@ class ChatHistoryActionViewItem extends ButtonActionViewItem {
 
 	public override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.setAttribute('aria-haspopup', 'dialog');
-		this.button.domNode.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('aria-haspopup', 'dialog');
+		this.button.element.setAttribute('aria-expanded', 'false');
 	}
 
 	protected override runAction(): void {
-		this.showHistory(this.button.domNode);
+		this.showHistory(this.button.element);
 	}
 }

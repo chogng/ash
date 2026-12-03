@@ -144,12 +144,12 @@ export class RemotesWidget extends Disposable {
 		const button = this.rows.add(new Button(parent, {
 			...defaultButtonStyles, presentation: 'quiet', size: 'small', label: action.label, title: action.tooltip,
 		}));
-		button.domNode.dataset.remoteAction = JSON.stringify([row.id, action.id]);
-		button.domNode.dataset.remoteRow = row.id;
-		button.domNode.setAttribute('aria-label', localize('sessions.remotes.rowAction', '{0}: {1}', action.label, row.name));
-		button.domNode.setAttribute('aria-description', action.tooltip);
-		button.domNode.setAttribute('aria-disabled', String(this.pending.has(row.id)));
-		this.rows.add(addDisposableListener(button.domNode, 'click', () => { void this.runAction(element, row.id, action); }));
+		button.element.dataset.remoteAction = JSON.stringify([row.id, action.id]);
+		button.element.dataset.remoteRow = row.id;
+		button.element.setAttribute('aria-label', localize('sessions.remotes.rowAction', '{0}: {1}', action.label, row.name));
+		button.element.setAttribute('aria-description', action.tooltip);
+		button.element.setAttribute('aria-disabled', String(this.pending.has(row.id)));
+		this.rows.add(addDisposableListener(button.element, 'click', () => { void this.runAction(element, row.id, action); }));
 	}
 
 	private async runAction(element: HTMLTableRowElement, id: string, action: RemoteAction): Promise<void> {

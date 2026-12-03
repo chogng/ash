@@ -65,7 +65,8 @@ export interface IButtonWithDropdownOptions extends IButtonOptions {
 
 /** A semantic button with an explicit enabled state. */
 export class Button extends Disposable {
-	readonly domNode: HTMLButtonElement;
+	/** Stable native button for host placement and DOM associations, removed on disposal. */
+	readonly element: HTMLButtonElement;
 	private readonly root: FastDomNode<HTMLButtonElement>;
 	private readonly content = this._register(new MutableDisposable<IconLabel>());
 	private readonly shortLabelContent: MutableDisposable<IDisposable & { readonly element: HTMLElement; }> | undefined;
@@ -102,7 +103,7 @@ export class Button extends Disposable {
 			options.contentAlignment === 'labelCentered' && 'label-centered',
 		].filter(value => value !== false).join(' '));
 		this.root = root;
-		this.domNode = root.domNode;
+		this.element = root.domNode;
 		const properties = {
 			'--ash-button-style-foreground': options.buttonForeground,
 			'--ash-button-style-background': options.buttonBackground,
@@ -117,16 +118,16 @@ export class Button extends Disposable {
 		}
 		if (options.buttonBorder !== undefined) domNode.style.borderColor = options.buttonBorder;
 		if (options.ariaLabel || options.iconOnly) {
-			setAriaAttribute(this.domNode, 'label', options.ariaLabel ?? options.label);
+			setAriaAttribute(this.element, 'label', options.ariaLabel ?? options.label);
 		}
 		// Swatches and host-supplied content need a semantic button, but no empty label subtree.
 		if (options.label || options.icon) this.getContent(options.label);
-		container.append(this.domNode);
+		container.append(this.element);
 		this.setTitle(options.title);
 		if (options.checked !== undefined) {
 			this.checked = options.checked;
 		}
-		this.onDidClick = this._register(new DomEmitter(this.domNode, 'click')).event;
+		this.onDidClick = this._register(new DomEmitter(this.element, 'click')).event;
 		if (options.onClick) {
 			this._register(this.onDidClick(options.onClick));
 		}
@@ -134,23 +135,23 @@ export class Button extends Disposable {
 
 	private getContent(label = ''): IconLabel {
 		if (!this.content.value) {
-			const content = this.content.value = new IconLabel(this.domNode, { label, icon: this.currentIcon });
+			const content = this.content.value = new IconLabel(this.element, { label, icon: this.currentIcon });
 			content.element.classList.add('ash-button-content');
 			content.labelElement.classList.add('ash-button-label');
 			// Hosts can append their own swatches or indicators before the first label is assigned.
-			this.domNode.prepend(content.element);
+			this.element.prepend(content.element);
 		}
 		return this.content.value;
 	}
 
-	set enabled(value: boolean) { this.domNode.disabled = !value; }
-	get enabled(): boolean { return !this.domNode.disabled; }
+	set enabled(value: boolean) { this.element.disabled = !value; }
+	get enabled(): boolean { return !this.element.disabled; }
 
-	focus(): void { this.domNode.focus(); }
+	focus(): void { this.element.focus(); }
 
-	blur(): void { this.domNode.blur(); }
+	blur(): void { this.element.blur(); }
 
-	hasFocus(): boolean { return this.domNode.ownerDocument.activeElement === this.domNode; }
+	hasFocus(): boolean { return this.element.ownerDocument.activeElement === this.element; }
 
 	set label(value: string) {
 		this.setLabel(value);
@@ -160,7 +161,7 @@ export class Button extends Disposable {
 	setLabel(label: string, description?: string): void {
 		if (!label && !description && !this.currentIcon) this.clearContent();
 		else this.getContent().setLabel(label, description, { icon: this.currentIcon });
-		if (this.usesLabelAsAriaLabel) setAriaAttribute(this.domNode, 'label', description ? `${label} ${description}` : label);
+		if (this.usesLabelAsAriaLabel) setAriaAttribute(this.element, 'label', description ? `${label} ${description}` : label);
 	}
 
 	/** Supplies a visual fallback when the full label cannot fit. */
@@ -174,7 +175,7 @@ export class Button extends Disposable {
 		if (!shortLabelContent.value) {
 			const { labelElement } = this.getContent();
 			const labels = labelElement.parentElement!;
-			const shortLabel = h(this.domNode.ownerDocument, 'span', {
+			const shortLabel = h(this.element.ownerDocument, 'span', {
 				className: 'ash-button-label-short',
 				attributes: { 'aria-hidden': 'true' },
 			});
@@ -216,25 +217,25 @@ export class Button extends Disposable {
 	}
 
 	set hidden(value: boolean) {
-		if (this.domNode.hidden !== value) this.domNode.hidden = value;
+		if (this.element.hidden !== value) this.element.hidden = value;
 		this.root.toggleClassName('hidden', value);
 	}
 
-	get hidden(): boolean { return this.domNode.classList.contains('hidden'); }
+	get hidden(): boolean { return this.element.classList.contains('hidden'); }
 
 	set checked(value: boolean | undefined) {
 		this.root.toggleClassName('checked', value === true);
-		setAriaAttribute(this.domNode, 'pressed', value);
+		setAriaAttribute(this.element, 'pressed', value);
 	}
 
-	get checked(): boolean { return this.domNode.classList.contains('checked'); }
+	get checked(): boolean { return this.element.classList.contains('checked'); }
 
 	setTitle(title: string | undefined): void {
 		this.hover.clear();
-		this.domNode.removeAttribute('title');
+		this.element.removeAttribute('title');
 		if (!title) return;
 		this.hover.value = getHoverDelegate().setupHover({
-			target: this.domNode,
+			target: this.element,
 			content: title,
 			groupId: this.hoverGroupId,
 			anchorPosition: this.hoverAnchorPosition,
@@ -276,22 +277,22 @@ export class ButtonWithDropdown extends Disposable {
 				}
 			},
 		}));
-		this.dropdownButton.domNode.setAttribute('aria-haspopup', 'menu');
-		this.dropdownButton.domNode.setAttribute('aria-expanded', 'false');
+		this.dropdownButton.element.setAttribute('aria-haspopup', 'menu');
+		this.dropdownButton.element.setAttribute('aria-expanded', 'false');
 		// Follow the rendered border box, including larger fonts and host-specific button sizing.
-		this._register(observeElementSize(this.primaryButton.domNode, size => {
+		this._register(observeElementSize(this.primaryButton.element, size => {
 			if (size.height > 0) {
-				this.dropdownButton.domNode.style.width = `${size.height}px`;
+				this.dropdownButton.element.style.width = `${size.height}px`;
 			}
 		}));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
 			if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && this.dropdownButton.enabled) {
 				stopEvent(event);
 				this.showDropdown(true);
-			} else if (event.key === 'ArrowRight' && event.target === this.primaryButton.domNode && this.dropdownButton.enabled) {
+			} else if (event.key === 'ArrowRight' && event.target === this.primaryButton.element && this.dropdownButton.enabled) {
 				stopEvent(event);
 				this.dropdownButton.focus();
-			} else if (event.key === 'ArrowLeft' && event.target === this.dropdownButton.domNode && this.primaryButton.enabled) {
+			} else if (event.key === 'ArrowLeft' && event.target === this.dropdownButton.element && this.primaryButton.enabled) {
 				stopEvent(event);
 				this.primaryButton.focus();
 			}
@@ -321,17 +322,17 @@ export class ButtonWithDropdown extends Disposable {
 		}
 		const primary: IAction = {
 			id: 'button.primary', label: this.primaryButton.label, tooltip: '', enabled: this.primaryButton.enabled,
-			run: () => this.primaryButton.domNode.click(),
+			run: () => this.primaryButton.element.click(),
 		};
 		const menuActions = this.options.addPrimaryActionToDropdown === false ? actions : [primary, new Separator(), ...actions];
 		const menu = new CancellationTokenSource();
 		this.menu.value = menu;
 		this.dropdownButton.focus();
-		this.dropdownButton.domNode.setAttribute('aria-expanded', 'true');
+		this.dropdownButton.element.setAttribute('aria-expanded', 'true');
 		this.element.classList.add('active');
 		try {
 			this.options.contextMenuProvider.showContextMenu({
-				getAnchor: () => this.dropdownButton.domNode,
+				getAnchor: () => this.dropdownButton.element,
 				getActions: () => menuActions,
 				actionRunner: this.options.actionRunner,
 				autoSelectFirstItem,
@@ -359,7 +360,7 @@ export class ButtonWithDropdown extends Disposable {
 			return;
 		}
 		this.menu.clear();
-		this.dropdownButton.domNode.setAttribute('aria-expanded', 'false');
+		this.dropdownButton.element.setAttribute('aria-expanded', 'false');
 		this.element.classList.remove('active');
 	}
 

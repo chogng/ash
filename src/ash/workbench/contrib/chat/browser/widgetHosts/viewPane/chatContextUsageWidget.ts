@@ -40,7 +40,7 @@ export class ChatContextUsageWidget extends Disposable {
 			enabled: false,
 			onClick: () => this.details.value ? this.hideDetails() : this.showDetails(),
 		}));
-		this.domNode = this.button.domNode;
+		this.domNode = this.button.element;
 		this.domNode.classList.add('ash-chat-context-usage-button');
 		this.domNode.setAttribute('aria-haspopup', 'dialog');
 		this.domNode.setAttribute('aria-expanded', 'false');

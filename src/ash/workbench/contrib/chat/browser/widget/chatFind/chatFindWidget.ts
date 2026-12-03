@@ -161,7 +161,7 @@ export class ChatFindWidget extends Disposable implements IChatFindController {
 			...defaultButtonStyles, size: 'small', label: localize('chat.find.earlier', 'Search earlier messages'),
 			onClick: () => { void this.loadHistory(); },
 		}));
-		this.historyButton.domNode.classList.add('ash-chat-find-history');
+		this.historyButton.element.classList.add('ash-chat-find-history');
 		const input = this.view.getFindInputDomNode();
 		this._register(addDisposableListener(input, 'focus', () => {
 			inputFocused.set(true);

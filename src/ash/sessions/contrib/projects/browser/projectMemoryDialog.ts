@@ -149,7 +149,7 @@ export class ProjectMemoryDialog extends Disposable {
 			type: 'submit',
 			enabled: false,
 		}));
-		this.save.domNode.setAttribute('form', form.id);
+		this.save.element.setAttribute('form', form.id);
 		this._register(addDisposableListener(form, 'submit', event => {
 			event.preventDefault();
 			void this.saveMemory();
@@ -194,7 +194,7 @@ export class ProjectMemoryDialog extends Disposable {
 				this._register(scheduleAtNextAnimationFrame(getWindow(this.fields), () => {
 					const document = this.fields.ownerDocument;
 					const focused = getActiveElement(document);
-					if (focused === document.body || (this.loaded && focused === this.cancel.domNode)) this.bodyEditor.focus();
+					if (focused === document.body || (this.loaded && focused === this.cancel.element)) this.bodyEditor.focus();
 				}));
 			};
 			void load();

@@ -206,10 +206,10 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 					.then(updateMemory, error => this.notifications.error(toErrorMessage(error)));
 			},
 		}));
-		button.domNode.classList.add('ash-project-memory');
-		button.domNode.setAttribute('aria-description', openSettings);
+		button.element.classList.add('ash-project-memory');
+		button.element.setAttribute('aria-description', openSettings);
 		store.add(new Hover({
-			target: button.domNode,
+			target: button.element,
 			content: openSettings,
 			contextViewProvider: store.add(new ContextView(container)),
 		}));
@@ -321,7 +321,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 			type: 'submit',
 			enabled: false,
 		}));
-		submit.domNode.setAttribute('form', form.id);
+		submit.element.setAttribute('form', form.id);
 		let tooLong = false;
 		const updateSubmit = () => {
 			const text = content.value;
@@ -596,7 +596,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				onClick: () => sourceHover.show(true),
 			}));
 			const sourceHover = store.add(new Hover({
-				target: help.domNode,
+				target: help.element,
 				content: undefined,
 				contextViewProvider: store.add(new ContextView(form)),
 			}));
@@ -606,7 +606,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				if (memory) memory.hidden = !!selected;
 				if (memoryField) memoryField.hidden = !selected?.supportsMemoryMode;
 				const hint = selected?.description ?? localize('projects.localCreationDescription', 'Saved locally in Ash.');
-				help.domNode.setAttribute('aria-description', hint);
+				help.element.setAttribute('aria-description', hint);
 				sourceHover.update(hint);
 			};
 			store.add(sourceChoice.onDidSelect(updateSource));
@@ -642,7 +642,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 				enabled: !instructionsOnly && (!!appearanceEdit || !!name.value.trim()),
 			}),
 		);
-		submit.domNode.setAttribute('form', form.id);
+		submit.element.setAttribute('form', form.id);
 		const updateSubmit = () => {
 			const tooLong = instructionsTooLong();
 			const message = tooLong ? localize('projects.textTooLong', 'Keep the content to 20,000 characters or fewer.') : '';
@@ -1051,7 +1051,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 			...defaultButtonStyles, label: edit ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
 			presentation: 'primary', type: 'submit', enabled: false,
 		}));
-		submit.domNode.setAttribute('form', form.id);
+		submit.element.setAttribute('form', form.id);
 		function projectName(): string | undefined {
 			return name.value.trim() || firstFolderName();
 		}

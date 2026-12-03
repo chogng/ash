@@ -100,8 +100,8 @@ class ServerMenuActionViewItem extends SubmenuMenuActionViewItem {
 		container.classList.add('ash-language-server-row');
 		container.dataset.folderId = this.server.folderId;
 		container.dataset.serverId = this.server.status.id;
-		this.button.domNode.classList.add('ash-language-server-summary');
-		this.button.domNode.setAttribute('aria-label', localize('languageServer.serverActions', 'Actions for {0}', this.server.status.id));
+		this.button.element.classList.add('ash-language-server-summary');
+		this.button.element.setAttribute('aria-label', localize('languageServer.serverActions', 'Actions for {0}', this.server.status.id));
 		this.state = h(document, 'span', { className: 'ash-language-server-state' });
 		this.state.id = createUuid();
 		this.state.setAttribute('role', 'status');
@@ -112,8 +112,8 @@ class ServerMenuActionViewItem extends SubmenuMenuActionViewItem {
 		this.progress = h(document, 'div', { className: 'ash-language-server-progress-text' });
 		this.progress.id = createUuid();
 		container.append(this.state, this.detail, this.progress);
-		this.button.domNode.setAttribute('aria-describedby', `${this.state.id} ${this.detail.id} ${this.progress.id}`);
-		this.statusHover = this._register(getHoverDelegate().setupHover({ target: this.button.domNode, content: '' }));
+		this.button.element.setAttribute('aria-describedby', `${this.state.id} ${this.detail.id} ${this.progress.id}`);
+		this.statusHover = this._register(getHoverDelegate().setupHover({ target: this.button.element, content: '' }));
 		this.update();
 	}
 
@@ -121,9 +121,9 @@ class ServerMenuActionViewItem extends SubmenuMenuActionViewItem {
 		const status = this.server.status;
 		if (this.activity !== status.activity) {
 			this.button.icon = statusIcon(status.activity);
-			this.button.domNode.classList.toggle('is-busy', status.activity === 'busy');
-			this.button.domNode.classList.toggle('is-ready', status.activity === 'ready');
-			this.button.domNode.classList.toggle('is-error', status.activity === 'error');
+			this.button.element.classList.toggle('is-busy', status.activity === 'busy');
+			this.button.element.classList.toggle('is-ready', status.activity === 'ready');
+			this.button.element.classList.toggle('is-error', status.activity === 'error');
 			this.activity = status.activity;
 		}
 		if (this.state && this.state.textContent !== status.status) {
@@ -155,9 +155,9 @@ class WorkspaceMenuActionViewItem extends SubmenuMenuActionViewItem {
 		super.render(container);
 		container.dataset.folderId = this.workspace.folder.id;
 		container.classList.add('ash-language-server-workspace');
-		this.button.domNode.setAttribute('aria-label', localize('languageServer.workspaceActions', 'Workspace actions for {0}', this.workspace.folder.name));
-		this.button.domNode.setAttribute('aria-description', this.workspace.folder.path);
-		this._register(getHoverDelegate().setupHover({ target: this.button.domNode, content: this.workspace.folder.path }));
+		this.button.element.setAttribute('aria-label', localize('languageServer.workspaceActions', 'Workspace actions for {0}', this.workspace.folder.name));
+		this.button.element.setAttribute('aria-description', this.workspace.folder.path);
+		this._register(getHoverDelegate().setupHover({ target: this.button.element, content: this.workspace.folder.path }));
 	}
 }
 

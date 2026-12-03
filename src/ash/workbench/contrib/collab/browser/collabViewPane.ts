@@ -87,7 +87,7 @@ export class CollabViewPane extends ViewPane {
 		this.message.setAttribute('role', 'status');
 		channels.append(this.search, this.connectionNote, this.message);
 		this.connectButton = this._register(new Button(channels, { ...defaultButtonStyles, presentation: 'secondary', label: localize('collaboration.connect', 'Connect Channels') }));
-		this.connectButton.domNode.classList.add('collaboration-connect-button');
+		this.connectButton.element.classList.add('collaboration-connect-button');
 		this.connectButton.label = localize('collaboration.connect', 'Connect Channels');
 		this._register(this.connectButton.onDidClick(() => { void this.connect(); }));
 		this.tree = this._register(new WorkbenchObjectTree<Channel>(channels, {
@@ -227,7 +227,7 @@ export class CollabViewPane extends ViewPane {
 		this.connectionNote.textContent = this.resourceError ?? (this.channelService?.error ? this.errorText(this.channelService.error)
 			: space ? localize('collaboration.connection', '{0} · {1} · {2} members', space.name, this.roleLabel(this.role!), space.members.length) : '');
 		this.connectButton.enabled = !!this.channelService && !this.channelService.busy;
-		this.connectButton.domNode.hidden = !!this.channels;
+		this.connectButton.element.hidden = !!this.channels;
 		this.tree.element.hidden = !this.tree.getVisibleElements().length;
 		this.message.hidden = !this.tree.element.hidden;
 		this.message.textContent = !this.channels

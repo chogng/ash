@@ -16,7 +16,7 @@ import { CancellationError, isCancellationError } from '../../../../base/common/
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { autorun, observableFromEvent, observableValue, type IReader, type ISettableObservable } from '../../../../base/common/observable.js';
+import { autorun, derived, observableFromEvent, observableValue, type IReader, type ISettableObservable } from '../../../../base/common/observable.js';
 import { extname } from '../../../../base/common/path.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -322,20 +322,30 @@ export class ProjectMaterials extends Disposable {
 		heading.append(actions);
 		materials.append(heading);
 		const { pickFiles, pickFolders, dropFiles, addText, isCurrent } = model;
-		let addButton: Button | undefined;
-		let spinner: HTMLSpanElement | undefined;
-		if (pickFiles || (this.pendingAdds.get().get(key) ?? 0) > 0) {
-			const addLabel = localize('projects.addMaterials', 'Add project materials');
-			const button = addButton = content.add(new Button(actions, {
+		const pendingAdd = derived(reader => this.pendingAdds.read(reader).get(key));
+		const addLabel = localize('projects.addMaterials', 'Add project materials');
+		const addButton = pickFiles || (pendingAdd.get() ?? 0) > 0
+			? content.add(new Button(actions, {
 				...defaultButtonStyles,
-				label: addLabel, title: addLabel, icon: Lxicon.add, iconOnly: true, enabled: !model.busy,
+				label: addLabel, title: addLabel, icon: Lxicon.add, iconOnly: true,
+			})) : undefined;
+		if (addButton) {
+			addButton.element.dataset.projectControl = 'add-materials';
+			addButton.element.setAttribute('aria-haspopup', 'menu');
+			addButton.element.setAttribute('aria-expanded', 'false');
+			const spinner = createLoadingSpinner(document);
+			addButton.element.append(spinner);
+			content.add(autorun(reader => {
+				const remaining = pendingAdd.read(reader);
+				const isUploading = (remaining ?? 0) > 0;
+				const isReserved = remaining !== undefined;
+				spinner.hidden = !isUploading;
+				addButton.hidden = !pickFiles && !isUploading;
+				// Preserve focus while the picker or upload owns this action. The click handler blocks reentry.
+				addButton.enabled = isReserved || !model.busy;
+				addButton.element.ariaBusy = isUploading ? 'true' : null;
+				addButton.element.ariaDisabled = isReserved ? 'true' : null;
 			}));
-			button.domNode.dataset.projectControl = 'add-materials';
-			button.domNode.setAttribute('aria-haspopup', 'menu');
-			button.domNode.setAttribute('aria-expanded', 'false');
-			spinner = createLoadingSpinner(document);
-			spinner.hidden = true;
-			button.domNode.append(spinner);
 			const additionalActions: IAction[] = [];
 			if (addText) additionalActions.push({
 				id: 'add-text',
@@ -363,13 +373,13 @@ export class ProjectMaterials extends Disposable {
 				run: () => this.runAdd(key, isCurrent, pickFolders),
 			});
 			const menu = content.add(this.instantiation.createInstance(ChatInputAttachMenu, {
-				anchor: button.domNode,
+				anchor: addButton.element,
 				onUploadFiles: () => { if (pickFiles) void this.runAdd(key, isCurrent, pickFiles); },
 				showUploadKeybinding: false,
 				host: { additionalActions },
 			}));
-			content.add(button.onDidClick(() => {
-				if (pickFiles && !model.busy && !this.pendingAdds.get().has(key)) menu.show();
+			content.add(addButton.onDidClick(() => {
+				if (pickFiles && !model.busy && pendingAdd.get() === undefined) menu.show();
 			}));
 		}
 		const selectable = (model.rows ?? []).filter(row => row.kind === 'file' && (model.removeFiles || row.remove));
@@ -406,17 +416,17 @@ export class ProjectMaterials extends Disposable {
 		if (selectable.length || this.removingFiles.get().has(key)) {
 			const removeButton = this.action(content, actions, 'remove-selected-files', { label: '', icon: Lxicon.trash },
 				() => removeRows(selectable.filter(row => selection.get().has(row.id))));
-			actions.prepend(removeButton.domNode);
+			actions.prepend(removeButton.element);
 			content.add(autorun(reader => {
 				const ids = selection.read(reader);
 				const removing = this.removingFiles.read(reader).has(key);
 				removeButton.label = removing ? localize('projects.removingFiles', 'Removing files…')
 					: localize('projects.removeSelectedFiles', 'Remove selected ({0})', ids.size);
 				if (!ids.size && !removing && removeButton.hasFocus()) addButton?.focus();
-				removeButton.domNode.hidden = !ids.size && !removing;
+				removeButton.element.hidden = !ids.size && !removing;
 				removeButton.enabled = !model.busy || removing;
-				if (removing) removeButton.domNode.setAttribute('aria-busy', 'true');
-				else removeButton.domNode.removeAttribute('aria-busy');
+				if (removing) removeButton.element.setAttribute('aria-busy', 'true');
+				else removeButton.element.removeAttribute('aria-busy');
 			}));
 		}
 		if (dropFiles && !model.busy) {
@@ -467,9 +477,9 @@ export class ProjectMaterials extends Disposable {
 					checkbox.input.dataset.projectControl = `select:${material.id}`;
 					const removeLabel = localize('projects.removeMaterial', 'Remove {0} from project', material.name);
 					const removeButton = this.action(content, row, `remove:${material.id}`, {
-						label: removeLabel, title: removeLabel, icon: Lxicon.close, iconOnly: true, size: 'small',
+						label: removeLabel, title: removeLabel, icon: Lxicon.close, iconOnly: true,
 					}, () => removeRows([material]));
-					removeButton.domNode.classList.add('ash-projects-material-card-remove');
+					removeButton.element.classList.add('ash-projects-material-card-remove');
 					content.add(autorun(reader => {
 						checkbox.checked = selection.read(reader).has(material.id);
 						removeButton.enabled = checkbox.enabled = !model.busy && !this.removingFiles.read(reader).has(key);
@@ -480,7 +490,7 @@ export class ProjectMaterials extends Disposable {
 					label: material.name,
 					icon: Lxicon.folders,
 				}, open);
-				content.add(this.hover.setupDelayedHover(button.domNode, { content: material.tooltip ?? material.name }));
+				content.add(this.hover.setupDelayedHover(button.element, { content: material.tooltip ?? material.name }));
 			} else {
 				row.append(h(document, 'span', { className: 'ash-projects-material-name', properties: { title: material.name } }, material.name));
 			}
@@ -501,21 +511,8 @@ export class ProjectMaterials extends Disposable {
 		materials.append(list);
 		const placeholders: HTMLElement[] = [];
 		content.add(autorun(reader => {
-			const count = this.pendingAdds.read(reader).get(key) ?? 0;
-			const adding = count > 0;
-			if (addButton && spinner) {
-				spinner.hidden = !adding;
-				addButton.domNode.hidden = !pickFiles && !adding;
-				// Keep keyboard focus on the same control while the operation is pending.
-				addButton.enabled = adding || !model.busy;
-				if (adding) {
-					addButton.domNode.setAttribute('aria-busy', 'true');
-					addButton.domNode.setAttribute('aria-disabled', 'true');
-				} else {
-					addButton.domNode.removeAttribute('aria-busy');
-					addButton.domNode.removeAttribute('aria-disabled');
-				}
-			}
+			const count = pendingAdd.read(reader) ?? 0;
+			const isUploading = count > 0;
 			while (placeholders.length > count) placeholders.pop()!.remove();
 			for (let index = placeholders.length; index < count; index++) {
 				const placeholder = h(document, 'li', {
@@ -530,8 +527,8 @@ export class ProjectMaterials extends Disposable {
 				list.append(placeholder);
 			}
 			list.hidden = list.childElementCount === 0;
-			list.setAttribute('aria-busy', String(adding));
-			if (empty) empty.hidden = adding;
+			list.setAttribute('aria-busy', String(isUploading));
+			if (empty) empty.hidden = isUploading;
 		}));
 		return materials;
 	}
@@ -549,7 +546,7 @@ export class ProjectMaterials extends Disposable {
 			});
 		} : open;
 		const card = run
-			? this.action(content, row, material.id, { label: '', ariaLabel: name, title: material.tooltip ?? name }, run).domNode
+			? this.action(content, row, material.id, { label: '', ariaLabel: name, title: material.tooltip ?? name }, run).element
 			: row.appendChild(h(document, 'div', { properties: { title: name } }));
 		card.classList.add('ash-projects-material-card-open');
 		if (readText || resolveFile && isPreviewableProjectFile(name)) card.setAttribute('aria-haspopup', 'dialog');
@@ -680,16 +677,16 @@ export class ProjectMaterials extends Disposable {
 			...defaultButtonStyles, ...options, onClick: () => {
 				if (running) return;
 				running = true;
-				button.domNode.setAttribute('aria-busy', 'true');
+				button.element.setAttribute('aria-busy', 'true');
 				void Promise.resolve().then(run).catch(error => {
 					if (!isCancellationError(error)) this.reportError(toErrorMessage(error));
 				}).finally(() => {
 					running = false;
-					button.domNode.removeAttribute('aria-busy');
+					button.element.removeAttribute('aria-busy');
 				});
 			}
 		}));
-		button.domNode.dataset.projectControl = key;
+		button.element.dataset.projectControl = key;
 		return button;
 	}
 

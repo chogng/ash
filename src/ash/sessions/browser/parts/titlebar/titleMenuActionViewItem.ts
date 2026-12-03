@@ -29,7 +29,7 @@ export class TitleMenuActionViewItem extends DropdownMenuActionViewItem {
 		}, { buttonStyles: defaultButtonStyles, buttonPresentation: 'quiet' });
 	}
 
-	get element(): HTMLButtonElement { return this.trigger.domNode; }
+	get element(): HTMLButtonElement { return this.trigger.element; }
 
 	override render(container: HTMLElement): void {
 		super.render(container);
@@ -55,14 +55,14 @@ export class TitleMenuActionViewItem extends DropdownMenuActionViewItem {
 				}
 			},
 		});
-		button.domNode.classList.add('ash-title-menu-trigger', 'ash-titlebar-interactive-region');
-		this._register(addDisposableListener(button.domNode, 'keydown', event => {
+		button.element.classList.add('ash-title-menu-trigger', 'ash-titlebar-interactive-region');
+		this._register(addDisposableListener(button.element, 'keydown', event => {
 			if (event.key === 'Escape') this.clickTimer.cancel();
 			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
 			stopEvent(event);
 			this.show(true);
 		}));
-		this._register(addDisposableListener(button.domNode, 'blur', () => this.clickTimer.cancel()));
+		this._register(addDisposableListener(button.element, 'blur', () => this.clickTimer.cancel()));
 		return button;
 	}
 

@@ -253,11 +253,11 @@ export class ChatDebugWireLogView extends Disposable {
 		for (const entry of entries.slice(0, this.visibleLimit)) {
 			const frame = entry.frame;
 			const button = this.rowDisposables.add(new Button(this.rows, { ...defaultButtonStyles, presentation: 'secondary', label: this.label(entry), onClick: () => { this.selected = frame.sequence; this.render(); } }));
-			button.domNode.dataset.wireSequence = String(frame.sequence);
+			button.element.dataset.wireSequence = String(frame.sequence);
 			button.checked = frame.sequence === this.selected;
 			if (focused === String(frame.sequence)) { button.focus(); }
 		}
-		this.more.domNode.hidden = entries.length <= this.visibleLimit;
+		this.more.element.hidden = entries.length <= this.visibleLimit;
 		const entry = entries.find(entry => entry.frame.sequence === this.selected);
 		const detailKey = entry ? `${this.capture?.id}:${entry.frame.sequence}:${entry.response?.sequence}` : undefined;
 		if (this.detailKey !== detailKey) {

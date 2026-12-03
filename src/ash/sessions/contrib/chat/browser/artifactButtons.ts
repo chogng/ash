@@ -40,7 +40,7 @@ export class ArtifactButtons extends Disposable {
 		description.id = createUuid();
 		element.append(description);
 		lifetime.add(button.onDidClick(() => {
-			if (button.enabled) action.run(button.domNode);
+			if (button.enabled) action.run(button.element);
 		}));
 		lifetime.add(toDisposable(() => element.remove()));
 		return Object.assign(lifetime, {
@@ -49,10 +49,10 @@ export class ArtifactButtons extends Disposable {
 				if (action.label !== next.label) button.label = next.label;
 				action = next;
 				button.enabled = next.enabled !== false;
-				setAriaAttribute(button.domNode, 'pressed', next.pressed);
+				setAriaAttribute(button.element, 'pressed', next.pressed);
 				description.textContent = next.description ?? '';
 				description.hidden = next.description === undefined;
-				setAriaAttribute(button.domNode, 'describedby', next.description === undefined ? undefined : description.id);
+				setAriaAttribute(button.element, 'describedby', next.description === undefined ? undefined : description.id);
 			},
 		});
 	}

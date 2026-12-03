@@ -39,7 +39,7 @@ export class ChatForkActionViewItem extends Disposable {
 			presentation: 'quiet',
 			size: 'small',
 		}));
-		this.button.domNode.classList.add('ash-chat-fork-action');
+		this.button.element.classList.add('ash-chat-fork-action');
 		const updateVisibility = () => { this.button.hidden = contextKeys.getValue(ChatContextKeys.enabled.key) !== true; };
 		updateVisibility();
 		this._register(contextKeys.onDidChangeContext(event => {
@@ -49,7 +49,7 @@ export class ChatForkActionViewItem extends Disposable {
 			event.stopPropagation();
 			void this.run(event.altKey);
 		}));
-		this._register(addDisposableListener(this.button.domNode, 'keydown', event => {
+		this._register(addDisposableListener(this.button.element, 'keydown', event => {
 			if (!event.altKey || event.isComposing || (event.key !== 'Enter' && event.key !== ' ')) return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -60,7 +60,7 @@ export class ChatForkActionViewItem extends Disposable {
 	private async run(toSide: boolean): Promise<void> {
 		if (this.spinner.value || this.button.hidden || !this.isVisible()) return;
 		const progress = localize('chat.forkConversation.running', 'Forking conversation');
-		const button = this.button.domNode;
+		const button = this.button.element;
 		this.spinner.value = createPixelSpinner(button, { variant: 'ring' });
 		button.setAttribute('aria-busy', 'true');
 		button.setAttribute('aria-disabled', 'true');

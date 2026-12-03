@@ -73,11 +73,11 @@ export class CanvasesPillControl extends Disposable {
 				row.canvas = canvas;
 				row.label = label;
 				open.label = label;
-				open.domNode.setAttribute('aria-label', localize('canvas.openNamed', 'Open Canvas {0}', label));
-				open.domNode.title = canvas.status ? `${label}: ${canvas.status}` : label;
-				close.domNode.hidden = !context.closeCanvas;
-				close.domNode.setAttribute('aria-label', localize('canvas.closeNamed', 'Close Canvas {0}', label));
-				close.domNode.title = localize('canvas.close', 'Close Canvas');
+				open.element.setAttribute('aria-label', localize('canvas.openNamed', 'Open Canvas {0}', label));
+				open.element.title = canvas.status ? `${label}: ${canvas.status}` : label;
+				close.element.hidden = !context.closeCanvas;
+				close.element.setAttribute('aria-label', localize('canvas.closeNamed', 'Close Canvas {0}', label));
+				close.element.title = localize('canvas.close', 'Close Canvas');
 			},
 		});
 	}
@@ -88,9 +88,9 @@ export class CanvasesPillControl extends Disposable {
 		if (row.closing || !row.context.closeCanvas || !this.canvases.isOwnerPresentable({ ...row.context.owner, canvas: row.canvas.resource })) { return; }
 		row.closing = true;
 		// Keep keyboard focus until removal can return it to the composer.
-		row.close.domNode.setAttribute('aria-disabled', 'true');
+		row.close.element.setAttribute('aria-disabled', 'true');
 		try { await row.context.closeCanvas(row.canvas); }
 		catch (error) { this.notifications.error(localize('canvas.closeFailed', 'Could not close Canvas {0}: {1}', row.label, String(error))); }
-		finally { row.closing = false; if (!this.isDisposed && !row.lifetime.isDisposed) { row.close.domNode.removeAttribute('aria-disabled'); } }
+		finally { row.closing = false; if (!this.isDisposed && !row.lifetime.isDisposed) { row.close.element.removeAttribute('aria-disabled'); } }
 	}
 }

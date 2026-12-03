@@ -37,10 +37,10 @@ export class ChatTextEditContentPart extends Disposable {
 		this.panel = h(document, 'div', { className: 'ash-chat-edit-preview' }, this.status, this.host);
 		this.panel.id = createUuid();
 		this.panel.hidden = true;
-		this.button.domNode.setAttribute('aria-controls', this.panel.id);
-		this.button.domNode.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('aria-controls', this.panel.id);
+		this.button.element.setAttribute('aria-expanded', 'false');
 		row.append(this.panel);
-		this._register(toDisposable(() => { this.panel.remove(); this.button.domNode.remove(); }));
+		this._register(toDisposable(() => { this.panel.remove(); this.button.element.remove(); }));
 		this._register(this.button.onDidClick(() => { void this.toggle(); }));
 	}
 
@@ -52,7 +52,7 @@ export class ChatTextEditContentPart extends Disposable {
 		if (!this.panel.hidden) {
 			this.preview.clear();
 			this.panel.hidden = true;
-			this.button.domNode.setAttribute('aria-expanded', 'false');
+			this.button.element.setAttribute('aria-expanded', 'false');
 			this.onDidChangeHeight();
 			return;
 		}
@@ -63,7 +63,7 @@ export class ChatTextEditContentPart extends Disposable {
 		this.status.hidden = false;
 		this.status.textContent = localize('chat.turnChanges.previewLoading', 'Loading file changes…');
 		this.host.hidden = true;
-		this.button.domNode.setAttribute('aria-expanded', 'true');
+		this.button.element.setAttribute('aria-expanded', 'true');
 		this.onDidChangeHeight();
 		try {
 			const contents = await this.file.preview.read(controller.signal);

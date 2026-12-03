@@ -66,7 +66,7 @@ export class CustomizeView extends ViewPane {
 			return { ...group, headingButton, rows };
 		});
 		const connections = this._register(button(root, localize('customize.connections', 'Connections'), Lxicon.plug, () => activePane()?.openSidebarCatalog('connectors')));
-		connections.domNode.classList.add('ash-customize-navigation-connections');
+		connections.element.classList.add('ash-customize-navigation-connections');
 		this._register(autorun(reader => {
 			const state = pane.read(reader)?.navigation.read(reader);
 			this.discover.enabled = connections.enabled = !!state;
@@ -99,7 +99,7 @@ export class CustomizeView extends ViewPane {
 					if (!(focused instanceof HTMLElement) || !root.contains(focused)) return undefined;
 					return new AccessibleContentProvider(AccessibleViewProviderId.Customize, { type },
 						() => type === AccessibleViewType.View ? root.innerText : localize('customize.navigationHelp', 'Use Tab, Up and Down Arrow, Home or End to move through Customize. Press Enter to open Discover, an installed plugin or skill, or Connections. Plugin and skill group headings open their installed lists. Details open in the main area.'),
-						() => (focused.isConnected ? focused : this.discover.domNode).focus(), verbosity);
+						() => (focused.isConnected ? focused : this.discover.element).focus(), verbosity);
 				},
 			}));
 		}
@@ -122,17 +122,17 @@ export class CustomizeView extends ViewPane {
 			const row = h(document, 'li');
 			const button = rows.resources.add(new Button(row, {
 				...defaultButtonStyles, label: name, title: name, icon, presentation: 'quiet',
-				onClick: () => activePane()?.openSidebarResource(category, id, button.domNode),
+				onClick: () => activePane()?.openSidebarResource(category, id, button.element),
 			}));
 			rows.buttons.set(id, button);
 			rows.list.append(row);
 		}
-		if (focused !== undefined) (rows.buttons.get(focused) ?? this.discover).domNode.focus({ preventScroll: true });
+		if (focused !== undefined) (rows.buttons.get(focused) ?? this.discover).element.focus({ preventScroll: true });
 	}
 
 	private setCurrent(button: Button, current: boolean): void {
-		if (current) button.domNode.setAttribute('aria-current', 'true');
-		else button.domNode.removeAttribute('aria-current');
+		if (current) button.element.setAttribute('aria-current', 'true');
+		else button.element.removeAttribute('aria-current');
 	}
 
 	public override focus(): void { this.discover.focus(); }

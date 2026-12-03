@@ -241,7 +241,7 @@ function addAttachmentSourceAction(
 ): void {
 	const token = cancelOnDispose(control);
 	const source = control.add(new Button(control.element, { ...defaultButtonStyles, label, title: label, icon, iconOnly: true, size: 'small', presentation: 'quiet' }));
-	source.domNode.classList.add('ash-chat-attachment-origin');
+	source.element.classList.add('ash-chat-attachment-origin');
 	let opening = false;
 	control.add(source.onDidClick(() => {
 		if (control.isDisposed || opening) return;
@@ -362,7 +362,7 @@ function createSourceAttachmentControl(attachment: ChatContextAttachment, icon: 
 		size: 'small', presentation: 'quiet',
 	}));
 	if (imageIcon && theme) {
-		const label = resources.add(new IconLabel(source.domNode, { label: attachment.name }));
+		const label = resources.add(new IconLabel(source.element, { label: attachment.name }));
 		const render = (): void => {
 			let resource: URI;
 			if (URI.isUri(imageIcon)) resource = imageIcon;
@@ -373,16 +373,16 @@ function createSourceAttachmentControl(attachment: ChatContextAttachment, icon: 
 		resources.add(theme.onDidColorThemeChange(render));
 	} else if (githubReference) {
 		// Keep the number between the repository and title while either adjacent part can truncate.
-		const label = resources.add(new IconLabel(source.domNode, {
+		const label = resources.add(new IconLabel(source.element, {
 			label: githubReference.repository, icon, suffix: githubReference.number, extraClasses: ['ash-chat-github-attachment-label'],
 		}));
 		const title = h(container.ownerDocument, 'span', { className: 'ash-chat-github-attachment-title' });
 		title.textContent = githubReference.title;
 		label.element.append(title);
 	}
-	source.domNode.classList.add('ash-chat-attachment-source');
-	const contentHover = resources.add(new AttachmentContentHover(source.domNode, () => source.setTitle(undefined)));
-	return Object.assign(resources, { element, source: source.domNode, contentHover });
+	source.element.classList.add('ash-chat-attachment-source');
+	const contentHover = resources.add(new AttachmentContentHover(source.element, () => source.setTitle(undefined)));
+	return Object.assign(resources, { element, source: source.element, contentHover });
 }
 
 /** A retired or still-opening source cannot navigate again or publish a late result. */
@@ -603,17 +603,17 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 			icon: tile ? undefined : Lxicon.image,
 			enabled: false, size: 'small', presentation: 'quiet',
 		}));
-		source.domNode.classList.add(tile ? 'ash-chat-image-attachment-source' : 'ash-chat-attachment-source');
-		source.domNode.hidden = tile;
+		source.element.classList.add(tile ? 'ash-chat-image-attachment-source' : 'ash-chat-attachment-source');
+		source.element.hidden = tile;
 		if (isAttachmentResource(attachment.resource)) {
 			this._register(instantiation.createInstance(AttachmentResourceActions,
-				element, source.domNode, attachment.resource, false, MenuId.ChatInputResourceAttachmentContext));
+				element, source.element, attachment.resource, false, MenuId.ChatInputResourceAttachmentContext));
 		}
 		const thumbnail = h(document, 'img');
 		thumbnail.draggable = false;
 		thumbnail.alt = tile ? '' : attachment.name;
 		thumbnail.hidden = true;
-		source.domNode.prepend(thumbnail);
+		source.element.prepend(thumbnail);
 		const loading = this._register(new DisposableStore());
 		const objectUrl = this._register(new MutableDisposable());
 		this._register(toDisposable(() => thumbnail.removeAttribute('src')));
@@ -632,9 +632,9 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 				: imageContent;
 			const resources = new DisposableStore();
 			this.preview.value = resources;
-			source.domNode.focus({ preventScroll: true });
+			source.element.focus({ preventScroll: true });
 			const preview = instantiation.createInstance(ImagePreviewPopup,
-				{ name: attachment.name, blob: image, url: thumbnail.src, gallery: options.imagePreviewGallery }, source.domNode, resources, options.imageAnnotationTarget?.(),
+				{ name: attachment.name, blob: image, url: thumbnail.src, gallery: options.imagePreviewGallery }, source.element, resources, options.imageAnnotationTarget?.(),
 				() => { if (this.preview.value === resources) this.preview.clear(); });
 			if (preview.show()) this.opened.fire();
 			else this.preview.clear();
@@ -649,7 +649,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 		const finishLoading = () => {
 			loading.clear();
 			isLoading = false;
-			source.domNode.removeAttribute('aria-disabled');
+			source.element.removeAttribute('aria-disabled');
 		};
 		const unavailable = () => {
 			if (this.isDisposed) return;
@@ -664,15 +664,15 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 				fallback.textContent = message;
 				const retryLabel = localize('chat.context.retryImagePreviewLabel', 'Retry preview for {0}', attachment.name);
 				source.label = localize('chat.context.retryImagePreview', 'Retry');
-				source.domNode.setAttribute('aria-label', retryLabel);
+				source.element.setAttribute('aria-label', retryLabel);
 				source.setTitle(message);
-				source.domNode.hidden = false;
+				source.element.hidden = false;
 				source.enabled = true;
 				if (announce) status(message);
 			} else if (!tile) {
 				element.setAttribute('aria-busy', 'false');
 				element.setAttribute('aria-label', message);
-				source.domNode.setAttribute('aria-label', message);
+				source.element.setAttribute('aria-label', message);
 				source.setTitle(message);
 				source.icon = Lxicon.warning;
 			}
@@ -689,7 +689,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 				fallback.hidden = true;
 				element.classList.add('loaded');
 				source.label = '';
-				source.domNode.setAttribute('aria-label', previewLabel);
+				source.element.setAttribute('aria-label', previewLabel);
 			} else {
 				element.setAttribute('aria-busy', 'false');
 			}
@@ -697,7 +697,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 			if (tile && captured && (typeof captured !== 'string' || captured.startsWith('data:'))) {
 				source.setTitle(undefined);
 				thumbnailHover.value = getHoverDelegate().setupHover({
-					target: source.domNode,
+					target: source.element,
 					content: createChatPillImagePreview({
 						label: attachment.name,
 						resource: attachment.resource,
@@ -710,7 +710,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 			}
 			source.icon = undefined;
 			thumbnail.hidden = false;
-			source.domNode.hidden = false;
+			source.element.hidden = false;
 			source.enabled = true;
 			if (announce) status(localize('chat.context.imagePreviewLoaded', 'Preview loaded: {0}', attachment.name));
 			this.previewResolved.fire(true);
@@ -719,10 +719,10 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 			isLoading = true;
 			if (source.enabled) {
 				// Keep the focused retry button in the tab order until it becomes the preview button.
-				source.domNode.setAttribute('aria-disabled', 'true');
+				source.element.setAttribute('aria-disabled', 'true');
 				const retrying = localize('chat.context.retryingImagePreview', 'Retrying…');
 				source.label = retrying;
-				source.domNode.setAttribute('aria-label', retrying);
+				source.element.setAttribute('aria-label', retrying);
 				source.setTitle(loadingLabel);
 			}
 			try {
@@ -749,7 +749,7 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 				unavailable();
 			}
 		};
-		this._register(wireAttachmentActions(element, source.domNode, attachment.name, options, activate, event => this.deleted.fire(event), this.thumbnailRemove));
+		this._register(wireAttachmentActions(element, source.element, attachment.name, options, activate, event => this.deleted.fire(event), this.thumbnailRemove));
 		void load();
 	}
 
@@ -761,8 +761,8 @@ export class ImageAttachmentWidget extends Disposable implements IChatAttachment
 	closePreview(): void { this.preview.clear(); }
 
 	focusPreview(): boolean {
-		if (!this.source.enabled || this.source.domNode.hidden) return false;
-		this.source.domNode.focus({ preventScroll: true });
+		if (!this.source.enabled || this.source.element.hidden) return false;
+		this.source.element.focus({ preventScroll: true });
 		return true;
 	}
 }
@@ -803,7 +803,7 @@ export class TerminalCommandAttachmentWidget extends Disposable implements IChat
 			ariaLabel: snapshot ? localize('terminal.chat.preview', 'Preview terminal snapshot') : localize('chat.context.open', 'Open {0}', attachment.name),
 			icon: Lxicon.terminal, enabled: !!(snapshot || terminalId), size: 'small', presentation: 'quiet',
 		}));
-		source.domNode.classList.add('ash-chat-attachment-source');
+		source.element.classList.add('ash-chat-attachment-source');
 		const openSource = async () => {
 			if (this.isDisposed || this.opening || !terminalId) return;
 			this.opening = true;
@@ -820,7 +820,7 @@ export class TerminalCommandAttachmentWidget extends Disposable implements IChat
 			const resources = new DisposableStore();
 			this.preview.value = resources;
 			try {
-				const frame = createAttachmentPreview(attachment, source.domNode, contextViews, resources, {
+				const frame = createAttachmentPreview(attachment, source.element, contextViews, resources, {
 					className: 'ash-chat-terminal-reference-preview',
 					label: localize('terminal.chat.previewLabel', 'Saved terminal output: {0}', attachment.name),
 					closeLabel: localize('terminal.chat.previewClose', 'Close terminal preview'),
@@ -848,7 +848,7 @@ export class TerminalCommandAttachmentWidget extends Disposable implements IChat
 				if (!this.isDisposed) notifications.error(localize('chat.context.previewFailed', 'Preview unavailable: {0}', attachment.name));
 			}
 		};
-		this._register(wireAttachmentActions(element, source.domNode, attachment.name, options, open, event => this.deleted.fire(event)));
+		this._register(wireAttachmentActions(element, source.element, attachment.name, options, open, event => this.deleted.fire(event)));
 	}
 }
 
@@ -886,7 +886,7 @@ export class ChatReferenceAttachmentWidget extends Disposable implements IChatAt
 			size: 'small',
 			presentation: 'quiet',
 		}));
-		source.domNode.classList.add('ash-chat-reference-attachment-source');
+		source.element.classList.add('ash-chat-reference-attachment-source');
 		const open = async () => {
 			if (this.isDisposed || this.opening || !conversation) return;
 			this.opening = true;
@@ -899,7 +899,7 @@ export class ChatReferenceAttachmentWidget extends Disposable implements IChatAt
 				this.opening = false;
 			}
 		};
-		this._register(wireAttachmentActions(element, source.domNode, attachment.name, options, () => { void open(); }, event => this.deleted.fire(event)));
+		this._register(wireAttachmentActions(element, source.element, attachment.name, options, () => { void open(); }, event => this.deleted.fire(event)));
 	}
 }
 
@@ -930,7 +930,7 @@ function wireAttachmentActions(
 			label: localize('chat.attach.remove', 'Remove {0}', name),
 			icon: Lxicon.close, iconOnly: true, size: 'small', presentation: 'quiet',
 		}));
-		button.domNode.classList.add('ash-chat-attachment-remove');
+		button.element.classList.add('ash-chat-attachment-remove');
 		resources.add(button.onDidClick(remove));
 		resources.add(addDisposableListener(element, 'auxclick', event => {
 			if (event.button !== 1 || !button.enabled) return;

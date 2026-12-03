@@ -71,18 +71,18 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 			label: moreLabel, icon: Lxicon.chevronDown, iconOnly: true, title: moreLabel,
 			onClick: () => this.menuOpen ? this.closeMenu() : this.openMenu(),
 		});
-		this.primary.domNode.classList.add('ash-chat-input-send-action');
-		this.more.domNode.setAttribute('aria-haspopup', 'menu');
-		this.more.domNode.setAttribute('aria-expanded', 'false');
+		this.primary.element.classList.add('ash-chat-input-send-action');
+		this.more.element.setAttribute('aria-haspopup', 'menu');
+		this.more.element.setAttribute('aria-expanded', 'false');
 		this._register(addDisposableListener(container, 'keydown', event => {
 			if (event.isComposing) return;
-			if (event.key === 'ArrowRight' && event.target === this.primary?.domNode) {
+			if (event.key === 'ArrowRight' && event.target === this.primary?.element) {
 				stopEvent(event);
 				this.more?.focus();
-			} else if (event.key === 'ArrowLeft' && event.target === this.more?.domNode) {
+			} else if (event.key === 'ArrowLeft' && event.target === this.more?.element) {
 				stopEvent(event);
 				this.primary?.focus();
-			} else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.target === this.more?.domNode) {
+			} else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && event.target === this.more?.element) {
 				stopEvent(event);
 				this.openMenu();
 			}
@@ -104,8 +104,8 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 	}
 
 	override setTabbable(tabbable: boolean): void {
-		if (this.primary) this.primary.domNode.tabIndex = tabbable && this.canSubmit() ? 0 : -1;
-		if (this.more) this.more.domNode.tabIndex = tabbable && this.more.enabled ? 0 : -1;
+		if (this.primary) this.primary.element.tabIndex = tabbable && this.canSubmit() ? 0 : -1;
+		if (this.more) this.more.element.tabIndex = tabbable && this.more.enabled ? 0 : -1;
 	}
 
 	private get replyOnly(): boolean { return this.contextKeys.getValue(ChatContextKeys.replyOnlyInput.key) === true; }
@@ -200,15 +200,15 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		lifetime.add(widget.onDidChangeViewModel(cancel));
 		this.menuLifetime.value = lifetime;
 		this.menuOpen = true;
-		this.more.domNode.setAttribute('aria-expanded', 'true');
+		this.more.element.setAttribute('aria-expanded', 'true');
 		this.menus.show('chat.queuePicker', false, items, {
 			onSelect: command => this.execute(command, current),
 			onHide: () => {
 				this.menuOpen = false;
 				this.menuLifetime.clear();
-				this.more?.domNode.setAttribute('aria-expanded', 'false');
+				this.more?.element.setAttribute('aria-expanded', 'false');
 			},
-		}, this.more.domNode, { anchorPosition: AnchorPosition.Above, presentation: 'details' });
+		}, this.more.element, { anchorPosition: AnchorPosition.Above, presentation: 'details' });
 	}
 
 	private closeMenu(): void {

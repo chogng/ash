@@ -304,7 +304,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 						if ('number' in item) { this.issueReply.value = ''; void (model.mode === 'pullRequests' ? model.openPullRequest(item.number) : model.openIssue(item.number)); }
 					},
 				}));
-				button.domNode.dataset.githubFocus = notification ? `notification-${notification.id}` : `item-${'number' in item ? item.number : ''}`;
+				button.element.dataset.githubFocus = notification ? `notification-${notification.id}` : `item-${'number' in item ? item.number : ''}`;
 			}
 			this.listResources.add(addDisposableListener(this.list, 'keydown', event => {
 				if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { return; }

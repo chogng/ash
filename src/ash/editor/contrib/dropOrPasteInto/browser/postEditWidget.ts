@@ -72,10 +72,10 @@ class PostEditWidget<T extends TransferEdit> extends Disposable implements ICont
 			size: 'small',
 			onClick: () => this.menuVisible ? this.hideSelector() : this.showSelector(),
 		}));
-		this.button.domNode.setAttribute('aria-haspopup', 'menu');
-		this.button.domNode.setAttribute('aria-expanded', 'false');
-		this.button.domNode.setAttribute('aria-description', localize('dropOrPaste.selectorHelp', 'Press Down Arrow or Enter to open the options. Escape closes the menu; Escape on this button returns to the editor.'));
-		this._register(addDisposableListener<KeyboardEvent>(this.button.domNode, 'keydown', event => {
+		this.button.element.setAttribute('aria-haspopup', 'menu');
+		this.button.element.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('aria-description', localize('dropOrPaste.selectorHelp', 'Press Down Arrow or Enter to open the options. Escape closes the menu; Escape on this button returns to the editor.'));
+		this._register(addDisposableListener<KeyboardEvent>(this.button.element, 'keydown', event => {
 			if (event.isComposing) { return; }
 			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 				stopEvent(event);
@@ -112,7 +112,7 @@ class PostEditWidget<T extends TransferEdit> extends Disposable implements ICont
 		})), {
 			onShow: () => {
 				this.menuVisible = true;
-				this.button.domNode.setAttribute('aria-expanded', 'true');
+				this.button.element.setAttribute('aria-expanded', 'true');
 			},
 			onSelect: async action => {
 				// Changing the edit disposes this widget during undo, so close its menu first.
@@ -122,9 +122,9 @@ class PostEditWidget<T extends TransferEdit> extends Disposable implements ICont
 			},
 			onHide: () => {
 				this.menuVisible = false;
-				this.button.domNode.setAttribute('aria-expanded', 'false');
+				this.button.element.setAttribute('aria-expanded', 'false');
 			},
-		}, this.button.domNode);
+		}, this.button.element);
 	}
 
 	private hideSelector(didCancel = true): void {

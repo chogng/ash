@@ -267,11 +267,11 @@ class PullRequestEntry extends Disposable implements IChatPill<IResolvedSessionP
 		this.domNode.append(this.iconDomNode, this.labelDomNode);
 		this.removeDomNode = this._register(createChatPillButton(this.element, {
 			label: localize('sessions.github.remove', 'Remove'), presentation: 'secondary',
-		})).domNode;
+		})).element;
 		this.removeDomNode.classList.add('ash-session-chat-input-pr-action');
 		const reviewDomNode = this._register(createChatPillButton(this.element, {
 			label: localize('sessions.github.review', 'Review'), presentation: 'secondary',
-		})).domNode;
+		})).element;
 		reviewDomNode.classList.add('ash-session-chat-input-pr-action');
 		reviewDomNode.setAttribute('aria-label', localize('sessions.github.reviewLabel', 'Review pull request {0}/{1} #{2} in Ash', request.owner, request.repo, request.number));
 		this._register(addDisposableListener(reviewDomNode, 'click', () => {
@@ -280,7 +280,7 @@ class PullRequestEntry extends Disposable implements IChatPill<IResolvedSessionP
 		}));
 		this.actionsDomNode = this._register(createChatPillButton(this.element, {
 			label: localize('sessions.github.artifactActions', 'PR Actions'), presentation: 'secondary',
-		})).domNode;
+		})).element;
 		this.actionsDomNode.classList.add('ash-session-chat-input-pr-action');
 		this.artifactDetails = this._register(instantiation.createInstance(ArtifactDetailsContextView, this.actionsDomNode));
 		this._register(addDisposableListener(this.actionsDomNode, 'click', () => {
@@ -362,7 +362,7 @@ class IssueEntry extends Disposable implements IChatPill<IResolvedSessionIssue> 
 		this.linkDomNode.append(this.iconDomNode, this.labelDomNode);
 		this.removeDomNode = this._register(createChatPillButton(this.element, {
 			label: localize('sessions.github.remove', 'Remove'), presentation: 'secondary',
-		})).domNode;
+		})).element;
 		this.removeDomNode.classList.add('ash-session-chat-input-pr-action');
 		this.element.append(this.linkDomNode, this.removeDomNode);
 		this._register(toDisposable(() => this.element.remove()));

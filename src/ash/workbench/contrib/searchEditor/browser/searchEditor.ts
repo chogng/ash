@@ -157,7 +157,7 @@ export class SearchEditor extends EditorPane implements IEditorPane {
 			properties: { id: `ash-search-details-${this.widget.searchInput.inputBox.inputElement.id}` },
 		});
 		form.append(this.details);
-		this.detailsButton.domNode.setAttribute('aria-controls', this.details.id);
+		this.detailsButton.element.setAttribute('aria-controls', this.details.id);
 		this.setDetailsExpanded(false);
 		const createFilter = (label: string, ariaLabel: string, type: 'text' | 'number' = 'text') => {
 			const field = h(document, 'label', { className: 'ash-search-editor-filter' });
@@ -280,9 +280,9 @@ export class SearchEditor extends EditorPane implements IEditorPane {
 	}
 
 	private setDetailsExpanded(expanded: boolean): void {
-		if (!expanded && this.details.contains(this.details.ownerDocument.activeElement)) this.detailsButton.domNode.focus();
+		if (!expanded && this.details.contains(this.details.ownerDocument.activeElement)) this.detailsButton.element.focus();
 		this.details.hidden = !expanded;
-		this.detailsButton.domNode.setAttribute('aria-expanded', String(expanded));
+		this.detailsButton.element.setAttribute('aria-expanded', String(expanded));
 	}
 
 	private readQuery(): void {

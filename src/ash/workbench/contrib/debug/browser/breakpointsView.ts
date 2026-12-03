@@ -338,7 +338,7 @@ class DebugBreakpointItem extends Disposable {
 		else this.action.removeAttribute('aria-description');
 	}
 
-	public focusEdit(): void { this.edit.domNode.focus(); }
+	public focusEdit(): void { this.edit.element.focus(); }
 }
 function dataAccessLabel(type: IDataBreakpointOptions['accessType']): string {
 	switch (type) {

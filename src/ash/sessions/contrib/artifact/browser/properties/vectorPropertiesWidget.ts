@@ -76,7 +76,7 @@ export class VectorPropertiesWidget extends Disposable {
 			catch (error) { if (!this.isDisposed) { this.message.textContent = String(error); } }
 			finally { fontFile.value = ''; }
 		}));
-		this.updates.push(() => { fontButton.domNode.hidden = !this.selected.some(shape => shape.kind === 'text'); fontButton.enabled = this.editable; });
+		this.updates.push(() => { fontButton.element.hidden = !this.selected.some(shape => shape.kind === 'text'); fontButton.enabled = this.editable; });
 		this.fields = h(document, 'div', { className: 'ash-design-property-fields ash-design-property-wide' }); content.append(this.fields);
 		const select = (label: string, options: readonly (readonly [string, string])[], value: () => string, change: (value: string) => void) => {
 			const input = h(document, 'select', { attributes: { 'aria-label': label } }, ...options.map(([value, label]) => h(document, 'option', { properties: { value } }, label)));
@@ -264,7 +264,7 @@ export class VectorPropertiesWidget extends Disposable {
 		if (this.simplification && !this.preview) { this.cancel(); }
 		this.domNode.hidden = !this.path && !this.getActions().some(action => action.enabled) && !this.running;
 		if (this.path) { this.selection.contourIndex = Math.min(this.selection.contourIndex, artifactCanvasPathEditingContours(this.path).length - 1); }
-		for (const action of this.getActions()) { const button = this.buttons.get(action.id); if (button) { button.enabled = action.enabled; button.domNode.hidden = !action.enabled && !this.running; if (action.id === 'sessions.design.variableWidth') { button.domNode.setAttribute('aria-pressed', String(this.selection.editingWidth)); } } }
+		for (const action of this.getActions()) { const button = this.buttons.get(action.id); if (button) { button.enabled = action.enabled; button.element.hidden = !action.enabled && !this.running; if (action.id === 'sessions.design.variableWidth') { button.element.setAttribute('aria-pressed', String(this.selection.editingWidth)); } } }
 		this.fields.hidden = !this.path;
 		for (const update of this.updates) { update(); }
 	}

@@ -34,14 +34,14 @@ export class ChatTurnPillsContentPart extends Disposable {
 			event.stopPropagation();
 			if (this.pending || button.hidden) return;
 			const request = this.pending = new AbortController();
-			button.domNode.setAttribute('aria-disabled', 'true');
+			button.element.setAttribute('aria-disabled', 'true');
 			try {
 				await open(request.signal);
 			} catch (error) {
 				if (!request.signal.aborted && !isCancellationError(error)) notifications.error(error instanceof Error ? error : String(error));
 			} finally {
 				this.pending = undefined;
-				if (!this.isDisposed) button.domNode.removeAttribute('aria-disabled');
+				if (!this.isDisposed) button.element.removeAttribute('aria-disabled');
 			}
 		}));
 	}

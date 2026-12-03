@@ -352,7 +352,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		} finally {
 			if (changed && version === this.apiLoadVersion && !this.isDisposed) {
 				this.changed.fire();
-				if (restoreStorageFocus && this.storageAuthorize.domNode.hidden) {
+				if (restoreStorageFocus && this.storageAuthorize.element.hidden) {
 					this.restoreStorageFocus();
 				}
 			}
@@ -366,7 +366,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		const message = secretStorageStateMessage(state);
 		this.storageMessage.textContent = message;
 		this.storageStatus.hidden = !message;
-		this.storageAuthorize.domNode.hidden = state.mode !== 'encrypted' || (state.status !== 'accessDenied' && state.status !== 'unavailable');
+		this.storageAuthorize.element.hidden = state.mode !== 'encrypted' || (state.status !== 'accessDenied' && state.status !== 'unavailable');
 		for (const { key } of this.apiElements) key.setEnabled(available);
 		for (const [, card] of this.customProviders) card.setCredentialStorageAvailable(available);
 	}
@@ -394,7 +394,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 	private restoreStorageFocus(): void {
 		// Never move focus away from another control the user reached during the check.
 		if (this.document.activeElement !== this.document.body && !this.storageAuthorize.hasFocus()) { return; }
-		if (!this.storageAuthorize.domNode.hidden) { this.storageAuthorize.focus(); }
+		if (!this.storageAuthorize.element.hidden) { this.storageAuthorize.focus(); }
 		else if (this.storageAvailable && this.apiElements.length) { this.apiElements[0].key.input.focus(); }
 		else { this.addProvider.focus(); }
 	}

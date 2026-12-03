@@ -43,7 +43,7 @@ export class ChatReferencesContentPart extends Disposable {
 			const entry = this.buttons.get(reference.id) ?? this.buttons.set(reference.id, this.createButton(reference));
 			entry.reference = reference;
 			if (entry.button.label !== reference.label) entry.button.label = reference.label;
-			const element = entry.button.domNode;
+			const element = entry.button.element;
 			if (element !== next) this.domNode.insertBefore(element, next);
 			next = element.nextSibling;
 		}
@@ -59,10 +59,10 @@ export class ChatReferencesContentPart extends Disposable {
 			...defaultButtonStyles, label: reference.label, icon: Lxicon.codeReview,
 			presentation: 'quiet', size: 'small',
 		}));
-		button.domNode.dataset.chatReferenceId = reference.id;
+		button.element.dataset.chatReferenceId = reference.id;
 		const entry = Object.assign(lifetime, { reference, button });
-		lifetime.add(button.onDidClick(() => entry.reference.open(button.domNode)));
-		lifetime.add(toDisposable(() => button.domNode.remove()));
+		lifetime.add(button.onDidClick(() => entry.reference.open(button.element)));
+		lifetime.add(toDisposable(() => button.element.remove()));
 		return entry;
 	}
 }

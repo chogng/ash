@@ -74,7 +74,7 @@ export class ChatTerminalToolProgressPart extends BaseChatToolInvocationSubPart 
 				});
 			},
 		}));
-		this.copy.domNode.classList.add('ash-chat-tool-copy-command');
+		this.copy.element.classList.add('ash-chat-tool-copy-command');
 		this.terminalActions = h(document, 'div');
 		this.terminalActions.className = 'ash-chat-tool-terminal-actions';
 		this.terminalActions.hidden = true;

@@ -142,7 +142,7 @@ export class AgentRolesWidget extends Disposable {
 		const revision = ++this.revision;
 		this.loading = true;
 		const document = this.domNode.ownerDocument;
-		const restoreFocus = document.activeElement === this.refresh.domNode;
+		const restoreFocus = document.activeElement === this.refresh.element;
 		this.refresh.enabled = false;
 		this.statusDomNode.textContent = localize({ bundle: 'ash.settings', key: 'roles.loading' }, 'Loading Agent definitions…');
 		try {

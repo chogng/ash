@@ -198,9 +198,9 @@ export class ChatModelsWidget extends Disposable {
 			label: localize('models.catalog.viewAll', 'View all'),
 			presentation: 'quiet',
 		}));
-		this.expansionButton.domNode.classList.add('ash-models-settings-expand');
-		this.expansionButton.domNode.setAttribute('aria-controls', this.list.id);
-		this.expansionButton.domNode.setAttribute('aria-expanded', 'false');
+		this.expansionButton.element.classList.add('ash-models-settings-expand');
+		this.expansionButton.element.setAttribute('aria-controls', this.list.id);
+		this.expansionButton.element.setAttribute('aria-expanded', 'false');
 		this._register(this.expansionButton.onDidClick(() => {
 			this.isExpanded = !this.isExpanded;
 			this.updateRows();
@@ -340,8 +340,8 @@ export class ChatModelsWidget extends Disposable {
 		if (canExpand) {
 			const label = this.isExpanded ? localize('models.catalog.viewLess', 'View less') : localize('models.catalog.viewAll', 'View all');
 			if (this.expansionButton.label !== label) { this.expansionButton.label = label; }
-			this.expansionButton.domNode.setAttribute('aria-expanded', String(this.isExpanded));
-			desired.push(this.expansionButton.domNode);
+			this.expansionButton.element.setAttribute('aria-expanded', String(this.isExpanded));
+			desired.push(this.expansionButton.element);
 		}
 		const focused = this.element.ownerDocument.activeElement;
 		const hadListFocus = this.list.contains(focused);
@@ -371,13 +371,13 @@ export class ChatModelsWidget extends Disposable {
 		if (this.pendingOperations.has(button)) { return; }
 		// Keep focus and the rest of the catalog usable while this control saves.
 		this.pendingOperations.add(button);
-		button.domNode.setAttribute('aria-busy', 'true');
+		button.element.setAttribute('aria-busy', 'true');
 		if (!this.status.hidden) { this.status.hidden = true; }
 		try { await operation(); }
 		catch { if (!this.isDisposed) { this.reportWriteError(failureMessage); } }
 		finally {
 			this.pendingOperations.delete(button);
-			button.domNode.removeAttribute('aria-busy');
+			button.element.removeAttribute('aria-busy');
 		}
 	}
 
@@ -464,7 +464,7 @@ export class ChatModelsWidget extends Disposable {
 					void this.runOperation(button!, () => this.models.setModelPreferences(row.entry.model.model, { longContext: !row.entry.model.longContext }));
 				},
 			});
-			button.domNode.classList.add('ash-model-context-button');
+			button.element.classList.add('ash-model-context-button');
 			const values = h(row.element.ownerDocument, 'span');
 			values.className = 'ash-model-context-values';
 			values.setAttribute('aria-hidden', 'true');
@@ -473,21 +473,21 @@ export class ChatModelsWidget extends Disposable {
 				value.className = `ash-model-context-${mode}`;
 				values.append(value);
 			}
-			button.domNode.append(values);
+			button.element.append(values);
 			row.contextButton.value = button;
 		}
 		// Both faces reserve the same space; only confirmed catalog values enter the flip.
-		const value = button.domNode.querySelector(model.longContext ? '.ash-model-context-extended' : '.ash-model-context-default')!;
+		const value = button.element.querySelector(model.longContext ? '.ash-model-context-extended' : '.ash-model-context-default')!;
 		const valueLabel = getModelConfigValueLabel(available);
 		if (value.textContent !== valueLabel) { value.textContent = valueLabel; }
-		if (button.domNode.getAttribute('aria-pressed') !== String(model.longContext)) { button.checked = model.longContext; }
+		if (button.element.getAttribute('aria-pressed') !== String(model.longContext)) { button.checked = model.longContext; }
 		const label = localize('models.catalog.contextButtonFor', 'Context size for {0}', model.displayName);
-		if (button.domNode.getAttribute('aria-label') !== label) { button.domNode.setAttribute('aria-label', label); }
+		if (button.element.getAttribute('aria-label') !== label) { button.element.setAttribute('aria-label', label); }
 		const description = model.longContext
 			? localize('models.catalog.contextButtonDefault', '{0} input tokens available under the current budget. Switch to default context.', available.toLocaleString())
 			: localize('models.catalog.contextButtonExtended', '{0} input tokens available under the current budget. Switch to extended context.', available.toLocaleString());
-		if (button.domNode.getAttribute('aria-description') !== description) {
-			button.domNode.setAttribute('aria-description', description);
+		if (button.element.getAttribute('aria-description') !== description) {
+			button.element.setAttribute('aria-description', description);
 			button.setTitle(description);
 		}
 	}

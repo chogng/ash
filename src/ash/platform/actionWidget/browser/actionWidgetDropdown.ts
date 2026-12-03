@@ -97,7 +97,7 @@ export class ActionWidgetDropdown extends Disposable {
 			size: options.labelRenderer ? 'standard' : 'small',
 			...options.buttonOptions,
 		}));
-		this.element = button.domNode;
+		this.element = button.element;
 		this.element.classList.add('ash-action-widget-dropdown');
 		if (options.labelRenderer) {
 			const label = options.labelRenderer(this.element);

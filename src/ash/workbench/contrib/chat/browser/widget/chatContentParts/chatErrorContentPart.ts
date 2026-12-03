@@ -35,20 +35,20 @@ export class ChatErrorContentPart extends Disposable {
 			size: 'small',
 			onClick: () => { void this.runAction(action).catch(() => undefined); },
 		}));
-		button.domNode.classList.add(`${this.classPrefix}-turn-error-action`);
+		button.element.classList.add(`${this.classPrefix}-turn-error-action`);
 		this.buttons.push(button);
 	}
 
 	private async runAction(action: ChatTurnErrorAction): Promise<void> {
 		if (this.running || this.isDisposed || !this.controls.isConnected) return;
 		this.running = true;
-		for (const button of this.buttons) button.domNode.setAttribute('aria-disabled', 'true');
+		for (const button of this.buttons) button.element.setAttribute('aria-disabled', 'true');
 		try {
 			await this.onAction?.(action);
 		} finally {
 			this.running = false;
 			if (!this.isDisposed) {
-				for (const button of this.buttons) button.domNode.removeAttribute('aria-disabled');
+				for (const button of this.buttons) button.element.removeAttribute('aria-disabled');
 			}
 		}
 	}

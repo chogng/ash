@@ -326,7 +326,7 @@ class DebugVariableItem extends Disposable {
 		this.memory = this._register(new Button(this.domNode, {
 			...defaultButtonStyles, label: localize('debug.viewMemoryShort', 'View memory'), title: localize('debug.viewMemoryShort', 'View memory'), icon: Lxicon.inspect, iconOnly: true, size: 'small', onClick: () => viewMemory(this.variableIndex),
 		}));
-		this.dataBreakpoint.domNode.classList.add('ash-debug-variable-data');
+		this.dataBreakpoint.element.classList.add('ash-debug-variable-data');
 	}
 
 	public update(row: DebugVariableRow, index: number, supportsSetVariable: boolean, supportsDataBreakpoints: boolean, editForm: HTMLFormElement | undefined, supportsMemory: boolean): void {
@@ -354,11 +354,11 @@ class DebugVariableItem extends Disposable {
 		const canWatch = supportsDataBreakpoints && Boolean(row.parentVariablesReference) && !editForm;
 		this.dataBreakpoint.label = localize('debug.breakOnVariable', 'Break on data access for {0}', row.name);
 		this.dataBreakpoint.enabled = canWatch;
-		this.dataBreakpoint.domNode.hidden = !canWatch;
-		this.dataBreakpoint.domNode.classList.toggle('empty', !canWatch);
-		this.memory.domNode.hidden = !supportsMemory || !row.memoryReference || !!editForm;
-		this.memory.enabled = !this.memory.domNode.hidden;
-		this.domNode.replaceChildren(editForm ?? this.action, this.dataBreakpoint.domNode, ...(!this.memory.domNode.hidden ? [this.memory.domNode] : []));
+		this.dataBreakpoint.element.hidden = !canWatch;
+		this.dataBreakpoint.element.classList.toggle('empty', !canWatch);
+		this.memory.element.hidden = !supportsMemory || !row.memoryReference || !!editForm;
+		this.memory.enabled = !this.memory.element.hidden;
+		this.domNode.replaceChildren(editForm ?? this.action, this.dataBreakpoint.element, ...(!this.memory.element.hidden ? [this.memory.element] : []));
 	}
 }
 function indexFromEvent(event: Event, selector: string, dataName: string, document: Document): number | undefined { const target = event.target instanceof document.defaultView!.Element ? event.target.closest<HTMLElement>(selector) : null; const raw = target?.dataset[dataName]; if (raw === undefined) return undefined; const index = Number(raw); return Number.isSafeInteger(index) && index >= 0 ? index : undefined; }

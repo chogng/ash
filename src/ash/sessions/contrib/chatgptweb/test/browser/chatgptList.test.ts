@@ -1931,8 +1931,13 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 				return route.fulfill({ status: 204 });
 			});
 			let upload = { id: 'file-new', name: 'notes.txt', type: 'text/plain', content: 'fixture notes' };
-			await page.route('**/service/backend-api/files', route => {
+			let rejectedUpload: Promise<void> | undefined;
+			await page.route('**/service/backend-api/files', async route => {
 				expect(route.request().postDataJSON()).toMatchObject({ file_name: upload.name, mime_type: upload.type, gizmo_id: id, use_case: 'gizmo' });
+				if (rejectedUpload) {
+					await rejectedUpload;
+					return route.fulfill({ status: 400 });
+				}
 				return route.fulfill({ json: { file_id: upload.id, upload_url: 'https://example.test/upload' } });
 			});
 			await page.route('**/service/.upload?*', route => {
@@ -2019,11 +2024,42 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 				await expect(dropOverlay).toBeHidden();
 				await dataTransfer.dispose();
 			} else {
-				await addMaterials.click();
-				await expect(page.getByRole('menuitem', { name: 'Use a folder', exact: true })).toHaveCount(0);
-				const chooser = page.waitForEvent('filechooser');
-				await page.getByRole('menuitem', { name: 'Upload or add files', exact: true }).click();
-				await (await chooser).setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture notes') });
+				const uploadAction = page.getByRole('menuitem', { name: 'Upload or add files', exact: true });
+				const openPicker = async () => {
+					await addMaterials.press('Enter');
+					await expect(page.getByRole('menuitem', { name: 'Use a folder', exact: true })).toHaveCount(0);
+					const chooser = page.waitForEvent('filechooser');
+					await uploadAction.press('Enter');
+					return chooser;
+				};
+				const picker = await openPicker();
+				await expect(addMaterials).toBeFocused();
+				await expect(addMaterials).toHaveAttribute('aria-disabled', 'true');
+				await expect(addMaterials).not.toHaveAttribute('aria-busy', 'true');
+				await addMaterials.press('Enter');
+				await expect(uploadAction).toHaveCount(0);
+				await picker.element().dispatchEvent('cancel');
+				await expect(addMaterials).toBeEnabled();
+				await expect(addMaterials).toBeFocused();
+
+				let rejectUpload!: () => void;
+				rejectedUpload = new Promise<void>(resolve => { rejectUpload = resolve; });
+				const file = { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture notes') };
+				const placeholder = materials.locator('.ash-projects-material-placeholder');
+				try {
+					await (await openPicker()).setFiles(file);
+					await expect(addMaterials).toHaveAttribute('aria-busy', 'true');
+					await expect(addMaterials).toHaveAttribute('aria-disabled', 'true');
+					await expect(addMaterials).toBeFocused();
+					await expect(placeholder).toHaveCount(1);
+				} finally {
+					rejectUpload();
+				}
+				await expect(addMaterials).toBeEnabled();
+				await expect(addMaterials).not.toHaveAttribute('aria-busy', 'true');
+				await expect(placeholder).toHaveCount(0);
+				rejectedUpload = undefined;
+				await (await openPicker()).setFiles(file);
 			}
 			const fileCard = materials.getByRole('button', { name: 'notes.txt', exact: true });
 			await expect(fileCard.locator('.ash-badge.outlined')).toHaveText('TXT');

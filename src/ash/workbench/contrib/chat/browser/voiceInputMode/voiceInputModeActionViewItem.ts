@@ -53,14 +53,14 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 		const dictation = this.createButton(container, { label: '', icon: Lxicon.mic, iconOnly: true });
 		const power = this.createButton(container, { label: '', icon: Lxicon.voiceMode, iconOnly: true });
 		const mute = this.createButton(container, { label: '', icon: Lxicon.mic, iconOnly: true });
-		const dictationHover = this.setupHover(dictation.domNode, '');
-		const powerHover = this.setupHover(power.domNode, '');
-		const muteHover = this.setupHover(mute.domNode, '');
+		const dictationHover = this.setupHover(dictation.element, '');
+		const powerHover = this.setupHover(power.element, '');
+		const muteHover = this.setupHover(mute.element, '');
 		this.buttons.push(dictation, power, mute);
 		const capture = observableFromEvent(this, this.dictation.onDidChangeState, () => this.dictation.state);
 		const connection = observableFromEvent(this, this.voice?.onDidChange ?? Event.None, () => this.voice?.state);
 		const ownsDictationInput = this.options?.isDictationActive ?? this.options?.isActive ?? constObservable(true);
-		this._register(showDictationMicFeedback(dictation.domNode, ownsDictationInput, this.dictation, this.accessibility));
+		this._register(showDictationMicFeedback(dictation.element, ownsDictationInput, this.dictation, this.accessibility));
 		this._register(autorun(reader => {
 			const selected = this.modes.selectedMode.read(reader);
 			const state = connection.read(reader);
@@ -77,13 +77,13 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 				(!state || state.state === 'ended' || state.state === 'failed' || ownsVoice);
 			dictation.label = dictationActive ? localize('chat.input.dictationStop', 'Stop dictation') : localize('chat.input.dictate', 'Dictate message');
 			dictation.checked = dictationActive;
-			dictation.domNode.dataset.selected = String(selected === 'dictation');
+			dictation.element.dataset.selected = String(selected === 'dictation');
 			power.hidden = !this.modes.voiceAvailable.read(reader) && !voiceActive;
 			power.enabled = this.action.enabled && (voiceActive || !this.dictation.isBusy || ownsDictation);
 			power.label = voiceActive ? localize('chat.voice.stop', 'Stop voice conversation') : localize('chat.input.voice', 'Voice conversation');
 			power.checked = voiceActive;
-			power.domNode.dataset.selected = String(selected === 'voice');
-			power.domNode.setAttribute('aria-busy', String(voiceActive && state?.state === 'connecting'));
+			power.element.dataset.selected = String(selected === 'voice');
+			power.element.setAttribute('aria-busy', String(voiceActive && state?.state === 'connecting'));
 			mute.hidden = !ownsVoice || state?.state !== 'connected';
 			mute.label = state?.muted
 				? localize({ bundle: 'ash', key: 'voiceInputMode.unmute' }, 'Unmute microphone')
@@ -91,9 +91,9 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 			mute.checked = state?.muted === true;
 			mute.enabled = ownsVoice && state?.state === 'connected';
 			if (this.modes.handsFree.read(reader)) {
-				mute.domNode.removeAttribute('aria-description');
+				mute.element.removeAttribute('aria-description');
 			} else {
-				mute.domNode.setAttribute('aria-description', localize({ bundle: 'ash', key: 'voiceInputMode.pushToTalk' }, 'Push to talk is active. Hold the Voice: Push to Talk shortcut to speak.'));
+				mute.element.setAttribute('aria-description', localize({ bundle: 'ash', key: 'voiceInputMode.pushToTalk' }, 'Push to talk is active. Hold the Voice: Push to Talk shortcut to speak.'));
 			}
 			dictationHover.update(dictation.label);
 			powerHover.update(power.label);
@@ -123,7 +123,7 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 				});
 			}
 		}));
-		this._register(addMicButtonContextMenuListener(dictation.domNode, () =>
+		this._register(addMicButtonContextMenuListener(dictation.element, () =>
 			getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, 'workbench.action.chat.toggleSpeechToText'), this.contextMenus));
 		this._register(addDisposableListener(container, 'keydown', event => {
 			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
@@ -138,7 +138,7 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 			event.preventDefault();
 			event.stopPropagation();
 			for (const button of available) {
-				button.domNode.tabIndex = button === next && this.tabbable ? 0 : -1;
+				button.element.tabIndex = button === next && this.tabbable ? 0 : -1;
 			}
 			next.focus();
 		}));
@@ -147,14 +147,14 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 	public override setTabbable(tabbable: boolean): void {
 		this.tabbable = tabbable;
 		const available = this.buttons.filter(button => !button.hidden && button.enabled);
-		const selected = available.find(button => button.hasFocus()) ?? available.find(button => button.domNode.dataset.selected === 'true') ?? available[0];
+		const selected = available.find(button => button.hasFocus()) ?? available.find(button => button.element.dataset.selected === 'true') ?? available[0];
 		for (const button of this.buttons) {
-			button.domNode.tabIndex = tabbable && button === selected ? 0 : -1;
+			button.element.tabIndex = tabbable && button === selected ? 0 : -1;
 		}
 	}
 
 	public override focus(): void {
-		(this.buttons.find(button => button.domNode.tabIndex === 0) ?? this.buttons.find(button => !button.hidden && button.enabled))?.focus();
+		(this.buttons.find(button => button.element.tabIndex === 0) ?? this.buttons.find(button => !button.hidden && button.enabled))?.focus();
 	}
 }
 

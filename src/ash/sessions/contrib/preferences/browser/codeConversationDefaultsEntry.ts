@@ -55,7 +55,7 @@ export class CodeConversationDefaultsEntry extends SettingsPageRenderer<Settings
 			label: localize('sessions.code.defaults.manage', 'Manage'),
 			onClick: () => { void this.open(); },
 		}));
-		this.manage.domNode.setAttribute('aria-haspopup', 'dialog');
+		this.manage.element.setAttribute('aria-haspopup', 'dialog');
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(codeConversationDefaultsSetting)) this.updateSummary();
 		}));
@@ -66,7 +66,7 @@ export class CodeConversationDefaultsEntry extends SettingsPageRenderer<Settings
 		const title = codeConversationDefaultsTitle();
 		this.title.textContent = title;
 		this.manage.label = localize('sessions.code.defaults.manage', 'Manage');
-		this.manage.domNode.setAttribute('aria-label', localize('sessions.code.defaults.manageLabel', 'Manage Code conversation defaults'));
+		this.manage.element.setAttribute('aria-label', localize('sessions.code.defaults.manageLabel', 'Manage Code conversation defaults'));
 		this.updateSummary();
 		return [{
 			element: {

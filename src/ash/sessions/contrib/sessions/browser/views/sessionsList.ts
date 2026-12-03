@@ -1948,7 +1948,7 @@ function createSessionsListToolbar(container: HTMLElement, disposables: Disposab
 class CreateProjectActionViewItem extends ButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.setAttribute('aria-haspopup', 'dialog');
+		this.button.element.setAttribute('aria-haspopup', 'dialog');
 	}
 }
 

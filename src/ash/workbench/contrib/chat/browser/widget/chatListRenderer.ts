@@ -418,22 +418,22 @@ export class ChatListItemRenderer extends Disposable {
 			lifetime.add(toDisposable(() => menu.dispose(true)));
 			const label = localize('chat.response.publishedFiles', '{0} Files', count);
 			const button = lifetime.add(createChatPillButton(controls, { label, icon: Lxicon.chevronDown, presentation: 'secondary' }));
-			button.domNode.setAttribute('aria-haspopup', 'menu');
-			button.domNode.setAttribute('aria-expanded', 'false');
+			button.element.setAttribute('aria-haspopup', 'menu');
+			button.element.setAttribute('aria-expanded', 'false');
 			lifetime.add(button.onDidClick(event => {
 				event.stopPropagation();
 				if (!this.options.isVisible()) return;
-				if (button.domNode.getAttribute('aria-expanded') === 'true') {
+				if (button.element.getAttribute('aria-expanded') === 'true') {
 					this.contextMenus.hideContextMenu();
 					return;
 				}
-				button.domNode.setAttribute('aria-expanded', 'true');
+				button.element.setAttribute('aria-expanded', 'true');
 				this.contextMenus.showContextMenu({
-					getAnchor: () => button.domNode,
+					getAnchor: () => button.element,
 					getActions: () => entries.map((file, index) => this.messageAction(`chat.response.openPublishedFile.${index}`, file.label, Lxicon.file, () => open(file.resource))),
 					autoSelectFirstItem: event.detail === 0,
 					cancellationToken: menu.token,
-					onHide: () => button.domNode.setAttribute('aria-expanded', 'false'),
+					onHide: () => button.element.setAttribute('aria-expanded', 'false'),
 				});
 			}));
 		}
@@ -710,7 +710,7 @@ export class ChatListItemRenderer extends Disposable {
 				const target = getTarget();
 				if (pending || button.hidden || !target || !this.options.isVisible()) return;
 				pending = true;
-				for (const action of buttons) action.domNode.setAttribute('aria-disabled', 'true');
+				for (const action of buttons) action.element.setAttribute('aria-disabled', 'true');
 				try {
 					await this.commands.executeCommand(command.id, target);
 				} catch (error) {
@@ -719,7 +719,7 @@ export class ChatListItemRenderer extends Disposable {
 					}
 				} finally {
 					pending = false;
-					if (!this.isDisposed) for (const action of buttons) action.domNode.removeAttribute('aria-disabled');
+					if (!this.isDisposed) for (const action of buttons) action.element.removeAttribute('aria-disabled');
 				}
 			}));
 			return button;

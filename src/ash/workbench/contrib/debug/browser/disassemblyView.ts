@@ -135,10 +135,10 @@ export class DisassemblyView extends EditorPane implements IEditorPane {
 				const breakpoint = this.breakpointFor(instruction);
 				template.button.enabled = this.canInspect() && !this.loading && this.debug.session!.capabilities.supportsInstructionBreakpoints && instruction.presentationHint !== 'invalid';
 				template.button.label = localize('debug.instructionBreakpointAt', 'Toggle instruction breakpoint at {0}', instruction.address);
-				template.button.domNode.setAttribute('aria-pressed', String(Boolean(breakpoint)));
-				template.button.domNode.classList.toggle('checked', Boolean(breakpoint));
-				template.button.domNode.classList.toggle('disabled-breakpoint', breakpoint?.enabled === false);
-				template.button.domNode.classList.toggle('unverified', breakpoint !== undefined && !breakpoint.verified);
+				template.button.element.setAttribute('aria-pressed', String(Boolean(breakpoint)));
+				template.button.element.classList.toggle('checked', Boolean(breakpoint));
+				template.button.element.classList.toggle('disabled-breakpoint', breakpoint?.enabled === false);
+				template.button.element.classList.toggle('unverified', breakpoint !== undefined && !breakpoint.verified);
 			},
 			disposeTemplate: template => template.button.dispose(),
 		};

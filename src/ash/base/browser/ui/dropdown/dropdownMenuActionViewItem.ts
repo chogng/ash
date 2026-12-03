@@ -72,8 +72,8 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		this.button = button;
 		container.classList.add('ash-dropdown-menu-action-view-item');
 		container.classList.toggle('ash-dropdown-menu-indicator-visible', this.indicator === 'visible');
-		button.domNode.setAttribute('aria-haspopup', 'menu');
-		button.domNode.setAttribute('aria-expanded', 'false');
+		button.element.setAttribute('aria-haspopup', 'menu');
+		button.element.setAttribute('aria-expanded', 'false');
 		if (this.action.onDidChange) {
 			this._register(this.action.onDidChange(() => {
 				button.enabled = this.action.enabled;
@@ -85,8 +85,8 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		indicator.className = 'ash-dropdown-menu-indicator';
 		indicator.setAttribute('aria-hidden', 'true');
 		appendIcon(Lxicon.chevronDown, indicator);
-		button.domNode.append(indicator);
-		this._register(addDisposableListener(button.domNode, 'keydown', (event) => {
+		button.element.append(indicator);
+		this._register(addDisposableListener(button.element, 'keydown', (event) => {
 			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 			stopEvent(event);
 			this.show(true);
@@ -100,11 +100,11 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	setLabel(label: string, ariaLabel = label, description?: string): void {
 		if (!this.button) return;
 		this.button.setLabel(label, description);
-		this.button.domNode.setAttribute('aria-label', ariaLabel);
+		this.button.element.setAttribute('aria-label', ariaLabel);
 	}
 
 	override setTabbable(tabbable: boolean): void {
-		if (this.button) this.button.domNode.tabIndex = tabbable ? 0 : -1;
+		if (this.button) this.button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	show(autoSelectFirstItem = false): void {
@@ -122,12 +122,12 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		const actionRunner = this.actionRunner;
 		this.setVisible(true);
 		const options: IContextMenuDelegate = {
-			getAnchor: () => button.domNode,
+			getAnchor: () => button.element,
 			getActions: () => actions,
 			getActionsContext: () => context,
 			actionRunner,
 			autoSelectFirstItem,
-			...this.getAnchorOptions?.(button.domNode),
+			...this.getAnchorOptions?.(button.element),
 			cancellationToken: cancellation.token,
 			onHide: () => {
 				if (this.menuCancellation.value !== cancellation) return;
@@ -159,7 +159,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	private setVisible(visible: boolean): void {
 		if (this.visible === visible) return;
 		this.visible = visible;
-		this.button?.domNode.setAttribute('aria-expanded', String(visible));
+		this.button?.element.setAttribute('aria-expanded', String(visible));
 		this.button?.toggleClassName('active', visible);
 		this._onDidChangeVisibility.fire(visible);
 	}

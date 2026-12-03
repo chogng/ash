@@ -1383,7 +1383,7 @@ class ThemeColorRow extends Disposable {
 				onClick: () => edit(undefined),
 			}),
 		);
-		this.reset.domNode.classList.add('ash-theme-color-reset');
+		this.reset.element.classList.add('ash-theme-color-reset');
 		this._register(toDisposable(() => this.element.remove()));
 	}
 

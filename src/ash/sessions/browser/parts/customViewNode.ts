@@ -80,7 +80,7 @@ export class CustomViewNode extends Disposable {
 								void Promise.resolve(action.run()).catch(error => notifications.error(String(error)));
 							},
 						}));
-						button.domNode.dataset.actionId = action.id;
+						button.element.dataset.actionId = action.id;
 					}
 				}
 			};

@@ -16,26 +16,26 @@ suite('Button deferred content', () => {
 		using cleanup = { [Symbol.dispose]: () => dom.window.close() };
 		let clicks = 0;
 		using button = new Button(dom.window.document.body, { label: '', iconOnly: true, ariaLabel: 'Choose color', onClick: () => clicks++ });
-		assert.equal(button.domNode.childElementCount, 0);
+		assert.equal(button.element.childElementCount, 0);
 		const swatch = dom.window.document.createElement('span');
-		button.domNode.append(swatch);
+		button.element.append(swatch);
 		for (let visit = 0; visit < 3; visit++) {
 			button.label = 'Color';
 			assert.equal(button.label, 'Color');
-			assert.equal(button.domNode.lastElementChild, swatch);
+			assert.equal(button.element.lastElementChild, swatch);
 			button.icon = Lxicon.menu;
 			button.label = '';
-			assert.ok(button.domNode.querySelector('.ash-icon'));
+			assert.ok(button.element.querySelector('.ash-icon'));
 			button.icon = undefined;
-			assert.equal(button.domNode.childElementCount, 1);
-			assert.equal(button.domNode.firstElementChild, swatch);
+			assert.equal(button.element.childElementCount, 1);
+			assert.equal(button.element.firstElementChild, swatch);
 		}
 		button.icon = Lxicon.menu;
-		assert.ok(button.domNode.querySelector('.ash-icon'));
+		assert.ok(button.element.querySelector('.ash-icon'));
 		button.icon = undefined;
-		assert.equal(button.domNode.childElementCount, 1);
-		assert.equal(button.domNode.getAttribute('aria-label'), 'Choose color');
-		button.domNode.click();
+		assert.equal(button.element.childElementCount, 1);
+		assert.equal(button.element.getAttribute('aria-label'), 'Choose color');
+		button.element.click();
 		assert.equal(clicks, 1);
 	});
 });
@@ -59,20 +59,20 @@ test('Button only installs a Hover for an explicit title', () => {
 	});
 
 	assert.deepEqual(contents, ['Save changes']);
-	assert.ok(titledButton.domNode.querySelector('.ash-button-content.ash-icon-label'));
-	assert.ok(titledButton.domNode.querySelector('.ash-button-label.ash-icon-label-text'));
-	assert.equal(unlabeledHoverButton.domNode.hasAttribute('title'), false);
+	assert.ok(titledButton.element.querySelector('.ash-button-content.ash-icon-label'));
+	assert.ok(titledButton.element.querySelector('.ash-button-label.ash-icon-label-text'));
+	assert.equal(unlabeledHoverButton.element.hasAttribute('title'), false);
 	titledButton.toggleClassName('host-button', true);
 	titledButton.hidden = true;
-	assert.equal(titledButton.domNode.hidden, true);
-	assert.equal(titledButton.domNode.classList.contains('hidden'), true);
-	assert.equal(titledButton.domNode.classList.contains('host-button'), true);
+	assert.equal(titledButton.element.hidden, true);
+	assert.equal(titledButton.element.classList.contains('hidden'), true);
+	assert.equal(titledButton.element.classList.contains('host-button'), true);
 
 	using labelCenteredButton = new Button(dom.window.document.body, {
 		label: 'Commit',
 		contentAlignment: 'labelCentered',
 	});
-	assert.equal(labelCenteredButton.domNode.classList.contains('label-centered'), true);
+	assert.equal(labelCenteredButton.element.classList.contains('label-centered'), true);
 	labelCenteredButton.label = 'Commit changes';
 	assert.equal(labelCenteredButton.label, 'Commit changes');
 
@@ -81,11 +81,11 @@ test('Button only installs a Hover for an explicit title', () => {
 		icon: Lxicon.menu,
 		iconOnly: true,
 	});
-	assert.equal(iconButton.domNode.classList.contains('icon-only'), true);
-	assert.equal(iconButton.domNode.getAttribute('aria-label'), 'Menu');
+	assert.equal(iconButton.element.classList.contains('icon-only'), true);
+	assert.equal(iconButton.element.getAttribute('aria-label'), 'Menu');
 	iconButton.label = 'Application menu';
-	assert.equal(iconButton.domNode.getAttribute('aria-label'), 'Application menu');
-	assert.ok(iconButton.domNode.querySelector('.ash-icon'));
+	assert.equal(iconButton.element.getAttribute('aria-label'), 'Application menu');
+	assert.ok(iconButton.element.querySelector('.ash-icon'));
 
 	using submitButton = new Button(dom.window.document.body, {
 		label: 'Submit',
@@ -93,10 +93,10 @@ test('Button only installs a Hover for an explicit title', () => {
 		size: 'small',
 		type: 'submit',
 	});
-	assert.equal(submitButton.domNode.type, 'submit');
-	assert.equal(submitButton.domNode.classList.contains('ash-button-primary'), true);
-	assert.equal(submitButton.domNode.classList.contains('ash-button-small'), true);
-	assert.equal(unlabeledHoverButton.domNode.classList.contains('ash-button-quiet'), true);
+	assert.equal(submitButton.element.type, 'submit');
+	assert.equal(submitButton.element.classList.contains('ash-button-primary'), true);
+	assert.equal(submitButton.element.classList.contains('ash-button-small'), true);
+	assert.equal(unlabeledHoverButton.element.classList.contains('ash-button-quiet'), true);
 
 	dom.window.close();
 });
@@ -125,9 +125,9 @@ suite('ButtonWithDropdown', () => {
 			actions: [{ id: 'other', label: 'Other', tooltip: '', enabled: true, run: () => { } }],
 			contextMenuProvider: { showContextMenu: delegate => { menu = delegate; } },
 		});
-		button.dropdownButton.domNode.click();
+		button.dropdownButton.element.click();
 		assert.equal(runs, 0);
-		assert.equal(button.dropdownButton.domNode.hasAttribute('aria-pressed'), false);
+		assert.equal(button.dropdownButton.element.hasAttribute('aria-pressed'), false);
 		menu!.getActions()[0]!.run();
 		assert.equal(runs, 1);
 	});
@@ -146,11 +146,11 @@ suite('ButtonWithDropdown', () => {
 			addPrimaryActionToDropdown: false,
 			contextMenuProvider: { showContextMenu: delegate => { menu = delegate; } },
 		});
-		assert.equal(button.primaryButton.domNode.type, 'submit');
-		assert.equal(button.dropdownButton.domNode.type, 'button');
-		button.dropdownButton.domNode.click();
+		assert.equal(button.primaryButton.element.type, 'submit');
+		assert.equal(button.dropdownButton.element.type, 'button');
+		button.dropdownButton.element.click();
 		assert.equal(primaryRuns, 0);
-		assert.equal(menu!.getAnchor(), button.dropdownButton.domNode);
+		assert.equal(menu!.getAnchor(), button.dropdownButton.element);
 		assert.deepEqual(menu!.getActions().map(action => action.id), ['first']);
 		menu!.getActions()[0]!.run();
 		assert.equal(menuRuns, 1);
@@ -159,12 +159,12 @@ suite('ButtonWithDropdown', () => {
 		assert.equal(first.cancellationToken!.isCancellationRequested, true);
 		assert.equal(button.primaryButton.enabled, false);
 		assert.equal(button.dropdownButton.enabled, false);
-		assert.equal(button.dropdownButton.domNode.getAttribute('aria-expanded'), 'false');
+		assert.equal(button.dropdownButton.element.getAttribute('aria-expanded'), 'false');
 		button.enabled = true;
 		suffix = 'second';
-		button.dropdownButton.domNode.click();
+		button.dropdownButton.element.click();
 		first.onHide?.(true);
-		assert.equal(button.dropdownButton.domNode.getAttribute('aria-expanded'), 'true');
+		assert.equal(button.dropdownButton.element.getAttribute('aria-expanded'), 'true');
 		assert.deepEqual(menu!.getActions().map(action => action.id), ['second']);
 		const second = menu!;
 		button.dispose();

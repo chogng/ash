@@ -342,7 +342,7 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 				? localize('keybindings.actionWithKeybinding', '{0} ({1})', button.label, getKeybindingLabel(binding))
 				: button.label;
 			button.setTitle(tooltip);
-			button.domNode.setAttribute('aria-label', tooltip);
+			button.element.setAttribute('aria-label', tooltip);
 		}
 	}
 
@@ -425,10 +425,10 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 				template.edit.label = item.key ? localize('keybindings.edit', 'Edit') : localize('keybindings.add', 'Add');
 				template.edit.icon = item.key ? Lxicon.edit : Lxicon.add;
 				template.edit.setTitle(editLabel);
-				template.edit.domNode.setAttribute('aria-label', editLabel);
+				template.edit.element.setAttribute('aria-label', editLabel);
 				const removeLabel = localize('keybindings.removeTitle', 'Remove keybinding for {0}', item.commandLabel);
 				template.remove.setTitle(removeLabel);
-				template.remove.domNode.setAttribute('aria-label', removeLabel);
+				template.remove.element.setAttribute('aria-label', removeLabel);
 				template.remove.hidden = item.source !== 'user';
 				template.edit.enabled = template.remove.enabled = !this.saving;
 			},

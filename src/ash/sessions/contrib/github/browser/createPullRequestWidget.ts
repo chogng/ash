@@ -158,7 +158,7 @@ export class CreatePullRequestWidget extends Disposable {
 					}))
 				},
 			}));
-			this.submit.dropdownButton.domNode.setAttribute('aria-label', localize('sessions.changes.prAction', 'Pull request action'));
+			this.submit.dropdownButton.element.setAttribute('aria-label', localize('sessions.changes.prAction', 'Pull request action'));
 			this.submit.dropdownButton.setTitle(localize('sessions.changes.prAction', 'Pull request action'));
 		} else {
 			this.submit = this._register(new Button(actions, submitOptions));
@@ -259,7 +259,7 @@ export class CreatePullRequestWidget extends Disposable {
 		// Disabling a focused button drops focus to the document. Keep it in the
 		// form so dismissal can restore the anchor while the request is pending.
 		const formAction = this.primaryAction;
-		const submitRoot = this.submit instanceof ButtonWithDropdown ? this.submit.element : this.submit.domNode;
+		const submitRoot = this.submit instanceof ButtonWithDropdown ? this.submit.element : this.submit.element;
 		if (submitRoot.contains(this.domNode.ownerDocument.activeElement)) { this.cancel.focus(); }
 		this.submit.enabled = false;
 		this.domNode.setAttribute('aria-busy', 'true');
@@ -288,7 +288,7 @@ export class CreatePullRequestWidget extends Disposable {
 			if (!this.isDisposed) {
 				this.submit.enabled = !uncertain;
 				this.domNode.removeAttribute('aria-busy');
-				if (!uncertain && this.domNode.ownerDocument.activeElement === this.cancel.domNode) { this.submit.focus(); }
+				if (!uncertain && this.domNode.ownerDocument.activeElement === this.cancel.element) { this.submit.focus(); }
 			}
 		}
 	}

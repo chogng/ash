@@ -180,7 +180,7 @@ export class AutomationDialog extends Disposable {
 			presentation: 'primary',
 			type: 'submit',
 		}));
-		this.save.domNode.setAttribute('form', this.form.id);
+		this.save.element.setAttribute('form', this.form.id);
 		this.cancel = this._register(new Button(actions, {
 			...defaultButtonStyles,
 			label: localize('automations.cancel', 'Cancel'),

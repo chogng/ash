@@ -42,8 +42,8 @@ export class ScreenshotAnnotationControls extends Disposable {
 		};
 		const button = (container: HTMLElement, label: string, onClick: () => void, icon?: Icon) => {
 			const control = this._register(new Button(container, { label: '', ariaLabel: label, iconOnly: true, icon, onClick }));
-			control.domNode.title = label;
-			control.domNode.classList.add('ash-screenshot-icon-button');
+			control.element.title = label;
+			control.element.classList.add('ash-screenshot-icon-button');
 			return control;
 		};
 		this.geometryGroup = group(this.element);
@@ -87,20 +87,20 @@ export class ScreenshotAnnotationControls extends Disposable {
 		] as const;
 		for (const [color, label] of palette) {
 			const control = button(this.colors, label, () => this.setColor(color));
-			control.domNode.append(h(document, 'span', { className: 'ash-screenshot-color-swatch', attributes: { 'aria-hidden': 'true' }, style: { backgroundColor: color } }));
+			control.element.append(h(document, 'span', { className: 'ash-screenshot-color-swatch', attributes: { 'aria-hidden': 'true' }, style: { backgroundColor: color } }));
 			this.swatches.set(color, control);
 		}
 		this.customColor = button(this.colors, localize('screenshot.customColor', 'Custom color'), () => {
 			picker.setColor(Color.Format.CSS.parseHex(this.ink)!);
 			this.colorDialog.showModal();
-			this.customColor.domNode.setAttribute('aria-expanded', 'true');
+			this.customColor.element.setAttribute('aria-expanded', 'true');
 			picker.focus();
 		});
 		const rainbow = h(document, 'span', { className: 'ash-screenshot-color-swatch', attributes: { 'aria-hidden': 'true' } });
 		rainbow.style.backgroundImage = `conic-gradient(${palette.slice(0, 4).map(([color]) => color).join(', ')}, ${palette[0][0]})`;
-		this.customColor.domNode.append(rainbow);
-		this.customColor.domNode.setAttribute('aria-haspopup', 'dialog');
-		this.customColor.domNode.setAttribute('aria-expanded', 'false');
+		this.customColor.element.append(rainbow);
+		this.customColor.element.setAttribute('aria-haspopup', 'dialog');
+		this.customColor.element.setAttribute('aria-expanded', 'false');
 		this.colorDialog = h(document, 'dialog', { className: 'ash-screenshot-color-dialog', attributes: { 'aria-label': localize('screenshot.customColor', 'Custom color') } });
 		const picker = this._register(new ColorPicker(document));
 		this.colorDialog.append(picker.domNode);
@@ -108,7 +108,7 @@ export class ScreenshotAnnotationControls extends Disposable {
 		this._register(picker.onDidCommitColor(color => this.setColor(Color.Format.CSS.formatHexA(color, true))));
 		this._register(picker.onDidRequestClose(() => this.colorDialog.close()));
 		this._register(addDisposableListener(this.colorDialog, 'close', () => {
-			this.customColor.domNode.setAttribute('aria-expanded', 'false');
+			this.customColor.element.setAttribute('aria-expanded', 'false');
 			if (!this.element.hidden) this.customColor.focus();
 		}));
 		this.render();

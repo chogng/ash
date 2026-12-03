@@ -182,7 +182,7 @@ function watchItem(owner: DisposableStore, document: Document, expression: strin
 		iconOnly: true,
 		size: 'small',
 		title: localize('debug.removeWatch', 'Remove watch expression'),
-	})).domNode;
+	})).element;
 	remove.classList.add('ash-debug-watch-remove');
 	remove.dataset.watchIndex = String(index);
 	return item;

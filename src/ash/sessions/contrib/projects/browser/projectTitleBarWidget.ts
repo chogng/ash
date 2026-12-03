@@ -65,7 +65,7 @@ class ProjectTitleBarWidget extends ActionViewItem {
 	override setTabbable(tabbable: boolean): void {
 		this.tabbable = tabbable;
 		// Both breadcrumb buttons remain individually reachable with Tab.
-		for (const button of this.buttons) button.domNode.tabIndex = tabbable ? 0 : -1;
+		for (const button of this.buttons) button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	private renderBreadcrumb(container: HTMLElement, store: DisposableStore): readonly Button[] {
@@ -93,8 +93,8 @@ class ProjectTitleBarWidget extends ActionViewItem {
 			size: 'small',
 			onClick: () => beginRename(),
 		}));
-		nameButton.domNode.classList.add('ash-project-titlebar-name', 'ash-projects-breadcrumb-name');
-		nameButton.domNode.setAttribute('aria-current', 'page');
+		nameButton.element.classList.add('ash-project-titlebar-name', 'ash-projects-breadcrumb-name');
+		nameButton.element.setAttribute('aria-current', 'page');
 		let edit: { target: ProjectTitleRenameTarget; originalName: string; saving: boolean; controller: AbortController; } | undefined;
 		store.add(toDisposable(() => edit?.controller.abort()));
 		const input = renderInlineRenameInput(title, {
@@ -167,18 +167,18 @@ class ProjectTitleBarWidget extends ActionViewItem {
 			const { name, rename, loading, busy, showSeparator, catalogCurrent } = content;
 			if (edit && edit.target.id !== rename?.id) finishRename(false);
 			const label = rename ? localize('projects.rename', 'Rename project {0}', name) : name;
-			if (nameButton.label !== name || nameButton.domNode.getAttribute('aria-label') !== label) {
+			if (nameButton.label !== name || nameButton.element.getAttribute('aria-label') !== label) {
 				nameButton.label = name;
 				nameButton.setTitle(label || undefined);
 			}
 			nameButton.hidden = (!name && !loading) || !!edit;
 			nameButton.enabled = !!rename && !busy;
-			nameButton.domNode.classList.toggle('ash-projects-placeholder', loading);
-			nameButton.domNode.setAttribute('aria-hidden', String(loading));
-			nameButton.domNode.setAttribute('aria-label', label);
+			nameButton.element.classList.toggle('ash-projects-placeholder', loading);
+			nameButton.element.setAttribute('aria-hidden', String(loading));
+			nameButton.element.setAttribute('aria-label', label);
 			separator.hidden = !showSeparator;
-			if (catalogCurrent) back.domNode.setAttribute('aria-current', 'page');
-			else back.domNode.removeAttribute('aria-current');
+			if (catalogCurrent) back.element.setAttribute('aria-current', 'page');
+			else back.element.removeAttribute('aria-current');
 		}));
 		return [back, nameButton];
 	}

@@ -148,7 +148,7 @@ class ActionListAction extends ActionViewItem {
 			checked,
 			onClick: () => this.runActionWithContext(),
 		});
-		const button = control.domNode;
+		const button = control.element;
 		button.classList.add('ash-action-widget-primary');
 		button.classList.toggle('ash-action-widget-check-trailing', trailingCheck);
 		let role = toggle ? 'menuitemcheckbox' : checked === undefined ? 'menuitem' : 'menuitemradio';
@@ -209,14 +209,14 @@ class ActionListAction extends ActionViewItem {
 	}
 
 	public override setTabbable(tabbable: boolean): void {
-		if (this.button) this.button.domNode.tabIndex = tabbable ? 0 : -1;
+		if (this.button) this.button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
 	updateToggle(checked: boolean): void {
 		if (this.isDisposed || !this.toggleIndicator || !this.button) return;
 		this.toggleIndicator.classList.toggle('checked', checked);
 		this.button.toggleClassName('checked', checked);
-		const button = this.button.domNode;
+		const button = this.button.element;
 		button.setAttribute('aria-checked', String(checked));
 		if (button.getAttribute('role') === 'option') {
 			button.setAttribute('aria-selected', String(checked));

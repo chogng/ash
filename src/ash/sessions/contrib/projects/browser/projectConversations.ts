@@ -78,11 +78,11 @@ export class ProjectConversations extends Disposable {
 				enabled: !entry.disabled,
 				onClick: () => this.openProjectConversation(entry),
 			}));
-			button.domNode.classList.add('ash-projects-conversation');
-			button.domNode.dataset.projectControl = entry.id;
+			button.element.classList.add('ash-projects-conversation');
+			button.element.dataset.projectControl = entry.id;
 			const timestamp = entry.updatedAt ?? entry.createdAt;
 			if (timestamp !== undefined) {
-				button.domNode.append(this.times.render(button.domNode, timestamp, 'ash-projects-conversation-time',
+				button.element.append(this.times.render(button.element, timestamp, 'ash-projects-conversation-time',
 					absoluteTime => localize('projects.conversationLastActivity', 'Last active {0}', absoluteTime), content));
 			}
 			if (!entry.disabled && !entry.actionsDisabled && (entry.sessionId || entry.rename || entry.getActions || entry.archive || entry.remove || entry.project || entry.externalConversationId)) {
@@ -102,7 +102,7 @@ export class ProjectConversations extends Disposable {
 				presentation: 'secondary',
 				onClick: history.load,
 			}));
-			more.domNode.dataset.projectControl = 'project-history:more';
+			more.element.dataset.projectControl = 'project-history:more';
 		} else if (history?.state === 'more') {
 			const anchor = list.lastElementChild ?? section;
 			let requested = false;
@@ -145,27 +145,27 @@ export class ProjectConversations extends Disposable {
 		const more = content.add(new Button(row, {
 			...defaultButtonStyles, label, title: label, icon: Lxicon.ellipsis, iconOnly: true,
 			ariaLabel: localize('projects.conversationActions', 'More actions for {0}', entry.title),
-			onClick: () => open(more.domNode, more.domNode),
+			onClick: () => open(more.element, more.element),
 		}));
-		more.domNode.classList.add('ash-projects-conversation-more');
-		more.domNode.dataset.projectControl = `conversation-more:${entry.id}`;
-		more.domNode.setAttribute('aria-haspopup', 'menu');
-		more.domNode.setAttribute('aria-expanded', 'false');
+		more.element.classList.add('ash-projects-conversation-more');
+		more.element.dataset.projectControl = `conversation-more:${entry.id}`;
+		more.element.setAttribute('aria-haspopup', 'menu');
+		more.element.setAttribute('aria-expanded', 'false');
 		const open = (anchor: ContextMenuAnchor, trigger: HTMLElement) =>
-			void this.showConversationMenu(row, button.domNode, more.domNode, entry, localProjectId, anchor, trigger, content);
+			void this.showConversationMenu(row, button.element, more.element, entry, localProjectId, anchor, trigger, content);
 		content.add(addDisposableListener(row, 'keydown', event => {
 			if (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey)) return;
 			if (row.classList.contains('renaming')) return;
 			event.preventDefault();
 			event.stopPropagation();
-			const trigger = more.hasFocus() ? more.domNode : button.domNode;
+			const trigger = more.hasFocus() ? more.element : button.element;
 			open(trigger, trigger);
 		}));
 		content.add(addDisposableListener(row, 'contextmenu', event => {
 			if (row.classList.contains('renaming')) return;
 			event.preventDefault();
 			event.stopPropagation();
-			open({ x: event.clientX, y: event.clientY, targetWindow: getWindow(row) }, button.domNode);
+			open({ x: event.clientX, y: event.clientY, targetWindow: getWindow(row) }, button.element);
 		}));
 	}
 

@@ -65,9 +65,9 @@ export class ChatPendingDragController extends Disposable {
 			presentation: 'quiet',
 			size: 'small',
 		}));
-		button.domNode.classList.add('ash-chat-pending-drag-handle');
-		button.domNode.dataset.chatQueueReorder = 'true';
-		button.domNode.draggable = true;
+		button.element.classList.add('ash-chat-pending-drag-handle');
+		button.element.dataset.chatQueueReorder = 'true';
+		button.element.draggable = true;
 		const enabledKeys = new Set([ChatContextKeys.enabled.key]);
 		const updateVisibility = () => { button.hidden = this.contextKeys.getValue(ChatContextKeys.enabled.key) !== true; };
 		lifetime.add(this.contextKeys.onDidChangeContext(event => {
@@ -78,7 +78,7 @@ export class ChatPendingDragController extends Disposable {
 			const target = currentTarget();
 			if (!target || !this.isVisible() || this.moving) return;
 			this.contextMenus.showContextMenu({
-				getAnchor: () => button.domNode,
+				getAnchor: () => button.element,
 				getActions: () => (['up', 'down'] as const).map(direction => {
 					const label = direction === 'up'
 						? localize('chat.queue.moveEarlier', 'Move earlier')
@@ -87,7 +87,7 @@ export class ChatPendingDragController extends Disposable {
 				}),
 			});
 		}));
-		lifetime.add(addDisposableListener(button.domNode, 'dragstart', event => {
+		lifetime.add(addDisposableListener(button.element, 'dragstart', event => {
 			const target = currentTarget();
 			if (!event.dataTransfer || !target || button.hidden || this.moving || !this.isVisible() || this.queue().length < 2) {
 				event.preventDefault();
@@ -97,7 +97,7 @@ export class ChatPendingDragController extends Disposable {
 			event.dataTransfer.effectAllowed = 'move';
 			event.dataTransfer.setData('application/x-ash-chat-pending', 'move');
 		}));
-		lifetime.add(addDisposableListener(button.domNode, 'dragend', () => this.cancelDrag()));
+		lifetime.add(addDisposableListener(button.element, 'dragend', () => this.cancelDrag()));
 		lifetime.add(toDisposable(() => {
 			this.handles.delete(row);
 			if (this.dragging?.row === row) this.cancelDrag();

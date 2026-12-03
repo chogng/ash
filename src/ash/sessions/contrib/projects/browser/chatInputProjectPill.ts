@@ -26,22 +26,22 @@ export class ChatInputProjectPill extends Disposable {
 			label: '', ariaLabel: clearLabel, title: clearLabel, size: 'small',
 			onClick: clearProject,
 		}));
-		this.remove.domNode.classList.add(chatPillButtonClassName, 'ash-chat-input-project-pill-remove');
-		this.remove.domNode.hidden = true;
-		appendIcon(Lxicon.close, this.remove.domNode);
+		this.remove.element.classList.add(chatPillButtonClassName, 'ash-chat-input-project-pill-remove');
+		this.remove.element.hidden = true;
+		appendIcon(Lxicon.close, this.remove.element);
 	}
 
 	update(appearance: ProjectAppearance | undefined, enabled: boolean): void {
 		this.element.classList.toggle('has-project', appearance !== undefined);
-		this.remove.domNode.hidden = appearance === undefined;
+		this.remove.element.hidden = appearance === undefined;
 		this.remove.enabled = enabled;
 		if (!appearance) return;
 		const { icon = Lxicon.projectsFilled, color } = resolveProjectAppearance(this.element.ownerDocument, appearance);
 		if (this.projectIcon?.dataset.ashIconId !== icon.id) {
 			this.projectIcon?.remove();
-			this.projectIcon = appendIcon(icon, this.remove.domNode);
+			this.projectIcon = appendIcon(icon, this.remove.element);
 			this.projectIcon.classList.add('ash-chat-input-project-pill-icon');
-			this.remove.domNode.prepend(this.projectIcon);
+			this.remove.element.prepend(this.projectIcon);
 		}
 		this.projectIcon.style.color = color ?? '';
 	}

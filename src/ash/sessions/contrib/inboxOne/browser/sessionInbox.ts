@@ -116,7 +116,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		if (this.panel) this.contextViews.hide();
 		this.button = button;
 		const store = new DisposableStore();
-		const element = button.domNode;
+		const element = button.element;
 		element.setAttribute('aria-haspopup', 'dialog');
 		element.setAttribute('aria-expanded', 'false');
 		store.add(this.contextKeys.createScoped(element)).createKey('sessionsInboxFocused', true);
@@ -153,7 +153,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		const trigger = this.button;
 		if (!trigger) return;
 		if (this.panel) this.contextViews.hide();
-		const button = trigger.domNode;
+		const button = trigger.element;
 		const footer = button.closest('.ash-sessions-sidebar-footer');
 		if (!footer) return;
 		const location = this.activityBarLocation.get();
@@ -365,12 +365,12 @@ class InboxActionViewItem extends ActionViewItem {
 
 	override render(container: HTMLElement): void {
 		this.button = this.createButton(container, { label: this.action.label, icon: Lxicon.inbox, iconOnly: true, title: this.action.label });
-		this.button.domNode.classList.add('ash-sessions-inbox-button');
+		this.button.element.classList.add('ash-sessions-inbox-button');
 		this._register(this.attachButton(this.button));
 	}
 
 	override focus(): void { this.button.focus(); }
-	override setTabbable(tabbable: boolean): void { this.button.domNode.tabIndex = tabbable ? 0 : -1; }
+	override setTabbable(tabbable: boolean): void { this.button.element.tabIndex = tabbable ? 0 : -1; }
 }
 
 function isContextMenuKey(event: KeyboardEvent): boolean {

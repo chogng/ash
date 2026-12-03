@@ -176,8 +176,8 @@ export class MemoriesEditor extends Disposable {
 		const manager = this.manager = h(document, 'div');
 		manager.className = 'memories-manager';
 		manager.id = `memory-manager-${generateUuid()}`;
-		this.manage.domNode.setAttribute('aria-controls', manager.id);
-		this.manage.domNode.setAttribute('aria-label', localize({ bundle: 'ash.settings', key: 'memory.manageSaved' }, 'Manage saved memories'));
+		this.manage.element.setAttribute('aria-controls', manager.id);
+		this.manage.element.setAttribute('aria-label', localize({ bundle: 'ash.settings', key: 'memory.manageSaved' }, 'Manage saved memories'));
 		this.showManager(false);
 		saved.append(this.status, manager);
 		this.element.append(saved);
@@ -451,7 +451,7 @@ export class MemoriesEditor extends Disposable {
 	}
 	private showManager(visible: boolean): void {
 		this.manager.hidden = !visible;
-		this.manage.domNode.setAttribute('aria-expanded', String(visible));
+		this.manage.element.setAttribute('aria-expanded', String(visible));
 	}
 	private openDetail(title: string): void {
 		this.showManager(true);
@@ -564,28 +564,28 @@ export class MemoriesEditor extends Disposable {
 					panel.append(controls);
 					for (const { name, resource } of files) {
 						const open = this.button(controls, name, () => this.openInstructionFile(resource), 'secondary', actions);
-						open.domNode.setAttribute('aria-label', localize({ bundle: 'ash.settings', key: 'memory.openScopedInstruction' }, 'Open {0} in {1}', name, scope.label));
+						open.element.setAttribute('aria-label', localize({ bundle: 'ash.settings', key: 'memory.openScopedInstruction' }, 'Open {0} in {1}', name, scope.label));
 					}
 					if (kind === 'instructions' || files.length === 0) {
 						const label = kind === 'agents'
 							? localize({ bundle: 'ash.settings', key: 'memory.createAgents' }, 'Create AGENTS.md')
 							: localize({ bundle: 'ash.settings', key: 'memory.createInstruction' }, 'New instruction');
 						const create = this.button(controls, label, () => this.createInstructionFile(kind, label, scope.root, directory), 'secondary', actions);
-						create.domNode.setAttribute('aria-label', localize({ bundle: 'ash.settings', key: 'memory.createScopedInstruction' }, '{0} in {1}', label, scope.label));
+						create.element.setAttribute('aria-label', localize({ bundle: 'ash.settings', key: 'memory.createScopedInstruction' }, '{0} in {1}', label, scope.label));
 					}
 				}
 			}
 			panel.hidden = !panel.hidden;
-			manage.domNode.setAttribute('aria-expanded', String(!panel.hidden));
+			manage.element.setAttribute('aria-expanded', String(!panel.hidden));
 		});
-		manage.domNode.setAttribute('aria-label', kind === 'agents'
+		manage.element.setAttribute('aria-label', kind === 'agents'
 			? localize({ bundle: 'ash.settings', key: 'memory.manageAgents' }, 'Manage AGENTS.md')
 			: localize({ bundle: 'ash.settings', key: 'memory.manageInstructions' }, 'Manage Instructions'));
-		manage.domNode.setAttribute('aria-controls', panel.id);
-		manage.domNode.setAttribute('aria-expanded', 'false');
+		manage.element.setAttribute('aria-controls', panel.id);
+		manage.element.setAttribute('aria-expanded', 'false');
 		this._register(this.workspace.onDidChangeWorkspaceFolders(() => {
 			panel.hidden = true;
-			manage.domNode.setAttribute('aria-expanded', 'false');
+			manage.element.setAttribute('aria-expanded', 'false');
 		}));
 		group.append(panel);
 	}
@@ -695,7 +695,7 @@ export class MemoriesEditor extends Disposable {
 		this.save.enabled = !(this.working || !this.policy || this.showingReference);
 		this.remove.enabled = !(this.working || !this.selected || this.showingReference);
 		this.next.enabled = !(this.working || !this.cursor);
-		this.next.domNode.hidden = !this.cursor;
+		this.next.element.hidden = !this.cursor;
 		this.context.enabled = !this.working;
 		this.scope.enabled = !this.working && this.scopes.length > 0;
 		this.create.enabled = !(this.working || !this.policy);
@@ -703,7 +703,7 @@ export class MemoriesEditor extends Disposable {
 		this.reading.enabled = !(this.working || !this.policy);
 		this.saving.enabled = !(this.working || !this.policy);
 		this.openSource.enabled = !this.working;
-		this.openSource.domNode.hidden = !(this.selected?.origin ?? this.referenceOrigin);
+		this.openSource.element.hidden = !(this.selected?.origin ?? this.referenceOrigin);
 	}
 	private field(container: HTMLElement, text: string, control: HTMLElement): void {
 		const label = h(this.element.ownerDocument, 'label');

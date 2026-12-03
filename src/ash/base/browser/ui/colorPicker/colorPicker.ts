@@ -75,11 +75,11 @@ export class ColorPicker extends Disposable {
 			this.domNode = h(ownerDocument, 'div', { className: 'ash-color-picker-input', attributes: { role: 'group', 'aria-label': input.color } });
 			focusedPickers.set(this.domNode, this);
 			this.swatch = this._register(new Button(this.domNode, { label: '', ariaLabel: input.color, iconOnly: true, onClick: () => this.openPopup() }));
-			this.swatch.domNode.classList.add('ash-color-picker-input-swatch');
-			this.swatch.domNode.setAttribute('aria-haspopup', 'dialog');
-			this.swatch.domNode.setAttribute('aria-expanded', 'false');
+			this.swatch.element.classList.add('ash-color-picker-input-swatch');
+			this.swatch.element.setAttribute('aria-haspopup', 'dialog');
+			this.swatch.element.setAttribute('aria-expanded', 'false');
 			this.swatchDomNode = h(ownerDocument, 'span', { className: 'ash-color-picker-input-preview', attributes: { 'aria-hidden': 'true' } });
-			this.swatch.domNode.append(this.swatchDomNode);
+			this.swatch.element.append(this.swatchDomNode);
 			// The composed row owns the shared frame and focus indicator; InputBox retains each field's validation.
 			const inputBoxStyles = { inputBackground: 'transparent', inputForeground: 'inherit', inputBorder: 'transparent' };
 			this.inputFieldsDomNode = h(ownerDocument, 'div', { className: 'ash-color-picker-input-fields' });
@@ -260,8 +260,8 @@ export class ColorPicker extends Disposable {
 				const value = Color.Format.CSS.formatHexA(color, true).toUpperCase();
 				// The color is the button's accessible name; a managed hover would replace the caller's popup.
 				const button = this.paletteResources.add(new Button(grid, { label: value, ariaLabel: value, iconOnly: true, size: 'small', onClick: () => { this.change(color); this.commit(color); } }));
-				button.domNode.append(h(this.domNode.ownerDocument, 'span', { className: 'ash-color-picker-swatch', attributes: { 'aria-hidden': 'true' } }));
-				button.domNode.style.setProperty('--ash-color-picker-value', value);
+				button.element.append(h(this.domNode.ownerDocument, 'span', { className: 'ash-color-picker-swatch', attributes: { 'aria-hidden': 'true' } }));
+				button.element.style.setProperty('--ash-color-picker-value', value);
 			}
 			this.paletteResources.add(addDisposableListener(grid, 'keydown', event => {
 				const buttons = Array.from(grid.querySelectorAll('button'));
@@ -445,16 +445,16 @@ export class ColorPicker extends Disposable {
 		this.setPalettes([...(this.input!.getPalettes?.() ?? []), { label: localize('colorPicker.recentColors', 'Recent colors'), colors: this.recentColors }]);
 		this.render();
 		this.popupVisible = true;
-		this.swatch!.domNode.setAttribute('aria-expanded', 'true');
-		const visible = this.input!.popup.show(this.swatch!.domNode, this.panelDomNode!, commit => {
+		this.swatch!.element.setAttribute('aria-expanded', 'true');
+		const visible = this.input!.popup.show(this.swatch!.element, this.panelDomNode!, commit => {
 			this.areaDrag.stopMonitoring(false);
 			this.popupVisible = false;
-			this.swatch!.domNode.setAttribute('aria-expanded', 'false');
+			this.swatch!.element.setAttribute('aria-expanded', 'false');
 			if (commit) { this.commit(this.selectedColor); }
 			if (!this.isDisposed) { this.selectedColor = this.committedColor; this.render(); this.closedEmitter.fire(); }
 		});
 		if (visible) { this.areaDomNode.focus(); }
-		else { this.popupVisible = false; this.swatch!.domNode.setAttribute('aria-expanded', 'false'); }
+		else { this.popupVisible = false; this.swatch!.element.setAttribute('aria-expanded', 'false'); }
 	}
 	private requestClose(): void {
 		if (this.input) { this.commit(this.selectedColor); this.cancel(); }

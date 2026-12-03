@@ -598,20 +598,20 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, icon: Lxicon.dropDownButton,
 			label: localize({ bundle: 'ash.workbench', key: 'chatWindow.terminalPosition' }, 'Terminal Position'),
 			onClick: () => {
-				terminal.domNode.setAttribute('aria-expanded', 'true');
+				terminal.element.setAttribute('aria-expanded', 'true');
 				contextMenus.showContextMenu({
-					getAnchor: () => terminal.domNode,
+					getAnchor: () => terminal.element,
 					getCheckedActionsRepresentation: () => 'radio',
 					getActions: () => terminalPositions.map(position => {
 						const { id, title } = getTerminalPositionAction(position);
 						return { id, label: title.value, tooltip: '', enabled: true, checked: position === this.terminalPosition, run: () => run(id) };
 					}),
-					onHide: () => terminal.domNode.setAttribute('aria-expanded', 'false'),
+					onHide: () => terminal.element.setAttribute('aria-expanded', 'false'),
 				});
 			},
 		}));
-		terminal.domNode.setAttribute('aria-haspopup', 'menu');
-		terminal.domNode.setAttribute('aria-expanded', 'false');
+		terminal.element.setAttribute('aria-haspopup', 'menu');
+		terminal.element.setAttribute('aria-expanded', 'false');
 		this._register(new Button(toolbar, {
 			...defaultButtonStyles, presentation: 'quiet', icon: Lxicon.screenNormal, iconOnly: true,
 			label: localize('sessions.window.return', 'Return to main window'), onClick: () => { void returnToMainWindow().catch(error => notifications.error(String(error))); },
@@ -623,7 +623,7 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 				label: localize('sessions.window.pin', 'Keep window on top'),
 				onClick: () => { void pin.set(!pin.value).catch(error => notifications.error(String(error))); },
 			}));
-			const update = (value: boolean) => button.domNode.setAttribute('aria-pressed', String(value));
+			const update = (value: boolean) => button.element.setAttribute('aria-pressed', String(value));
 			update(pin.value);
 			this._register(pin.onDidChange(update));
 		}
@@ -631,11 +631,11 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 
 	updateLayoutControls(canToggle: boolean, inputOnly: boolean, terminalPosition: ChatWindowTerminalPosition): void {
 		this.terminalPosition = terminalPosition;
-		this.conversation.domNode.hidden = !canToggle;
+		this.conversation.element.hidden = !canToggle;
 		this.conversation.label = inputOnly
 			? localize({ bundle: 'ash.workbench', key: 'chatWindow.showConversation' }, 'Show Chat Conversation')
 			: localize({ bundle: 'ash.workbench', key: 'chatWindow.showInputOnly' }, 'Show Chat Input Only');
-		this.conversation.domNode.setAttribute('aria-expanded', String(!inputOnly));
+		this.conversation.element.setAttribute('aria-expanded', String(!inputOnly));
 	}
 
 	// Conversation titles are supplied by the opener and have no editor title template.

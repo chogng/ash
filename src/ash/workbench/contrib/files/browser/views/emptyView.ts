@@ -53,7 +53,7 @@ export class EmptyView extends ViewPane {
 		this.statusElement.setAttribute('aria-live', 'polite');
 		this.contentElement.append(
 			message,
-			this.openButton.domNode,
+			this.openButton.element,
 			this.statusElement,
 		);
 	}

@@ -39,7 +39,7 @@ export class ChatRestoreCheckpointActionViewItem extends Disposable {
 			event.stopPropagation();
 			if (pending || button.hidden || !isVisible()) return;
 			pending = true;
-			button.domNode.setAttribute('aria-disabled', 'true');
+			button.element.setAttribute('aria-disabled', 'true');
 			try {
 				await commands.executeCommand(RestoreCheckpointActionId, { sessionId, threadId, itemId });
 			} catch (error) {
@@ -48,7 +48,7 @@ export class ChatRestoreCheckpointActionViewItem extends Disposable {
 				}
 			} finally {
 				pending = false;
-				if (!this.isDisposed) button.domNode.removeAttribute('aria-disabled');
+				if (!this.isDisposed) button.element.removeAttribute('aria-disabled');
 			}
 		}));
 	}

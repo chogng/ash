@@ -119,7 +119,7 @@ export class ProblemsViewPane extends ViewPane {
 			size: 'small',
 			onClick: () => this.clearFilters(),
 		}));
-		this.clearFiltersButton.domNode.hidden = true;
+		this.clearFiltersButton.element.hidden = true;
 		this.contentElement.append(statusRow, this.resultsElement);
 		this._register(this.filterInput.onDidChange(() => this.render()));
 		this._register(workspaceService.onDidChangeWorkspace(() => this.render()));
@@ -230,7 +230,7 @@ export class ProblemsViewPane extends ViewPane {
 		const indexes = new Map(visible.map((problem, index) => [problem, index]));
 		this.resultsElement.replaceChildren(...groupProblems(visible).map(group => this.renderGroup(group.resource, group.problems, indexes)));
 		const hasFilters = Boolean(filter) || this.enabledSeverities.size < severities.length;
-		this.clearFiltersButton.domNode.hidden = !hasFilters;
+		this.clearFiltersButton.element.hidden = !hasFilters;
 		this.statusElement.textContent = this.interactionError ?? statusMessage(all.length, visible.length, hasFilters, this.workspaceService.getWorkbenchState());
 	}
 

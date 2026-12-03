@@ -51,7 +51,7 @@ export class CallHierarchyTreePeekWidget extends PeekViewWidget {
 				size: 'small',
 				onClick: () => { void this.expandDirection(direction).catch(onError); },
 			}));
-			button.domNode.classList.add('stanza-editor-language-hierarchy-expand');
+			button.element.classList.add('stanza-editor-language-hierarchy-expand');
 			return button;
 		});
 		this.tree = this._register(new AsyncDataTree<CallHierarchyModel, Call>(treeContainer, new DataSource(() => this.direction), {
@@ -60,7 +60,7 @@ export class CallHierarchyTreePeekWidget extends PeekViewWidget {
 			ariaLabel: localize('callHierarchy.title', 'Call Hierarchy'),
 			onDidRemoveRow: row => {
 				for (const [node, button] of this.rows) {
-					if (row.contains(button.domNode)) { this.rows.deleteAndDispose(node); }
+					if (row.contains(button.element)) { this.rows.deleteAndDispose(node); }
 				}
 			},
 			expandOnlyOnTwistieClick: true,
@@ -77,8 +77,8 @@ export class CallHierarchyTreePeekWidget extends PeekViewWidget {
 					onClick: () => this.selected.fire(node.item),
 				});
 				this.rows.set(node, button);
-				button.domNode.classList.add('stanza-editor-language-hierarchy-item');
-				return button.domNode;
+				button.element.classList.add('stanza-editor-language-hierarchy-item');
+				return button.element;
 			},
 		}));
 		this._register(this.tree.onDidError(event => {
@@ -93,7 +93,7 @@ export class CallHierarchyTreePeekWidget extends PeekViewWidget {
 		if (this.isDisposed) { return; }
 		const first = this.tree.getVisibleElements()[0];
 		if (first) { this.tree.setFocus(first); }
-		this.buttons.forEach(button => button.domNode.setAttribute('aria-label',
+		this.buttons.forEach(button => button.element.setAttribute('aria-label',
 			localize('hierarchy.directionFor', '{0} for {1}', button.label, model.roots[0]!.name)));
 	}
 

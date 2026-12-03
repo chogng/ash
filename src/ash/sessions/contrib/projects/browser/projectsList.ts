@@ -54,7 +54,7 @@ export class ProjectsList extends Disposable {
 				},
 			}));
 			button.enabled = !state.busy;
-			button.domNode.dataset.projectControl = `restore:${project.id}`;
+			button.element.dataset.projectControl = `restore:${project.id}`;
 			list.append(row);
 		}
 		this.body.append(list);

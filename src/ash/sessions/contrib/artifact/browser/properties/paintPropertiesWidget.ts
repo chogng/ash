@@ -84,10 +84,10 @@ export class PaintPropertiesWidget extends Disposable {
 				},
 			}));
 			this.updates.push(() => {
-				button.domNode.hidden = !visible();
+				button.element.hidden = !visible();
 				button.enabled = this.editable && enabled();
 				if (pressed) {
-					button.domNode.setAttribute('aria-pressed', String(pressed()));
+					button.element.setAttribute('aria-pressed', String(pressed()));
 				}
 			});
 		};

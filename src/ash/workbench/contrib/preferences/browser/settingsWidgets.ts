@@ -205,8 +205,8 @@ class SettingActions extends Disposable {
 				onClick: event => this.show(isElement(event.currentTarget) ? event.currentTarget : container),
 			}));
 			this.trigger.toggleClassName('ash-setting-item-actions-trigger', true);
-			this.trigger.domNode.setAttribute('aria-haspopup', 'menu');
-			this.trigger.domNode.setAttribute('aria-expanded', 'false');
+			this.trigger.element.setAttribute('aria-haspopup', 'menu');
+			this.trigger.element.setAttribute('aria-expanded', 'false');
 			this.updateLabel(label);
 			container.prepend(this.actionsDomNode);
 		}
@@ -221,7 +221,7 @@ class SettingActions extends Disposable {
 		const actionLabel = localize({ bundle: 'ash.settings', key: 'actions.more' }, 'More actions for {0}', label);
 		this.trigger.label = actionLabel;
 		this.trigger.setTitle(actionLabel);
-		this.trigger.domNode.setAttribute('aria-label', actionLabel);
+		this.trigger.element.setAttribute('aria-label', actionLabel);
 	}
 
 	private show(anchor: ContextMenuAnchor): void {
@@ -285,7 +285,7 @@ class SettingActions extends Disposable {
 	private setOpen(open: boolean): void {
 		this.menuOpen = open;
 		this.actionsDomNode?.classList.toggle('is-open', open);
-		this.trigger?.domNode.setAttribute('aria-expanded', String(open));
+		this.trigger?.element.setAttribute('aria-expanded', String(open));
 	}
 }
 
@@ -1148,7 +1148,7 @@ class ExcludeSettingWidget extends AbstractSettingWidget<IStringMapSetting, Reco
 
 	private focusRule(pattern?: string): void {
 		const row = [...this.rows.children].find(row => (row as HTMLElement).dataset.pattern === pattern) as HTMLElement | undefined;
-		(row ?? this.addButton.domNode).focus();
+		(row ?? this.addButton.element).focus();
 	}
 }
 
@@ -1208,7 +1208,7 @@ class StringMapSettingWidget extends AbstractSettingWidget<IStringMapSetting, Re
 
 	protected updateControl(descriptor: IStringMapSetting): void {
 		this.addButton.label = descriptor.addLabel;
-		this.addButton.domNode.setAttribute('aria-label', descriptor.addLabel);
+		this.addButton.element.setAttribute('aria-label', descriptor.addLabel);
 		this.updateRowLabels();
 	}
 
@@ -1520,7 +1520,7 @@ class StringArrayTable extends Disposable {
 		const focused = document.activeElement;
 		const focusedIndex = this.rows.findIndex(row => row.element.contains(focused));
 		const focusedRow = this.rows[focusedIndex];
-		const focusEdit = focusedRow !== undefined && (focusedRow === this.editingRow || focusedRow.edit.domNode === focused);
+		const focusEdit = focusedRow !== undefined && (focusedRow === this.editingRow || focusedRow.edit.element === focused);
 		const available = new Map<string, StringArrayRow[]>();
 		// Reuse each occurrence independently. Configuration arrays can contain duplicates.
 		for (const row of this.rows) {
@@ -1546,7 +1546,7 @@ class StringArrayTable extends Disposable {
 			const row = this.rows[Math.min(focusedIndex, this.rows.length - 1)];
 			const nextControl = isHTMLElement(focused) && this.body.contains(focused)
 				? focused
-				: (focusEdit ? row?.edit : row?.remove)?.domNode ?? this.input.inputElement;
+				: (focusEdit ? row?.edit : row?.remove)?.element ?? this.input.inputElement;
 			nextControl.focus();
 		}
 	}
@@ -1612,7 +1612,7 @@ class StringArrayTable extends Disposable {
 		const input = resources.add(new InputBox(editor, {
 			inputBoxStyles: defaultInputBoxStyles,
 			presentation: 'field',
-			ariaLabel: row.edit.domNode.getAttribute('aria-label') ?? undefined,
+			ariaLabel: row.edit.element.getAttribute('aria-label') ?? undefined,
 		}));
 		input.value = row.item;
 		const error = h(document, 'p', { className: 'ash-settings-array-table-error' });

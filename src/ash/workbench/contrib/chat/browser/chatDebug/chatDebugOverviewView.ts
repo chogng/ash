@@ -32,7 +32,7 @@ export class ChatDebugOverviewView extends Disposable {
 		this.container.append(h(parent.ownerDocument, 'summary', localize('chatDebug.captureOverview', 'Capture overview')));
 		this.session = h(parent.ownerDocument, 'div', { className: 'ash-chat-debug-session-details' });
 		this.revealButton = this._register(new Button(this.container, { ...defaultButtonStyles, presentation: 'secondary', label: localize('chatDebug.revealSession', 'Reveal Chat Session'), onClick: () => { if (this.destination) { this.reveal.fire(this.destination); } } }));
-		this.revealButton.domNode.hidden = true;
+		this.revealButton.element.hidden = true;
 		this.container.append(this.session);
 		this.body = h(parent.ownerDocument, 'div');
 		this.container.append(this.body);
@@ -89,7 +89,7 @@ export class ChatDebugOverviewView extends Disposable {
 		if (session === this.currentSession && error === this.sessionError) { return; }
 		this.currentSession = session; this.sessionError = error;
 		this.session.replaceChildren();
-		this.destination = undefined; this.revealButton.domNode.hidden = true;
+		this.destination = undefined; this.revealButton.element.hidden = true;
 		if (error) { this.session.append(h(this.session.ownerDocument, 'p', error)); return; }
 		if (!session) { return; }
 		const document = this.session.ownerDocument;
@@ -107,7 +107,7 @@ export class ChatDebugOverviewView extends Disposable {
 		const root = session.threads.find(thread => !thread.parentThreadId) ?? session.threads[0];
 		if (root) {
 			this.destination = { sessionId: session.sessionId, threadId: root.threadId };
-			this.revealButton.domNode.hidden = false;
+			this.revealButton.element.hidden = false;
 			for (const [value, label] of [[root.createdAtUnixMs, localize('chatDebug.sessionCreated', 'Created')], [root.lastActivityAtUnixMs, localize('chatDebug.sessionActivity', 'Last Activity')]] as const) {
 				if (value !== undefined) { this.session.append(h(document, 'p', localize('chatDebug.sessionDate', '{0}: {1}', label, new Date(value).toLocaleString()))); }
 			}

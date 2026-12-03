@@ -125,9 +125,9 @@ export class ChatDebugCacheExplorerView extends Disposable {
 				onClick: () => { this.selected = record.eventId; this.render(); },
 			}));
 			button.checked = record === selected;
-			button.domNode.dataset.requestEvent = record.eventId;
+			button.element.dataset.requestEvent = record.eventId;
 		}
-		this.more.domNode.hidden = visible.length >= requests.length;
+		this.more.element.hidden = visible.length >= requests.length;
 		this.notice.textContent = localize('chatDebug.cacheEvidence', 'Compare saved semantic requests. Core and materialized requests are separate. A changed input does not prove a cache miss; provider tokenization and cache state are unknown.');
 		if (!selected) {
 			this.revision++; this.pairKey = undefined; this.details.clear(); this.content.replaceChildren();

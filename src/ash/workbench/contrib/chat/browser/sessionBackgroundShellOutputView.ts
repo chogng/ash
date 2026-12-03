@@ -126,7 +126,7 @@ export class BackgroundShellOutputView extends Disposable {
 	}
 
 	setStopping(stopping: boolean): void {
-		this.stopButton?.domNode.setAttribute('aria-disabled', String(stopping));
+		this.stopButton?.element.setAttribute('aria-disabled', String(stopping));
 	}
 
 	getAccessibleContent(): string {

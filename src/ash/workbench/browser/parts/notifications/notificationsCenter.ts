@@ -315,18 +315,18 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 	private showHeaderMenu(button: Button, actions: readonly IAction[], autoSelectFirstItem: boolean): void {
 		this.cancelHeaderMenu();
 		const source = this.headerMenu = new CancellationTokenSource();
-		button.domNode.setAttribute('aria-expanded', 'true');
+		button.element.setAttribute('aria-expanded', 'true');
 		try {
 			this.contextMenuService.showContextMenu({
-				getAnchor: () => button.domNode, getActions: () => actions, actionRunner: this.actionRunner, autoSelectFirstItem, cancellationToken: source.token,
+				getAnchor: () => button.element, getActions: () => actions, actionRunner: this.actionRunner, autoSelectFirstItem, cancellationToken: source.token,
 				onHide: () => {
 					if (this.headerMenu === source) this.headerMenu = undefined;
 					source.dispose();
-					button.domNode.setAttribute('aria-expanded', 'false');
+					button.element.setAttribute('aria-expanded', 'false');
 				},
 			});
 		} catch (error) {
-			button.domNode.setAttribute('aria-expanded', 'false');
+			button.element.setAttribute('aria-expanded', 'false');
 			if (this.headerMenu === source) this.cancelHeaderMenu();
 			throw error;
 		}
@@ -346,11 +346,11 @@ class NotificationCenterActionViewItem extends ButtonActionViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		if (this.className) this.button.domNode.classList.add(this.className);
+		if (this.className) this.button.element.classList.add(this.className);
 		if (this.showMenu) {
-			this.button.domNode.setAttribute('aria-haspopup', 'menu');
-			this.button.domNode.setAttribute('aria-expanded', 'false');
-			this._register(addDisposableListener(this.button.domNode, 'keydown', event => {
+			this.button.element.setAttribute('aria-haspopup', 'menu');
+			this.button.element.setAttribute('aria-expanded', 'false');
+			this._register(addDisposableListener(this.button.element, 'keydown', event => {
 				if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
 				event.preventDefault();
 				this.showMenu?.(this.button, true);

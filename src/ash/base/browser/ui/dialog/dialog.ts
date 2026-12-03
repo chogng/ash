@@ -229,7 +229,7 @@ export class Dialog extends Disposable {
 					detail.id = `${this.headingDomNode.id}-button-${index}-detail`;
 					detail.textContent = buttonOptions.sublabel;
 					item.append(detail);
-					setAriaAttribute(button.domNode, 'describedby', detail.id);
+					setAriaAttribute(button.element, 'describedby', detail.id);
 				}
 				buttonOptions?.styleButton?.(button);
 			}
@@ -310,17 +310,17 @@ export class Dialog extends Disposable {
 				event.preventDefault();
 				event.stopPropagation();
 				const secondary = this.buttons[1];
-				if (options.cancelId !== 1 && secondary && isTabbable(secondary.domNode)) this.activateButton(1);
+				if (options.cancelId !== 1 && secondary && isTabbable(secondary.element)) this.activateButton(1);
 				return;
 			}
 			if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
 				const focused = getActiveElement(ownerDocument);
-				if (!this.buttons.some(button => button.domNode.contains(focused))) return;
+				if (!this.buttons.some(button => button.element.contains(focused))) return;
 				// CSS and RTL can change the visual order without changing result indices.
-				const available = this.buttons.filter(button => isTabbable(button.domNode))
-					.map(button => ({ button, left: button.domNode.getBoundingClientRect().left }))
+				const available = this.buttons.filter(button => isTabbable(button.element))
+					.map(button => ({ button, left: button.element.getBoundingClientRect().left }))
 					.sort((left, right) => left.left - right.left);
-				const index = available.findIndex(({ button }) => button.domNode.contains(focused));
+				const index = available.findIndex(({ button }) => button.element.contains(focused));
 				if (index >= 0) {
 					const next = (index + (event.key === 'ArrowRight' ? 1 : -1) + available.length) % available.length;
 					event.preventDefault();
@@ -434,7 +434,7 @@ export class Dialog extends Disposable {
 					.map(root => isTabbable(root) ? root : getTabbableElements(root)[0])
 					.find(target => target !== undefined);
 				const cancel = this.options.focusCancelButton ? this.buttons[this.options.cancelId ?? -1] : undefined;
-				const action = cancel && isTabbable(cancel.domNode) ? cancel : this.buttons.find(button => isTabbable(button.domNode));
+				const action = cancel && isTabbable(cancel.element) ? cancel : this.buttons.find(button => isTabbable(button.element));
 				if (custom) custom.focus();
 				else if (action) action.focus();
 				else if (!focusFirst(this.bodyDomNode)) this.element.focus();

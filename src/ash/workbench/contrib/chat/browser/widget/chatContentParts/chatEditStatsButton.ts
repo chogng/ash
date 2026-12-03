@@ -20,7 +20,7 @@ export class ChatEditStatsButton extends Disposable {
 		this.button = this._register(createChatPillButton(container, { label: '', icon: Lxicon.diff, presentation: 'quiet' }));
 		this.button.hidden = true;
 		const counts = h(container.ownerDocument, 'span', { className: 'ash-chat-edit-stats', attributes: { 'aria-hidden': 'true' } });
-		this.button.domNode.append(counts);
+		this.button.element.append(counts);
 		this._register(instantiation.createInstance(ChangesStatsWidget, counts, this.statistics, false));
 	}
 
@@ -38,7 +38,7 @@ export class ChatEditStatsButton extends Disposable {
 		beforeLayout?.();
 		this.button.label = getChangesStatsFilesLabel(files);
 		const name = localize('chat.turnChanges.open', 'Open Turn Changes: {0}, added {1}, removed {2}', this.button.label, additions, deletions);
-		this.button.domNode.setAttribute('aria-label', name);
+		this.button.element.setAttribute('aria-label', name);
 		this.button.setTitle(name);
 		this.statistics.set({ files, insertions: additions, deletions });
 		this.button.hidden = false;

@@ -186,8 +186,8 @@ export class CodeBlockPart extends Disposable {
 				}
 			}
 			const button = this._register(new Button(toolbar, { ...defaultButtonStyles, label: action.label, size: 'small' }));
-			this._register(button.onDidClick(() => { void this.runAction(action, button.domNode); }));
-			return { element: button.domNode, focus: () => button.focus() };
+			this._register(button.onDidClick(() => { void this.runAction(action, button.element); }));
+			return { element: button.element, focus: () => button.focus() };
 		});
 		this._register(addDisposableListener(toolbar, 'keydown', event => {
 			const current = buttons.findIndex(button => button.element.contains(toolbar.ownerDocument.activeElement));

@@ -209,7 +209,7 @@ export class ChatListWidget extends DomWidget {
 			}
 		};
 		const target = host ?? this.element;
-		const button = this.scrollToLatestButton.domNode;
+		const button = this.scrollToLatestButton.element;
 		if (button.parentElement !== target) {
 			const focused = button.ownerDocument.activeElement === button;
 			target.append(button);
@@ -1346,7 +1346,7 @@ export class ChatListWidget extends DomWidget {
 		const hidden = !this.visible || this.items.length === 0 && !this.working || maximumTop - top <= 1;
 		if (hidden === this.scrollToLatestButton.hidden) return;
 		this.element.classList.toggle('ash-chat-transcript-has-more-below', !hidden);
-		if (hidden && this.visible && this.element.ownerDocument.activeElement === this.scrollToLatestButton.domNode) {
+		if (hidden && this.visible && this.element.ownerDocument.activeElement === this.scrollToLatestButton.element) {
 			const latest = this.items.at(-1);
 			if (latest) this.focus(latest);
 			else this.focusReadingPosition();

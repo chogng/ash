@@ -98,7 +98,7 @@ export class ComponentPropertiesWidget extends Disposable {
 			label,
 			onClick: () => { if (!this.documentController.isBusy) { run(); } },
 		}));
-		button.domNode.dataset.componentControl = key;
+		button.element.dataset.componentControl = key;
 		button.enabled = !this.documentController.isBusy;
 	}
 	private select(key: string, label: string, value: string, options: readonly (readonly [string, string])[], change: (value: string) => void): void {

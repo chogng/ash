@@ -276,7 +276,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					}));
 					if (settingAction) {
 						const descriptionId = container.getAttribute('aria-describedby');
-						if (descriptionId) button.domNode.setAttribute('aria-describedby', descriptionId);
+						if (descriptionId) button.element.setAttribute('aria-describedby', descriptionId);
 					}
 					this._register(button.onDidClick(() => { const current = this.fields.get(field.id); if (current?.kind === 'action' && current.enabled) { void current.run(); } })); control = button;
 				}

@@ -2621,7 +2621,7 @@ class StagedFileRow extends Disposable {
 				...defaultButtonStyles, label: localize('chat.input.retryFile', 'Retry {0}', file.name), size: 'small', presentation: 'quiet',
 				onClick: () => actions.retryFile?.(file.id),
 			}));
-			this.retry.domNode.classList.add('ash-chat-staged-file-retry');
+			this.retry.element.classList.add('ash-chat-staged-file-retry');
 		}
 	}
 
@@ -2638,7 +2638,7 @@ class StagedFileRow extends Disposable {
 		this.image.setThumbnailState(file.status === 'preparing', readOnly);
 		this.error.hidden = !file.error;
 		if (this.retry) {
-			this.retry.domNode.hidden = !failed;
+			this.retry.element.hidden = !failed;
 			this.retry.enabled = !readOnly;
 		}
 	}
@@ -2675,8 +2675,8 @@ class ChatContextUsageActionViewItem extends ActionViewItem {
 class ChatAttachContextActionViewItem extends ButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.setAttribute('aria-haspopup', 'menu');
-		this.button.domNode.setAttribute('aria-expanded', 'false');
+		this.button.element.setAttribute('aria-haspopup', 'menu');
+		this.button.element.setAttribute('aria-expanded', 'false');
 	}
 }
 
@@ -2691,8 +2691,8 @@ class DictationCancelActionViewItem extends ChatInputButtonViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.button.domNode.classList.add('ash-chat-input-mic-action');
-		this.button.domNode.setAttribute('aria-pressed', 'true');
+		this.button.element.classList.add('ash-chat-input-mic-action');
+		this.button.element.setAttribute('aria-pressed', 'true');
 		this._register(addMicButtonContextMenuListener(container, () =>
 			getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, this.action.id), this.contextMenus));
 	}

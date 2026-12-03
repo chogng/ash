@@ -61,7 +61,7 @@ export async function pickBotAvatar(parent: HTMLElement, token: CancellationToke
 			...defaultButtonStyles, label: symbol, ariaLabel: label, title: label,
 			checked: symbol === selected, onClick: () => { result = symbol; dialog.dispose(); }
 		}));
-		choice.domNode.classList.add('ash-bot-avatar-choice');
+		choice.element.classList.add('ash-bot-avatar-choice');
 	}
 	lifetime.add(addDisposableListener(file, 'change', async () => {
 		const source = file.files?.[0];

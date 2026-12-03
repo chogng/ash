@@ -45,13 +45,13 @@ export class CreatePullRequestRailAction extends Disposable {
 					|| target.active.session.sessionId !== active.active.session.sessionId || target.active.threadId !== active.active.threadId) return;
 				const view = instantiation.createInstance(CreatePullRequestContextView);
 				this.popup.value = view;
-				void view.show(button.domNode).catch(error => {
+				void view.show(button.element).catch(error => {
 					if (!view.isDisposed && !isCancellationError(error)) notifications.error(getErrorMessage(error));
 					view.dispose();
 				});
 			},
 		}));
-		button.domNode.setAttribute('aria-haspopup', 'dialog');
+		button.element.setAttribute('aria-haspopup', 'dialog');
 		const update = () => {
 			const selection = model.selectedSession;
 			button.hidden = selection.kind !== 'session' || !chatExecutionWorkspace(selection.active.session,

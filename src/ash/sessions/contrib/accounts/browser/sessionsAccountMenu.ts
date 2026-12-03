@@ -137,7 +137,7 @@ class AccountsActionViewItem extends ActionViewItem {
 			label: this.action.label,
 			icon: Lxicon.account,
 			iconOnly: this.inTitleBar || !!side,
-			onClick: event => this.menu.show(button.domNode, event.detail === 0, anchorLifetime.token),
+			onClick: event => this.menu.show(button.element, event.detail === 0, anchorLifetime.token),
 		});
 		// The visible menu can be positioned relative to the footer, which outlives this button.
 		this._register(toDisposable(() => anchorLifetime.dispose(true)));
@@ -146,11 +146,11 @@ class AccountsActionViewItem extends ActionViewItem {
 		} else {
 			container.classList.add('ash-sessions-activity-bottom');
 			container.classList.toggle('labeled', !side);
-			button.domNode.classList.add('ash-sessions-activity-item');
+			button.element.classList.add('ash-sessions-activity-item');
 		}
-		button.domNode.setAttribute('aria-haspopup', 'menu');
-		button.domNode.setAttribute('aria-expanded', 'false');
-		this._register(this.hover.setupDelayedHover(button.domNode, () => {
+		button.element.setAttribute('aria-haspopup', 'menu');
+		button.element.setAttribute('aria-expanded', 'false');
+		this._register(this.hover.setupDelayedHover(button.element, () => {
 			const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
 			const hoverPosition = location === 'left' || location === 'right'
 				? getActivityHoverPosition(ActivityBarPosition.DEFAULT, location)
@@ -162,13 +162,13 @@ class AccountsActionViewItem extends ActionViewItem {
 		}, { groupId: this.options.hoverGroupId }));
 		const showContextMenu = this.showContextMenu;
 		if (showContextMenu) {
-			this._register(addDisposableListener(button.domNode, 'contextmenu', showContextMenu));
-			this._register(addDisposableListener(button.domNode, 'keydown', event => {
+			this._register(addDisposableListener(button.element, 'contextmenu', showContextMenu));
+			this._register(addDisposableListener(button.element, 'keydown', event => {
 				if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) showContextMenu(event);
 			}));
 		}
 	}
 
 	override focus(): void { this.button.focus(); }
-	override setTabbable(tabbable: boolean): void { this.button.domNode.tabIndex = tabbable ? 0 : -1; }
+	override setTabbable(tabbable: boolean): void { this.button.element.tabIndex = tabbable ? 0 : -1; }
 }

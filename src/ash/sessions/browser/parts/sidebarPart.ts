@@ -101,7 +101,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		const restart = this._register(new Button(this.updateStatus, {
 			...defaultButtonStyles, label: restartLabel, icon: Lxicon.refresh, title: restartLabel,
 		}));
-		restart.domNode.classList.add('ash-sessions-update-restart');
+		restart.element.classList.add('ash-sessions-update-restart');
 		const updateStatus = (): void => {
 			const state = updateService.state;
 			this.updateStatus.hidden = state === 'idle';

@@ -20,24 +20,24 @@ class SessionsBrowserEmptyState extends BrowserEditorContribution {
 				void editor.getContribution(BrowserNavigationFeatures)?.history.show().catch(error => editor.report(error));
 			},
 		}));
-		this.historyButton.domNode.hidden = true;
+		this.historyButton.element.hidden = true;
 	}
 
 	public override get widgets(): readonly IBrowserEditorWidget[] {
-		return [{ location: BrowserWidgetLocation.WelcomeActions, element: this.historyButton.domNode, order: 0 }];
+		return [{ location: BrowserWidgetLocation.WelcomeActions, element: this.historyButton.element, order: 0 }];
 	}
 
 	public override get accessibilityHelp(): string | undefined {
-		return this.historyButton.domNode.hidden ? undefined : localize('sessions.browser.blankHistoryHelp', 'On a blank Browser page, use Tab to reach History and press Enter to open visits from this storage session.');
+		return this.historyButton.element.hidden ? undefined : localize('sessions.browser.blankHistoryHelp', 'On a blank Browser page, use Tab to reach History and press Enter to open visits from this storage session.');
 	}
 
 	protected override onModelAttached(model: IBrowserViewModel): void {
 		const scope = model.info.session.scope;
-		this.historyButton.domNode.hidden = scope !== BrowserViewStorageScope.Global && scope !== BrowserViewStorageScope.Workspace;
+		this.historyButton.element.hidden = scope !== BrowserViewStorageScope.Global && scope !== BrowserViewStorageScope.Workspace;
 	}
 
 	public override onModelDetached(): void {
-		this.historyButton.domNode.hidden = true;
+		this.historyButton.element.hidden = true;
 	}
 }
 

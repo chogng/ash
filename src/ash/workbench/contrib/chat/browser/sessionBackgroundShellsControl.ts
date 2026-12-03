@@ -47,8 +47,8 @@ export class SessionBackgroundShellsControl extends Disposable {
 			label: localize('chat.backgroundShell.title', 'Background Shells'),
 			onClick: () => this.toggle(),
 		}));
-		this.trigger.domNode.setAttribute('aria-haspopup', 'dialog');
-		this.trigger.domNode.setAttribute('aria-expanded', 'false');
+		this.trigger.element.setAttribute('aria-haspopup', 'dialog');
+		this.trigger.element.setAttribute('aria-expanded', 'false');
 		this._register(toDisposable(() => {
 			this.source?.abort.abort();
 			this.element.remove();
@@ -79,12 +79,12 @@ export class SessionBackgroundShellsControl extends Disposable {
 		if (!this.commands.length) return;
 		this.trigger.focus();
 		const picker = new BackgroundShellPicker(
-			this.trigger.domNode, this.contextView, this.instantiation, this.focusInput,
+			this.trigger.element, this.contextView, this.instantiation, this.focusInput,
 			() => this.schedule.schedule(0),
 			this.terminals.stopBackgroundShell ? shell => void this.stop(shell) : undefined,
 			() => {
 				if (this.picker.value === picker) this.picker.clear();
-				this.trigger.domNode.setAttribute('aria-expanded', 'false');
+				this.trigger.element.setAttribute('aria-expanded', 'false');
 			},
 		);
 		this.picker.value = picker;
@@ -93,7 +93,7 @@ export class SessionBackgroundShellsControl extends Disposable {
 			this.picker.clear();
 			return;
 		}
-		this.trigger.domNode.setAttribute('aria-expanded', 'true');
+		this.trigger.element.setAttribute('aria-expanded', 'true');
 	}
 
 	private async stop(command: IBackgroundShell): Promise<void> {
@@ -130,7 +130,7 @@ export class SessionBackgroundShellsControl extends Disposable {
 				if (!this.commands.some(command => command.commandSessionId === id)) this.stopping.delete(id);
 			}
 			const current = this.picker.value;
-			const hadFocus = this.trigger.domNode === this.element.ownerDocument.activeElement || current?.hasFocus;
+			const hadFocus = this.trigger.element === this.element.ownerDocument.activeElement || current?.hasFocus;
 			if (this.commands.length) {
 				const label = localize('chat.backgroundShell.count', 'Background Shells ({0})', this.commands.length);
 				if (this.trigger.label !== label) this.trigger.label = label;
@@ -144,7 +144,7 @@ export class SessionBackgroundShellsControl extends Disposable {
 		} catch {
 			if (!signal.aborted) {
 				const current = this.picker.value;
-				const hadFocus = this.trigger.domNode === this.element.ownerDocument.activeElement || current?.hasFocus;
+				const hadFocus = this.trigger.element === this.element.ownerDocument.activeElement || current?.hasFocus;
 				this.commands = [];
 				this.picker.clear();
 				this.element.hidden = true;
@@ -255,14 +255,14 @@ class BackgroundShellPicker extends Disposable {
 					onClick: () => this.openDetails(id),
 				});
 				const elapsed = h(this.root.ownerDocument, 'span', { className: 'ash-chat-background-shell-elapsed' });
-				button.domNode.classList.add('ash-chat-background-shell-row');
-				button.domNode.title = command.command;
-				button.domNode.append(elapsed);
+				button.element.classList.add('ash-chat-background-shell-row');
+				button.element.title = command.command;
+				button.element.append(elapsed);
 				row = { button, elapsed, command };
 				this.rows.set(id, row);
 			}
 			row.command = command;
-			const element = row.button.domNode;
+			const element = row.button.element;
 			element.tabIndex = id === this.firstFocus ? 0 : -1;
 			element.setAttribute('aria-expanded', String(id === this.selection));
 			if (element !== cursor) this.list.insertBefore(element, cursor);
@@ -301,7 +301,7 @@ class BackgroundShellPicker extends Disposable {
 		this.details.append(output.element);
 		this.details.hidden = false;
 		this.root.classList.add('has-details');
-		this.rows.get(id)?.button.domNode.setAttribute('aria-expanded', 'true');
+		this.rows.get(id)?.button.element.setAttribute('aria-expanded', 'true');
 		this.contextView.layout();
 		output.initialize();
 		output.focusOutput();
@@ -314,7 +314,7 @@ class BackgroundShellPicker extends Disposable {
 		this.output.clear();
 		this.details.hidden = true;
 		this.root.classList.remove('has-details');
-		if (previous) this.rows.get(previous)?.button.domNode.setAttribute('aria-expanded', 'false');
+		if (previous) this.rows.get(previous)?.button.element.setAttribute('aria-expanded', 'false');
 		if (focus) this.focusRow(previous && this.rows.has(previous) ? previous : this.firstFocus);
 		if (this.showing) this.contextView.layout();
 	}
@@ -322,7 +322,7 @@ class BackgroundShellPicker extends Disposable {
 	private focusRow(id: string | undefined): void {
 		if (!id) return;
 		this.firstFocus = id;
-		for (const [key, row] of this.rows) row.button.domNode.tabIndex = key === id ? 0 : -1;
+		for (const [key, row] of this.rows) row.button.element.tabIndex = key === id ? 0 : -1;
 		this.rows.get(id)?.button.focus();
 	}
 
@@ -335,7 +335,7 @@ class BackgroundShellPicker extends Disposable {
 		}
 		if (!this.list.contains(event.target as Node) || !this.firstFocus) return;
 		const order = [...this.list.children];
-		const index = order.indexOf(this.rows.get(this.firstFocus)!.button.domNode);
+		const index = order.indexOf(this.rows.get(this.firstFocus)!.button.element);
 		switch (event.key) {
 			case 'ArrowRight': this.openDetails(this.firstFocus); break;
 			case 'ArrowDown': this.focusElement(order[(index + 1) % order.length]); break;
@@ -349,7 +349,7 @@ class BackgroundShellPicker extends Disposable {
 
 	private focusElement(element: Element | undefined): void {
 		for (const [id, row] of this.rows) {
-			if (row.button.domNode === element) {
+			if (row.button.element === element) {
 				this.focusRow(id);
 				return;
 			}

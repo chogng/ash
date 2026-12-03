@@ -79,7 +79,7 @@ export class ImplicitContextAttachmentWidget extends Disposable {
 		const name = basename(resource);
 		const label = localize('chat.context.addSuggestedFile', 'Add {0} to context', name);
 		this.button.label = name;
-		this.button.domNode.setAttribute('aria-label', label);
+		this.button.element.setAttribute('aria-label', label);
 		this.button.setTitle(`${label}\n${resource.toString()}`);
 	}
 

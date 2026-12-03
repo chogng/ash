@@ -47,8 +47,8 @@ export class ChatInputArtifactPill extends Disposable {
 			label: '', iconOnly: true, size: 'small',
 			onClick: () => this.removeKind(),
 		}));
-		this.remove.domNode.classList.add(chatPillButtonClassName, 'ash-chat-input-artifact-pill-remove');
-		appendIcon(Lxicon.close, this.remove.domNode);
+		this.remove.element.classList.add(chatPillButtonClassName, 'ash-chat-input-artifact-pill-remove');
+		appendIcon(Lxicon.close, this.remove.element);
 		this.text = h(document, 'span', { className: 'ash-chat-input-artifact-pill-label' });
 		this.element.append(this.text);
 		const footer = input.composerFooter;
@@ -86,9 +86,9 @@ export class ChatInputArtifactPill extends Disposable {
 		const title = chatCreationTitle(kind);
 		const removeLabel = localize('sessions.artifacts.removeDraftType', 'Remove {0}', title);
 		this.element.dataset.artifactKind = kind;
-		this.kindIcon = appendArtifactIcon(kind, this.remove.domNode);
+		this.kindIcon = appendArtifactIcon(kind, this.remove.element);
 		this.text.textContent = title;
-		this.remove.domNode.setAttribute('aria-label', removeLabel);
+		this.remove.element.setAttribute('aria-label', removeLabel);
 		this.remove.setTitle(removeLabel);
 		this.input.setDraftPlaceholder(getChatCreationPlaceholder(kind));
 	}

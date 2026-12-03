@@ -64,15 +64,15 @@ export class CommandCenterControl extends Disposable {
 			if (options?.showTitle) this.button.label = windowTitle.value;
 			if (options) navigation.setActions(options.navigationActions());
 			this.button.setTitle(windowTitle.value);
-			this.button.domNode.setAttribute('aria-description', windowTitle.value);
+			this.button.element.setAttribute('aria-description', windowTitle.value);
 		};
 		this._register(windowTitle.onDidChange(updateTitle));
 		updateTitle();
-		setAriaAttribute(this.button.domNode, 'haspopup', 'dialog');
-		setAriaAttribute(this.button.domNode, 'expanded', false);
+		setAriaAttribute(this.button.element, 'haspopup', 'dialog');
+		setAriaAttribute(this.button.element, 'expanded', false);
 		const updateVisibility = (visible: boolean): void => {
 			this.button.toggleClassName('active', visible);
-			setAriaAttribute(this.button.domNode, 'expanded', visible);
+			setAriaAttribute(this.button.element, 'expanded', visible);
 		};
 		if (options) {
 			this._register(this.quickInput.onShow(() => updateVisibility(true)));

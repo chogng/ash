@@ -156,7 +156,7 @@ export class AgentsVoiceWidget extends Disposable {
 			label: localize('agentsVoice.openChat', 'Open Chat'),
 			onClick: callbacks.openSession,
 		}));
-		this.openChat.domNode.hidden = options.inputBoxLayout === true;
+		this.openChat.element.hidden = options.inputBoxLayout === true;
 		if (callbacks.connect) this._register(new Button(controls, {
 			...defaultButtonStyles,
 			label: localize('agentsVoice.start', 'Start voice'),
@@ -221,17 +221,17 @@ export class AgentsVoiceWidget extends Disposable {
 		this.setTranscriptTurns([]);
 		const release = () => { if (this.holding) { this.holding = false; callbacks.pttUp(); } };
 		const press = () => { if (!this.holding && this.ptt.enabled) { this.holding = true; callbacks.pttDown(); } };
-		this._register(addDisposableListener(this.ptt.domNode, 'pointerdown', event => {
+		this._register(addDisposableListener(this.ptt.element, 'pointerdown', event => {
 			if (event.button !== 0 || !this.ptt.enabled) return;
-			this.ptt.domNode.setPointerCapture(event.pointerId);
+			this.ptt.element.setPointerCapture(event.pointerId);
 			press();
 		}));
-		for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) this._register(addDisposableListener(this.ptt.domNode, type, release));
-		this._register(addDisposableListener(this.ptt.domNode, 'keydown', event => {
+		for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur'] as const) this._register(addDisposableListener(this.ptt.element, type, release));
+		this._register(addDisposableListener(this.ptt.element, 'keydown', event => {
 			if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
 			if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); if (!event.repeat) press(); }
 		}));
-		this._register(addDisposableListener(this.ptt.domNode, 'keyup', event => {
+		this._register(addDisposableListener(this.ptt.element, 'keyup', event => {
 			if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); release(); }
 		}));
 		this._register(addDisposableListener(document.defaultView!, 'blur', release));

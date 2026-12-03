@@ -361,7 +361,7 @@ export class HideUnchangedRegionsFeature extends Disposable {
 			presentation: 'quiet',
 			size: 'small',
 		}));
-		button.domNode.classList.add(className);
+		button.element.classList.add(className);
 		resources.add(button.onDidClick(event => {
 			// Pointer activation is committed on pointerup so a drag never also clicks.
 			if (event.detail === 0) { action(); }
@@ -370,8 +370,8 @@ export class HideUnchangedRegionsFeature extends Disposable {
 	}
 
 	private addDrag(resources: DisposableStore, button: Button, editor: CodeEditorWidget, region: UnchangedRegion, side: 'revealedAbove' | 'revealedBelow'): void {
-		button.domNode.setAttribute('aria-description', localize('diffEditor.dragHiddenRegion', 'Drag to reveal or hide unchanged lines. Press Enter or Space to reveal more lines.'));
-		resources.add(addDisposableListener(button.domNode, 'pointerdown', event => {
+		button.element.setAttribute('aria-description', localize('diffEditor.dragHiddenRegion', 'Drag to reveal or hide unchanged lines. Press Enter or Space to reveal more lines.'));
+		resources.add(addDisposableListener(button.element, 'pointerdown', event => {
 			if (event.button !== 0) { return; }
 			event.preventDefault();
 			event.stopPropagation();
@@ -381,19 +381,19 @@ export class HideUnchangedRegionsFeature extends Disposable {
 			const drag = new DisposableStore();
 			this.drag.value = drag;
 			this.draggedRegion = region;
-			button.domNode.classList.add('dragging');
-			button.domNode.setPointerCapture(event.pointerId);
+			button.element.classList.add('dragging');
+			button.element.setPointerCapture(event.pointerId);
 			const start = region[side];
 			const lineHeight = editor.getOptions().get(EditorOption.lineHeight);
 			let didMove = false;
 			drag.add(toDisposable(() => {
 				this.draggedRegion = undefined;
-				button.domNode.classList.remove('dragging');
-				if (button.domNode.hasPointerCapture(event.pointerId)) {
-					button.domNode.releasePointerCapture(event.pointerId);
+				button.element.classList.remove('dragging');
+				if (button.element.hasPointerCapture(event.pointerId)) {
+					button.element.releasePointerCapture(event.pointerId);
 				}
 			}));
-			const targetWindow = getWindow(button.domNode);
+			const targetWindow = getWindow(button.element);
 			drag.add(addDisposableListener(targetWindow, 'pointermove', next => {
 				if (next.pointerId !== event.pointerId) { return; }
 				const delta = next.clientY - event.clientY;
@@ -413,7 +413,7 @@ export class HideUnchangedRegionsFeature extends Disposable {
 				const delta = region[side] - start;
 				this.drag.clear();
 				if (!didMove && activate) {
-					button.domNode.click();
+					button.element.click();
 					return;
 				}
 				this.render();

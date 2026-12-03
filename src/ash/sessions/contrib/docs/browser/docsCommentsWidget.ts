@@ -220,7 +220,7 @@ export class DocsCommentsWidget extends Disposable {
 			ariaLabel: anchor ? localize({ bundle: 'ash.docs', key: 'showCommentAnchor' }, 'Show commented text: {0}', anchor.quote.slice(0, 180)) : undefined,
 			onClick: () => { this.showThread(thread.id, false); editor.revealComment(thread.id); }
 		}));
-		quote.domNode.classList.add('ash-docs-comment-anchor-link');
+		quote.element.classList.add('ash-docs-comment-anchor-link');
 		const resolved = thread.state === DocsCommentState.Resolved;
 		this.listLifetime.add(new Button(heading, {
 			label: resolved ? localize({ bundle: 'ash.docs', key: 'reopenComment' }, 'Reopen thread') : localize({ bundle: 'ash.docs', key: 'resolveComment' }, 'Resolve thread'),

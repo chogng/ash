@@ -20,14 +20,14 @@ export class NewArtifactWidget extends Disposable {
 				...defaultButtonStyles, label: getArtifactTitle(kind),
 				onClick: () => { void commands.executeCommand(OPEN_CHAT_CREATION_COMMAND_ID, kind); },
 			}));
-			button.domNode.classList.add('ash-new-artifact-button');
-			button.domNode.dataset.creationKind = kind;
+			button.element.classList.add('ash-new-artifact-button');
+			button.element.dataset.creationKind = kind;
 			const illustration = h(ownerDocument, 'span', {
 				className: 'ash-new-artifact-illustration ash-artifact-type',
 				attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind },
 			});
 			appendArtifactIcon(kind, illustration);
-			button.domNode.prepend(illustration);
+			button.element.prepend(illustration);
 		}
 	}
 }

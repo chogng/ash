@@ -95,7 +95,7 @@ export class SearchWidget extends Disposable {
 			this.replaceRow = h(document, 'div');
 			this.replaceRow.className = 'ash-search-replace-row';
 			this.replaceRow.id = `ash-search-replace-${this.searchInput.inputBox.inputElement.id}`;
-			this.replaceToggle.domNode.setAttribute('aria-controls', this.replaceRow.id);
+			this.replaceToggle.element.setAttribute('aria-controls', this.replaceRow.id);
 			const replaceField = h(document, 'div');
 			replaceField.className = 'ash-search-replace-field';
 			this.replaceRow.append(replaceField);
@@ -158,8 +158,8 @@ export class SearchWidget extends Disposable {
 		}
 		this.replaceRow.hidden = !expanded;
 		this.replaceRow.classList.toggle('expanded', expanded);
-		this.replaceToggle.domNode.setAttribute('aria-expanded', String(expanded));
-		this.replaceToggle.domNode.classList.toggle('expanded', expanded);
+		this.replaceToggle.element.setAttribute('aria-expanded', String(expanded));
+		this.replaceToggle.element.classList.toggle('expanded', expanded);
 		this.replaceInput?.inputBox.layout();
 	}
 

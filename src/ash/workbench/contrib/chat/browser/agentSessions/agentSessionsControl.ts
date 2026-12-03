@@ -78,7 +78,7 @@ export class AgentSessionsControl extends Disposable {
 		const button = (label: string, icon: typeof Lxicon.add, run: () => void) => this._register(new Button(toolbar, {
 			...defaultButtonStyles, presentation: 'quiet', iconOnly: true, label, icon, onClick: run,
 		}));
-		button(localize('chat.sessions.new', 'New Session'), Lxicon.add, () => this.newSessionRequested.fire()).domNode.classList.add('ash-chat-sessions-new');
+		button(localize('chat.sessions.new', 'New Session'), Lxicon.add, () => this.newSessionRequested.fire()).element.classList.add('ash-chat-sessions-new');
 		const refresh = button(localize('chat.sessions.refresh', 'Refresh Sessions'), Lxicon.refresh, () => {
 			refresh.enabled = false;
 			void this.model.refresh!().then(() => this.update()).catch(onUnexpectedError).finally(() => {
@@ -90,7 +90,7 @@ export class AgentSessionsControl extends Disposable {
 		const filter = button(localize('chat.sessions.filter', 'Filter Sessions'), Lxicon.filter, () => {
 			if (this.menuItemId !== undefined) this.contextMenus.hideContextMenu();
 			this.menuItemId = '@filter';
-			filter.domNode.setAttribute('aria-expanded', 'true');
+			filter.element.setAttribute('aria-expanded', 'true');
 			const choices = [
 				['all', localize('chat.sessions.filter.all', 'All Sessions')],
 				['running', localize('chat.sessions.filter.running', 'In Progress')],
@@ -98,7 +98,7 @@ export class AgentSessionsControl extends Disposable {
 				['pinned', localize('sessions.list.pinned', 'Pinned')],
 			] as const;
 			this.contextMenus.showContextMenu({
-				getAnchor: () => filter.domNode,
+				getAnchor: () => filter.element,
 				getActions: () => choices.map(([id, label]) => ({
 					id, label, tooltip: '', enabled: true, checked: this.filter.selection === id,
 					run: () => {
@@ -109,14 +109,14 @@ export class AgentSessionsControl extends Disposable {
 				})),
 				onHide: () => {
 					this.menuItemId = undefined;
-					filter.domNode.setAttribute('aria-expanded', 'false');
+					filter.element.setAttribute('aria-expanded', 'false');
 					if (this.visible && !this.isDisposed) filter.focus();
 					if (this.updatePending) void this.update().catch(onUnexpectedError);
 				},
 			});
 		});
-		filter.domNode.setAttribute('aria-haspopup', 'menu');
-		filter.domNode.setAttribute('aria-expanded', 'false');
+		filter.element.setAttribute('aria-haspopup', 'menu');
+		filter.element.setAttribute('aria-expanded', 'false');
 		filter.checked = !this.filter.isDefault();
 		button(localize('chat.sessions.toggleLayout', 'Toggle Session Layout'), Lxicon.layoutSidebarRight, () => this.toggleLayoutRequested.fire());
 		this.searchInput = h(document, 'input');

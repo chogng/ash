@@ -327,7 +327,7 @@ export class ViewWelcomeController extends Disposable {
 	}
 
 	public focus(): void {
-		(this.buttons.find(item => item.button.enabled)?.button.domNode ?? this.domNode).focus();
+		(this.buttons.find(item => item.button.enabled)?.button.element ?? this.domNode).focus();
 	}
 
 	public update(): void {

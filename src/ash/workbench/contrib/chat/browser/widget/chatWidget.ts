@@ -868,7 +868,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		} finally {
 			if (!this.isDisposed && focused && generation === this.model.composerGeneration && !this.element.hidden) {
 				const active = this.element.ownerDocument.activeElement;
-				if (active === this.olderHistoryButton.domNode || active === this.element.ownerDocument.body) {
+				if (active === this.olderHistoryButton.element || active === this.element.ownerDocument.body) {
 					if (this.model.olderHistory) this.olderHistoryButton.focus();
 					else this.listWidget.focusReadingPosition();
 				}
@@ -892,7 +892,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				this.historyRecovery = undefined;
 				this.renderHistoryStatus();
 				const document = this.element.ownerDocument;
-				if (wasFocused && recovery.generation === this.model.composerGeneration && !this.element.hidden && (document.activeElement === this.historyAction.domNode || document.activeElement === document.body)) {
+				if (wasFocused && recovery.generation === this.model.composerGeneration && !this.element.hidden && (document.activeElement === this.historyAction.element || document.activeElement === document.body)) {
 					if (this.model.historyStatus) this.historyAction.focus(); else this.focus();
 				}
 			}

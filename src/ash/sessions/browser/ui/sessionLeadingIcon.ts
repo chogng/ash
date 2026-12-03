@@ -57,7 +57,7 @@ export class SessionLeadingIcon extends Disposable {
 					override render(container: HTMLElement): void {
 						super.render(container);
 						this.button.label = '';
-						this.button.domNode.prepend(graphic);
+						this.button.element.prepend(graphic);
 					}
 				}(action, { iconOnly: true }),
 			});

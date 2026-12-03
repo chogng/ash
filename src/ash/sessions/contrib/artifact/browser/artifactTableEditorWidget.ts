@@ -121,7 +121,7 @@ export class ArtifactTableEditorWidget extends Disposable {
 			case 'Tab': {
 				const next = row * this.columns + column + (event.shiftKey ? -1 : 1);
 				// At the edges Tab leaves the grid so all document controls remain reachable.
-				if (next < 0) { event.preventDefault(); this.deleteColumn.domNode.focus(); return; }
+				if (next < 0) { event.preventDefault(); this.deleteColumn.element.focus(); return; }
 				if (next >= this.rows * this.columns) return;
 				row = Math.floor(next / this.columns); column = next % this.columns; break;
 			}

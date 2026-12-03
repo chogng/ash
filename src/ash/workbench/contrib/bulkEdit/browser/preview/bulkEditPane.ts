@@ -70,12 +70,12 @@ export class BulkEditPane extends ViewPane {
 		const document = container.ownerDocument;
 		const toolbar = h(document, 'div');
 		toolbar.className = 'ash-bulk-edit-toolbar';
-		this.selectAllButton = this.createButton(document, localize('bulkEdit.selectAll', 'Select all'), 'ash-bulk-edit-select-all').domNode;
-		this.applyButton = this.createButton(document, localize('bulkEdit.applySelected', 'Apply selected'), 'ash-bulk-edit-apply').domNode;
-		this.cancelButton = this.createButton(document, localize('bulkEdit.cancel', 'Cancel'), 'ash-bulk-edit-cancel').domNode;
+		this.selectAllButton = this.createButton(document, localize('bulkEdit.selectAll', 'Select all'), 'ash-bulk-edit-select-all').element;
+		this.applyButton = this.createButton(document, localize('bulkEdit.applySelected', 'Apply selected'), 'ash-bulk-edit-apply').element;
+		this.cancelButton = this.createButton(document, localize('bulkEdit.cancel', 'Cancel'), 'ash-bulk-edit-cancel').element;
 		this.groupButtonControl = this.createButton(document, localize('bulkEdit.groupByType', 'Group by type'), 'ash-bulk-edit-group');
-		this.groupButton = this.groupButtonControl.domNode;
-		this.previewButton = this.createButton(document, localize('bulkEdit.openDiff', 'Open changes'), 'ash-bulk-edit-open-diff').domNode;
+		this.groupButton = this.groupButtonControl.element;
+		this.previewButton = this.createButton(document, localize('bulkEdit.openDiff', 'Open changes'), 'ash-bulk-edit-open-diff').element;
 		toolbar.append(this.selectAllButton, this.groupButton, this.previewButton, this.applyButton, this.cancelButton);
 		this.statusElement = h(document, 'div');
 		this.statusElement.className = 'ash-bulk-edit-status';
@@ -169,7 +169,7 @@ export class BulkEditPane extends ViewPane {
 			label,
 			presentation: className === 'ash-bulk-edit-apply' ? 'primary' : 'quiet',
 		}));
-		button.domNode.classList.add(className);
+		button.element.classList.add(className);
 		return button;
 	}
 
@@ -324,7 +324,7 @@ export class BulkEditPane extends ViewPane {
 				label: localize('bulkEdit.openDiff', 'Open changes'),
 				size: 'small',
 			}));
-			open.domNode.classList.add('ash-bulk-edit-open-diff');
+			open.element.classList.add('ash-bulk-edit-open-diff');
 			this.rowResources.add(open.onDidClick(() => {
 				void this.openPreview(entry.index).catch(error => { this.statusElement.textContent = getErrorMessage(error); });
 			}));

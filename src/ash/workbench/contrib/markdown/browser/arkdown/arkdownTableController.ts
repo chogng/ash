@@ -87,9 +87,9 @@ export class ArkdownTableController extends Disposable {
 		this._register(toDisposable(() => this.layer.remove()));
 		const button = (className: string, label: string, icon: Icon | undefined, run: () => void): Button => {
 			const control = this._register(new Button(this.layer, { label: icon ? label : '', ariaLabel: label, icon, iconOnly: true, presentation: 'quiet', title: label, onClick: () => { if (!this.skipClick) run(); this.skipClick = false; } }));
-			control.domNode.classList.add(className);
-			control.domNode.contentEditable = 'false';
-			this._register(addDisposableListener(control.domNode, 'pointerdown', event => { event.preventDefault(); event.stopPropagation(); }));
+			control.element.classList.add(className);
+			control.element.contentEditable = 'false';
+			this._register(addDisposableListener(control.element, 'pointerdown', event => { event.preventDefault(); event.stopPropagation(); }));
 			return control;
 		};
 		this.rowGrip = button('ash-arkdown-table-row-grip', localize({ bundle: 'ash.docs', key: 'tableRowOptions' }, 'Row options'), undefined, () => this.gripMenu('rows', this.rowGrip));
@@ -106,12 +106,12 @@ export class ArkdownTableController extends Disposable {
 		this.tableMenu = button('ash-arkdown-table-menu', localize({ bundle: 'ash.docs', key: 'tableOptions' }, 'Table options'), Lxicon.ellipsis, () => {
 			if (!this.table) return;
 			if (!this.selection) this.select(this.table, this.cell, this.cell);
-			this.showMenu(this.tableMenu.domNode);
+			this.showMenu(this.tableMenu.element);
 		});
-		for (const control of [this.rowGrip, this.columnGrip, this.tableMenu]) control.domNode.setAttribute('aria-haspopup', 'menu');
+		for (const control of [this.rowGrip, this.columnGrip, this.tableMenu]) control.element.setAttribute('aria-haspopup', 'menu');
 		for (const [control, kind] of [[this.rowGrip, 'row'], [this.columnGrip, 'column']] as const) {
-			this._register(addDisposableListener(control.domNode, 'pointerenter', () => { this.hoverGrip = kind; this.paintSelection(); }));
-			this._register(addDisposableListener(control.domNode, 'pointerleave', () => { this.hoverGrip = undefined; this.paintSelection(); }));
+			this._register(addDisposableListener(control.element, 'pointerenter', () => { this.hoverGrip = kind; this.paintSelection(); }));
+			this._register(addDisposableListener(control.element, 'pointerleave', () => { this.hoverGrip = undefined; this.paintSelection(); }));
 		}
 		this.addRow = button('ash-arkdown-table-add-row', localize({ bundle: 'ash.docs', key: 'tableAddRow' }, 'Add row'), Lxicon.add, () => {
 			if (this.table) { const index = this.dimensions(this.table).rows; this.execute({ kind: 'insert_row', index }, { row: index, column: this.cell.column }); }
@@ -119,9 +119,9 @@ export class ArkdownTableController extends Disposable {
 		this.addColumn = button('ash-arkdown-table-add-column', localize({ bundle: 'ash.docs', key: 'tableAddColumn' }, 'Add column'), Lxicon.add, () => {
 			if (this.table) { const index = this.dimensions(this.table).columns; this.execute({ kind: 'insert_column', index }, { row: this.cell.row, column: index }); }
 		});
-		this._register(addDisposableListener(this.rowGrip.domNode, 'pointerdown', event => this.startGrip(event, 'row')));
-		this._register(addDisposableListener(this.columnGrip.domNode, 'pointerdown', event => this.startGrip(event, 'column')));
-		this._register(addDisposableListener(this.tableGrip.domNode, 'pointerdown', event => {
+		this._register(addDisposableListener(this.rowGrip.element, 'pointerdown', event => this.startGrip(event, 'row')));
+		this._register(addDisposableListener(this.columnGrip.element, 'pointerdown', event => this.startGrip(event, 'column')));
+		this._register(addDisposableListener(this.tableGrip.element, 'pointerdown', event => {
 			if (event.button !== 0 || !this.table || !this.host.canEdit()) return;
 			this.skipClick = false;
 			this.drag = { kind: 'table', table: this.table, pointer: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
@@ -272,8 +272,8 @@ export class ArkdownTableController extends Disposable {
 		this.rowGrip.checked = this.selection?.kind === 'rows';
 		this.columnGrip.checked = this.selection?.kind === 'columns';
 		this.tableGrip.checked = this.selection?.kind === 'table';
-		this.rowGrip.domNode.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'tableRowNumberOptions' }, 'Row {0} options', this.cell.row + 1));
-		this.columnGrip.domNode.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'tableColumnNumberOptions' }, 'Column {0} options', this.cell.column + 1));
+		this.rowGrip.element.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'tableRowNumberOptions' }, 'Row {0} options', this.cell.row + 1));
+		this.columnGrip.element.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'tableColumnNumberOptions' }, 'Column {0} options', this.cell.column + 1));
 		const hovered = this.hoverCell?.table === table ? this.hoverCell.point : undefined;
 		const hoveredCell = hovered && this.cellElement(table, hovered.row, hovered.column);
 		this.addRow.hidden = !hovered || hovered.row + (hoveredCell?.rowSpan ?? 1) < size.rows || bounds.bottom > viewport.bottom - 18;
@@ -287,7 +287,7 @@ export class ArkdownTableController extends Disposable {
 			// Keep its pointer target on a real boundary, away from merged text.
 			const boundary = [...table.querySelectorAll<HTMLTableCellElement>('td[data-column], th[data-column]')].find(cell => !cell.hidden && Number(cell.dataset.column) + cell.colSpan - 1 === column && cell.getBoundingClientRect().bottom > top && cell.getBoundingClientRect().top < bottom);
 			button.hidden = !boundary || !this.host.canEdit() || edge < left || edge > right + 1;
-			button.domNode.setAttribute('aria-valuenow', String(Math.round(this.columnBounds(table, column).width)));
+			button.element.setAttribute('aria-valuenow', String(Math.round(this.columnBounds(table, column).width)));
 			const row = boundary?.getBoundingClientRect();
 			this.position(button, edge - 4, Math.max(top, row?.top ?? top), 8, Math.min(bottom, row?.bottom ?? bottom) - Math.max(top, row?.top ?? top));
 		}
@@ -461,7 +461,7 @@ export class ArkdownTableController extends Disposable {
 			if (cell && !this.menuVisible) {
 				this.hoverCell = event.buttons & 1 ? undefined : { table: cell.table, point: cell.point };
 				this.activate(cell.table, cell.point);
-			} else if (!this.addRow.domNode.contains(event.target as Node) && !this.addColumn.domNode.contains(event.target as Node)) {
+			} else if (!this.addRow.element.contains(event.target as Node) && !this.addColumn.element.contains(event.target as Node)) {
 				this.hoverCell = undefined;
 				this.update();
 			}
@@ -489,14 +489,14 @@ export class ArkdownTableController extends Disposable {
 		if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= 5) return;
 		event.preventDefault(); drag.moved = true; this.skipClick = true;
 		if (drag.kind === 'table') {
-			this.tableGrip.domNode.classList.add('dragging');
+			this.tableGrip.element.classList.add('dragging');
 			drag.table.classList.add('ash-arkdown-table-moving');
 			drag.target = this.host.blockTarget(drag.table, { clientY: event.clientY });
 			this.indicator.hidden = !drag.target;
 			if (drag.target) Object.assign(this.indicator.style, { left: `${drag.target.left}px`, top: `${drag.target.top}px`, width: `${drag.target.width}px`, height: '4px' });
 			return;
 		}
-		(drag.kind === 'row' ? this.rowGrip : this.columnGrip).domNode.classList.add('dragging');
+		(drag.kind === 'row' ? this.rowGrip : this.columnGrip).element.classList.add('dragging');
 		for (const cell of drag.table.querySelectorAll<HTMLTableCellElement>('td[data-row], th[data-row]')) {
 			cell.classList.toggle('ash-arkdown-table-moving', drag.kind === 'row' ? Number(cell.dataset.row) === drag.from : Number(cell.dataset.column) === drag.from);
 		}
@@ -554,7 +554,7 @@ export class ArkdownTableController extends Disposable {
 	}
 	private clearMoving(): void {
 		for (const cell of this.prose.querySelectorAll('.ash-arkdown-table-moving')) cell.classList.remove('ash-arkdown-table-moving');
-		for (const control of [this.rowGrip, this.columnGrip, this.tableGrip]) control.domNode.classList.remove('dragging');
+		for (const control of [this.rowGrip, this.columnGrip, this.tableGrip]) control.element.classList.remove('dragging');
 	}
 	private capturePointer(event: PointerEvent): void {
 		const element = event.currentTarget as HTMLElement;
@@ -574,13 +574,13 @@ export class ArkdownTableController extends Disposable {
 		for (let column = 0; column < count; column++) {
 			const label = localize({ bundle: 'ash.docs', key: 'tableResizeColumn' }, 'Resize column {0}', column + 1);
 			const control = this.resizeButtons.add(new Button(this.layer, { label: '', ariaLabel: label, title: label, iconOnly: true, presentation: 'quiet' }));
-			control.domNode.classList.add('ash-arkdown-table-resize');
-			control.domNode.setAttribute('role', 'separator');
-			control.domNode.setAttribute('aria-orientation', 'vertical');
-			control.domNode.setAttribute('aria-valuemin', '48');
-			control.domNode.setAttribute('aria-valuemax', '4000');
+			control.element.classList.add('ash-arkdown-table-resize');
+			control.element.setAttribute('role', 'separator');
+			control.element.setAttribute('aria-orientation', 'vertical');
+			control.element.setAttribute('aria-valuemin', '48');
+			control.element.setAttribute('aria-valuemax', '4000');
 			this.resizeHandles.push(control);
-			this.resizeButtons.add(addDisposableListener(control.domNode, 'pointerdown', event => {
+			this.resizeButtons.add(addDisposableListener(control.element, 'pointerdown', event => {
 				if (!this.table || !this.host.canEdit() || event.button !== 0) return;
 				this.skipClick = false;
 				event.preventDefault(); event.stopPropagation();
@@ -588,10 +588,10 @@ export class ArkdownTableController extends Disposable {
 				this.drag = { kind: 'resize', table: this.table, pointer: event.pointerId, x: event.clientX, column, width, nextWidth: width, direction: this.prose.ownerDocument.defaultView!.getComputedStyle(this.table).direction === 'rtl' ? -1 : 1, widths: Array.from({ length: this.dimensions(this.table).columns }, (_, index) => this.columnBounds(this.table!, index).width), styles: Array.from(this.table.querySelectorAll('colgroup > col'), col => col.getAttribute('style')), tableStyle: this.table.getAttribute('style') };
 				this.capturePointer(event);
 			}));
-			this.resizeButtons.add(addDisposableListener(control.domNode, 'dblclick', event => { event.preventDefault(); this.execute({ kind: 'set_column_width', column, width: 0 }); }));
-			this.resizeButtons.add(addDisposableListener(control.domNode, 'keydown', event => {
+			this.resizeButtons.add(addDisposableListener(control.element, 'dblclick', event => { event.preventDefault(); this.execute({ kind: 'set_column_width', column, width: 0 }); }));
+			this.resizeButtons.add(addDisposableListener(control.element, 'keydown', event => {
 				if (event.key === 'Enter' && this.table) {
-					event.preventDefault(); event.stopImmediatePropagation(); this.cell = { ...this.cell, column }; this.showMenu(control.domNode); return;
+					event.preventDefault(); event.stopImmediatePropagation(); this.cell = { ...this.cell, column }; this.showMenu(control.element); return;
 				}
 				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
 				if (!this.table || !this.host.canEdit()) return;
@@ -608,7 +608,7 @@ export class ArkdownTableController extends Disposable {
 	}
 	private restoreStyle(element: Element, value: string | null): void { if (value === null) element.removeAttribute('style'); else element.setAttribute('style', value); }
 	private position(button: Button, x: number, y: number, width: number, height: number): void {
-		Object.assign(button.domNode.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(0, width)}px`, height: `${Math.max(0, height)}px` });
+		Object.assign(button.element.style, { left: `${x}px`, top: `${y}px`, width: `${Math.max(0, width)}px`, height: `${Math.max(0, height)}px` });
 	}
 	private rowBounds(table: HTMLTableElement, row: number): DOMRect { return table.rows[row]?.getBoundingClientRect() ?? table.getBoundingClientRect(); }
 	private columnBounds(table: HTMLTableElement, column: number): DOMRect {
@@ -626,13 +626,13 @@ export class ArkdownTableController extends Disposable {
 		if (current?.kind !== kind || !this.contains(current, this.table, this.cell)) {
 			this.select(this.table, kind === 'rows' ? { row: this.cell.row, column: 0 } : { row: 0, column: this.cell.column }, kind === 'rows' ? { row: this.cell.row, column: size.columns - 1 } : { row: size.rows - 1, column: this.cell.column }, kind);
 		}
-		this.showMenu(button.domNode, kind);
+		this.showMenu(button.element, kind);
 	}
 
 	private keydown(event: KeyboardEvent): void {
 		if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && (event.target as Element).classList.contains('ash-arkdown-table-resize')) return;
 		if (event.altKey && event.key === 'F10' && this.table) { event.preventDefault(); event.stopImmediatePropagation(); this.rowGrip.focus(); return; }
-		if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && this.table && this.tableGrip.domNode.contains(event.target as Node)) {
+		if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && this.table && this.tableGrip.element.contains(event.target as Node)) {
 			event.preventDefault(); event.stopImmediatePropagation();
 			const target = this.host.blockTarget(this.table, event.key === 'ArrowUp' ? 'previous' : 'next');
 			if (target && this.host.canEdit()) { this.moveBlock(this.table, target.offset); this.tableGrip.focus(); }
@@ -828,8 +828,8 @@ export class ArkdownTableController extends Disposable {
 		if (!this.table) return;
 		this.menuVisible = true;
 		this.hoverCell = undefined;
-		const button = [this.rowGrip, this.columnGrip, this.tableMenu].find(button => button.domNode === anchor);
-		button?.domNode.setAttribute('aria-expanded', 'true');
+		const button = [this.rowGrip, this.columnGrip, this.tableMenu].find(button => button.element === anchor);
+		button?.element.setAttribute('aria-expanded', 'true');
 		this.update();
 		this.menus.showContextMenu({
 			getAnchor: () => anchor, getActions: () => {
@@ -841,7 +841,7 @@ export class ArkdownTableController extends Disposable {
 			iconPlacement: 'leading-with-trailing-check', autoSelectFirstItem: true,
 			onHide: cancelled => {
 				this.menuVisible = false;
-				button?.domNode.setAttribute('aria-expanded', 'false');
+				button?.element.setAttribute('aria-expanded', 'false');
 				if (cancelled && this.selection?.kind === 'cells' && this.selection.row === this.selection.bottom && this.selection.column === this.selection.right) this.clearSelection();
 				if (this.table?.isConnected) { this.prose.focus({ preventScroll: true }); if (!this.selection) this.host.setCaret(this.table, this.cell.row, this.cell.column); this.update(); }
 			},
