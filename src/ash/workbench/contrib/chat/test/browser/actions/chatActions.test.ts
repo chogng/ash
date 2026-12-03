@@ -8,7 +8,7 @@ import { CommandsRegistry } from '../../../../../../platform/commands/common/com
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IViewsService } from '../../../../../services/views/common/viewsService.js';
 import { IChatWidgetService } from '../../../browser/chat.js';
-import { registerChatActions } from '../../../browser/actions/chatActions.js';
+import { registerChatFocusActions } from '../../../browser/actions/chatActions.js';
 import { CHAT_VIEW_ID } from '../../../common/chat.js';
 import { KeybindingsRegistry, KeybindingRuleKind } from '../../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { KeyCode, KeyMod } from '../../../../../../base/common/keyCodes.js';
@@ -16,7 +16,7 @@ import { decodeKeybinding } from '../../../../../../base/common/keybindings.js';
 import { operatingSystem, isMacintosh } from '../../../../../../base/common/platform.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 
-registerChatActions();
+registerChatFocusActions();
 
 suite('Focus Chat Input', () => {
 	test('focuses the most recently focused composer without opening another view or changing its draft', async () => {

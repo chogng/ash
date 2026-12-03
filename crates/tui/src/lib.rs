@@ -104,6 +104,7 @@ pub fn client_capabilities() -> ClientCapabilities {
                 AgentInteractionKind::UserInput,
                 AgentInteractionKind::ToolResultReview,
             ],
+            requires_thread_subscription: None,
             dynamic_tools: None,
         }),
         directory_grants_host: Some(DirectoryGrantsHostCapability { version: 1 }),

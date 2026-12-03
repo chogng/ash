@@ -140,8 +140,6 @@ Cloud 执行环境随 Cloud Sandbox 暂缓，待确定服务端后接入目标�
 
 ## Chat / Speech · TODO
 
-- [ ] **Chat widget 剩余对齐** · 对照本地 VS Code 的 `chat/browser/widget`，仍有 74 个 TypeScript／CSS 同路径差异。回复的 Turn 文件可行内预览或打开完整变更，Markdown Git diff 可逐文件切换。问题和权限确认、计划列表、进行中状态、推理标题、检查点按钮与工具调用摘要已有独立部件。MCP 输出重挂载会恢复尺寸。此前已接入 Code Review 引用、模型选择控制器和 Sessions 共享工具目录，并归位排队重排、归档只读提示、工具结果、MCP 登录、代码出处、工作区文件变更、输入介绍和编辑器显示配置。模型选择器已复用供应商图标、速度选项和推理档位逻辑，扩展安装审批可跳转到 Extensions 搜索。会话输入区可展开当前检查点的文件变更并审查单个文件，聊天文件链接支持编辑器关联。MCP 启动提示需先由服务暴露可观察的启动状态。
-
 - [ ] **Quick Chat 外框归位** · 把 `widgetHosts/media/chatQuick.css` 中的背景、边框、圆角和阴影交给公共 QuickWidget，保留 Chat 标题和内容布局。用现有 Quick Chat 验证打开、隐藏、重开和移回聊天后的草稿与焦点。独立窗口归还已在 IDE Chat 和 Agents Code 验收，见 [桌面验收记录](docs/chat-actions-alignment.md#验证边界)。
 
 - [ ] **验收前置 · 上游同场景对照** · Ash 当前命令提示、补全、链接及快照已取得 86 项定向回归、2 项链接补验和 Windows Desktop 两个自托管场景的通过证据，范围见 `docs/chat.md`。Actions 的移动命令、工作区选择入口及四个内置 context 来源已完成本地迁移，128 项上下文界面回归、36 项最终定向测试和 macOS Electron 键盘流程通过。后续听写显式注册、New Chat／Helpful 命令契约与 Find 行为已通过本地定向测试，新的 New Chat ID 及附件键盘流程也通过 macOS Electron 自托管。 本轮三个诊断命令、Agent 窗口目录服务装配及日志导出共享入口已通过 IDE／Agent Window 两个 Electron/App Server 场景。本轮插件管理入口及 New Chat 的共享注册／窗口焦点委派通过 89 项定向测试和两个 Desktop 场景。只读 VS Code 源码的测试产物已由其原编译工具补齐，官方 Chromium runner 的 105 项 actions／插件入口测试通过；上游真实桌面的 Plugins 查询、重复打开、搜索焦点及未发送草稿四项语义也已补验。其内置 GitHub／Emmet／Git 扩展产物仍不齐，这组通过结果不覆盖插件安装、授权或 marketplace。Find 的匹配顺序、代码与正文高亮、循环导航、Escape 归焦及草稿保留见 [同场景验收记录](docs/chat-actions-alignment.md#验证边界)。剩余的双端界面验收包括 Find 的选区与换行，以及 `chatMoveActions`、`chatExecuteActions`、`chatContext`、`chatNewActions`、`chatTitleActions`、`chatSpeechToTextActions`、`chatDeveloperActions` 的输入、焦点、选区、换行与主题。

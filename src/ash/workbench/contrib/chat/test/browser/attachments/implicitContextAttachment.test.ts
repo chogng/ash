@@ -8,6 +8,8 @@ import { Emitter } from '../../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
+import { ImageResizeService } from '../../../../../../platform/imageResize/browser/imageResizeService.js';
+import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IFileSearchService } from '../../../../../../platform/search/common/fileSearch.js';
@@ -15,12 +17,15 @@ import { IWorkspaceContextService } from '../../../../../../platform/workspace/c
 import type { IResourceEditorInput } from '../../../../../common/editor.js';
 import { createBinaryDiffEditorInput, createDiffEditorInput } from '../../../../../common/editor/diffEditorInput.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
+import { IExtensionService } from '../../../../../services/extensions/common/extensionService.js';
 import { TestNotificationService } from '../../../../../services/notification/test/common/testNotificationService.js';
 import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
 import { emptyEditorServiceState } from '../../../../../test/common/testEditorService.js';
 import { ChatAttachmentModel } from '../../../browser/attachments/chatAttachmentModel.js';
 import { ImplicitContextAttachmentWidget } from '../../../browser/attachments/implicitContextAttachment.js';
 import { ChatAttachmentResolveService, IChatAttachmentResolveService } from '../../../browser/attachments/chatAttachmentResolveService.js';
+import { ChatContextPickService, IChatContextPickService } from '../../../browser/attachments/chatContextPickService.js';
+import { ChatContextService, IChatContextService } from '../../../browser/contextContrib/chatContextService.js';
 
 setARIAContainer(document.body);
 
@@ -40,6 +45,10 @@ function setup(resources: DisposableStore, read: (resource: URI) => Promise<stri
 	services.registerInstance(IWorkingCopyService, { get: () => unsaved === undefined ? [] : [{ backupKind: 'text', backup: () => unsaved }] } as unknown as IWorkingCopyService);
 	services.registerInstance(IWorkspaceContextService, {} as IWorkspaceContextService);
 	services.registerInstance(IFileSearchService, {} as IFileSearchService);
+	services.registerInstance(IChatContextPickService, new ChatContextPickService());
+	services.registerInstance(IExtensionService, { activateByEvent: async () => { } } as unknown as IExtensionService);
+	services.registerInstance(IChatContextService, resources.add(services.createInstance(ChatContextService)));
+	services.registerInstance(IImageResizeService, new ImageResizeService());
 	services.registerSingleton(IChatAttachmentResolveService, () => services.createInstance(ChatAttachmentResolveService));
 	const notifications = resources.add(new TestNotificationService());
 	services.registerInstance(INotificationService, notifications);

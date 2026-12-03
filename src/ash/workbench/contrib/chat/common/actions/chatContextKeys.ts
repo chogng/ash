@@ -35,6 +35,7 @@ export namespace ChatContextKeys {
 	export const responseCanFork = new RawContextKey<boolean>('chatResponseCanFork', false);
 	export const responseCanCompareResults = new RawContextKey<boolean>('chatResponseCanCompareResults', false);
 	export const requestCanRunAnotherVersion = new RawContextKey<boolean>('chatRequestCanRunAnotherVersion', false);
+	export const requestCanForkBefore = new RawContextKey<boolean>('chatRequestCanForkBefore', false);
 	export const responseUsesNativeSpeech = new RawContextKey<boolean>('chatResponseUsesNativeSpeech', false);
 	export const responseCanRead = new RawContextKey<boolean>('chatResponseCanRead', false);
 	export const responseIsReadingAloud = new RawContextKey<boolean>('chatResponseIsReadingAloud', false);

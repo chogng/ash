@@ -59,6 +59,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
@@ -143,7 +144,7 @@ struct Subscriber {
 #[derive(Default)]
 struct ThreadSubscription {
     sequence: u64,
-    session_owners: BTreeSet<SessionId>,
+    sessions: BTreeMap<SessionId, ThreadSubscriptionScope>,
     pending: BTreeMap<u64, PendingSubscription>,
 }
 
@@ -177,7 +178,7 @@ impl Drop for ThreadSubscriptionRegistration {
             && let Some(subscription) = subscriber.threads.get_mut(&self.thread_id)
         {
             subscription.pending.remove(&self.ticket);
-            if subscription.session_owners.is_empty() && subscription.pending.is_empty() {
+            if subscription.sessions.is_empty() && subscription.pending.is_empty() {
                 subscriber.threads.remove(&self.thread_id);
             }
         }
@@ -185,8 +186,21 @@ impl Drop for ThreadSubscriptionRegistration {
 }
 
 impl ThreadSubscription {
+    fn subscribe(&mut self, session_id: SessionId, scope: ThreadSubscriptionScope) -> bool {
+        let entry = self.sessions.entry(session_id);
+        let inserted = matches!(entry, Entry::Vacant(_));
+        entry
+            .and_modify(|current| {
+                if scope == ThreadSubscriptionScope::Thread {
+                    *current = scope;
+                }
+            })
+            .or_insert(scope);
+        inserted
+    }
+
     fn publish(&self, session_id: &SessionId, value: Value, queue: &NotificationQueue) {
-        if self.session_owners.contains(session_id) {
+        if self.sessions.contains_key(session_id) {
             queue.push(value.clone());
         }
         for pending in self.pending.values() {
@@ -593,12 +607,12 @@ impl UpdateBroker {
             for subscriber in state.subscribers.values_mut() {
                 subscriber.threads.retain(|id, subscription| {
                     if id == thread_id {
-                        subscription.session_owners.remove(source);
+                        subscription.sessions.remove(source);
                         subscription
                             .pending
                             .retain(|_, pending| &pending.session_id != source);
                     }
-                    !subscription.session_owners.is_empty() || !subscription.pending.is_empty()
+                    !subscription.sessions.is_empty() || !subscription.pending.is_empty()
                 });
             }
             reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
@@ -638,11 +652,11 @@ impl UpdateBroker {
         {
             subscriber.sessions.remove(session_id);
             subscriber.threads.retain(|_, subscription| {
-                subscription.session_owners.remove(session_id);
+                subscription.sessions.remove(session_id);
                 subscription
                     .pending
                     .retain(|_, pending| &pending.session_id != session_id);
-                !subscription.session_owners.is_empty() || !subscription.pending.is_empty()
+                !subscription.sessions.is_empty() || !subscription.pending.is_empty()
             });
             let lost = take_owned_dynamic_interactions(&mut state, connection_id, |request| {
                 &request.session_id == session_id
@@ -672,11 +686,11 @@ impl UpdateBroker {
             for subscriber in state.subscribers.values_mut() {
                 subscriber.sessions.remove(session_id);
                 subscriber.threads.retain(|_, subscription| {
-                    subscription.session_owners.remove(session_id);
+                    subscription.sessions.remove(session_id);
                     subscription
                         .pending
                         .retain(|_, pending| &pending.session_id != session_id);
-                    !subscription.session_owners.is_empty() || !subscription.pending.is_empty()
+                    !subscription.sessions.is_empty() || !subscription.pending.is_empty()
                 });
             }
             reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
@@ -743,7 +757,7 @@ impl UpdateBroker {
         {
             let subscription = subscriber.threads.entry(thread_id).or_default();
             subscription.sequence = subscription.sequence.max(sequence);
-            let inserted = subscription.session_owners.insert(session_id);
+            let inserted = subscription.subscribe(session_id, ThreadSubscriptionScope::Session);
             reconcile_interaction_assignments(&mut state, &self.hooks, &self.hook_events);
             return inserted;
         }
@@ -762,7 +776,7 @@ impl UpdateBroker {
         let subscriber = state.subscribers.get_mut(&connection_id)?;
         let queue = subscriber.queue.upgrade()?;
         let subscription = subscriber.threads.entry(thread_id.clone()).or_default();
-        let delivery = if subscription.session_owners.contains(&session_id) {
+        let delivery = if subscription.sessions.contains_key(&session_id) {
             SubscriptionDelivery::Active
         } else {
             SubscriptionDelivery::Buffered(queue.buffer())
@@ -809,11 +823,12 @@ impl UpdateBroker {
         }
         match pending.delivery {
             SubscriptionDelivery::Active => {
-                if subscription.session_owners.contains(&pending.session_id) {
+                if let Some(current_scope) = subscription.sessions.get_mut(&pending.session_id) {
                     subscription.sequence = subscription.sequence.max(sequence);
                     if scope == ThreadSubscriptionScope::Thread {
-                        // A Session subscription can receive an offer before a Chat opens.
-                        // Replay it to its current owner when the Chat subscribes directly.
+                        *current_scope = scope;
+                        // The renderer may have reattached its consumer while retaining the
+                        // connection. Reoffer non-executable interactions it already owns.
                         let now = unix_time_millis();
                         for (id, request) in &state.pending_interactions {
                             if request.session_id == pending.session_id
@@ -840,7 +855,7 @@ impl UpdateBroker {
             }
             SubscriptionDelivery::Buffered(buffer) => {
                 subscription.sequence = subscription.sequence.max(sequence);
-                if subscription.session_owners.insert(pending.session_id) {
+                if subscription.subscribe(pending.session_id, scope) {
                     let mut delivered_sequence = sequence;
                     buffer.forward_to(&queue, |value| {
                         if super::notification_queue::is_transcript_notification(value) {
@@ -876,11 +891,11 @@ impl UpdateBroker {
             && let Some(subscriber) = state.subscribers.get_mut(&connection_id)
         {
             if let Some(subscription) = subscriber.threads.get_mut(thread_id) {
-                subscription.session_owners.remove(session_id);
+                subscription.sessions.remove(session_id);
                 subscription
                     .pending
                     .retain(|_, pending| &pending.session_id != session_id);
-                if subscription.session_owners.is_empty() && subscription.pending.is_empty() {
+                if subscription.sessions.is_empty() && subscription.pending.is_empty() {
                     subscriber.threads.remove(thread_id);
                 }
             }
@@ -1018,7 +1033,7 @@ impl UpdateBroker {
                         &queue,
                     );
                 }
-                if !subscription.session_owners.is_empty()
+                if !subscription.sessions.is_empty()
                     && let Some(last) = updates.last()
                 {
                     subscription.sequence = subscription.sequence.max(last.durable_sequence);
@@ -1137,7 +1152,7 @@ impl UpdateBroker {
                 ),
             };
             subscription.publish(&update.session_id, value, &queue);
-            delivered |= subscription.session_owners.contains(&update.session_id);
+            delivered |= subscription.sessions.contains_key(&update.session_id);
             true
         });
         drop(state);
@@ -1201,7 +1216,7 @@ impl UpdateBroker {
             if subscriber
                 .threads
                 .get(thread_id)
-                .is_some_and(|subscription| !subscription.session_owners.is_empty())
+                .is_some_and(|subscription| !subscription.sessions.is_empty())
             {
                 queue.push(notification(method, params));
             }
@@ -1516,11 +1531,10 @@ impl UpdateBroker {
             if subscriber.scoped_queue_notifications {
                 for change in changes {
                     let observes = match &change.thread_id {
-                        Some(thread_id) => {
-                            subscriber.threads.get(thread_id).is_some_and(|thread| {
-                                thread.session_owners.contains(&change.session_id)
-                            })
-                        }
+                        Some(thread_id) => subscriber
+                            .threads
+                            .get(thread_id)
+                            .is_some_and(|thread| thread.sessions.contains_key(&change.session_id)),
                         None => subscriber_observes_session(subscriber, &change.session_id),
                     };
                     if observes {
@@ -1792,7 +1806,7 @@ fn subscriber_observes_session(subscriber: &Subscriber, session_id: &SessionId) 
         || subscriber
             .threads
             .values()
-            .any(|subscription| subscription.session_owners.contains(session_id))
+            .any(|subscription| subscription.sessions.contains_key(session_id))
 }
 
 fn new_extension_packages_instance_id() -> String {
@@ -2039,29 +2053,35 @@ fn interaction_owner_matches(
     request: &AgentRequestEnvelope,
     required_scope: Option<u64>,
 ) -> bool {
-    let supports_kind = subscriber
-        .agent_interactions
-        .as_ref()
-        .is_some_and(|capability| {
-            let supports_exact_dynamic_tool = match &request.interaction.request {
-                ash_protocol::AgentRequest::DynamicTool { call } => capability
-                    .dynamic_tools
-                    .as_ref()
-                    .is_some_and(|tools| tools.contains(&call.name)),
-                _ => true,
-            };
-            capability.version == 1
-                && capability
-                    .kinds
-                    .contains(&request.interaction.request.kind())
-                && supports_exact_dynamic_tool
-        });
-    required_scope == Some(subscriber.scope_id)
-        && supports_kind
-        && subscriber
-            .threads
-            .get(&request.thread_id)
-            .is_some_and(|subscription| subscription.session_owners.contains(&request.session_id))
+    if required_scope != Some(subscriber.scope_id) {
+        return false;
+    }
+    let Some(capability) = &subscriber.agent_interactions else {
+        return false;
+    };
+    let subscription_scope = subscriber
+        .threads
+        .get(&request.thread_id)
+        .and_then(|subscription| subscription.sessions.get(&request.session_id));
+    let subscribed = match subscription_scope {
+        Some(ThreadSubscriptionScope::Thread) => true,
+        Some(ThreadSubscriptionScope::Session) => {
+            capability.requires_thread_subscription != Some(true)
+        }
+        None => false,
+    };
+    subscribed
+        && capability.version == 1
+        && capability
+            .kinds
+            .contains(&request.interaction.request.kind())
+        && match &request.interaction.request {
+            ash_protocol::AgentRequest::DynamicTool { call } => capability
+                .dynamic_tools
+                .as_ref()
+                .is_some_and(|tools| tools.contains(&call.name)),
+            _ => true,
+        }
 }
 
 pub(super) fn notification<T: Serialize>(method: ServerNotificationMethod, params: &T) -> Value {

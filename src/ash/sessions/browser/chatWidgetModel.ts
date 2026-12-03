@@ -1188,7 +1188,9 @@ export class ChatWidgetModel extends Disposable {
 				threadId: thread.threadId,
 				turnId: offer.turnId,
 				requestId: interaction.requestId,
-				expectedSequence: thread.sequence,
+				// The committed notification can arrive before the presentation snapshot
+				// catches up. The offer still targets one exact pending request.
+				expectedSequence: this.durableSequence,
 				response,
 			});
 			const currentOffer = this.chatService.getInteractionOffer(thread.sessionId, thread.threadId);

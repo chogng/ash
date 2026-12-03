@@ -8,12 +8,16 @@ import { IQuickInputService, type IQuickPickItem } from '../../../platform/quick
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { approvalModeDefinitions } from '../../../platform/agentHost/common/approvalModes.js';
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import { ForkConversationAction } from '../../../workbench/contrib/chat/browser/actions/chatForkActions.js';
+import { ForkConversationAction, registerCodeRequestForkMenu } from '../../../workbench/contrib/chat/browser/actions/chatForkActions.js';
+import { registerChatFocusActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
+import { ChatConversationPageContext, CodeConversationPageContext } from '../../common/contextkeys.js';
 
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import type { ModelReasoningEffort } from '../../../workbench/services/chat/common/modelCatalog.js';
 import { ChatContextKeys } from '../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
+
+registerChatFocusActions(ContextKeyExpr.or(ChatConversationPageContext.isEqualTo(true), CodeConversationPageContext.isEqualTo(true))!);
 
 registerAction2(class extends ForkConversationAction {
 	protected override readonly target = 'thread' as const;
@@ -25,6 +29,7 @@ registerAction2(class extends ForkConversationAction {
 		});
 	}
 });
+registerCodeRequestForkMenu();
 
 for (const definition of approvalModeDefinitions) {
 	const mode = definition.id;

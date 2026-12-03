@@ -11,8 +11,11 @@ import { CommandsRegistry, ICommandService } from '../../../platform/commands/co
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { IQuickInputService, type IQuickPick, type IQuickPickDidAcceptEvent, type IQuickInputHideEvent } from '../../../platform/quickinput/common/quickInput.js';
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
+import { registerChatExecuteActions } from '../../../workbench/contrib/chat/browser/actions/chatExecuteActions.js';
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { initializeTestLocalization } from '../../../workbench/services/localization/test/common/localizationTestUtils.js';
+
+registerChatExecuteActions();
 
 for (const retired of [false, true]) test(`Permission selection stays with its originating composer (retired ${retired})`, async () => {
 	using lifetime = new DisposableStore();
@@ -23,6 +26,7 @@ for (const retired of [false, true]) test(`Permission selection stays with its o
 	const model = { composerGeneration: 1, inputState: {}, selectApprovalMode: (mode: string) => calls.push(mode) } as unknown as IChatWidgetModel;
 	const picker = { selectedItems: [{ id: 'manual' }], onDidAccept: accepted.event, onDidHide: hidden.event, show() { }, hide() { hidden.fire({ reason: 3 }); }, dispose() { }, [Symbol.dispose]() { } } as unknown as IQuickPick<{ label: string; id: string; }>;
 	services.registerInstance(IQuickInputService, { ...quickInputServiceTestControls, createQuickPick: () => picker, input: async () => undefined } as IQuickInputService);
+	services.registerInstance(IDialogService, { confirm: async () => assert.fail('Manual mode does not prompt for confirmation') } as unknown as IDialogService);
 	services.registerInstance(ICommandService, { executeCommand: async (id: string, value: unknown) => services.invokeFunction(CommandsRegistry.getCommand(id)!, value) } as unknown as ICommandService);
 	const operation = services.invokeFunction(CommandsRegistry.getCommand('chat.permission')!, model) as Promise<void>;
 	if (retired) Object.assign(model, { composerGeneration: 2 });

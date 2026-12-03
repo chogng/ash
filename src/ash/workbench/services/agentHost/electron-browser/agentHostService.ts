@@ -108,7 +108,7 @@ export class WorkbenchAgentHostService extends Disposable {
 		const capabilities = this.options.capabilities;
 		return {
 			window: capabilities.window,
-			agentInteractions: { version: 1 as const, kinds: ['approval', 'permissions', 'userInput', 'toolResultReview'] as ('approval' | 'permissions' | 'userInput' | 'toolResultReview')[] },
+			agentInteractions: { version: 1 as const, requiresThreadSubscription: true, kinds: ['approval', 'permissions', 'userInput', 'toolResultReview'] as ('approval' | 'permissions' | 'userInput' | 'toolResultReview')[] },
 			...(capabilities.browser ? { browser: { version: 4 as const, observe: true, input: true } } : {}),
 			...(capabilities.textDocuments ? { textDocuments: { version: 2 as const } } : {}),
 			...(desktopTools && capabilities.appTools ? { appTools: { version: 1 as const, agents: true, desktop: true } } : {}),

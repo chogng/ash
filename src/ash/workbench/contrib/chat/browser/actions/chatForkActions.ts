@@ -1,7 +1,7 @@
 import { createUuid } from '../../../../../base/common/uuid.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { Action2, MenuId } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
 import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
@@ -11,10 +11,24 @@ import { IOpenerService } from '../../../../../platform/opener/common/opener.js'
 import { IChatService } from '../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
+import { isChatResponseFeedbackTarget } from '../../common/chatResponseFeedback.js';
 import { getCompletedChatResponseSource } from '../../common/model/chatViewModel.js';
-import { ChatResponseActionContext, IChatWidgetService, unwrapChatResponseActionContext } from '../chat.js';
+import { ChatRequestActionContext, ChatResponseActionContext, IChatWidgetService, unwrapChatResponseActionContext } from '../chat.js';
 
 export const ForkConversationActionId = 'workbench.action.chat.forkConversation';
+
+export function registerCodeRequestForkMenu(): void {
+	MenusRegistry.appendMenuItem(MenuId.ChatMessageCheckpoint, {
+		command: {
+			id: ForkConversationActionId,
+			title: localize2('chat.forkConversation.tooltip', 'Fork conversation from this point'),
+			icon: Lxicon.fork,
+		},
+		group: '2_conversation',
+		order: 1,
+		when: ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), ChatContextKeys.messageActionSurface.isEqualTo('code'), ChatContextKeys.requestCanForkBefore.isEqualTo(true)),
+	});
+}
 
 export interface IForkConversationOptions {
 	readonly sessionId: string;
@@ -49,7 +63,11 @@ export class ForkConversationAction extends Action2 {
 	}
 
 	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
-		if (context instanceof ChatResponseActionContext) {
+		if (context instanceof ChatRequestActionContext) {
+			const request = context.item.requestSource;
+			if (!context.visible || context.surface !== 'code' || !context.item.canForkBeforeRequest || !isChatResponseFeedbackTarget(request)) return;
+			context = { sessionId: request.sessionId, threadId: request.threadId, beforeItemId: request.itemId, toSide: false } satisfies IForkConversationOptions;
+		} else if (context instanceof ChatResponseActionContext) {
 			if (!context.visible) {
 				return;
 			}

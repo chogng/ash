@@ -26,6 +26,8 @@ import { IImageEditorService } from '../../../../../services/imageEditor/common/
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IChatContextPickService } from '../../../browser/attachments/chatContextPickService.js';
 import { IClipboardService } from '../../../../../../platform/clipboard/common/clipboardService.js';
+import { ImageResizeService } from '../../../../../../platform/imageResize/browser/imageResizeService.js';
+import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { IChatAttachmentResolveService } from '../../../browser/attachments/chatAttachmentResolveService.js';
 import { IChatSessionNavigationService } from '../../../../../services/chat/common/chatSessionNavigationService.js';
 import { IChatService } from '../../../../../services/chat/common/chatService.js';
@@ -93,6 +95,7 @@ suite('Registered attachment source contracts', () => {
 		const contexts = new ChatContextPickService();
 		services.registerInstance(IChatContextPickService, contexts);
 		services.registerInstance(IClipboardService, {} as IClipboardService);
+		services.registerInstance(IImageResizeService, new ImageResizeService());
 		services.registerInstance(IChatAttachmentResolveService, {} as IChatAttachmentResolveService);
 		assert.throws(() => services.createInstance(ChatContextContributions), /screenshotToolService/);
 		assert.deepEqual([...contexts.items], [], 'A missing dependency must not leave partially registered sources');

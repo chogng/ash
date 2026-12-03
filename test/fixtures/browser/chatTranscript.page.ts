@@ -184,6 +184,9 @@ import { IAgentModelsService } from '../../../src/ash/platform/models/common/age
 import { IAppServerApi, IServerEventApi } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import { SessionsChatCopyActionRendering } from '../../../src/ash/sessions/contrib/chat/browser/chatCopyActionRendering.js';
 import { AppServerSessionsProvider } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/appServerSessionsProvider.js';
+import { AppServerTeamsProvider } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/appServerTeamsProvider.js';
+import { TeamsManagementService } from '../../../src/ash/sessions/services/teams/browser/teamsManagementService.js';
+import { ITeamsManagementService } from '../../../src/ash/sessions/services/teams/common/teamsManagement.js';
 import { SessionsManagementService } from '../../../src/ash/sessions/services/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
@@ -1620,6 +1623,7 @@ window.ashChatTranscriptIntegration = {
 		lifecycleServices.registerSingleton(IAgentSessionActionsService, () => lifecycleServices.createInstance(actionsDescriptor));
 		const disconnected = createDisconnectedRendererApi();
 		lifecycleServices.registerInstance(IAgentConnection, disconnected);
+		lifecycleServices.registerInstance(ITeamsManagementService, new TeamsManagementService(new AppServerTeamsProvider(disconnected.teams)));
 		let catalog: AgentSession[] = [{ sessionId: 'lifecycle', kind: 'code' as const, title: 'Synthetic task', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'lifecycle', title: 'Root', status: 'active' }, { threadId: 'lifecycle-child', title: 'Child', parentThreadId: 'lifecycle', status: 'active' }] }];
 		const read = () => ({ session: catalog[0]!, agentTree: { roots: [] } });
 		lifecycleServices.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => Disposable.None });

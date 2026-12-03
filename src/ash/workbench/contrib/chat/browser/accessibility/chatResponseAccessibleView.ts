@@ -5,7 +5,7 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import type { IAccessibleViewImplementation } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import type { ChatToolCallBinding } from '../../../../../platform/agentHost/common/agent.js';
 import type { ChatContentPart } from '../../../../services/chat/common/chatService.js';
-import { formatChatMessageTime, formatLoadedSkillReason, type IChatListItem } from '../../common/model/chatViewModel.js';
+import { formatChatMessageTime, formatChatPlanStepStatus, formatLoadedSkillReason, type IChatListItem } from '../../common/model/chatViewModel.js';
 import { chatToolResultPresentation, reviveChatTreeData, type IChatResponseProgressFileTreeData } from '../../common/chatService/chatService.js';
 import { chatSubagentStatusLabel } from '../../common/model/chatSubagentActivity.js';
 import { ChatAccessibilityProvider } from './chatAccessibilityProvider.js';
@@ -104,6 +104,11 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 				case 'cancelled': sections.push(run.toolName ? localize('hooks.cancelledTool', '{0} Hook cancelled for {1}', run.event, run.toolName) : localize('hooks.cancelled', '{0} Hook cancelled', run.event), run.status.reason); break;
 				case 'failed': sections.push(run.toolName ? localize('hooks.failedTool', '{0} Hook failed for {1}', run.event, run.toolName) : localize('hooks.failed', '{0} Hook failed', run.event), run.status.message); break;
 			}
+		} else if (item.plan) {
+			const { explanation, steps } = item.plan;
+			if (explanation) sections.push(renderChatMarkdownPlaintext(explanation));
+			sections.push(steps.map(({ status, step }) =>
+				localize('chat.plan.stepWithStatus', '{0} · {1}', formatChatPlanStepStatus(status), step)).join('\n'));
 		} else {
 			const markdown = item.type === 'agentMessage' || item.type === 'reasoning' || item.type === 'plan' || item.type === 'advisor';
 			const rich = item.markdown?.richContent;

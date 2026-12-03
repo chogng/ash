@@ -2,9 +2,9 @@ import { h } from '../../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, MutableDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { localize } from '../../../../../../nls.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import type { PlanUpdate } from '../../../../../services/chat/common/chatService.js';
+import { formatChatPlanStepStatus } from '../../../common/model/chatViewModel.js';
 import { ChatContentMarkdownRenderer } from '../chatContentMarkdownRenderer.js';
 import './media/chatTodoListWidget.css';
 
@@ -46,10 +46,7 @@ export class ChatTodoListWidget extends Disposable {
 			if (status === 'inProgress') row.setAttribute('aria-current', 'step');
 			const icon = status === 'completed' ? Lxicon.check : status === 'inProgress' ? Lxicon.play : Lxicon.ellipsis;
 			appendIcon(icon, row);
-			const statusText = status === 'completed' ? localize('chat.plan.stepCompleted', 'Completed')
-				: status === 'inProgress' ? localize('chat.plan.stepInProgress', 'In progress')
-					: localize('chat.plan.stepPending', 'Pending');
-			row.append(h(document, 'span', { className: 'ash-chat-plan-status' }, statusText), ' ', h(document, 'span', step));
+			row.append(h(document, 'span', { className: 'ash-chat-plan-status' }, formatChatPlanStepStatus(status)), ' ', h(document, 'span', step));
 			return row;
 		});
 		this.list.replaceChildren(...rows);

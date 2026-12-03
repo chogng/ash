@@ -6,7 +6,7 @@ import { Emitter } from '../../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { ChatResponseAccessibleView } from '../../../browser/accessibility/chatResponseAccessibleView.js';
-import { chatTranscriptListItems, formatChatMessageTime, type IChatListItem } from '../../../common/model/chatViewModel.js';
+import { chatPlanListItem, chatTranscriptListItems, formatChatMessageTime, type IChatListItem } from '../../../common/model/chatViewModel.js';
 import type { ThreadTranscriptEntry, Turn } from '../../../../../services/chat/common/chatService.js';
 
 suite('ChatResponseAccessibleView', () => {
@@ -59,6 +59,31 @@ suite('ChatResponseAccessibleView', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
+		test(`reads literal plan steps and their current status in ${locale}`, () => {
+			if (locale === 'zh-CN') setNlsMessages(locale, chineseCatalog.bundles);
+			try {
+				const plan = {
+					explanation: '**Plan explanation**',
+					steps: [
+						{ status: 'completed', step: 'Inspect **literal** filename' },
+						{ status: 'inProgress', step: 'Update <example>' },
+						{ status: 'pending', step: 'Review [file](notes.md)' },
+					],
+				} as const;
+				let item = chatPlanListItem({ turnId: 'turn', plan })!;
+				const implementation = new ChatResponseAccessibleView({ getItems: () => [item], getFocusedElement: () => document.body, onDidChangeContent: () => toDisposable(() => { }) });
+				using provider = implementation.getProvider()!;
+				const english = locale === 'en';
+				assert.equal(provider.provideContent().split('\n\n').slice(1).join('\n\n'), english
+					? 'Plan explanation\n\nCompleted · Inspect **literal** filename\nIn progress · Update <example>\nPending · Review [file](notes.md)'
+					: 'Plan explanation\n\n已完成：Inspect **literal** filename\n进行中：Update <example>\n待处理：Review [file](notes.md)');
+				item = chatPlanListItem({ turnId: 'turn', plan: { ...plan, steps: [{ ...plan.steps[1], status: 'completed' }] } })!;
+				assert.match(provider.provideContent(), english ? /Completed · Update <example>$/u : /已完成：Update <example>$/u);
+			} finally {
+				resetNlsResolver();
+			}
+		});
+
 		test(`reads tool status from current backend evidence in ${locale}`, () => {
 			if (locale === 'zh-CN') {
 				setNlsMessages(locale, chineseCatalog.bundles);

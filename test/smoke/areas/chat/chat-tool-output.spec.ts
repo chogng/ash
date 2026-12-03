@@ -173,7 +173,9 @@ const timer = setInterval(() => {
 		await page.keyboard.press('Enter');
 		for (const [key, label, evidence] of [
 			['input', 'Input', inputEvidence],
-			['result', 'Result', 'tool-stdout'],
+			['stdout', 'Standard output', 'tool-stdout'],
+			['stderr', 'Standard error', 'tool-stderr'],
+			['result', 'Result', 'Exit code: 0'],
 		] as const) {
 			const section = tool.locator(`[data-tool-section="${key}"]`);
 			await section.locator('summary').focus();
@@ -182,14 +184,8 @@ const timer = setInterval(() => {
 			await expect(region).toContainText(evidence);
 			await page.keyboard.press('Tab');
 			await expect(region).toBeFocused();
+			await expect(section).toHaveAttribute('open');
 		}
-		// Shell turns retain stdout/stderr in the durable result. Separate stream
-		// regions are shown only when the transcript actually contains toolOutput.
-		await expect(tool.locator('[data-tool-section="result"]').getByRole('region')).toContainText('tool-stderr');
-		await expect(tool.locator('[data-tool-section="stdout"]')).toBeHidden();
-		await expect(tool.locator('[data-tool-section="stderr"]')).toBeHidden();
-		await expect(tool.locator('[data-tool-section="input"]')).toHaveAttribute('open');
-		await expect(tool.locator('[data-tool-section="result"]')).toHaveAttribute('open');
 		await expect(summary).toContainText('Completed');
 		await testInfo.attach('tool-input-output.png', { body: await page.screenshot(), contentType: 'image/png' });
 	} finally {

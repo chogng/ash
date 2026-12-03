@@ -9,6 +9,7 @@ import { DisposableStore, toDisposable } from '../../../../../../../base/common/
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../../base/test/common/utils.js';
 import { createCodeEditorServices } from '../../../../../../../editor/test/browser/testCodeEditor.js';
 import { browserEnvironment } from '../../../../../../../editor/test/browser/testEditorDom.js';
+import { BrowserLayoutService, ILayoutService } from '../../../../../../../platform/layout/browser/layoutService.js';
 import { createTestEditorServices } from '../../../../../../test/common/testEditorServices.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../../nls.js';
 import { ChatListWidget } from '../../../../browser/widget/chatListWidget.js';
@@ -17,6 +18,12 @@ import { ChatResponseAccessibleView } from '../../../../browser/accessibility/ch
 import { Event } from '../../../../../../../base/common/event.js';
 
 const document = browserEnvironment.window.document;
+
+function createThinkingEditorServices(resources: DisposableStore) {
+	const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+	services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: document.body })));
+	return services;
+}
 
 function reasoning(text: string, transient = true): IChatListItem {
 	return chatTranscriptListItems([{
@@ -35,7 +42,7 @@ suite('Chat thinking transcript lifecycle', () => {
 	for (const classPrefix of ['ash-chat', 'ash-native-chat']) {
 		test(`${classPrefix} retains one disclosure and restores user expansion after completion`, async () => {
 			using resources = new DisposableStore();
-			const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+			const services = createThinkingEditorServices(resources);
 			const container = document.createElement('main');
 			document.body.append(container);
 			resources.add(toDisposable(() => container.remove()));
@@ -74,7 +81,7 @@ suite('Chat thinking transcript lifecycle', () => {
 
 	test('collapsed and hidden updates publish only the latest safe Markdown when opened', async () => {
 		using resources = new DisposableStore();
-		const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+		const services = createThinkingEditorServices(resources);
 		using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 		widget.render([reasoning('Old text')]);
 		const details = widget.element.querySelector<HTMLDetailsElement>('details')!;
@@ -99,7 +106,7 @@ suite('Chat thinking transcript lifecycle', () => {
 		setNlsMessages('zh-CN', chineseCatalog.bundles);
 		try {
 			using resources = new DisposableStore();
-			const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
+			const services = createThinkingEditorServices(resources);
 			using widget = services.createInstance(ChatListWidget, document.createElement('main'), {});
 			let item = reasoning('Provider **text**');
 			widget.render([item]);

@@ -22,7 +22,7 @@ import { isHTMLElement } from '../../../../../base/browser/dom.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
-import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, IContextKeyService, type ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { CHAT_VIEW_ID } from '../../common/chat.js';
@@ -74,88 +74,6 @@ export function registerChatActions(): void {
 			}
 		}
 	});
-
-	registerAction2(class FocusChatInputAction extends Action2 {
-		constructor() {
-			super({
-				id: 'workbench.action.chat.focusInput',
-				title: localize2('interactiveSession.focusInput.label', 'Focus Chat Input'),
-				precondition: ChatContextKeys.enabled.isEqualTo(true),
-				f1: true,
-				keybinding: [
-					{
-						primary: KeyMod.CtrlCmd | KeyCode.DownArrow,
-						weight: KeybindingWeight.WorkbenchContrib,
-						when: ContextKeyExpr.and(
-							ChatContextKeys.inChatSession.isEqualTo(true),
-							ContextKeyExpr.not(ChatContextKeys.inChatInput.key),
-							ContextKeyExpr.not(ChatContextKeys.inQuickChat.key),
-						),
-					},
-					{
-						primary: KeyMod.CtrlCmd | KeyCode.UpArrow,
-						weight: KeybindingWeight.WorkbenchContrib,
-						when: ContextKeyExpr.and(
-							ChatContextKeys.inChatSession.isEqualTo(true),
-							ContextKeyExpr.not(ChatContextKeys.inChatInput.key),
-							ChatContextKeys.inQuickChat.isEqualTo(true),
-						),
-					},
-				],
-			});
-		}
-
-		public override async run(accessor: ServicesAccessor): Promise<void> {
-			if (accessor.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId)) {
-				return;
-			}
-			const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
-			if (widget) {
-				widget.focusInput();
-				return;
-			}
-			const view = await accessor.get(IViewsService).openView<IChatViewPane>(CHAT_VIEW_ID);
-			view?.focusInput();
-		}
-	});
-
-	for (const lastFocused of [false, true]) {
-		registerAction2(class FocusChatListAction extends Action2 {
-			constructor() {
-				const shift = lastFocused ? KeyMod.Shift : 0;
-				super({
-					id: lastFocused ? 'workbench.chat.action.focusLastFocused' : 'chat.action.focus',
-					title: lastFocused
-						? localize2('actions.interactiveSession.focusLastFocused', 'Focus Last Focused Chat List Item')
-						: localize2('actions.interactiveSession.focus', 'Focus Chat List'),
-					precondition: ChatContextKeys.enabled.isEqualTo(true),
-					f1: true,
-					keybinding: [
-						{
-							primary: KeyMod.CtrlCmd | KeyCode.UpArrow | shift,
-							weight: KeybindingWeight.WorkbenchContrib + 1,
-							when: ContextKeyExpr.and(
-								ChatContextKeys.inChatSession.isEqualTo(true), ChatContextKeys.inChatInput.isEqualTo(true),
-								ContextKeyExpr.not(ChatContextKeys.inQuickChat.key),
-								isMacintosh ? ChatContextKeys.inputCursorAtTop.isEqualTo(true) : undefined,
-							),
-						},
-						{
-							primary: KeyMod.CtrlCmd | KeyCode.DownArrow | shift,
-							weight: KeybindingWeight.WorkbenchContrib + 1,
-							when: ContextKeyExpr.and(
-								ChatContextKeys.inChatSession.isEqualTo(true), ChatContextKeys.inChatInput.isEqualTo(true),
-								ChatContextKeys.inQuickChat.isEqualTo(true),
-							),
-						},
-					],
-				});
-			}
-			public override run(accessor: ServicesAccessor): void {
-				accessor.get(IChatWidgetService).lastFocusedWidget?.focusResponseItem(lastFocused);
-			}
-		});
-	}
 
 	registerAction2(class ShowChatHistoryAction extends Action2 {
 		constructor() {
@@ -235,6 +153,97 @@ export function registerChatActions(): void {
 			await accessor.get(ICommandService).executeCommand(BrowserViewCommandId.Open);
 		}
 	});
+}
+
+/** Registers focus commands for a conversation surface. The IDE can also reveal its Chat view. */
+export function registerChatFocusActions(when?: ContextKeyExpression): void {
+	const available = ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), when);
+	registerAction2(class FocusChatInputAction extends Action2 {
+		constructor() {
+			super({
+				id: 'workbench.action.chat.focusInput',
+				title: localize2('interactiveSession.focusInput.label', 'Focus Chat Input'),
+				precondition: available,
+				f1: true,
+				keybinding: [
+					{
+						primary: KeyMod.CtrlCmd | KeyCode.DownArrow,
+						weight: KeybindingWeight.WorkbenchContrib,
+						when: ContextKeyExpr.and(
+							ChatContextKeys.inChatSession.isEqualTo(true),
+							ContextKeyExpr.not(ChatContextKeys.inChatInput.key),
+							ContextKeyExpr.not(ChatContextKeys.inQuickChat.key),
+						),
+					},
+					{
+						primary: KeyMod.CtrlCmd | KeyCode.UpArrow,
+						weight: KeybindingWeight.WorkbenchContrib,
+						when: ContextKeyExpr.and(
+							ChatContextKeys.inChatSession.isEqualTo(true),
+							ContextKeyExpr.not(ChatContextKeys.inChatInput.key),
+							ChatContextKeys.inQuickChat.isEqualTo(true),
+						),
+					},
+				],
+			});
+		}
+
+		public override async run(accessor: ServicesAccessor): Promise<void> {
+			if ((when && !accessor.get(IContextKeyService).contextMatchesRules(when))
+				|| accessor.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId)) {
+				return;
+			}
+			const widget = accessor.get(IChatWidgetService).lastFocusedWidget;
+			if (widget) {
+				widget.focusInput();
+				return;
+			}
+			if (!when) {
+				const view = await accessor.get(IViewsService).openView<IChatViewPane>(CHAT_VIEW_ID);
+				view?.focusInput();
+			}
+		}
+	});
+
+	for (const lastFocused of [false, true]) {
+		registerAction2(class FocusChatListAction extends Action2 {
+			constructor() {
+				const shift = lastFocused ? KeyMod.Shift : 0;
+				super({
+					id: lastFocused ? 'workbench.chat.action.focusLastFocused' : 'chat.action.focus',
+					title: lastFocused
+						? localize2('actions.interactiveSession.focusLastFocused', 'Focus Last Focused Chat List Item')
+						: localize2('actions.interactiveSession.focus', 'Focus Chat List'),
+					precondition: available,
+					f1: true,
+					keybinding: [
+						{
+							primary: KeyMod.CtrlCmd | KeyCode.UpArrow | shift,
+							weight: KeybindingWeight.WorkbenchContrib + 1,
+							when: ContextKeyExpr.and(
+								ChatContextKeys.inChatSession.isEqualTo(true), ChatContextKeys.inChatInput.isEqualTo(true),
+								ContextKeyExpr.not(ChatContextKeys.inQuickChat.key),
+								isMacintosh ? ChatContextKeys.inputCursorAtTop.isEqualTo(true) : undefined,
+							),
+						},
+						{
+							primary: KeyMod.CtrlCmd | KeyCode.DownArrow | shift,
+							weight: KeybindingWeight.WorkbenchContrib + 1,
+							when: ContextKeyExpr.and(
+								ChatContextKeys.inChatSession.isEqualTo(true), ChatContextKeys.inChatInput.isEqualTo(true),
+								ChatContextKeys.inQuickChat.isEqualTo(true),
+							),
+						},
+					],
+				});
+			}
+			public override run(accessor: ServicesAccessor): void {
+				if (!when || accessor.get(IContextKeyService).contextMatchesRules(when)) {
+					accessor.get(IChatWidgetService).lastFocusedWidget?.focusResponseItem(lastFocused);
+				}
+			}
+		});
+	}
 }
 
 export function registerOpenChatSettingsAction(): void {

@@ -1544,6 +1544,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			return binding?.origin === 'server' && binding.delivery === 'message' ? [`/${command.name}`] : [];
 		});
 		return [
+			this.replyOnly && this.state.aiDisabled && this.statusText(this.state),
 			this.replyOnly
 				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar })
 				: getChatInputAccessibilityHelp(this.imageEditors.accessibilityHelp, !!this.secondaryToolbarContainer, commands.length > 0,

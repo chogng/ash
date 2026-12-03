@@ -74,7 +74,8 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			const draft = composer.locator('.stanza-editor-input');
 			const row = (text: string) => chat.locator('article[data-item-id]').filter({ hasText: text });
 			await expect(row('Navigation answer 2')).toBeVisible();
-			await draft.focus();
+			await window.quickaccess.runCommand('workbench.action.chat.focusInput');
+			await expect(draft).toBeFocused();
 			await page.keyboard.insertText('Unsent first line\nSecond line');
 			const before = await read();
 			if (process.platform === 'darwin') {

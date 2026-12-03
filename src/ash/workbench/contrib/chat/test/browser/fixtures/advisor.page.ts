@@ -1,6 +1,7 @@
 import '../../../browser/chat.shared.contribution.js';
 import { createTestEditorServices } from '../../../../../test/common/testEditorServices.js';
 import { registerCodeEditorServices } from '../../../../../../editor/test/browser/testCodeEditor.js';
+import { BrowserLayoutService, ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import { ChatListWidget } from '../../../browser/widget/chatListWidget.js';
 import { chatTranscriptListItems, type IChatListItem } from '../../../common/model/chatViewModel.js';
 import type { ThreadTranscriptEntry } from '../../../../../services/chat/common/chatService.js';
@@ -17,8 +18,10 @@ const container = document.createElement('main');
 document.body.append(container);
 const services = createTestEditorServices();
 registerCodeEditorServices(services);
+const layout = new BrowserLayoutService({ root: document.body });
+services.registerInstance(ILayoutService, layout);
 const widget = services.createInstance(ChatListWidget, container, {});
-window.addEventListener('pagehide', () => { widget.dispose(); services.dispose(); }, { once: true });
+window.addEventListener('pagehide', () => { widget.dispose(); services.dispose(); layout.dispose(); }, { once: true });
 widget.element.style.height = '160px';
 widget.setVisible(true);
 const entries: ThreadTranscriptEntry[] = [

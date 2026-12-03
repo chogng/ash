@@ -79,6 +79,11 @@ pub struct TextDocumentsCapability {
 pub struct AgentInteractionCapability {
     pub version: u32,
     pub kinds: Vec<ash_protocol::AgentInteractionKind>,
+    /// Require an explicit Thread subscription before assigning an interaction.
+    /// Session-wide subscriptions can still observe updates for inactive conversations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub requires_thread_subscription: Option<bool>,
     /// Exact client-hosted dynamic tool names this connection can execute.
     ///
     /// This is ephemeral routing authority, not an executable registration. App Server still

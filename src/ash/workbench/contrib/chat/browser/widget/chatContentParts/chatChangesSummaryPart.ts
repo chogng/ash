@@ -32,14 +32,12 @@ export class ChatCheckpointFileChangesSummaryContentPart extends ChatCollapsible
 		}
 		beforeLayout?.();
 		this.summary.textContent = localize('chat.promptTimeline.files', 'Changed files ({0})', files.length);
-		const active = this.row.ownerDocument.activeElement as HTMLElement | null;
-		const hadFocus = this.domNode.contains(active);
+		const document = this.row.ownerDocument;
+		const hadFocus = this.domNode.contains(document.activeElement);
 		if (this.domNode.open) this.edits.render(files);
 		this.domNode.hidden = files.length === 0;
-		if (hadFocus && (this.domNode.hidden || active !== this.row.ownerDocument.activeElement)) {
-			const target = this.domNode.hidden ? this.row : active?.isConnected ? active : this.summary;
-			target.focus({ preventScroll: true });
-		}
+		if (hadFocus && this.domNode.hidden) this.row.focus({ preventScroll: true });
+		else if (hadFocus && document.activeElement === document.body) this.summary.focus({ preventScroll: true });
 		return true;
 	}
 

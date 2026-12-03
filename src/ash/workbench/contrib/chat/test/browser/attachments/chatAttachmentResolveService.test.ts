@@ -9,6 +9,8 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import type { LanguageWorkspaceSymbol } from '../../../../../../editor/common/languages.js';
 import { IFileService } from '../../../../../../platform/files/common/files.js';
+import { ImageResizeService } from '../../../../../../platform/imageResize/browser/imageResizeService.js';
+import { IImageResizeService } from '../../../../../../platform/imageResize/common/imageResizeService.js';
 import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../../platform/instantiation/common/serviceCollection.js';
@@ -27,6 +29,7 @@ function services(resources: DisposableStore, read: () => Promise<string>, optio
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatAttachmentResolveService)![1];
 	owner.registerCollection(new ServiceCollection([IChatAttachmentResolveService, descriptor]));
 	owner.registerInstance(IFileService, options.files ?? { hasProvider: () => true, readFile: async () => ({ content: await read() }) } as unknown as IFileService);
+	owner.registerInstance(IImageResizeService, new ImageResizeService());
 	owner.registerInstance(IWorkingCopyService, {
 		get: () => options.text === undefined ? [] : [{ backupKind: 'text', backup: () => options.text }],
 	} as unknown as IWorkingCopyService);

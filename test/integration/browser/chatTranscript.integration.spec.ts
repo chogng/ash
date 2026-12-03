@@ -524,11 +524,21 @@ for (const locale of ['en', 'zh-CN']) {
 		await page.evaluate(() => window.ashChatTranscriptIntegration.showApp());
 		const summary = page.locator('.ash-chat-tool-invocation > summary');
 		if (await summary.evaluate(element => !(element.parentElement as HTMLDetailsElement).open)) await summary.click();
-		const restoredHeight = await open.evaluate(button => {
+		const restored = await open.evaluate(button => new Promise<{ height: string; hasFrame: boolean; }>(resolve => {
+			const viewport = button.parentElement!.querySelector<HTMLElement>('.ash-chat-mcp-app-viewport')!;
+			// The native disclosure's toggle event can arrive after the launch click.
+			// Observe the first height before the new frame can negotiate a size.
+			const observer = new MutationObserver(() => {
+				const height = viewport.style.height;
+				const hasFrame = viewport.querySelector('iframe') !== null;
+				if (!height && !hasFrame) return;
+				observer.disconnect();
+				resolve({ height, hasFrame });
+			});
+			observer.observe(viewport, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true });
 			(button as HTMLButtonElement).click();
-			return button.parentElement!.querySelector<HTMLElement>('.ash-chat-mcp-app-viewport')!.style.height;
-		});
-		expect(restoredHeight).toBe('240px');
+		}));
+		expect(restored).toEqual({ height: '240px', hasFrame: false });
 		await page.evaluate(() => window.ashChatTranscriptIntegration.remove());
 		expect(errors).toEqual([]);
 	});

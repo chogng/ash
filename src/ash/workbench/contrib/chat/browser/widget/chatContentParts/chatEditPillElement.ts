@@ -33,6 +33,10 @@ export class ChatEditPillElement extends Disposable {
 		this._register(toDisposable(() => this.item.remove()));
 	}
 
+	focusReview(): void {
+		this.review.domNode.focus({ preventScroll: true });
+	}
+
 	render(file: ChatTurnFileChange): void {
 		const previous = this.file;
 		this.file = file;

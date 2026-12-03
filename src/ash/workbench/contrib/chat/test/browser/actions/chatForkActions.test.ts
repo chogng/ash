@@ -12,6 +12,7 @@ import { IChatService } from '../../../../../services/chat/common/chatService.js
 import { IChatSessionNavigationService } from '../../../../../services/chat/common/chatSessionNavigationService.js';
 import { registerChatExecuteActions } from '../../../browser/actions/chatExecuteActions.js';
 import { ForkConversationAction, ForkConversationActionId } from '../../../browser/actions/chatForkActions.js';
+import { ChatRequestActionContext } from '../../../browser/chat.js';
 
 const executeActions = registerChatExecuteActions();
 suiteTeardown(() => executeActions.dispose());
@@ -76,6 +77,27 @@ for (const window of ['IDE', 'Agents'] as const) {
 		assert.deepEqual(f.opened, [{ sessionId: window === 'IDE' ? 'forked-session' : 'source', threadId: 'forked-thread' }]);
 	});
 }
+
+test('the checkpoint menu forks the exact Code request and rejects a retired or Chat row', async () => {
+	using resources = new DisposableStore();
+	resources.add(registerAction2(ForkConversationAction));
+	const f = fixture(resources);
+	const item = {
+		id: 'second-request', type: 'userMessage' as const, text: 'Follow-up', transient: false,
+		canForkBeforeRequest: true,
+		requestSource: { sessionId: 'source', threadId: 'original', turnId: 'second-turn', itemId: 'second-request' },
+	};
+	const actions = document.createElement('div');
+	using chat = new ChatRequestActionContext(item, actions, () => true, () => { }, undefined, 'chat');
+	using retired = new ChatRequestActionContext(item, actions, () => false, () => { }, undefined, 'code');
+	using code = new ChatRequestActionContext(item, actions, () => true, () => { }, undefined, 'code');
+	await f.run(ForkConversationActionId, chat);
+	await f.run(ForkConversationActionId, retired);
+	assert.deepEqual(f.requests, []);
+	await f.run(ForkConversationActionId, code);
+	assert.deepEqual(f.requests, [{ sessionId: 'source', threadId: 'original', boundary: 'before', itemId: 'second-request', title: 'Forked: Original' }]);
+	assert.deepEqual(f.opened, [{ sessionId: 'source', threadId: 'forked-thread' }]);
+});
 
 test('a History action keeps its source and a late Fork cannot replace a newer selection', async () => {
 	using resources = new DisposableStore();

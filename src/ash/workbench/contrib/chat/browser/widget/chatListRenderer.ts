@@ -673,7 +673,8 @@ export class ChatListItemRenderer extends Disposable {
 
 	private installRequestCheckpointMenu(requestText: HTMLElement, lifetime: DisposableStore): void {
 		const context = lifetime.add(this.contextKeys.createScoped(requestText));
-		ChatContextKeys.requestCanRunAnotherVersion.bindTo(context).set(true);
+		ChatContextKeys.requestCanRunAnotherVersion.bindTo(context).set(this.item.canRunAnotherVersion === true);
+		ChatContextKeys.requestCanForkBefore.bindTo(context).set(this.item.canForkBeforeRequest === true);
 		const menu = lifetime.add(this.menus.createMenu(MenuId.ChatMessageCheckpoint, context));
 		const showMenu = (event: MouseEvent | KeyboardEvent) => {
 			const actions = menu.getActions({ arg: this.requestActionContext }).flatMap(([, group]) => group);
@@ -1247,7 +1248,10 @@ export class ChatListItemRenderer extends Disposable {
 					disposables.add(this.instantiationService.createInstance(ChatForkActionViewItem, actions, { sessionId, threadId, beforeItemId: itemId }, this.options.isVisible));
 				}
 			}
-			if (item.canRunAnotherVersion && item.requestSource) this.installRequestCheckpointMenu(requestText, disposables);
+			if (item.requestSource && (item.canRunAnotherVersion
+				|| item.canForkBeforeRequest && this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key) === 'code')) {
+				this.installRequestCheckpointMenu(requestText, disposables);
+			}
 		}
 	}
 

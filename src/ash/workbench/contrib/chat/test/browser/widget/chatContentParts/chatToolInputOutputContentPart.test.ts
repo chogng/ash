@@ -386,7 +386,7 @@ suite('Rendered tool input/output', () => {
 		await render([output]);
 		const tool = page.locator('.ash-chat-tool-invocation');
 		const summary = tool.locator(':scope > summary');
-		await summary.press('Enter');
+		await expect(tool).toHaveAttribute('open');
 		const stdout = tool.locator('[data-tool-section="stdout"]');
 		await stdout.locator('summary').press('Space');
 		await page.keyboard.press('Tab');

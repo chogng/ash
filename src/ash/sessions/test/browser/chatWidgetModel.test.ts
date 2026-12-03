@@ -1456,6 +1456,29 @@ for (const kind of ['Code', 'Cowork'] as const) {
 	});
 }
 
+test('Code submits an approval at the committed sequence while the transcript snapshot is still loading', async () => {
+	const f = fixture('Code', undefined, true);
+	using resources = f.resources;
+	await f.model.initialize();
+	const refresh = new DeferredPromise<ThreadRead>();
+	f.threadApi.read = () => refresh.p;
+	const offer = approval('newly-committed');
+	f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: 3, update: { type: 'committed', event: { type: 'interactionRequested', interaction: offer.interaction } } });
+	f.offers.fire(offer);
+	assert.equal(f.model.thread?.sequence, 1);
+	assert.equal(f.model.inputState.interaction?.requestId, offer.interaction.requestId);
+	const submitted: Parameters<IAgentTurnService['resolveInteraction']>[0][] = [];
+	f.turnApi.resolveInteraction = async params => { submitted.push(params); return { sequence: 4 }; };
+	const resolving = f.model.resolveInteraction({ type: 'approval', response: { decision: 'approveOnce' } }, offer.interaction.requestId);
+	try {
+		assert.equal(submitted[0]?.requestId, offer.interaction.requestId);
+		assert.equal(submitted[0]?.expectedSequence, 3);
+	} finally {
+		await refresh.complete(snapshot('A', 4));
+		await resolving;
+	}
+});
+
 for (const kind of ['Code', 'Cowork'] as const) {
 	test(`${kind} submits approval through the scoped Chat facade and retires replaced offers`, async () => {
 		const f = fixture(kind, undefined, true, true); using resources = f.resources;

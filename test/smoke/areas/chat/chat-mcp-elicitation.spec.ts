@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 import { APP_SERVER_METHODS as methods, APPROVAL_MODE_DEFINITIONS } from '../../../../.build/protocol/typescript/index.js';
@@ -10,6 +10,7 @@ test('Code MCP forms preserve optional absence and explicit false through the re
 	const provider = 'custom-elicitation-fixture';
 	const model = { provider, model: 'elicitation-model' };
 	let calls = 0;
+	let existingToolWasAvailable = false;
 	const asked = new Set<string>();
 	const server = createServer(async (request, response) => {
 		try {
@@ -21,13 +22,16 @@ test('Code MCP forms preserve optional absence and explicit false through the re
 			for await (const chunk of request) chunks.push(Buffer.from(chunk));
 			const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { tools?: { name: string; }[]; input?: { type?: string; }[]; };
 			const tool = body.tools?.find(value => value.name.includes('ask_fields'));
-			const scenario = JSON.stringify(body.input).includes('With optional values') ? 'explicit' : 'absent';
-			const ask = tool && !asked.has(scenario);
+			const input = JSON.stringify(body.input);
+			const duringDiscovery = input.includes('While another server starts');
+			if (duringDiscovery) existingToolWasAvailable = !!tool;
+			const scenario = input.includes('With optional values') ? 'explicit' : 'absent';
+			const ask = !duringDiscovery && tool && !asked.has(scenario);
 			if (ask) asked.add(scenario);
 			const id = `elicitation-${++calls}`;
 			const output = ask
 				? [{ type: 'function_call', id, call_id: id, name: tool.name, arguments: '{}' }]
-				: [{ type: 'message', id, role: 'assistant', content: [{ type: 'output_text', text: 'The form was received.' }] }];
+				: [{ type: 'message', id, role: 'assistant', content: [{ type: 'output_text', text: duringDiscovery ? 'The existing catalog is ready.' : 'The form was received.' }] }];
 			response.writeHead(200, { 'content-type': 'text/event-stream' }).end(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { id, status: 'completed', output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } })}\n\n`);
 		} catch (error) { response.writeHead(500).end(String(error)); }
 	});
@@ -62,6 +66,23 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
    enabled: { type: 'boolean', title: 'Enabled', description: 'Optional enabled' }
   }, required: ['project'] } } });
  } else send({ id: message.id, result: {} });
+});`);
+	const discoveryStarted = join(testWorkspace.directory, 'mcp-discovery-started');
+	const releaseDiscovery = join(testWorkspace.directory, 'mcp-discovery-release');
+	const slowScript = join(testWorkspace.directory, 'slow-discovery-mcp.cjs');
+	await writeFile(slowScript, `const fs = require('node:fs');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+ const request = JSON.parse(line);
+ if (request.id === undefined) return;
+ const send = result => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\\n');
+ if (request.method === 'initialize') {
+  fs.writeFileSync(${JSON.stringify(discoveryStarted)}, '');
+  const timer = setInterval(() => {
+   if (!fs.existsSync(${JSON.stringify(releaseDiscovery)})) return;
+   clearInterval(timer);
+   send({ protocolVersion: request.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'slow-discovery', version: '1' } });
+  }, 20);
+ } else if (request.method === 'tools/list') send({ tools: [] });
 });`);
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
@@ -146,7 +167,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 				});
 				expect(stopped).toBeGreaterThan(0);
 				await expect.poll(() => before!.evaluate(input => input.isConnected)).toBe(false);
-				await expect(project).toHaveValue('Synthetic project');
+				try { await expect(project).toHaveValue('Synthetic project'); }
+				catch (error) {
+					await testInfo.attach('elicitation-reconnect.json', { body: JSON.stringify(await read()), contentType: 'application/json' });
+					throw error;
+				}
 				await expect(count).toHaveValue('2');
 				expect((await read()).turns.at(-1)?.pendingInteraction?.requestId).toBe(requestId);
 				await before!.dispose();
@@ -162,8 +187,24 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 			await expect.poll(async () => (await answers()).at(-1)).toEqual(result);
 			expect(await answers()).toHaveLength(explicit ? 2 : 1);
 		}
+		// Discovery is gated on a file the test writes only after the Turn has finished.
+		const slowId = 'user:mcp:slow-discovery';
+		config = await client.request(methods['config/read'], {});
+		await client.request(methods['mcp/server/upsert'], { commandId: 'slow-mcp-server', expectedRevision: config.revision, server: { id: slowId, displayName: 'Slow discovery', transport: { type: 'stdio', command: process.execPath, args: [slowScript] }, credential: { type: 'unauthenticated' }, enablement: 'enabled' } });
+		await expect.poll(() => access(discoveryStarted).then(() => true, () => false)).toBe(true);
+		const slowState = async () => (await client.request(methods['mcp/server/status'], {})).servers.find(value => value.id === slowId)?.state.status;
+		const input = chat.locator('.ash-chat-input-part .stanza-editor-input');
+		await input.focus();
+		await page.keyboard.insertText('While another server starts');
+		await input.press('Enter');
+		await expect(chat.getByText('The existing catalog is ready.', { exact: true })).toBeVisible();
+		expect(existingToolWasAvailable).toBe(true);
+		expect(await slowState()).not.toBe('connected');
+		await writeFile(releaseDiscovery, '');
+		await expect.poll(slowState).toBe('connected');
 		await testInfo.attach('elicitation-answers.json', { body: JSON.stringify(await answers(), null, 2), contentType: 'application/json' });
 	} finally {
+		await writeFile(releaseDiscovery, '');
 		await connection?.close();
 		server.closeAllConnections();
 		await new Promise<void>(resolve => server.close(() => resolve()));

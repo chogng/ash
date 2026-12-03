@@ -194,7 +194,12 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				await window.menus.select(application, () => request.press('Shift+F10'), ['Run another version']);
 				await expect(chat).not.toHaveAttribute('data-thread-id', root);
 				await chat.getByRole('button', { name: 'Approve once', exact: true }).click();
-				await expect(transcript).toContainText('Request action answer 3');
+				try { await expect(transcript).toContainText('Request action answer 3'); }
+				catch (error) {
+					const result = await read((await chat.getAttribute('data-thread-id'))!);
+					await testInfo.attach('checkpoint-turn.json', { body: JSON.stringify(result), contentType: 'application/json' });
+					throw error;
+				}
 				await expect(transcript).not.toContainText('Follow-up request');
 				const alternateId = (await chat.getAttribute('data-thread-id'))!;
 				const alternate = await client.request(methods['session/thread/read'], { sessionId, threadId: alternateId });
@@ -370,7 +375,9 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					await picker.fill('Before this message');
 					await picker.press('Enter');
 				} else if (surface === 'Agents Code') {
-					await button.press('Alt+Enter');
+					await expect(button).toHaveCount(0);
+					const request = transcript.locator('.ash-chat-item-userMessage').filter({ hasText: 'Follow-up request' });
+					await window.menus.select(application, () => request.press('Shift+F10'), [action.name]);
 				} else {
 					await button.click();
 				}
@@ -381,7 +388,6 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 				expect(userMessages(await read(branch))).toEqual(['Original request']);
 				expect(userMessages(await read(root))).toEqual(['Original request', 'Follow-up request']);
 				expect(modelCalls).toBe(2);
-				if (surface === 'Agents Code') await expect(page.locator(`.ash-sessions-chat-slot:visible .ash-chat[data-thread-id="${root}"]`)).toBeVisible();
 				return;
 			}
 			await draft.focus();
@@ -465,12 +471,16 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 			await expect(chat).toHaveAttribute('data-untitled-session-id', /.+/u);
 			await expect(composer.locator('.view-lines')).not.toContainText('Unsent original draft');
 			expect((await client.request(methods['session/read'], { sessionId })).session.threads.map(thread => thread.threadId)).toEqual(beforeNewChat);
-			// History numbers follow the current catalog order, which may put newer chats first.
-			const catalog = (await client.request(methods['session/read'], { sessionId })).session;
-			const rootIndex = catalog.threads.filter(thread => thread.status === 'active').findIndex(thread => thread.threadId === root);
-			expect(rootIndex).toBeGreaterThanOrEqual(0);
-			await window.quickaccess.runCommand('workbench.action.chat.showHistory');
-			await page.getByRole('option').filter({ has: page.locator('.ash-quick-pick-row-description, .ash-quick-pick-row-detail', { hasText: new RegExp(`(?:^| · )Thread ${rootIndex + 1}(?: · |$)`, 'u') }) }).click();
+			if (agents) {
+				await page.locator(`[data-item="session:${sessionId}"] > .ash-sessions-list-item`).click();
+			} else {
+				// History numbers follow the current catalog order, which may put newer chats first.
+				const catalog = (await client.request(methods['session/read'], { sessionId })).session;
+				const rootIndex = catalog.threads.filter(thread => thread.status === 'active').findIndex(thread => thread.threadId === root);
+				expect(rootIndex).toBeGreaterThanOrEqual(0);
+				await window.quickaccess.runCommand('workbench.action.chat.showHistory');
+				await page.getByRole('option').filter({ has: page.locator('.ash-quick-pick-row-description, .ash-quick-pick-row-detail', { hasText: new RegExp(`(?:^| · )Thread ${rootIndex + 1}(?: · |$)`, 'u') }) }).click();
+			}
 			await expect(chat).toHaveAttribute('data-thread-id', root);
 			await expect(composer.locator('.view-lines')).toContainText('Unsent original draft');
 			await window.quickaccess.runCommand('workbench.action.chat.forkConversation');

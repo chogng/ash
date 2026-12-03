@@ -1,7 +1,7 @@
 import type { ChatMarkdownRichContent } from './chatMarkdownRichContent.js';
 import type { FileSearchDirectory } from '../../../../../platform/search/common/fileSearch.js';
 import type { IChatToolInvocation } from '../chatService/chatService.js';
-import type { IChatHookPart, ChatContentPart, LoadedTurnSkill, PlanUpdate, QueuedMessage, QueueMessageTarget, ThreadGoal, ThreadItem, ThreadTranscriptEntry, Turn, TurnError } from '../../../../services/chat/common/chatService.js';
+import type { IChatHookPart, ChatContentPart, LoadedTurnSkill, PlanStepStatus, PlanUpdate, QueuedMessage, QueueMessageTarget, ThreadGoal, ThreadItem, ThreadTranscriptEntry, Turn, TurnError } from '../../../../services/chat/common/chatService.js';
 import type { TurnChangeSetSummary } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
 import { getNLSLanguage, localize } from '../../../../../nls.js';
 import { isChatResponseFeedbackTarget, type ChatResponseFeedbackTarget } from '../chatResponseFeedback.js';
@@ -165,6 +165,14 @@ function chatPlanUpdateListItem(turnId: string, plan: PlanUpdate): IChatListItem
 		text: [plan.explanation, ...steps].filter((value): value is string => Boolean(value)).join('\n\n'),
 		transient: false,
 	};
+}
+
+export function formatChatPlanStepStatus(status: PlanStepStatus): string {
+	switch (status) {
+		case 'completed': return localize('chat.plan.stepCompleted', 'Completed');
+		case 'inProgress': return localize('chat.plan.stepInProgress', 'In progress');
+		case 'pending': return localize('chat.plan.stepPending', 'Pending');
+	}
 }
 
 /** Associates backend tool evidence within a Turn while preserving transcript order. */

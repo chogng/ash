@@ -3,7 +3,7 @@ import { AgentHostOpenSessionLinkOpenerContribution } from './agentSessions/agen
 import { registerMoveActions } from './actions/chatMoveActions.js';
 import { registerAgentSessionsLayoutActions } from './agentSessions/agentSessionsActions.js';
 import { registerChatOpenAgentDebugPanelAction } from './actions/chatOpenAgentDebugPanelAction.js';
-import { registerChatActions } from './actions/chatActions.js';
+import { registerChatActions, registerChatFocusActions } from './actions/chatActions.js';
 import { registerChatContextActions } from './actions/chatContextActions.js';
 import './chat.shared.contribution.js';
 import { registerHookActions } from './promptSyntax/hookActions.js';
@@ -15,6 +15,7 @@ import { ChatCopyActionRendering } from './actions/chatCopyActions.js';
 
 registerWorkbenchContribution(ChatCopyActionRendering.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(ChatCopyActionRendering));
 registerChatActions();
+registerChatFocusActions();
 registerChatEditingActions();
 registerMoveActions();
 registerAgentSessionsLayoutActions();

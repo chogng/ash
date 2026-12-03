@@ -474,11 +474,16 @@ export class ChatListWidget extends DomWidget {
 				const active = this.element.ownerDocument.activeElement as HTMLElement | null;
 				if (!active || (!this.transcript.contains(active) && active !== this.stickyPrompt.domNode && !this.promptTimeline?.contains(active))) return undefined;
 				const provider = new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type: AccessibleViewType.Help }, () => {
+					const code = this.contextKeys.getValue(ChatContextKeys.messageActionSurface.key) === 'code';
+					const sessions = this.contextKeys.getValue(IsSessionsWindowContext.key);
 					const forkHelp = [
-						localize('chat.restoreCheckpoint.help', 'Tab to Restore checkpoint and press Enter or Space. Choose Before this message or After this message to restore that checkpoint in a new chat.'),
-						localize('chat.forkConversation.help', 'Tab to Fork conversation from this point and press Enter or Space to open a new chat with the history before that request. In the Agents window, use Alt+Enter or Alt-click to open it side by side.'),
+						...(sessions ? [] : [
+							localize('chat.restoreCheckpoint.help', 'Tab to Restore checkpoint and press Enter or Space. Choose Before this message or After this message to restore that checkpoint in a new chat.'),
+							localize('chat.forkConversation.help', 'Tab to Fork conversation from this point and press Enter or Space to open a new chat with the history before that request.'),
+							localize('chat.history.redoRowHelp', 'After undoing a request, use Redo last request in the transcript to restore the request and its recorded file changes.'),
+						]),
+						...(code ? [localize('chat.forkConversation.codeHelp', 'Focus an eligible request and press Shift+F10. Choose Fork conversation from this point to open a new conversation with the history before that request.')] : []),
 						localize('chat.queue.rowHelp', 'On a queued message, use Tab to reach Edit queued message, Send queued message immediately, or Remove queued message. Press Enter or Space to apply the action to that message.'),
-						localize('chat.history.redoRowHelp', 'After undoing a request, use Redo last request in the transcript to restore the request and its recorded file changes.'),
 						localize('chat.turnError.limitHelp', 'After a provider limit error, use Tab to reach the available recovery actions. Try again asks Ash to continue after the failure. Choose another model opens the model picker.'),
 						localize('chat.modelFeedback.rowHelp', 'On a completed reply, open More Actions and choose Give model feedback to open an editable report about the model used for that reply.'),
 						localize('chat.response.voteHelp', 'In the Agents window, open More Actions on a completed Ash reply to mark it Good response or Bad response. The mark is saved in your Ash profile.'),

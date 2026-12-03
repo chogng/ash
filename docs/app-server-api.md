@@ -1079,10 +1079,12 @@ interaction 的同一 request kind；相同 `commandId + typed payload` 会重�
 新的 Agent request。
 
 connection 在 initialize 时通过
-`agentInteractions { version: 1, kinds: [...], dynamicTools?: [...] }` 声明实际支持的 interaction
+`agentInteractions { version: 1, kinds: [...], requiresThreadSubscription?: boolean, dynamicTools?: [...] }` 声明实际支持的 interaction
 kind；承载 dynamic tool 时还必须列出 exact hosted tool name。App Server 只在声明对应 capability
 且订阅该 Session-owned Thread 的 connection 中确定性选择一个 owner，并通过 `agent/request`
-主动投递 full `AgentRequestEnvelope`。approval/user-input 在 owner 断连或退订后可以重选；已经
+主动投递 full `AgentRequestEnvelope`。桌面和浏览器窗口声明 `requiresThreadSubscription: true`，
+收到显式 `session/thread/subscribe` 后才可获得该 Thread 的交互。Session 级订阅继续接收 Thread 更新。
+approval/user-input 在 owner 断连或退订后可以重选；已经
 投递的 dynamic tool 不会转交给另一连接，而是 durable 取消并按 unknown outcome 收口，避免不确定
 副作用被重复执行。ownership 始终是短暂 delivery state，不写入 Thread snapshot/event。非 owner
 resolve 返回 `AgentInteractionNotOwner`。

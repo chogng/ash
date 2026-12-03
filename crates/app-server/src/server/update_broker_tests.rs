@@ -917,6 +917,64 @@ fn subscription_commit_releases_only_updates_after_the_response_and_grants_owner
 }
 
 #[test]
+fn interaction_offer_waits_for_a_window_with_an_explicit_thread_subscription() {
+    let (broker, background_queue, session_id, thread_id) = subscription_lifecycle_fixture();
+    let foreground_queue = NotificationQueue::default();
+    broker.register(2, false, &foreground_queue);
+    let capability = AgentInteractionCapability {
+        requires_thread_subscription: Some(true),
+        ..approval_capability()
+    };
+    broker.set_agent_interaction_capability(1, Some(capability.clone()));
+    broker.set_agent_interaction_capability(2, Some(capability));
+
+    let background = broker
+        .begin_session_thread_subscription(1, session_id.clone(), thread_id.clone())
+        .unwrap();
+    broker.commit_session_thread_subscription(background, 0, 0, ThreadSubscriptionScope::Session);
+    let foreground = broker
+        .begin_session_thread_subscription(2, session_id.clone(), thread_id.clone())
+        .unwrap();
+    broker.commit_session_thread_subscription(foreground, 0, 0, ThreadSubscriptionScope::Session);
+    let request = approval_request(&session_id, &thread_id);
+    let request_id = request.interaction.request_id.clone();
+    broker.offer_agent_request(request, 1);
+    assert!(background_queue.drain().is_empty());
+    assert!(foreground_queue.drain().is_empty());
+    assert!(!broker.is_agent_interaction_owner(1, &request_id));
+
+    let foreground = broker
+        .begin_session_thread_subscription(2, session_id.clone(), thread_id.clone())
+        .unwrap();
+    broker.commit_session_thread_subscription(foreground, 1, 0, ThreadSubscriptionScope::Thread);
+    let offered = foreground_queue.drain();
+    assert_eq!(offered.len(), 1);
+    assert_eq!(
+        offered[0]["params"]["interaction"]["requestId"],
+        request_id.as_str()
+    );
+    assert!(broker.is_agent_interaction_owner(2, &request_id));
+
+    let refresh = broker
+        .begin_session_thread_subscription(2, session_id.clone(), thread_id.clone())
+        .unwrap();
+    broker.commit_session_thread_subscription(refresh, 1, 0, ThreadSubscriptionScope::Session);
+    assert!(broker.is_agent_interaction_owner(2, &request_id));
+    assert!(foreground_queue.drain().is_empty());
+
+    broker.unsubscribe_session_thread(2, &session_id, &thread_id);
+    assert!(!broker.is_agent_interaction_owner(2, &request_id));
+    assert!(background_queue.drain().is_empty());
+
+    let reopened = broker
+        .begin_session_thread_subscription(1, session_id, thread_id)
+        .unwrap();
+    broker.commit_session_thread_subscription(reopened, 1, 0, ThreadSubscriptionScope::Thread);
+    assert!(broker.is_agent_interaction_owner(1, &request_id));
+    assert_eq!(background_queue.drain().len(), 1);
+}
+
+#[test]
 fn thread_subscription_replays_a_pending_approval_already_offered_to_its_session() {
     let (broker, queue, session_id, thread_id) = subscription_lifecycle_fixture();
     let background = broker
@@ -1163,6 +1221,7 @@ fn approval_capability() -> AgentInteractionCapability {
     AgentInteractionCapability {
         version: 1,
         kinds: vec![AgentInteractionKind::Approval],
+        requires_thread_subscription: None,
         dynamic_tools: None,
     }
 }
@@ -1175,6 +1234,7 @@ fn dynamic_tool_capability_for(name: &str) -> AgentInteractionCapability {
     AgentInteractionCapability {
         version: 1,
         kinds: vec![AgentInteractionKind::DynamicTool],
+        requires_thread_subscription: None,
         dynamic_tools: Some(vec![ToolName::new(name).unwrap()]),
     }
 }
