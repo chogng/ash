@@ -142,7 +142,7 @@ export class ChatWidgetModel extends Disposable {
 	private modelsError: string | undefined;
 	private modelsGeneration = 0;
 	private modelAvailability: { readonly model: ModelRef; readonly status: ModelExecutionAvailability; } | undefined;
-	private modelAvailabilityRequest: { readonly model: ModelRef; readonly promise: Promise<void>; } | undefined;
+	private modelAvailabilityRequest: ModelRef | undefined;
 	private modelAvailabilityGeneration = 0;
 	private defaults: AgentModelDefaults | undefined;
 	private queue: Awaited<ReturnType<IChatService['readQueue']>> = [];
@@ -237,7 +237,7 @@ export class ChatWidgetModel extends Disposable {
 		}));
 		this._register(execution.onDidChange(() => void this.loadDefaultApprovalMode()));
 		this._register(this.languageModels.onDidChangeModels(() => {
-			void this.refreshModelAvailability(true);
+			this.refreshModelAvailability(true);
 			void this.loadModels();
 		}));
 		this._register(chatService.onDidChangeQueue(change => {
@@ -737,7 +737,7 @@ export class ChatWidgetModel extends Disposable {
 			this.threadModelSelection.clear(id);
 			this.selectedReasoningEfforts.delete(id);
 		}
-		void this.refreshModelAvailability();
+		this.refreshModelAvailability();
 		this._onDidChange.fire();
 	}
 
@@ -777,7 +777,7 @@ export class ChatWidgetModel extends Disposable {
 		} else {
 			this.threadModelSelection.select(this.selection.active.threadId, model);
 		}
-		void this.refreshModelAvailability();
+		this.refreshModelAvailability();
 		this._onDidChange.fire();
 	}
 
@@ -902,8 +902,7 @@ export class ChatWidgetModel extends Disposable {
 			}
 			const automatic = this.isAutomaticModel;
 			const model = automatic ? undefined : this.selectedModel;
-			await this.awaitOperationPreparation(this.refreshModelAvailability(true), operation);
-			if (automatic !== this.isAutomaticModel || (!automatic && !sameModel(model, this.selectedModel))) throw canceled();
+			// Availability refreshes in the background. App Server resolves the captured model for the Turn.
 			const unavailable = this.modelUnavailableMessage;
 			if (unavailable) {
 				modelBlock = new Error(unavailable);
@@ -1238,7 +1237,7 @@ export class ChatWidgetModel extends Disposable {
 			this.modelsError = String(models.reason);
 		}
 		this._onDidChange.fire();
-		await this.refreshModelAvailability();
+		this.refreshModelAvailability();
 	}
 
 	private async loadSlashCommands(): Promise<void> {
@@ -1262,7 +1261,7 @@ export class ChatWidgetModel extends Disposable {
 			this.modelsError = String(error);
 			this._onDidChange.fire();
 		}
-		await this.refreshModelAvailability();
+		this.refreshModelAvailability();
 	}
 
 	private async loadModelDefaults(): Promise<void> {
@@ -1280,24 +1279,21 @@ export class ChatWidgetModel extends Disposable {
 		this.applyDefaultNewChatModel();
 	}
 
-	private refreshModelAvailability(force = false): Promise<void> {
+	private refreshModelAvailability(force = false): void {
 		const model = this.isAutomaticModel ? undefined : this.selectedModel;
 		if (!model || this.isDisposed) {
 			this.modelAvailabilityGeneration++;
 			this.modelAvailabilityRequest = undefined;
 			this.modelAvailability = undefined;
-			return Promise.resolve();
+			return;
 		}
-		const pending = this.modelAvailabilityRequest;
-		if (!force && pending && sameModel(pending.model, model)) return pending.promise;
-		if (!force && this.modelAvailability && sameModel(this.modelAvailability.model, model)) return Promise.resolve();
+		if (!force && (sameModel(this.modelAvailabilityRequest, model) || sameModel(this.modelAvailability?.model, model))) return;
 		if (!sameModel(this.modelAvailability?.model, model)) this.modelAvailability = undefined;
 		const generation = ++this.modelAvailabilityGeneration;
-		const promise = this.checkModelAvailability(model, generation).finally(() => {
+		this.modelAvailabilityRequest = model;
+		void this.checkModelAvailability(model, generation).finally(() => {
 			if (generation === this.modelAvailabilityGeneration) this.modelAvailabilityRequest = undefined;
 		});
-		this.modelAvailabilityRequest = { model, promise };
-		return promise;
 	}
 
 	private async checkModelAvailability(model: ModelRef, generation: number): Promise<void> {
@@ -1507,6 +1503,7 @@ export class ChatWidgetModel extends Disposable {
 
 	private async reconnect(): Promise<void> {
 		const active = this.activeSession;
+		this.refreshModelAvailability(true);
 		await Promise.all([
 			active ? this.subscribe(active, true) : Promise.resolve(),
 			this.loadCatalogs(),
@@ -1785,7 +1782,7 @@ export class ChatWidgetModel extends Disposable {
 				writePendingCreationKind(this.storage, this.selection.active, undefined);
 			}
 			this._thread = { ...result.thread, turns };
-			void this.refreshModelAvailability();
+			this.refreshModelAvailability();
 			if (!prefix.length) this.historyBoundary = result.history;
 			this.durableSequence = Math.max(this.durableSequence, result.thread.sequence);
 			this.snapshotRequest = Math.max(this.snapshotRequest, request);

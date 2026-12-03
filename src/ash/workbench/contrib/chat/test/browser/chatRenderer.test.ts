@@ -610,8 +610,12 @@ for (const locale of ['en', 'zh-CN']) {
 			assert.equal(plan.text, locale === 'en' ? '说明 original\n\n- [ ] **In progress:** 用户步骤 original' : '说明 original\n\n- [ ] **进行中：** 用户步骤 original');
 			const raw = 'Provider error <safe> 用户原文';
 			const errors: readonly [TurnError['code'], string, string, string | undefined, string | undefined][] = [
-				['connectionFailed', 'Model error', '模型错误', 'Try again', '重试'],
+				['connectionFailed', 'Could not connect to the model provider', '无法连接模型提供商', 'Try again', '重试'],
 				['contextOverflow', 'Context limit', '上下文限制', 'Start new chat', '开始新聊天'],
+				['modelConfiguration', 'Model configuration', '模型配置', 'Choose another model', '选择其他模型'],
+				['modelRetired', 'Model retired', '模型已退役', 'Choose another model', '选择其他模型'],
+				['modelUnavailable', 'Model unavailable', '模型不可用', 'Choose another model', '选择其他模型'],
+				['providerCredentials', 'Authentication', '身份验证', 'Choose another model', '选择其他模型'],
 				['providerAuth', 'Authentication', '身份验证', 'Choose another model', '选择其他模型'],
 				['invalidRequest', 'Invalid request', '请求无效', 'Change approach', '改变方式'],
 				['invalidResponse', 'Invalid response', '响应无效', 'Try again', '重试'],

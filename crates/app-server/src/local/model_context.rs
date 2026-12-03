@@ -9,10 +9,14 @@ use ash_models_manager::CatalogQuery;
 use ash_models_manager::ModelCatalogEntry;
 use ash_models_manager::ModelRequirements;
 use ash_models_manager::ModelsManager;
+use ash_models_manager::ModelsManagerError;
 use ash_protocol::ContextWindow;
+use ash_protocol::ModelAvailability;
 use ash_protocol::ModelInfo;
+use ash_protocol::ModelLifecycle;
 use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
+use ash_protocol::StableTurnError;
 use core_api::CoreError;
 use model_provider_info::ModelProviderConfig;
 use model_provider_info::ProviderConfigRegistry;
@@ -125,10 +129,7 @@ impl ModelContextCatalog {
             .map_err(|error| CoreError::Model(error.to_string()))
     }
 
-    pub(super) fn resolve_entry(
-        &self,
-        model: &ModelRef,
-    ) -> Result<ModelCatalogEntry, ash_models_manager::ModelsManagerError> {
+    fn resolve_entry(&self, model: &ModelRef) -> Result<ModelCatalogEntry, ModelsManagerError> {
         if let Some(entry) = self.entries.get(model) {
             return Ok(entry.clone());
         }
@@ -139,13 +140,34 @@ impl ModelContextCatalog {
             .map(|resolved| resolved.entry().clone())
     }
 
+    pub(super) fn execution_entry(
+        &self,
+        model: &ModelRef,
+    ) -> Result<ModelCatalogEntry, ModelsManagerError> {
+        let entry = self.resolve_entry(model)?;
+        if entry.lifecycle() == ModelLifecycle::Retired {
+            return Err(ModelsManagerError::ModelRetired {
+                provider: model.provider.clone(),
+                model: model.model.clone(),
+            });
+        }
+        if entry.availability() == ModelAvailability::Unavailable {
+            return Err(ModelsManagerError::ModelUnavailable {
+                provider: model.provider.clone(),
+                model: model.model.clone(),
+            });
+        }
+        Ok(entry)
+    }
+
     pub(super) fn budget(&self, config: &ResolvedConfig) -> Result<ContextBudget, CoreError> {
         let model = config.model.as_ref().ok_or_else(configuration_missing)?;
         let provider = config
             .providers
             .get(&model.provider)
             .ok_or_else(configuration_missing)?;
-        ModelContext::resolve(&self.entry(model)?, provider, &self.registry)?.require_budget()
+        let entry = self.execution_entry(model).map_err(execution_entry_error)?;
+        ModelContext::resolve(&entry, provider, &self.registry)?.require_budget()
     }
 
     pub(super) fn info(&self, config: &ResolvedConfig) -> Result<ModelInfo, CoreError> {
@@ -154,9 +176,31 @@ impl ModelContextCatalog {
             .providers
             .get(&model.provider)
             .ok_or_else(configuration_missing)?;
-        self.entry(model)?
+        self.execution_entry(model)
+            .map_err(execution_entry_error)?
             .model_info(provider)
             .map_err(|error| CoreError::Model(error.to_string()))
+    }
+}
+
+fn execution_entry_error(error: ModelsManagerError) -> CoreError {
+    match error {
+        ModelsManagerError::ModelRetired { .. } => {
+            CoreError::ModelFailure(StableTurnError::model_retired())
+        }
+        ModelsManagerError::ModelUnavailable { .. } | ModelsManagerError::ModelNotListed { .. } => {
+            CoreError::ModelFailure(StableTurnError::model_unavailable())
+        }
+        error @ (ModelsManagerError::UnknownProvider(_)
+        | ModelsManagerError::CapabilityUnsupported { .. }
+        | ModelsManagerError::CapabilityUnknown { .. }
+        | ModelsManagerError::DynamicSourceRequired(_)
+        | ModelsManagerError::Source { .. }
+        | ModelsManagerError::ScopeMismatch { .. }
+        | ModelsManagerError::DuplicateDiscoveredModel { .. }
+        | ModelsManagerError::NotModifiedWithoutObservation(_)) => {
+            CoreError::Model(error.to_string())
+        }
     }
 }
 

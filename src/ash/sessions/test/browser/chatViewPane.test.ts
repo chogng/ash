@@ -3934,6 +3934,34 @@ test('Code keeps the selected model and its effort when the picker hides it', as
 	assert.equal(draft.selectedReasoningEffort, 'high');
 });
 
+test('Code sends the selected model while its background availability check is pending', async () => {
+	const selected = { provider: 'openai', model: 'gpt-6.1-sol' };
+	const activeSession = { ...session('session-1', 'thread-1'), model: selected };
+	const availability = new DeferredPromise<Awaited<ReturnType<IWorkbenchHost['model']['readModelAvailability']>>>();
+	let checks = 0;
+	const fake = fakeApi({
+		sessions: [activeSession],
+		models: [{ model: selected, displayName: 'Selected' }],
+		readModelAvailability: () => { checks++; return availability.p; },
+	});
+	using chat = createChatService(fake.api);
+	using sessions = new SessionsManagementService(fake.api);
+	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
+	const send = model.send('Send while the check is pending');
+	try {
+		await waitFor(() => fake.turnStartRequests.length === 1);
+		assert.ok(checks > 0, 'the background check is in flight');
+		assert.deepEqual(fake.turnStartRequests[0].model, selected);
+	} finally {
+		await availability.complete({ selected: 'ready', configuredDefault: null, defaultAvailability: 'unknown' });
+		await send;
+	}
+	const warmChecks = checks;
+	await model.send('Send again with the same model');
+	assert.equal(fake.turnStartRequests.length, 2);
+	assert.equal(checks, warmChecks, 'sending does not refresh a warm model');
+});
+
 test('Code falls back for inherited drafts and waits for a replacement in existing conversations', async () => {
 	const selected = { provider: 'openai', model: 'gpt-6.1-sol' };
 	const fallback = { provider: 'openai', model: 'gpt-6-luna' };
@@ -3968,6 +3996,7 @@ test('Code falls back for inherited drafts and waits for a replacement in existi
 
 	using draft = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
 	await draft.initialize();
+	await waitFor(() => draft.selectedModel?.model === fallback.model);
 	assert.deepEqual(draft.selectedModel, fallback);
 	assert.equal(draft.selectedReasoningEffort, undefined);
 	assert.deepEqual(configuration.getValue<CodeConversationDefaults>(codeConversationDefaultsSetting).profile?.model, selected);

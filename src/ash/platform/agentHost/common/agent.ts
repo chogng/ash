@@ -538,6 +538,8 @@ export interface TurnError {
 	readonly code:
 	| 'policyCircuitBreaker'
 	| 'modelConfiguration'
+	| 'modelRetired'
+	| 'modelUnavailable'
 	| 'providerCredentials'
 	| 'rateLimited'
 	| 'connectionFailed'

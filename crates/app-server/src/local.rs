@@ -3493,7 +3493,7 @@ impl ModelCatalog for ConfigBackedModelService {
                 return None;
             }
             let provider = config.providers.get(&model.provider)?;
-            let entry = contexts.resolve_entry(model).ok()?;
+            let entry = contexts.execution_entry(model).ok()?;
             let context = ModelContext::resolve(&entry, provider, contexts.registry()).ok()?;
             Some((entry, context.usable_input()?))
         });
@@ -3547,7 +3547,7 @@ impl ModelCatalog for ConfigBackedModelService {
             let Some(provider) = config.providers.get(&model.provider) else {
                 return ModelExecutionAvailability::ConnectionUnavailable;
             };
-            let entry = match contexts.resolve_entry(model) {
+            let entry = match contexts.execution_entry(model) {
                 Ok(entry) => entry,
                 Err(ModelsManagerError::ModelRetired { .. }) => {
                     return ModelExecutionAvailability::Retired;
@@ -3569,12 +3569,6 @@ impl ModelCatalog for ConfigBackedModelService {
                 }
                 Err(_) => return ModelExecutionAvailability::Unknown,
             };
-            if entry.lifecycle() == ash_protocol::ModelLifecycle::Retired {
-                return ModelExecutionAvailability::Retired;
-            }
-            if entry.availability() == ash_protocol::ModelAvailability::Unavailable {
-                return ModelExecutionAvailability::ModelUnavailable;
-            }
             if !ready.contains(&model.provider) {
                 return ModelExecutionAvailability::ConnectionUnavailable;
             }

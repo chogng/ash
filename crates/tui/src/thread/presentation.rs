@@ -93,6 +93,12 @@ pub(crate) fn present_turn_error(error: &StableTurnError) -> String {
     match error.code {
         StableTurnErrorCode::PolicyCircuitBreaker => error.message.clone(),
         StableTurnErrorCode::ModelConfiguration => error.message.clone(),
+        StableTurnErrorCode::ModelRetired => {
+            "The selected model has been retired. Choose another model in /model.".into()
+        }
+        StableTurnErrorCode::ModelUnavailable => {
+            "The selected model is unavailable. Choose another model in /model.".into()
+        }
         StableTurnErrorCode::ProviderCredentials => {
             "Credentials unavailable. Check your provider credentials in /config.".into()
         }

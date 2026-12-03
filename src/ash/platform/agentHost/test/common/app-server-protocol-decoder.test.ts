@@ -161,6 +161,18 @@ test('Agent identity and replacement origins survive the generated RPC boundary'
 	assert.throws(() => decodeAppServerRequestParams('agent/read', { agentId: '' }), AppServerProtocolDecodeError);
 });
 
+test('model retirement and unavailability survive the Turn failure notification', () => {
+	for (const code of ['modelRetired', 'modelUnavailable']) {
+		const notice = {
+			jsonrpc: '2.0', method: 'session/thread/update', params: {
+				sessionId: 'session-1', threadId: 'thread-1', durableSequence: 2,
+				update: { type: 'committed', event: { type: 'turnFailed', threadId: 'thread-1', turnId: 'turn-1', error: { code, message: 'Selected model failed', retryable: false } } },
+			},
+		};
+		assert.deepEqual(decodeAppServerNotification(notice), notice);
+	}
+});
+
 test('App Server listen info accepts only the generated loopback record', () => {
 	const listenInfo = {
 		kind: 'app-server-listen-info',

@@ -1168,6 +1168,18 @@ const UI_TRANSLATIONS: &[Translation] = &[
         "该模型已不可用",
         "Ce modèle n’est plus disponible",
     ),
+    translation(
+        "The selected model has been retired. Choose another model in /model.",
+        "選択したモデルは提供を終了しました。/model で別のモデルを選択してください。",
+        "所选模型已退役。请通过 /model 选择其他模型。",
+        "Le modèle sélectionné a été retiré. Choisissez un autre modèle avec /model.",
+    ),
+    translation(
+        "The selected model is unavailable. Choose another model in /model.",
+        "選択したモデルは利用できません。/model で別のモデルを選択してください。",
+        "所选模型不可用。请通过 /model 选择其他模型。",
+        "Le modèle sélectionné est indisponible. Choisissez un autre modèle avec /model.",
+    ),
     translation("Mode", "モード", "模式", "Mode"),
     translation("Debug", "デバッグ", "调试", "Débogage"),
     translation("Swarm", "スウォーム", "蜂群", "Essaim"),

@@ -3512,6 +3512,98 @@ fn configured_model_context_enables_core_managed_compaction() {
 }
 
 #[test]
+fn catalog_retirement_survives_without_a_model_availability_preflight() {
+    use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
+    use ash_models_manager::CatalogDiscoveryOutcome;
+    use ash_models_manager::CatalogDiscoveryRequest;
+    use ash_models_manager::CatalogSourceFuture;
+    use ash_models_manager::DiscoveredCatalog;
+    use ash_models_manager::DiscoveredModel;
+    use ash_models_manager::DiscoveryCoverage;
+    use ash_models_manager::ModelCatalogSource;
+    use ash_models_manager::ModelMetadataPatch;
+    use ash_protocol::ModelLifecycle;
+    use ash_protocol::StableTurnErrorCode;
+
+    struct CatalogSource;
+    impl ModelCatalogSource for CatalogSource {
+        fn discover(&self, request: CatalogDiscoveryRequest) -> CatalogSourceFuture<'_> {
+            let catalog = DiscoveredCatalog::new(
+                request.scope().clone(),
+                DiscoveryCoverage::CompleteAgentCatalog,
+                SystemTime::now(),
+            )
+            .with_models([DiscoveredModel::new(
+                ModelId::new("before-update").unwrap(),
+            )
+            .with_metadata(ModelMetadataPatch {
+                lifecycle: Some(ModelLifecycle::Retired),
+                ..Default::default()
+            })]);
+            Box::pin(std::future::ready(Ok(CatalogDiscoveryOutcome::Modified(
+                catalog,
+            ))))
+        }
+    }
+
+    let profile = tempfile::tempdir().unwrap();
+    let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());
+    configure_test_provider(&config, ConfigRevision::INITIAL);
+    let registry = test_provider_registry();
+    let runtime = Arc::new(ModelProviderRuntime::new(registry.clone()));
+    let service = ConfigBackedModelService {
+        config,
+        dir_config: None,
+        provider_configs: registry,
+        models_manager: runtime.models_manager(),
+        catalog_provider: runtime,
+        catalog_runtime: Arc::new(tokio::runtime::Runtime::new().unwrap()),
+        resolver: Arc::new(RecordingSnapshotResolver {
+            gate: Arc::new(ResponseGate::default()),
+        }),
+    };
+    let config = service.resolved_config().unwrap();
+    let binding = service
+        .catalog_provider
+        .catalog_binding(&config.providers[&ProviderId::new("glm").unwrap()])
+        .unwrap()
+        .unwrap();
+    service
+        .catalog_runtime
+        .block_on(
+            service
+                .models_manager
+                .refresh(binding.scope().clone(), Arc::new(CatalogSource)),
+        )
+        .unwrap();
+
+    let retired = model_ref("before-update");
+    let frozen = service
+        .snapshot(ModelSelection::Session(&retired))
+        .unwrap()
+        .unwrap();
+    let error = frozen
+        .context_budget(ModelSelection::ConfiguredDefault)
+        .unwrap_err();
+    assert!(
+        matches!(error, CoreError::ModelFailure(error) if error.code == StableTurnErrorCode::ModelRetired && !error.retryable)
+    );
+    assert_eq!(
+        service
+            .execution_availability(Some(&retired))
+            .unwrap()
+            .selected,
+        ModelExecutionAvailability::Retired
+    );
+    // A provider's discovery response may omit a configured model that still works.
+    assert!(
+        service
+            .context_budget(ModelSelection::Session(&model_ref("after-update")))
+            .is_ok()
+    );
+}
+
+#[test]
 fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());

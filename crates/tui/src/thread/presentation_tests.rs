@@ -106,3 +106,23 @@ fn configuration_errors_offer_config_and_request_errors_show_the_cause() {
         assert_eq!(present_turn_error(&error), expected);
     }
 }
+
+#[test]
+fn unavailable_models_offer_model_selection_in_the_display_language() {
+    for (error, expected) in [
+        (
+            StableTurnError::model_retired(),
+            "所选模型已退役。请通过 /model 选择其他模型。",
+        ),
+        (
+            StableTurnError::model_unavailable(),
+            "所选模型不可用。请通过 /model 选择其他模型。",
+        ),
+    ] {
+        let message = present_turn_error(&error);
+        assert_eq!(
+            crate::nls::localize(crate::nls::Language::Chinese, &message),
+            expected
+        );
+    }
+}

@@ -409,6 +409,7 @@ function turnErrorPresentation(turnId: string, error: TurnError): { readonly lab
 				detail: localize('chat.policyCircuitBreaker.detail', 'Repeated actions were rejected. Review the reason before requesting a safer approach.'),
 			};
 		case 'connectionFailed':
+			return retry(localize('chat.turnError.connection.label', 'Could not connect to the model provider'), localize('chat.turnError.connection.detail', 'Check the network connection and try again.'));
 		case 'providerUnavailable':
 		case 'providerHttp':
 		case 'modelInvocationFailed':
@@ -420,6 +421,20 @@ function turnErrorPresentation(turnId: string, error: TurnError): { readonly lab
 				action: { type: 'startNewChat', label: localize('chat.turnError.startNewChat', 'Start new chat') },
 			};
 		case 'modelConfiguration':
+			return {
+				label: localize('chat.turnError.configuration.label', 'Model configuration'),
+				detail: localize('chat.turnError.configuration.detail', 'Check the model settings or choose another model.'),
+				action: chooseModel(),
+			};
+		case 'modelRetired':
+		case 'modelUnavailable':
+			return {
+				label: error.code === 'modelRetired'
+					? localize('chat.turnError.modelRetired.label', 'Model retired')
+					: localize('chat.turnError.modelUnavailable.label', 'Model unavailable'),
+				detail: localize('chat.turnError.modelUnavailable.detail', 'Choose an available model to continue.'),
+				action: chooseModel(),
+			};
 		case 'providerCredentials':
 		case 'providerAuth':
 			return {

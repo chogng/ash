@@ -41,6 +41,24 @@ impl StableTurnError {
         }
     }
 
+    pub fn model_retired() -> Self {
+        Self {
+            code: StableTurnErrorCode::ModelRetired,
+            message: "The selected model has been retired".into(),
+            retryable: false,
+            http_status: None,
+        }
+    }
+
+    pub fn model_unavailable() -> Self {
+        Self {
+            code: StableTurnErrorCode::ModelUnavailable,
+            message: "The selected model is unavailable".into(),
+            retryable: false,
+            http_status: None,
+        }
+    }
+
     pub fn provider_credentials() -> Self {
         Self {
             code: StableTurnErrorCode::ProviderCredentials,
@@ -178,6 +196,8 @@ pub enum StableTurnErrorCode {
     PolicyCircuitBreaker,
     ModelInvocationFailed,
     ModelConfiguration,
+    ModelRetired,
+    ModelUnavailable,
     ProviderCredentials,
     RateLimited,
     ConnectionFailed,
