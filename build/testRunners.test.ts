@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
@@ -176,33 +176,46 @@ test('the combined editor target rejects filters before starting any suite', asy
 	});
 });
 
-test('scenario cancellation owns resources even while scenario loading never settles', { skip: process.platform === 'win32', timeout: 25_000 }, async t => {
+test('scenario cancellation cleans processes and temporary fixtures while scenario loading never settles', { skip: process.platform === 'win32', timeout: 25_000 }, async t => {
 	const directory = await mkdtemp(join(repository, 'test/.scenario-runner-'));
 	const marker = join(directory, 'marker');
 	const scenario = join(directory, 'scenario.mjs');
 	await writeFile(scenario, `
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { registerRunResource } from ${JSON.stringify(join(repository, 'build/processes.ts'))};
+const workspacePath = await mkdtemp(join(tmpdir(), 'ash-scenario-fixture-'));
+await writeFile(join(workspacePath, 'fixture.txt'), 'synthetic fixture');
 const resource = await registerRunResource();
 const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
 await resource.process(child);
-await writeFile(${JSON.stringify(marker)}, JSON.stringify([process.pid, child.pid]));
+await writeFile(${JSON.stringify(marker)}, JSON.stringify({ pids: [process.pid, child.pid], workspacePath }));
 await new Promise(() => {});
 `);
-	const child = spawn(process.execPath, ['test/scenario/out/runScenario.js', scenario], { cwd: repository, stdio: ['ignore', 'pipe', 'pipe'] });
+	const child = spawn(process.execPath, ['test/scenario/out/runScenario.js', scenario], {
+		cwd: repository,
+		env: { ...process.env, ASH_SMOKE_RUN_DIRECTORY: undefined, ASH_SCENARIO_WORKER: undefined },
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
 	const result = completion(child);
 	let pids: number[] = [];
+	let workspacePath: string | undefined;
 	t.after(async () => {
 		for (const pid of [child.pid, ...pids]) if (pid && await alive(pid)) process.kill(pid, 'SIGKILL');
 		await result;
+		if (workspacePath) await rm(workspacePath, { recursive: true, force: true });
 		await rm(directory, { recursive: true, force: true });
 	});
-	pids = JSON.parse(await waitForFile(marker, result));
+	const fixture: { pids: number[]; workspacePath: string; } = JSON.parse(await waitForFile(marker, result));
+	({ pids, workspacePath } = fixture);
+	assert.equal(await readFile(join(workspacePath, 'fixture.txt'), 'utf8'), 'synthetic fixture');
 	child.kill('SIGTERM');
 	const stopped = await result;
 	assert.equal(stopped.code, 143, stopped.output);
 	for (const pid of pids) assert.equal(await alive(pid), false, `Leaked scenario PID ${pid}`);
+	await assert.rejects(stat(workspacePath), { code: 'ENOENT' });
 });
 
 function completion(child: ChildProcess): Promise<{ code: number | null; output: string; }> {

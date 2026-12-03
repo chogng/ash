@@ -53,7 +53,7 @@ node test/scenario/out/runScenario.js .build/ash-playwright-mcp/desktop-search.c
 | `--verbose`        | Accepted; do not assume extra diagnostics are implemented.                                                                                                                                 |
 | `--build`          | Unsupported; do not use it. Installed-product selection is not implemented by this runner.                                                                                                 |
 
-Desktop uses a temporary user-data directory, an isolated test home/profile, and a 1440×900 recording canvas. The runner stops its owned application/daemon and removes the temporary profile; retain the separate fixture workspace and evidence for review. It must not stop unrelated processes. The CLI supervisor installs cancellation before scenario loading and shares the process/resource registry with its worker. Ctrl-C / SIGINT or SIGTERM cleans that run even if startup or a step never settles; interrupt again to skip the graceful wait. Await command exit before reporting it stopped.
+Desktop uses a temporary user-data directory, an isolated test home/profile, and a 1440×900 recording canvas. The CLI supervisor installs cancellation before scenario loading and shares the process/resource registry with its worker. Ctrl-C / SIGINT or SIGTERM stops the run's own processes even if startup or a step never settles. Interrupt again to skip the graceful wait. Await command exit before reporting it stopped.
 
 Check caption tooling before running. `renderEvidenceChapters.ts` needs `ffmpeg` with the `drawtext` filter, `ffprobe`, and a supported font. It searches `PATH` and known install locations. Overrides are `FFMPEG_PATH`, `FFPROBE_PATH`, and `CHAPTER_FONT`.
 
@@ -69,13 +69,15 @@ Without caption tooling, retain the actual raw WebM, screenshots, trace, and rep
 
 Save a small CommonJS scenario as `.cjs` under `.build/ash-playwright-mcp/`. The repository is an ES module package, so `.js` with `require`/`module.exports` will not work. An ES module with a default export works too. Reuse helpers in `test/automation`; the scenario owns result assertions.
 
+Create disposable workspaces under the scenario worker's `os.tmpdir()`. The CLI supervisor owns that directory and removes it after success, failure, or cancellation. Write evidence separately and keep any reusable fixture inputs outside the temporary workspace.
+
 ```js
-const { mkdtempSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { expect } = require('@playwright/test');
 
-const workspacePath = mkdtempSync(join(tmpdir(), 'ash-scenario-fixture-'));
+const workspacePath = realpathSync(mkdtempSync(join(tmpdir(), 'ash-scenario-fixture-')));
 writeFileSync(join(workspacePath, 'sample.txt'), 'ash_scenario_token synthetic fixture\n');
 
 module.exports = {
