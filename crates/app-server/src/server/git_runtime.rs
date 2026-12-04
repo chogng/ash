@@ -154,9 +154,13 @@ pub(super) struct GitDiscoveryOptions {
     pub worktree_limit: usize,
 }
 
-// Shared only within one discovery operation. Equal directory policies need one
-// scan even when requested by multiple windows or reused to filter the reply.
-type GitDiscoveryScans = HashMap<(PathBuf, GitDiscoveryOptions), Vec<PathBuf>>;
+/// Reuse physical repository probes within one discovery operation. Each policy
+/// still controls which paths are visited and which repositories are admitted.
+#[derive(Default)]
+struct GitDiscoveryScans {
+    roots_by_policy: HashMap<(PathBuf, GitDiscoveryOptions), Vec<PathBuf>>,
+    opened_repositories: HashMap<PathBuf, GitRepository>,
+}
 impl Default for GitDiscoveryOptions {
     fn default() -> Self {
         Self {
@@ -364,7 +368,7 @@ fn session_repository_roots(
                 discover_repository_roots(
                     authorization,
                     &GitDiscoveryOptions::default(),
-                    &mut GitDiscoveryScans::new(),
+                    &mut GitDiscoveryScans::default(),
                     cancellation,
                 )
             },
@@ -857,7 +861,7 @@ impl GitRuntime {
         mode: Discovery,
         cancellation: &CancellationToken,
     ) -> Result<(), GitRuntimeError> {
-        self.reconcile_with_scans(mode, cancellation, &mut GitDiscoveryScans::new())
+        self.reconcile_with_scans(mode, cancellation, &mut GitDiscoveryScans::default())
     }
 
     fn reconcile_with_scans(
@@ -1006,7 +1010,7 @@ impl GitRuntime {
         connection_id: u64,
         folders: Option<Vec<GitDiscoveryOptions>>,
     ) -> Result<GitRepositoriesResult, GitRuntimeError> {
-        let mut scans = GitDiscoveryScans::new();
+        let mut scans = GitDiscoveryScans::default();
         if let Some(folders) = folders {
             if folders.len() > self.dirs.len()
                 || folders
@@ -3891,7 +3895,7 @@ fn discover_repository_roots(
     // policy to it and must not make an otherwise identical default scan distinct.
     policy.dir_id = None;
     let scan_key = (dir_root.to_path_buf(), policy);
-    if let Some(roots) = scans.get(&scan_key) {
+    if let Some(roots) = scans.roots_by_policy.get(&scan_key) {
         return Ok(roots.clone());
     }
     let mut candidates = vec![dir_root.to_path_buf()];
@@ -3954,17 +3958,23 @@ fn discover_repository_roots(
     let mut submodules = 0;
     let mut worktrees = 0;
     while let Some(candidate) = candidates.pop_front() {
-        // Discovery belongs to the watcher/request lease too. Dropping the last probe
-        // releases its Git process tree, so shutdown never waits for a query timeout.
-        let repository = runtime
-            .block_on(
-                client
-                    .open_repository(&candidate)
-                    .with_cancellation(cancellation.clone()),
-            )
-            .map_err(cancelled)?;
-        let Ok(repository) = repository else {
-            continue;
+        cancellation.check().map_err(cancelled)?;
+        let repository = match scans.opened_repositories.entry(candidate.clone()) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                // Dropping an in-flight probe releases its Git process tree on shutdown.
+                let repository = runtime
+                    .block_on(
+                        client
+                            .open_repository(&candidate)
+                            .with_cancellation(cancellation.clone()),
+                    )
+                    .map_err(cancelled)?;
+                let Ok(repository) = repository else {
+                    continue;
+                };
+                entry.insert(repository)
+            }
         };
         let root = if repository.worktree_root().starts_with(dir_root) {
             repository.worktree_root().to_path_buf()
@@ -3989,7 +3999,7 @@ fn discover_repository_roots(
             && runtime
                 .block_on(
                     client
-                        .is_submodule(&repository)
+                        .is_submodule(repository)
                         .with_cancellation(cancellation.clone()),
                 )
                 .map_err(cancelled)?
@@ -4005,7 +4015,7 @@ fn discover_repository_roots(
             for path in runtime
                 .block_on(
                     client
-                        .submodule_paths(&repository)
+                        .submodule_paths(repository)
                         .with_cancellation(cancellation.clone()),
                 )
                 .map_err(cancelled)?
@@ -4025,7 +4035,7 @@ fn discover_repository_roots(
             for worktree in runtime
                 .block_on(
                     client
-                        .worktrees(&repository)
+                        .worktrees(repository)
                         .with_cancellation(cancellation.clone()),
                 )
                 .map_err(cancelled)?
@@ -4049,7 +4059,7 @@ fn discover_repository_roots(
     roots.dedup();
     roots.truncate(MAX_REPOSITORIES);
     cancellation.check().map_err(cancelled)?;
-    scans.insert(scan_key, roots.clone());
+    scans.roots_by_policy.insert(scan_key, roots.clone());
     Ok(roots)
 }
 

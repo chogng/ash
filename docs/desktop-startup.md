@@ -474,11 +474,71 @@ Windows 11 22631、i5-12600KF。本机旧安装版的后端标识为 `eca59fc5�
 
 Agent 基线使用正常 GPU、CDP 焦点模拟和已有授权。每轮先确认默认 Chat 外壳恢复，再切换到 Code 并输入合成草稿，不发送模型请求。A／B／A 各三次均恢复了前一轮草稿并确认新输入生效；B 的外壳中位数约 2.143 秒，切换后输入约 2.621 秒，但回切原版输入降到约 2.539 秒，因此不认定 Agent 整体提速。这不覆盖已发送会话的长历史恢复。
 
-Git fixture 使用真实索引和 40 个合成 TypeScript 文件。原版三次冷启动通过；改动版的 CDP `Browser.close` 在 seed 和补跑的首个计时轮分别出现原生退出码 `0x80000003`，这两批不计有效性能对照。回切原版、复用同一失败配置后，三次计时及退出通过；改动版通过产品“关闭窗口”快捷键完成 seed 与三次编辑、保存和零退出码验收。两个退出入口的差异尚未定位，不将退出异常消项或据此给出 Git 提速结论。
+Git fixture 使用真实索引和 40 个合成 TypeScript 文件。原版三次冷启动通过。改动版使用 CDP `Browser.close` 时，首次启动与补跑的首个计时轮分别以 `0x80000003` 退出。回切原版并复用失败配置后，三次计时及退出通过。改动版使用产品“关闭窗口”快捷键时，首次启动和三次冷启动均完成编辑、保存和零退出码验收。[Git 冷启动的关闭握手复核](#git-冷启动的关闭握手复核)
 
-定向验收：Renderer 正常构建通过；21 项布局／选择器测试通过；两项真实 Desktop 首文件定位、草稿恢复和再次编辑落盘测试通过；自动化 3,728 文件类型检查通过。自动隐藏 smoke 的首次失败在原版与改动版相同：`reloadWorkbench` 重开窗口后沿用旧页 Explorer Locator。改为按当前 page 解析后，两版完整用例均通过，断言未削弱。
+Sidebar 和 Auxiliary Bar 布局改动通过定向验收。Renderer 构建、21 项布局／选择器测试、两项真实 Desktop 首文件定位与草稿恢复后编辑落盘测试、自动化 3,728 文件类型检查均通过。Activity Bar 自动隐藏 smoke 在两版均因 `reloadWorkbench` 后沿用旧页面的 Explorer Locator 失败。改为从当前页面查找 Explorer 后，两版均通过原有断言。
+
+2026-12-04 在 macOS Ash 开发构建 `b33a5943af` 上复跑，Activity Bar 自动隐藏和重载、区域导航、视图显隐和焦点、侧栏溢出菜单四项 smoke 均通过。
 
 原始数据、失败、回切和聚合脚本位于 `.build/startup-investigation/next-*.json`、`next-*.spec.ts`、`next-agent.cjs` 与 `analyze-next.cjs`；主要汇总为 `next-analysis.json`。本轮只改本检出的前端及定向 smoke，日常安装未替换。对照包恢复原始 Renderer，当前 `.build/desktop/renderer` 保留已验收的改动版。
+
+#### Git 冷启动的关闭握手复核
+
+**功能验收通过。** Git 工作区首文件编辑、保存和退出在 Windows 重建包通过 20/20 轮，在 macOS 开发构建通过 6/6 轮。Windows 样本包含 5 次首次启动和 15 次后端已停止的冷启动。
+
+2026-12-03 在 macOS arm64 的 Ash 开发构建（检出 `b33a5943af`，Electron 44.4.5）上，使用含 40 个已提交 TypeScript 文件的 Git 仓库。首次授权后，两种入口交替各跑三轮，复用同一配置，每轮启动前后端均已停止。每轮先输入并核对落盘字节，再记录 Main 发出的请求、Renderer 回执与窗口关闭事件。
+
+| 入口                 | Main 实测事件顺序                                                          | 三轮结果                                                   |
+| -------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| CDP `Browser.close`  | `before-quit` → `prepare-quit` → 同一窗口和 token 的 `complete` → `closed` | Main 均自行退出，退出码 0                                  |
+| 产品“关闭窗口”快捷键 | `prepare-close` → 同一窗口和 token 的 `complete` → `closed`                | 窗口均关闭。macOS 保留应用，探针随后请求退出，退出码均为 0 |
+
+Electron 44.4.5 收到 `Browser.close` 后在 UI 线程调用 `Browser::Quit()`。产品动作先关闭目标窗口。Windows 上最后一个窗口关闭后，Ash 再请求应用退出。[Electron 入口](https://github.com/electron/electron/blob/v44.4.5/shell/browser/ui/devtools_manager_delegate.cc#L125-L135)
+
+在原 Windows 验证机上，使用留存原版的 Electron、Main 和 Rust 后端，按当时的源码与构建输入重建改动版 Renderer。重新计算 Renderer 的逐文件校验值后，应用清单 SHA-256 与 11 月 14 日失败包完全一致（`843a81f05021d9b9769dd4cf33a8de9d35d5757c69db27e7d501ffdb7270aa38`）。原失败配置的 Git 索引及日志文件已缺失，复跑按原脚本新建工作区，将 40 个 TypeScript 文件和首文件加入暂存区。每批含一次首次启动和三次后端已停止的冷启动。每轮在真实编辑器内输入、保存并核对落盘，后三轮另核对后端安装代次。
+
+| Windows 入口与环境                       | 通过轮数 | 退出证据                                                                             |
+| ---------------------------------------- | -------: | ------------------------------------------------------------------------------------ |
+| 交互桌面，CDP，无调试器                  |      8/8 | 两批 Main 退出码均为 0                                                               |
+| 交互桌面，产品“关闭窗口”快捷键           |      4/4 | Renderer 收到 `windowClose` 并发出同一 token 的完成回执，Main 退出码均为 0           |
+| 交互桌面和 SSH 会话，CDP，启动时附加 CDB |   各 4/4 | Renderer 收到 `quit` 并发出同一 token 的完成回执，CDB 记录到 `RtlExitUserProcess(0)` |
+
+11 月 14 日的两轮异常均发生在保存成功后，Main 最后一条日志均为后端连接从 `ready` 转为 `stopped`。复核未再出现 `0x80000003`。原配置和 Windows 诊断记录缺少对应的异常栈，触发点未知。若再次出现，采集 Main 异常转储并与同轮关闭回执对齐。原失败批次排除在性能样本之外。
+
+macOS 逐轮日志位于 `.build/startup-investigation/git-close-20261203/run-lmijWe/`。同级 `original/` 保留 Windows 历史失败记录，`windows/acceptance.json` 汇总本次逐轮结果，`windows/historical-native-*.cdb.log` 保留交互桌面 Main 的原生退出栈。
+
+#### 2026-12-04 Git 冷启动同批对照与 SCM 首用
+
+Windows 在原验证机上复用同一 Electron 44.4.5、Main 和 `dev-small` Rust 后端，只替换 Renderer。两个包各用独立的已授权配置，打开同一个含 40 个 TypeScript 文件的 Git 工作区。每个包先启动一次建立配置，再采六轮，每对交换先后顺序。每轮停后端，保留系统文件缓存，使用关闭 GPU 的同一测试驱动。12 轮正式样本均保留后端安装代次，核对保存字节，并通过产品快捷键退出，Main 退出码均为 0。
+
+| 指标           |  原版中位数 | 布局改动版中位数 | 同对差值中位数 |
+| -------------- | ----------: | ---------------: | -------------: |
+| Workbench 构造 |  106.0 毫秒 |        92.9 毫秒 |     −14.4 毫秒 |
+| 工作台就绪     | 2087.8 毫秒 |      2138.3 毫秒 |     +57.2 毫秒 |
+| 首次编辑生效   | 2201.1 毫秒 |      2237.0 毫秒 |     +55.6 毫秒 |
+| 首次确认落盘   | 2270.8 毫秒 |      2295.6 毫秒 |     +10.6 毫秒 |
+
+构造在六对中的五对缩短。工作台就绪、首次输入和首次落盘的样本区间均重叠，未观察到稳定的整段启动提速。输入和落盘计时包含测试驱动开销。
+
+macOS 开发构建 `b33a5943af` 上对照一个根仓库与根仓库加五个子仓库。每仓有一个已提交后修改的文件，交替各三轮，每轮新进程和独立测试配置。测试驱动返回就绪后立即点击 SCM，距 Renderer 的 `workbench.restored` 标记 65–92 毫秒。单仓首个变更出现中位数 364 毫秒（358–383），六仓为 879 毫秒（872–891），六仓列表完整出现中位数 883 毫秒。各轮均核对根仓库中的变更，Main 退出码均为 0。录屏预跑在恢复后约 1.1 秒才点击，后台 Git 已有额外准备时间，预跑时长单独保存。
+
+VS Code 在 Git 扩展内并行启动工作区、可见编辑器和子目录发现，并将各仓库首次 `status` 的并发限制为 5（`6643ed32141`，`extensions/git/src/model.ts`）。Zed 的工作树扫描发布仓库变更，`GitStore` 收到事件后安排扫描（`971f1868e3`，`crates/worktree/src/worktree.rs`、`crates/project/src/git_store.rs`）。Codex 的可选 Git 根目录探测共享同一目录的在途请求，最多并发 8 个，完成后释放记录（`a1604a8c05`，`codex-rs/utils/git-discovery/src/lib.rs`）。
+
+Ash 后端已把初扫交给 watcher。另采单仓和六仓各一轮 RPC 追踪，首个 `git/repositories` 分别耗时 106 和 452 毫秒，启动 9 和 34 次 Git 子进程。六仓在它之后还依次读取六个 `git/catalog`，每次 24–26 毫秒。扩展收齐各仓库的数据后发布 SCM 快照。[Git 扩展刷新](../extensions/git/src/lib.rs)
+
+App Server 在同一次发现内复用相同路径的成功仓库探测。扫描深度、忽略目录、子模块和工作树策略分别筛选结果。复用结果随本次发现结束释放，下一轮实际扫描重新探测。[仓库发现](../crates/app-server/src/server/git_runtime.rs)
+
+macOS 六仓前后对照固定 Main、Renderer、扩展和资源，只替换 App Server 二进制。原版和改动版交替各五轮，均确认六个仓库、根仓库的本地变更和零码退出。首个变更中位数为 888 → 874 毫秒，样本范围重叠。另采前后各一轮 RPC 追踪，首个 `git/repositories` 减少 8 次 Git 子进程（34 → 26），同轮耗时 452 → 348 毫秒。
+
+证据位于 `.build/startup-investigation/git-ab-20261204/`。`git-ab-dec04.json` 保存 Windows 逐轮记录，`macos-first-ready-*.json` 保存 macOS SCM 样本，`macos-rpc-{1,6}.json` 保存前期 RPC 追踪。`dedup-*.json` 保存探测复用对照、请求追踪和二进制摘要，`summary.json` 汇总中位数与区间。
+
+#### Windows 六仓 SCM 首用验收
+
+Windows x64 在隔离检出 `b33a5943af` 上使用 Electron 44.4.5 和 `dev-small` 后端。原版和改动版的 Main、Renderer、扩展及其余运行时文件相同，仅替换 App Server 可执行文件。每轮以独立配置打开根仓库和五个子仓库，工作台就绪后首次点击 SCM。两轮预热和五对交替正式样本均发现六个仓库，核对根仓库与第五个子仓库的实际变更，Main 均以 0 退出。改动版另通过新增第七个仓库、显示其变更、删除其 Git 元数据后恢复为六仓的验收。
+
+正式样本中，点击 SCM 到看到首个变更的中位数为 4.209 → 6.104 秒。逐对差值中位数为 −25 毫秒，范围为 −2001 至 +1915 毫秒，样本区间重叠。另采前后各一轮 RPC 追踪，首个 `git/repositories` 的 Git 子进程从 34 降到 26。两轮的首个请求耗时分别为 1.808 和 2.668 秒。
+
+证据位于 `.build/startup-investigation/git-scm-win-20261204/`。`windows-scm-ab.json` 保存逐轮样本，`windows-scm-live.json` 保存运行中新增与移除验证，`windows-rpc-*.json` 保存追踪，`build-provenance.json` 和 `summary.json` 保存产物摘要和统计。
 
 ### 2026-11-14 Windows 后端启动摘要复用
 
@@ -507,4 +567,4 @@ Git fixture 使用真实索引和 40 个合成 TypeScript 文件。原版三次�
 
 验证通过：81 项 daemon 库测试（另 2 项忽略），其中 13 项 Windows 证明测试覆盖文件锁、替换、时间还原、伪造／祖父管道、父镜像身份、超限／截断／超时、独立目录成功路径及未租约回退；全 target 警告检查与依赖检查通过；正常后端准备及 Desktop runtime 打包通过。真实 Ash 自托管的首文件定位、恢复草稿继续编辑保存、停止后端后重开授权工作区共 3 项通过。本轮仅执行 Windows 验证。
 
-逐轮记录、聚合与来源哈希位于 `.build/startup-investigation/connection-analysis.{cjs,json}`，主输入数据为 `connection-input-{baseline-confirmed,candidate-return}.json`，Rust 数据为 `connection-slices-{baseline-matched,native}.json`。源码后端产物已更新，对照包恢复原版后端，改动版暂存于 `windows-proof-native-backend/`。日常安装及用户配置未替换；此前 CDP `Browser.close` 的原生退出异常仍未定位，本轮不将其消项。
+逐轮记录、聚合与来源哈希位于 `.build/startup-investigation/connection-analysis.{cjs,json}`，主输入数据为 `connection-input-{baseline-confirmed,candidate-return}.json`，Rust 数据为 `connection-slices-{baseline-matched,native}.json`。源码后端产物已更新，对照包恢复原版后端，改动版暂存于 `windows-proof-native-backend/`。日常安装及用户配置未替换。CDP `Browser.close` 的原生退出异常见[关闭握手复核](#git-冷启动的关闭握手复核)。

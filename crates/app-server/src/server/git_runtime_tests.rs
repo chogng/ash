@@ -72,6 +72,40 @@ fn deferred_directory_git_is_discovered_by_the_first_query() {
     assert!(runtime.has_discovered().unwrap());
 }
 
+#[test]
+fn discovery_reuses_repository_probes_across_distinct_scan_policies() {
+    let repository = TestRepository::init();
+    repository.git(&["init", "-b", "main", "nested"]);
+    let authorization = inspection_authorization(repository.root());
+    let root = authorization.dir().canonical_path();
+    let cancellation = ash_async_utils::CancellationSource::new();
+    let ((), timings) = crate::git_service::with_process_timings(|| {
+        let mut scans = super::GitDiscoveryScans::default();
+        let discover = |options, scans: &mut super::GitDiscoveryScans| {
+            super::discover_repository_roots(&authorization, &options, scans, &cancellation.token())
+                .unwrap()
+        };
+        assert_eq!(
+            discover(super::GitDiscoveryOptions::default(), &mut scans),
+            [root.to_path_buf(), root.join("nested")]
+        );
+        let shallow = super::GitDiscoveryOptions {
+            max_depth: 0,
+            ..Default::default()
+        };
+        assert_eq!(discover(shallow, &mut scans), [root.to_path_buf()]);
+    });
+    assert_eq!(
+        timings
+            .records
+            .iter()
+            .filter(|timing| timing.kind.name() == "rev-parse")
+            .count(),
+        2,
+        "the shallow scan must reuse the root probe from the default scan"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn discovery_reuses_equal_scans_within_one_request_but_observes_new_repositories_next_time() {
@@ -184,7 +218,7 @@ fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots(
     let (retry, retry_ready) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
         crate::git_service::with_client(client, || {
-            let mut scans = super::GitDiscoveryScans::new();
+            let mut scans = super::GitDiscoveryScans::default();
             let stopped = super::discover_repository_roots(
                 &authorization,
                 &super::GitDiscoveryOptions::default(),
@@ -198,7 +232,7 @@ fn discovery_cancellation_stops_an_inflight_probe_without_caching_partial_roots(
                 ))
             ));
             assert!(
-                scans.is_empty(),
+                scans.roots_by_policy.is_empty() && scans.opened_repositories.is_empty(),
                 "a cancelled scan cannot publish partial discovery"
             );
             stopped_sender.send(()).unwrap();
