@@ -19,6 +19,9 @@ exec-server-protocol = { workspace = true }
 ash-utils-home-dir = { workspace = true }
 ash-install-context = { workspace = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
+ash-file-access = { workspace = true }
+ash-file-system = { workspace = true }
 ash-package-store = { workspace = true }
 arg0 = { workspace = true }
 process-hardening = { workspace = true }

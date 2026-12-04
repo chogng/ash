@@ -104,7 +104,7 @@ test('saving elsewhere rebases roots while retaining JSONC, settings and extensi
 	await writeFile(original, '{\n // Keep this comment\n "folders": [{"path":"first","name":"Client"}],\n "settings":{"editor.tabSize":3},"extensions":{"recommendations":["team.tool"]}\n}\n');
 	f.context.updateWorkspace(getWorkspaceIdentifier(URI.file(original)), await f.manager.resolveWorkspace(getWorkspaceIdentifier(URI.file(original))));
 	const target = join(f.root, 'saved', 'team.ash-workspace');
-	await f.editing.edit({ operation: 'save', path: target });
+	await f.editing.edit({ operation: 'save', uri: URI.file(target).toString() });
 	const saved = await readFile(target, 'utf8');
 	assert.ok(saved.includes('// Keep this comment'));
 	const parsed = parseJsonc(saved) as { folders: { path: string; name: string; }[]; settings: unknown; extensions: unknown; };
@@ -126,7 +126,7 @@ test('real filesystem aliases deduplicate Unicode roots and survive saving to a 
 	assert.deepEqual(resolved.folders.map(root => [root.uri.fsPath, root.name]), [[URI.file(await realpath(folder)).fsPath, 'API'], [URI.file(f.second).fsPath, 'second']]);
 	f.context.updateWorkspace(getWorkspaceIdentifier(URI.file(original)), resolved);
 	const target = join(f.root, 'saved workspace', '团队.code-workspace');
-	await f.editing.edit({ operation: 'save', path: target });
+	await f.editing.edit({ operation: 'save', uri: URI.file(target).toString() });
 	const reopened = await f.manager.resolveWorkspace(getWorkspaceIdentifier(URI.file(target)));
 	assert.deepEqual(reopened.folders, resolved.folders);
 	assert.equal(f.requests.length, 0, 'saving aliases must retain the canonical execution identities');
@@ -196,7 +196,7 @@ test('unchanged edits use one configuration read through the workspace resolver'
 
 test('a rejected directory update leaves both metadata and the window unchanged', async () => {
 	await using f = await fixture();
-	await f.editing.edit({ operation: 'save', path: join(f.root, 'team.ash-workspace') });
+	await f.editing.edit({ operation: 'save', uri: URI.file(join(f.root, 'team.ash-workspace')).toString() });
 	const previous = f.context.getResolvedWorkspace();
 	const source = await readFile(previous.configuration!.fsPath, 'utf8');
 	f.reject(new Error('EnvironmentBusy'));
@@ -207,7 +207,7 @@ test('a rejected directory update leaves both metadata and the window unchanged'
 
 test('external atomic replacements synchronize folders and recover after invalid JSONC', async () => {
 	await using f = await fixture();
-	await f.editing.edit({ operation: 'save', path: join(f.root, 'team.ash-workspace') });
+	await f.editing.edit({ operation: 'save', uri: URI.file(join(f.root, 'team.ash-workspace')).toString() });
 	const config = f.context.getResolvedWorkspace().configuration!.fsPath;
 	const changed = new DeferredPromise<void>();
 	using listener = f.context.onDidChangeWorkspace(event => {
@@ -228,7 +228,7 @@ test('external atomic replacements synchronize folders and recover after invalid
 });
 
 test('workspace edit IPC validates operation bounds and closed request fields', () => {
-	for (const request of [null, { operation: 'save', path: '' }, { operation: 'save', path: '/work/team.ash-workspace', extra: true }, { operation: 'folders', index: -1, deleteCount: 0, folders: [] }, { operation: 'folders', index: 0, deleteCount: 0, folders: [{ uri: '/work', permissions: ['all'] }] }]) {
+	for (const request of [null, { operation: 'save', uri: '' }, { operation: 'save', uri: 'file:///work/team.ash-workspace', extra: true }, { operation: 'folders', index: -1, deleteCount: 0, folders: [] }, { operation: 'folders', index: 0, deleteCount: 0, folders: [{ uri: '/work', permissions: ['all'] }] }]) {
 		assert.throws(() => validateWorkspaceEdit(request));
 	}
 });
@@ -236,7 +236,7 @@ test('workspace edit IPC validates operation bounds and closed request fields', 
 test('workspace metadata access is limited to the current file and preserves revision conflicts', async () => {
 	await using f = await fixture();
 	const path = join(f.root, 'team.ash-workspace');
-	await f.editing.edit({ operation: 'save', path });
+	await f.editing.edit({ operation: 'save', uri: URI.file(path).toString() });
 	const uri = URI.file(path).toString();
 	const original = await f.editing.configuration({ operation: 'read', uri }) as { revision: string; content: string; };
 	assert.ok(original.content.includes('folders'));
@@ -330,7 +330,7 @@ for (const [platform, paths] of [
 		assert.deepEqual(stored.folders.map(folder => folder.uri), [first.toString(), second.toString()]);
 		assert.equal(stored.remoteAuthority, 'ssh+test-host');
 		const target = join(f.root, 'saved.ash-workspace');
-		await f.editing.edit({ operation: 'save', path: target });
+		await f.editing.edit({ operation: 'save', uri: URI.file(target).toString() });
 		const reopened = await f.manager.resolveWorkspace(getWorkspaceIdentifier(URI.file(target)));
 		assert.deepEqual(reopened.folders.map(folder => folder.uri.toString()), [first.toString(), second.toString()]);
 		assert.equal(getWorkspaceRemoteAuthority(reopened), 'ssh+test-host');
@@ -362,3 +362,25 @@ test('Desktop metadata resolution rejects browser profile URIs before filesystem
 	const manager = new WorkspacesManagementMainService({ resolvePath: async () => { throw new Error('Unexpected local path access'); }, readFile: async () => { throw new Error('Unexpected local file read'); } });
 	await assert.rejects(manager.resolveWorkspace({ id: 'browser', configPath: URI.from({ scheme: 'ash-userdata', path: '/workspaces/temporary/workspace.ash-workspace' }) }), /local file/);
 });
+
+for (const { config, entries, expected } of [
+	{ config: '/srv/config/team.ash-workspace', entries: ['../work/root/', '/srv/other'], expected: ['/srv/work/root', '/srv/other'] },
+	{ config: 'C:/work/config/team.code-workspace', entries: ['../root', 'D:/other'], expected: ['C:/work/root', 'D:/other'] },
+	{ config: '//nas/share/config/team.ash-workspace', entries: ['../root', '//nas/other/root'], expected: ['//nas/share/root', '//nas/other/root'] },
+]) {
+	test(`SSH workspace file resolves relative roots with the remote OS path rules for ${config}`, async () => {
+		const manager = new WorkspacesManagementMainService({ async resolvePath() { throw new Error('Remote resolution must not access local disk'); } });
+		const configUri = createSshRemoteWorkspaceUri('build', config);
+		const identifier = getWorkspaceIdentifier(configUri);
+		const resolved = await manager.resolveWorkspace(parseWorkspaceIdentifier(serializeWorkspaceIdentifier(identifier)), {
+			source: JSON.stringify({ folders: entries.map(path => ({ path })) }),
+		});
+		const snapshot = parseWorkspace(serializeWorkspace(resolved));
+		assert.equal(getWorkspaceRemoteAuthority(snapshot), 'ssh+build');
+		assert.equal(snapshot.configuration?.toString(), configUri.toString());
+		assert.deepEqual(snapshot.folders.map(folder => folder.uri.toString()), expected.map(path => createSshRemoteWorkspaceUri('build', path).toString()));
+		await assert.rejects(manager.resolveWorkspace(identifier, {
+			source: JSON.stringify({ folders: [{ uri: createSshRemoteWorkspaceUri('other', expected[0]!).toString() }] }),
+		}), /one remote host/);
+	});
+}

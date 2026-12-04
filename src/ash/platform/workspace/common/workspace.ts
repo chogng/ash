@@ -223,7 +223,7 @@ export function isRemoteWorkspaceIdentifier(value: unknown): value is ISingleFol
 /** Connection identity survives closing the folder in an SSH window. */
 export function getWorkspaceRemoteAuthority(workspace: IAnyWorkspaceIdentifier | IWorkspace): string | undefined {
 	if (isSingleFolderWorkspaceIdentifier(workspace)) return getRemoteAuthority(workspace.uri);
-	if (isWorkspaceIdentifier(workspace)) return workspace.remoteAuthority;
+	if (isWorkspaceIdentifier(workspace)) return workspace.remoteAuthority ?? getRemoteAuthority(workspace.configPath);
 	if ('folders' in workspace) {
 		const folder = workspace.folders.find(folder => isRemoteResource(folder.uri));
 		return workspace.remoteAuthority ?? (folder ? getRemoteAuthority(folder.uri) : undefined);
@@ -459,7 +459,7 @@ function workspaceConfigUri(value: unknown, field: string): URI {
 		if (resource.scheme === Schemas.vscodeUserData && resource.path.startsWith('/workspaces/') && hasWorkspaceFileExtension(resource) && !resource.path.split('/').some(segment => segment === '.' || segment === '..') && !resource.authority && !resource.query && !resource.fragment) return resource;
 	}
 	const uri = workspaceResourceUri(value, field);
-	if (uri.scheme !== 'file') throw new Error(`${field} must use the file scheme`);
+	if (uri.scheme !== 'file' && !(isRemoteResource(uri) && uri.authority.startsWith('ssh+') && hasWorkspaceFileExtension(uri))) throw new Error(`${field} must be a local or SSH workspace file`);
 	return uri;
 }
 

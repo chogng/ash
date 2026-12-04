@@ -1,19 +1,20 @@
 import { basename as resourceBasename } from '../../../base/common/resources.js';
 import { getRemoteAuthority } from '../../remote/common/remoteHosts.js';
-import { getRemoteWorkspacePath, isRemoteResource } from '../../remote/common/remote.js';
+import { getRemoteWorkspacePath, isRemoteResource, isWindowsRemotePath, withRemoteWorkspacePath } from '../../remote/common/remote.js';
 import { parseWorkspaceIdentifier } from '../../workspace/common/workspace.js';
 import { localize } from '../../../nls.js';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, posix, relative, resolve, sep, win32 } from 'node:path';
 import { watch } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { editJsonObjectProperty } from '../../../base/common/json.js';
-import { RunOnceScheduler } from '../../../base/common/async.js';
+import { RunOnceScheduler, timeout } from '../../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { DiskFileSystemProvider } from '../../files/node/diskFileSystemProvider.js';
 import { FileNotFoundError, FileRevisionConflictError } from '../../files/common/files.js';
 import type { WorkspaceContextMainService } from '../../window/electron-main/window.js';
 import type { WorkspaceEditRequest, WorkspaceConfigurationRequest } from '../../workspace/common/workspaceIpc.js';
 import { hasWorkspaceFileExtension, isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier, serializeWorkspace, getWorkspaceRemoteAuthority } from '../../workspace/common/workspace.js';
+import type { RemoteWorkspaceFile } from './remoteWorkspaceFile.js';
 import { getWorkspaceIdentifier } from '../node/workspaces.js';
 import type { WorkspaceTrustGrant } from '../../workspace/common/workspaceTrust.js';
 import { parseJsonc } from '../../../base/common/jsonc.js';
@@ -27,7 +28,7 @@ const concurrentWorkspacePathResolutions = 4;
 
 /** Resolves workspace files and canonical folder identities for desktop windows. */
 export class WorkspacesManagementMainService {
-	constructor(private readonly pathService: IWorkspacePathService = nodeWorkspacePathService) { }
+	constructor(private readonly pathService: IWorkspacePathService = nodeWorkspacePathService, private readonly remoteFiles?: RemoteWorkspaceFile) { }
 
 	public async resolveFolder(path: string): Promise<ISingleFolderWorkspaceIdentifier> {
 		const folder = await this.pathService.resolvePath(resolve(path));
@@ -42,20 +43,25 @@ export class WorkspacesManagementMainService {
 			}
 			return workspaceFromIdentifier(identifier);
 		}
-		if (identifier.configPath.scheme !== 'file') throw new TypeError(localize('workspace.localConfigurationOnly', 'Desktop workspace configuration must be a local file.'));
-		const configPath = identifier.configPath.fsPath;
+		const remoteConfig = isRemoteResource(identifier.configPath) ? identifier.configPath : undefined;
+		if (!remoteConfig && identifier.configPath.scheme !== 'file') {
+			throw new TypeError(localize('workspace.desktopConfigurationScheme', 'Desktop workspace configuration must be a local file or an SSH workspace file.'));
+		}
+		if (remoteConfig && (!remoteConfig.authority.startsWith('ssh+') || !hasWorkspaceFileExtension(remoteConfig))) throw new TypeError('Invalid SSH workspace file');
+		const configPath = remoteConfig ? getRemoteWorkspacePath(remoteConfig) : identifier.configPath.fsPath;
 		const source = options?.source ?? await this.readWorkspaceFile(identifier.configPath);
 		const document = parseJsonc(source, configPath) as { remoteAuthority?: unknown; transient?: unknown; } | null;
 		const configuredFolders = parseStoredWorkspaceFolders(document, configPath);
 		if (options?.restoring && document?.transient === true) throw new Error(`Cannot restore transient workspace: ${configPath}`);
 		const storedAuthority = document?.remoteAuthority === undefined ? undefined : getWorkspaceRemoteAuthority(parseWorkspaceIdentifier({ id: identifier.id, remoteAuthority: document.remoteAuthority }));
-		let remoteAuthority = identifier.remoteAuthority ?? storedAuthority;
-		if (identifier.remoteAuthority && storedAuthority && identifier.remoteAuthority !== storedAuthority) throw new Error(localize('workspace.remoteAuthorityMismatch', 'Workspace folders must belong to one remote host.'));
+		const configAuthority = remoteConfig && getRemoteAuthority(remoteConfig);
+		let remoteAuthority = configAuthority ?? identifier.remoteAuthority ?? storedAuthority;
+		if ((identifier.remoteAuthority && identifier.remoteAuthority !== remoteAuthority) || (storedAuthority && storedAuthority !== remoteAuthority)) throw new Error(localize('workspace.remoteAuthorityMismatch', 'Workspace folders must belong to one remote host.'));
 		const folders: IWorkspaceFolder[] = [];
 		const identities = configuredFolders.length > 1 ? new Set<string>() : undefined;
 		const localFolders: { readonly path: string; readonly name?: string; }[] | undefined = identities ? [] : undefined;
 		for (const configured of configuredFolders) {
-			const resource = configured.uri ? URI.parse(configured.uri) : undefined;
+			const resource = configured.uri ? URI.parse(configured.uri) : remoteConfig ? resolveRemoteFolder(remoteConfig, configPath, configured.path!) : undefined;
 			if (resource && isRemoteResource(resource)) {
 				getRemoteWorkspacePath(resource);
 				const authority = getRemoteAuthority(resource)!;
@@ -86,10 +92,16 @@ export class WorkspacesManagementMainService {
 		});
 	}
 
-	public readWorkspaceFile(config: URI): Promise<string> {
-		if (config.scheme !== 'file') throw new TypeError(localize('workspace.localConfigurationOnly', 'Desktop workspace configuration must be a local file.'));
+	public async readWorkspaceFile(config: URI): Promise<string> {
+		if (isRemoteResource(config)) return new TextDecoder('utf-8', { fatal: true }).decode((await this.getRemoteFiles().readFile(config)).bytes);
+		if (config.scheme !== 'file') throw new TypeError(localize('workspace.desktopConfigurationScheme', 'Desktop workspace configuration must be a local file or an SSH workspace file.'));
 		if (!this.pathService.readFile) throw new Error('Workspace configuration reading is unavailable');
 		return this.pathService.readFile(config.fsPath);
+	}
+
+	getRemoteFiles(): RemoteWorkspaceFile {
+		if (!this.remoteFiles) throw new Error(localize('workspace.remoteFileUnavailable', 'Remote workspace file access is unavailable.'));
+		return this.remoteFiles;
 	}
 
 	private async resolveLocalFolders(
@@ -132,6 +144,22 @@ export class WorkspacesManagementMainService {
 	}
 }
 
+function resolveRemoteFolder(config: URI, configPath: string, path: string): URI {
+	const paths = isWindowsRemotePath(configPath) ? win32 : posix;
+	const parent = paths.dirname(configPath);
+	// win32.resolve otherwise uses a client-side drive for a drive-relative path.
+	if (paths === win32 && /^[a-z]:(?![/\\])/i.test(path)) throw new TypeError('Invalid drive-relative workspace folder');
+	return withRemoteWorkspacePath(config, paths.resolve(parent, path));
+}
+
+function relativeRemoteFolder(config: URI, configPath: string, folder: URI): string {
+	const paths = isWindowsRemotePath(configPath) ? win32 : posix;
+	const absolute = getRemoteWorkspacePath(folder);
+	const relative = paths.relative(paths.dirname(configPath), absolute) || '.';
+	const path = paths === win32 ? relative.replaceAll('\\', '/') : relative;
+	return resolveRemoteFolder(config, configPath, path).toString() === folder.toString() ? path : absolute;
+}
+
 function requireFolderPath(resolved: IResolvedWorkspacePath, requested: string): string {
 	if (resolved.kind !== WorkspacePathKind.Directory) throw new Error(`Workspace folder is not a directory: ${requested}`);
 	return resolved.path;
@@ -166,6 +194,7 @@ function matchesConfigurationUri(resource: URI, requested: string): boolean {
 export class WorkspaceEditingMainService extends Disposable {
 	private queue: Promise<unknown> = Promise.resolve();
 	private readonly watcher = this._register(new MutableDisposable());
+	private watchedConfiguration: string | undefined;
 	private readonly reload = this._register(new RunOnceScheduler(() => {
 		void this.enqueue(() => this.reloadWorkspace()).catch(this.reportError);
 	}, 100));
@@ -179,6 +208,7 @@ export class WorkspaceEditingMainService extends Disposable {
 			persistDirectoryGrant(path: string, grant: WorkspaceTrustGrant): Promise<void>;
 			setFolders(folders: readonly { id: string; path: string; grant: WorkspaceTrustGrant; }[]): Promise<void>;
 			validateFolders(folders: readonly { id: string; path: string; grant: WorkspaceTrustGrant; }[]): Promise<void>;
+			confirmRemoteOverwrite?(resource: URI): Promise<boolean>;
 		},
 		private readonly reportError: (error: unknown) => void,
 		private readonly runExclusive?: <T>(operation: () => Promise<T>) => Promise<T>,
@@ -199,11 +229,13 @@ export class WorkspaceEditingMainService extends Disposable {
 				if (request.operation === 'read') return { error: 'notCurrent' };
 				throw new Error('Only the current workspace configuration file is accessible');
 			}
-			using disk = new DiskFileSystemProvider([URI.file(dirname(resource.fsPath))]);
+			using disk = isRemoteResource(resource) ? undefined : new DiskFileSystemProvider([URI.file(dirname(resource.fsPath))]);
+			const files = disk ?? this.workspaces.getRemoteFiles();
 			try {
-				const result = request.operation === 'read' ? await disk.readFile(resource)
-					: await disk.writeFile(resource, new TextEncoder().encode(request.content), request.options);
-				const stat = 'stat' in result ? result.stat : await disk.stat(resource);
+				const result = request.operation === 'read' ? await files.readFile(resource)
+					: await files.writeFile(resource, new TextEncoder().encode(request.content), request.options);
+				const stat = ('stat' in result ? result.stat : undefined) ?? await disk!.stat(resource);
+				if (request.operation === 'read' && this.context.getResolvedWorkspace().configuration?.toString() !== resource.toString()) return { error: 'notCurrent' };
 				return {
 					revision: result.revision, sizeBytes: stat.sizeBytes, readonly: stat.readonly, modifiedAtMillis: stat.modifiedAtMillis,
 					...(request.operation === 'read' && 'bytes' in result ? { content: new TextDecoder('utf-8', { fatal: true }).decode(result.bytes) } : {})
@@ -265,32 +297,43 @@ export class WorkspaceEditingMainService extends Disposable {
 			if (request.operation === 'folders' && sameWorkspaceFolders(folders, current.folders)) {
 				return serializeWorkspace(current);
 			}
-			const path = request.operation === 'save' ? resolve(request.path)
-				: current.configuration?.fsPath ?? resolve(this.untitledHome, randomUUID(), 'workspace.ash-workspace');
-			if (!hasWorkspaceFileExtension(path)) throw new TypeError(localize('workspace.invalidExtension', 'Expected an .ash-workspace or .code-workspace file'));
-			const configPath = URI.file(path);
+			const configPath = request.operation === 'save' ? URI.parse(request.uri, true)
+				: current.configuration ?? URI.file(resolve(this.untitledHome, randomUUID(), 'workspace.ash-workspace'));
+			const remoteConfig = isRemoteResource(configPath);
+			if (remoteConfig ? !remoteAuthority?.startsWith('ssh+') || getRemoteAuthority(configPath) !== remoteAuthority
+				: configPath.scheme !== 'file' || configPath.query || configPath.fragment || !isAbsolute(configPath.fsPath) || configPath.fsPath.includes('\0')) {
+				throw new TypeError(localize('workspace.remoteAuthorityMismatch', 'Workspace folders must belong to one remote host.'));
+			}
+			const path = remoteConfig ? getRemoteWorkspacePath(configPath) : configPath.fsPath;
+			if (!hasWorkspaceFileExtension(configPath)) throw new TypeError(localize('workspace.invalidExtension', 'Expected an .ash-workspace or .code-workspace file'));
 			const nextIdentifier = getWorkspaceIdentifier(configPath, remoteAuthority);
-			const next: IWorkspace = { id: nextIdentifier.id, configuration: configPath, name: basename(path).replace(/\.(ash|code)-workspace$/i, ''), folders, ...(remoteAuthority ? { remoteAuthority } : {}) };
+			const next: IWorkspace = { id: nextIdentifier.id, configuration: configPath, name: resourceBasename(configPath).replace(/\.(ash|code)-workspace$/i, ''), folders, ...(remoteAuthority ? { remoteAuthority } : {}) };
 			// Rebase relative paths when saving elsewhere. Preserve settings, tasks,
 			// launch, extensions, unknown properties and comments outside folders.
-			let output = editJsonObjectProperty(source, 'folders', folders.map(folder => remoteAuthority ? { uri: folder.uri.toString(), name: folder.name } : {
+			let output = editJsonObjectProperty(source, 'folders', folders.map(folder => remoteConfig ? {
+				path: relativeRemoteFolder(configPath, path, folder.uri), name: folder.name,
+			} : remoteAuthority ? { uri: folder.uri.toString(), name: folder.name } : {
 				path: sep === '\\' ? (relative(dirname(path), folder.uri.fsPath) || '.').replaceAll('\\', '/') : relative(dirname(path), folder.uri.fsPath) || '.', name: folder.name,
 			}));
-			if (remoteAuthority) output = editJsonObjectProperty(output, 'remoteAuthority', remoteAuthority);
-			using disk = new DiskFileSystemProvider([URI.file(dirname(path))]);
+			if (remoteAuthority) output = editJsonObjectProperty(output, 'remoteAuthority', remoteConfig ? undefined : remoteAuthority);
+			using disk = remoteConfig ? undefined : new DiskFileSystemProvider([URI.file(dirname(path))]);
+			const files = disk ?? this.workspaces.getRemoteFiles();
 			let revision: string | undefined;
 			let previousContent: Uint8Array | undefined;
 			try {
-				const previous = await disk.readFile(configPath);
+				const previous = await files.readFile(configPath);
 				revision = previous.revision;
 				previousContent = previous.bytes;
-				if (current.configuration && matchesConfigurationUri(current.configuration, configPath.toString()) && new TextDecoder().decode(previous.bytes) !== source) throw new Error(localize('workspace.changedDuringEdit', 'Workspace file changed during editing'));
+				const sameFile = current.configuration && matchesConfigurationUri(current.configuration, configPath.toString());
+				if (sameFile && new TextDecoder().decode(previous.bytes) !== source) throw new Error(localize('workspace.changedDuringEdit', 'Workspace file changed during editing'));
+				if (remoteConfig && !sameFile && !await this.host.confirmRemoteOverwrite?.(configPath)) return null;
 			} catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
 			await this.apply(next, async () => {
-				const written = await disk.writeFile(configPath, new TextEncoder().encode(output), { create: true, overwrite: revision !== undefined, expectedRevision: revision });
+				const written = await files.writeFile(configPath, new TextEncoder().encode(output), { create: true, overwrite: revision !== undefined, expectedRevision: revision });
 				return async () => {
-					if (previousContent) await disk.writeFile(configPath, previousContent, { create: false, overwrite: true, expectedRevision: written.revision });
+					if (previousContent) await files.writeFile(configPath, previousContent, { create: false, overwrite: true, expectedRevision: written.revision });
 					else {
+						if (!disk) return; // A new remote destination only occurs on Save As, which keeps the accepted roots.
 						if ((await disk.readFile(configPath)).revision !== written.revision) throw new FileRevisionConflictError(configPath);
 						await disk.delete(configPath, 'ignore', 'fileOrEmptyDirectory');
 					}
@@ -307,9 +350,17 @@ export class WorkspaceEditingMainService extends Disposable {
 	}
 
 	private watchConfiguration(): void {
-		this.watcher.clear();
 		const config = this.context.getResolvedWorkspace().configuration;
+		if (this.watchedConfiguration === config?.toString()) return;
+		this.watchedConfiguration = config?.toString();
+		this.watcher.clear();
 		if (!config) return;
+		if (isRemoteResource(config)) {
+			const cancellation = new AbortController();
+			this.watcher.value = toDisposable(() => cancellation.abort());
+			void this.watchRemoteConfiguration(config, cancellation.signal);
+			return;
+		}
 		try {
 			// Watch the parent so atomic replacement by another editor remains visible.
 			const watcher = watch(dirname(config.fsPath), { persistent: false }, (_event, filename) => {
@@ -321,6 +372,25 @@ export class WorkspaceEditingMainService extends Disposable {
 			watcher.on('error', this.reportError);
 			this.watcher.value = toDisposable(() => watcher.close());
 		} catch (error) { this.reportError(error); }
+	}
+
+	private async watchRemoteConfiguration(config: URI, signal: AbortSignal): Promise<void> {
+		let revision: string | null = null;
+		while (!signal.aborted) {
+			try {
+				const next = await this.workspaces.getRemoteFiles().waitForChange(config, revision, signal);
+				if (signal.aborted) return;
+				if (next !== revision) {
+					revision = next;
+					this.configurationChanged();
+					this.reload.schedule();
+				}
+			} catch {
+				if (signal.aborted) return;
+				// The SSH session can go away while this exact path remains selected.
+				await timeout(5_000);
+			}
+		}
 	}
 
 	private async reloadWorkspace(): Promise<void> {

@@ -42,17 +42,22 @@ export abstract class AbstractWorkspaceEditingService extends Disposable impleme
 
 	async pickNewWorkspacePath(): Promise<URI | undefined> {
 		const workspace = this.workspace.getWorkspace();
-		const folder = workspace.folders[0]?.uri;
-		const defaultUri = workspace.configuration?.scheme === 'file' ? workspace.configuration
-			: folder?.scheme === 'file' ? URI.joinPath(folder.path.startsWith('/@browser/') ? folder : dirname(folder), 'workspace.ash-workspace')
-				: URI.file('/workspace.ash-workspace');
+
 		const resource = await this.dialogs.showSaveDialog({
 			title: localize('workspace.saveAs', 'Save Workspace As...'),
-			defaultUri,
+			defaultUri: this.getWorkspaceSavePath(),
 			filters: [{ name: localize('workspace.fileType', 'Ash Workspace'), extensions: ['ash-workspace', 'code-workspace'] }],
 		});
 		if (!resource || workspace !== this.workspace.getWorkspace()) return undefined;
 		return /\.(ash|code)-workspace$/i.test(resource.path) ? resource : resource.with({ path: `${resource.path}.ash-workspace` });
+	}
+
+	protected getWorkspaceSavePath(): URI {
+		const workspace = this.workspace.getWorkspace();
+		const folder = workspace.folders[0]?.uri;
+		if (workspace.configuration?.scheme === 'file') return workspace.configuration;
+		if (folder?.scheme === 'file') return URI.joinPath(folder.path.startsWith('/@browser/') ? folder : dirname(folder), 'workspace.ash-workspace');
+		return URI.file('/workspace.ash-workspace');
 	}
 
 	abstract updateFolders(index: number, deleteCount?: number, foldersToAdd?: readonly { readonly uri: URI; readonly name?: string; }[]): Promise<void>;

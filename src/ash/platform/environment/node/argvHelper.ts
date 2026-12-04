@@ -197,10 +197,7 @@ export function parseWorkspaceLaunchArguments(args: readonly string[]): IWorkspa
 	if (!target) {
 		throw new Error('--remote-ssh requires a Remote folder path');
 	}
-	if (target.kind === WorkspaceOpenTargetKind.Workspace) {
-		throw new Error('Remote multi-root workspaces are not supported yet');
-	}
-	return { kind: WorkspaceOpenTargetKind.RemoteFolder, path: target.path, sshHost: remoteSshHost };
+	return { kind: target.kind === WorkspaceOpenTargetKind.Workspace ? WorkspaceOpenTargetKind.RemoteWorkspace : WorkspaceOpenTargetKind.RemoteFolder, path: target.path, sshHost: remoteSshHost };
 }
 
 export interface MainProcessArgumentsOptions {

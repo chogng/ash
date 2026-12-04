@@ -29,6 +29,13 @@ the shared profile host or queue, and cannot preserve a PTY after its stdio proc
 It cannot reopen an Agent writer for a transferred profile. On POSIX hosts the connector replaces
 itself with the backend so SSH signals and the backend exit status pass through unchanged.
 
+## SSH workspace files
+
+Desktop uses `ash-remote-server workspace-file` over OpenSSH to access a selected `.ash-workspace`
+or `.code-workspace` file. Requests carry the absolute remote path on stdin. Reads and writes are
+scoped to that file, and writes check the expected revision before atomic publication. The remote
+runtime limits configuration files to 2 MiB. Workspace folder grants are resolved by App Server.
+
 ## History ownership transfer
 
 The product host can use these internal operations with its selected profile and exact runtime:

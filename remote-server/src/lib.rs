@@ -5,6 +5,7 @@
 //! independently packaged App Server process.
 
 mod server;
+mod workspace_file;
 
 pub use server::RemoteServerError;
 pub use server::RemoteServerOptions;

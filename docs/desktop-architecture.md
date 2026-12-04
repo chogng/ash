@@ -698,7 +698,7 @@ Main 已替换工作区而 Renderer 尚未收到事件时，旧配置读取返�
 
 首批支持打开工作树根目录的本地单文件夹 Desktop 窗口，保存普通文件内容。跨机器恢复需要接入 Ash 的认证与存储。
 
-连接 App Server 的 Web 多根由原 WorkspaceEditingService/BrowserHost 链提交到 listener 独立运行域，准确配置文件 proof 与目录授权分别释放。原生逐根确认仅授予该 Web 会话的文件读写与检查能力，不持久化目录权限，也不授予命令执行或目录配置加载；已有显式权限继续作为上限，权限收紧后旧句柄失效，删除限制不自动恢复本会话权限。撤销工作区配置文件的观察权限会退休其独立文件能力（包括读取），需用户再次明确绑定该工作区后恢复。Apply/Finish 事务只在窗口接受后发布会话元数据；窗口提交前失败恢复原授权，已提交后的网络错误按记录的操作身份恢复。回滚期间权限版本变化且记录已消失时按检查权限恢复，避免复活已撤回的写入权限。完整上游编辑 API、复制工作区到新窗口和直接保存到远端机器的工作区配置文件仍未实现。
+连接 App Server 的 Web 多根由原 WorkspaceEditingService/BrowserHost 链提交到 listener 独立运行域，准确配置文件 proof 与目录授权分别释放。原生逐根确认仅授予该 Web 会话的文件读写与检查能力，不持久化目录权限，也不授予命令执行或目录配置加载；已有显式权限继续作为上限，权限收紧后旧句柄失效，删除限制不自动恢复本会话权限。撤销工作区配置文件的观察权限会退休其独立文件能力（包括读取），需用户再次明确绑定该工作区后恢复。Apply/Finish 事务只在窗口接受后发布会话元数据；窗口提交前失败恢复原授权，已提交后的网络错误按记录的操作身份恢复。回滚期间权限版本变化且记录已消失时按检查权限恢复，避免复活已撤回的写入权限。完整上游编辑 API 与复制工作区到新窗口仍未实现。
 
 2026-10-19 在 Linux ARM64 Dev Container 的正常 Web／Desktop 产物（协议 major10）完成认证 Web 八步验收：真实 No／Yes 授权、多根读写、脏文件拒绝移除、移除配置根后保存、重载、只读草稿、显式撤权和关闭；取消保存恢复后不再重复报错。GTK 原生选择器另完成取消、打开双根工作区和中文／空格路径另存为四步，通过真实原生返回、窗口身份和独立磁盘读取共同验证。Web 证据及源码／媒体 SHA256 见 `.build/todo-finish/linux-web-workspace-save-cancel-final/results.json`，GTK 报告见 `.build/ash-playwright-mcp/evidence/linux-native-picker-2026-10-19T10-55-49-898Z/report.html`。该结果不覆盖 Windows 原生选择器、跨机器 SSH 多根或 macOS 完整 Web 流程；macOS 仅另行实测了原生目录批准与脏文件拒绝。
 
@@ -709,15 +709,18 @@ Remote 与独立 Browser 的扩展沿上述 owner 实现，没有新增平行 wo
 - `platform/workspaces/common/workspaces.ts` 的 `toWorkspaceFolders` 与 `getStoredWorkspaceFolder` 负责 URI／相对路径转换；Browser Host 在取得每个句柄权限并检查目录后发布已解析状态。
 - Browser 的临时配置位于 profile 的 `ash-userdata:/workspaces/`；保存的 `.ash-workspace`／`.code-workspace` 通过已授权目录句柄读写。URL 保存配置身份，启动从实际配置重建根集合，不用单个 `folder` 参数代替多根状态。跨句柄的虚拟路径依赖当前浏览器 profile 的授权记录。
 - `IndexedDbWorkingCopyBackupService.moveBackups` 在一个 IndexedDB 事务内迁移已观察的草稿版本；目标冲突整体中止，切换后保留迁移记录的 revision。取消另存不会覆盖其他工作区草稿。
-- `services/dialogs/browser/simpleFileDialog.ts` 对应上游同路径的非系统选择器职责；当前生产调用是 SSH 窗口的远端根路径输入。Electron FileDialog 将远端增根交给它，工作区配置打开／另存仍使用本地文件选择器。
-- Remote 工作区配置保存在 Desktop 本地文件中，根使用同一 authority 的 `ash-remote:` URI，空根仍保留 `remoteAuthority`。Main 不读取远端根目录；Renderer adapter 使用远端路径提交既有授权与 `env/dirs/set`，dirty 检查也保留远端 URI。根选择器按 URI 类型显示路径，避免对远端 URI 使用本地 `fsPath`。
+- SSH 窗口通过 `SimpleFileDialog` 输入远端根路径或工作区文件路径。「将工作区另存为」直接写入当前 SSH 主机，替换其他工作区文件前请求确认。同一主机的窗口可以打开该文件，也可通过 `--remote-ssh HOST --workspace PATH` 启动 Desktop。
+- 远端工作区用 `ash-remote:` URI 标识配置文件，根路径以配置文件所在目录为基准。同一机器使用不同 SSH 别名打开时，由当前 URI 决定 authority。临时配置仍存于 Desktop profile，已有本地配置仍按其中的远端 URI 解析。
+- Main 经 SSH 调用远端运行时的 `workspace-file` 读写与观察指定配置，按内容修订检查写入。此路径只授权选中的配置文件，目录授权由工作区根各自取得。根目录的授权与 `env/dirs/set` 仍由应用服务提交，Main 保留最后一次接受的根列表。
 
 本轮定向回归通过 124 项单元／架构检查和 22 项 Chromium 集成测试。独立 Browser smoke 验证真实浏览器存储句柄的增根、JSONC 文件保存、草稿迁移／目标冲突、刷新恢复、键盘移根、关闭与重开；目录选择器使用受控句柄。
 macOS 系统菜单动作失败通过现有通知服务展示；用户取消保持静默，菜单实例随窗口服务作用域创建。
 真实 OpenSSH fixture 验证两根授权、第二根读写、脏文件移根拒绝及可见通知、跨根搜索、本地配置 URI 持久化、移除首根后的第二根终端存活及同一 SSH authority 下的关闭重开。此为同机隔离 SSH 服务，不代表 Windows／Linux 远端验证。
 日志与截图／trace 位于 `.build/remote-browser-evidence/`；上述证据早于 Web 多根控制与准确配置文件 proof；这些旧记录不能替代新链路的真实 Web、跨机器和系统选择器验收。
 
-2026-10-30 在 Windows x64、`a174f34dfd` 上按代码与测试验收远端多根契约：工作区识别／切换、Main 与 Browser 提交／回滚、Renderer 编辑、Remote window 生命周期及 authority resolver 共 7 个文件，首次运行发现 Main 管理测试将原始 Windows 盘符大小写与 URI 规范拼写直接比较。修正断言并让监听器随测试释放后，`workspacesManagementMainService.test.ts` 20 项通过；其中新增 Windows 盘符与 UNC 参数，与 POSIX 一起覆盖根顺序、提交给后端的路径、authority、配置保存／重开、清空保留身份、外来根拒绝和失败回滚。其余 6 文件 56 项及 `remote.test.ts` 的跨客户端路径往返 6 项通过，合计 82 项。日志为 `.build/todo-code-audit-remote-workspaces.log`、`.build/todo-code-audit-remote-workspaces-retest.log` 与 `.build/todo-code-audit-remote-workspaces-final.log`，前两份保留首次失败及修正过程。Windows／Linux 远端多根 TODO 按本轮代码口径消项；没有新增跨机器或界面验收，配置直接保存到远端机器仍未实现。
+2026-10-30 在 Windows x64、`a174f34dfd` 上按代码与测试验收远端多根契约：工作区识别／切换、Main 与 Browser 提交／回滚、Renderer 编辑、Remote window 生命周期及 authority resolver 共 7 个文件，首次运行发现 Main 管理测试将原始 Windows 盘符大小写与 URI 规范拼写直接比较。修正断言并让监听器随测试释放后，`workspacesManagementMainService.test.ts` 20 项通过；其中新增 Windows 盘符与 UNC 参数，与 POSIX 一起覆盖根顺序、提交给后端的路径、authority、配置保存／重开、清空保留身份、外来根拒绝和失败回滚。其余 6 文件 56 项及 `remote.test.ts` 的跨客户端路径往返 6 项通过，合计 82 项。日志为 `.build/todo-code-audit-remote-workspaces.log`、`.build/todo-code-audit-remote-workspaces-retest.log` 与 `.build/todo-code-audit-remote-workspaces-final.log`，前两份保留首次失败及修正过程。Windows／Linux 远端多根 TODO 按本轮代码口径消项；该次未覆盖跨机器、界面和远端配置文件写入。
+
+2026-12-04，macOS Desktop 经同机 OpenSSH 验证了取消保存、在两个根之外保存带中文和空格的配置、移根时保留第二根的终端、关闭重开、应用 SSH 侧原子替换，以及全新中文 Desktop profile 通过启动参数直接打开远端配置。定向测试覆盖 POSIX、Windows 盘符和 UNC 路径，以及远端文件的修订冲突。烟测日志与 trace 位于 `.build/remote-workspace-acceptance/`。
 
 执行目录、目录列表与权限的跨组件语义，以及本次 Codex 执行层核对与修复见
 [环境与目录访问 §9](environment-access.md#9-执行层实现核对codex-对照)。

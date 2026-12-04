@@ -15,6 +15,8 @@ export interface RemoteCommandResult {
 
 export interface RemoteCommandObserver {
 	readonly onStderrData: (chunk: string) => void;
+	readonly input?: string;
+	readonly maximumOutputLength?: number;
 	readonly signal?: AbortSignal;
 }
 
@@ -43,7 +45,8 @@ export function runRemoteCommand(executable: string, args: readonly string[], en
 	// The helper can own SSH children while the Remote host downloads a package.
 	// Give cancellation authority over that operation's process tree, not just the helper.
 	const child = spawn(executable, [...args], { env: { ...environment }, shell: false, stdio: 'pipe', detached: process.platform !== 'win32' });
-	child.stdin.end();
+	child.stdin.on('error', () => { /* Process exit supplies the command failure. */ });
+	child.stdin.end(observer?.input);
 	const terminate = (): void => {
 		if (child.exitCode !== null || child.signalCode !== null) return;
 		if (child.pid === undefined) {
@@ -82,7 +85,7 @@ export function runRemoteCommand(executable: string, args: readonly string[], en
 		if (signal?.aborted) abort();
 		child.stdout.setEncoding('utf8');
 		child.stderr.setEncoding('utf8');
-		child.stdout.on('data', chunk => { stdout = appendBounded(stdout, String(chunk)); });
+		child.stdout.on('data', chunk => { stdout = appendBounded(stdout, String(chunk), observer?.maximumOutputLength); });
 		child.stderr.on('data', chunk => {
 			const text = String(chunk);
 			if (!observerFailed) {
@@ -109,7 +112,7 @@ export function runRemoteCommand(executable: string, args: readonly string[], en
 	});
 }
 
-function appendBounded(value: string, addition: string): string {
+function appendBounded(value: string, addition: string, maximumLength = MAX_OUTPUT_LENGTH): string {
 	const next = value + addition;
-	return next.length <= MAX_OUTPUT_LENGTH ? next : next.slice(0, MAX_OUTPUT_LENGTH);
+	return next.length <= maximumLength ? next : next.slice(0, maximumLength);
 }

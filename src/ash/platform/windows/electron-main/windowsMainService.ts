@@ -590,6 +590,11 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 		if (target.kind === WorkspaceOpenTargetKind.RemoteFolder) {
 			return getSingleFolderWorkspaceIdentifier(createSshRemoteWorkspaceUri(target.sshHost, target.path));
 		}
+		if (target.kind === WorkspaceOpenTargetKind.RemoteWorkspace) {
+			const uri = createSshRemoteWorkspaceUri(target.sshHost, target.path);
+			if (!hasWorkspaceFileExtension(uri)) throw new Error('Expected a remote workspace configuration file');
+			return getWorkspaceIdentifier(uri, uri.authority);
+		}
 		const requestedPath = resolve(cwd, target.path);
 		const resolved = await this.workspacePaths.resolvePath(requestedPath);
 		if (target.kind === WorkspaceOpenTargetKind.Folder && resolved.kind !== WorkspacePathKind.Directory) {

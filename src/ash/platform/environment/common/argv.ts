@@ -4,6 +4,7 @@ export const enum WorkspaceOpenTargetKind {
 	Folder,
 	Workspace,
 	RemoteFolder,
+	RemoteWorkspace,
 }
 
 export interface ILocalWorkspaceOpenTarget {
@@ -11,13 +12,13 @@ export interface ILocalWorkspaceOpenTarget {
 	readonly path: string;
 }
 
-export interface IRemoteFolderWorkspaceOpenTarget {
-	readonly kind: WorkspaceOpenTargetKind.RemoteFolder;
+export interface IRemoteWorkspaceOpenTarget {
+	readonly kind: WorkspaceOpenTargetKind.RemoteFolder | WorkspaceOpenTargetKind.RemoteWorkspace;
 	readonly path: string;
 	readonly sshHost: string;
 }
 
-export type IWorkspaceOpenTarget = ILocalWorkspaceOpenTarget | IRemoteFolderWorkspaceOpenTarget;
+export type IWorkspaceOpenTarget = ILocalWorkspaceOpenTarget | IRemoteWorkspaceOpenTarget;
 
 /** Validated desktop requests, independent of Electron's process arguments. */
 export interface IParsedLaunchArguments {

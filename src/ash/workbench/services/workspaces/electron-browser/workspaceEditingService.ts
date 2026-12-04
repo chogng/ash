@@ -5,8 +5,9 @@ import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js
 import { localize } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IWorkspaceFolderLocationService } from '../../../../platform/workspace/common/folderLocations.js';
-import { getWorkspacePrimaryFolderUri, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { getWorkspacePrimaryFolderUri, getWorkspaceRemoteAuthority, IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { IWorkspaceContextApi, WorkspaceEditRequest } from '../../../../platform/workspace/common/workspaceIpc.js';
+import { createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IWorkingCopyService } from '../../workingCopy/common/workingCopyService.js';
 import { IHostService } from '../../host/browser/host.js';
@@ -30,7 +31,16 @@ export class WorkspaceEditingService extends AbstractWorkspaceEditingService {
 	}
 
 	saveAndEnterWorkspace(path: URI): Promise<void> {
-		return this.edit({ operation: 'save', path: path.fsPath });
+		return this.edit({ operation: 'save', uri: path.toString() });
+	}
+
+	protected override getWorkspaceSavePath(): URI {
+		const workspace = this.workspace.getWorkspace();
+		const authority = getWorkspaceRemoteAuthority(workspace);
+		if (!authority?.startsWith('ssh+')) return super.getWorkspaceSavePath();
+		if (workspace.configuration?.scheme === 'ash-remote') return workspace.configuration;
+		const folder = workspace.folders[0]?.uri ?? createSshRemoteWorkspaceUri(authority.slice(4), '/');
+		return URI.joinPath(folder, 'workspace.ash-workspace');
 	}
 
 	override async setFolderLocation(location: URI, options?: ISetFolderLocationOptions): Promise<void> {
@@ -85,6 +95,6 @@ export class WorkspaceEditingService extends AbstractWorkspaceEditingService {
 	private async edit(request: WorkspaceEditRequest): Promise<void> {
 		if (!this.host.editWorkspace) throw new Error(localize('workspace.editUnavailable', 'Workspace editing is unavailable in this host.'));
 		this.ensureConfigurationSaved();
-		await this.host.editWorkspace(request);
+		if (await this.host.editWorkspace(request) === null) throw new CancellationError();
 	}
 }

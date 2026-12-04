@@ -156,7 +156,7 @@ import { RemoteConnectionProfiles } from '../../platform/remote/electron-main/re
 import { RemoteConnections } from '../../platform/remote/electron-main/remoteConnections.js';
 import { UnavailableRemoteConnectionApi, type IRemoteConnectionApi } from '../../platform/remote/common/remoteConnectionService.js';
 import type { RemoteConnectionDefinition } from '../../platform/remote/common/remoteConnectionService.js';
-import { createSshRemoteAuthority, createSshRemoteWorkspaceUri, getRemoteAuthority, isRemoteResource } from '../../platform/remote/common/remote.js';
+import { createSshRemoteAuthority, createSshRemoteWorkspaceUri, getRemoteAuthority, getRemoteWorkspacePath, isRemoteResource } from '../../platform/remote/common/remote.js';
 import { remotePortForwardingChannel } from '../../platform/remote/electron-main/remotePortForwardingIpc.js';
 import { SshPortForwardingService } from '../../platform/remote/electron-main/sshPortForwardingService.js';
 import { createRemoteRuntimeInstallProgressLogger } from '../../platform/remote/electron-main/remoteRuntimeBootstrapMainService.js';
@@ -169,6 +169,7 @@ import { WORKSPACE_CONTEXT_CHANGED_CHANNEL } from '../../platform/workspace/comm
 import { createAppServerWorkspaceTransitionAdapter, reconnectAppServerWorkspace } from '../../platform/workspaces/electron-main/appServerWorkspaceTransition.js';
 import { DEVELOPMENT_DIR_PERMISSIONS, RESTRICTED_DIR_PERMISSIONS, type DirectoryPermissionRequest, type WorkspaceTrustGrant } from '../../platform/workspace/common/workspaceTrust.js';
 import { type IWorkspaceTransitionFailure, type WorkspaceTransitionMainServiceOptions, WorkspaceTransitionFailureKind, WorkspaceTransitionMainService, WorkspaceTransitionStatus } from '../../platform/workspaces/electron-main/workspaceTransitionMainService.js';
+import { RemoteWorkspaceFile } from '../../platform/workspaces/electron-main/remoteWorkspaceFile.js';
 import { WorkspaceEditingMainService, WorkspacesManagementMainService } from '../../platform/workspaces/electron-main/workspacesManagementMainService.js';
 import { WORKSPACE_EDIT_CHANNEL, WORKSPACE_EDIT_ERROR_CHANNEL, validateWorkspaceEdit, WORKSPACE_CONFIGURATION_CHANNEL, WORKSPACE_CONFIGURATION_CHANGED_CHANNEL, validateWorkspaceConfigurationRequest } from '../../platform/workspace/common/workspaceIpc.js';
 import { StorageMainService, IApplicationStorageMainService } from '../../platform/storage/electron-main/storageMainService.js';
@@ -743,7 +744,7 @@ export class AshApplication extends Disposable {
 		this.mainProcessIpcServer.registerChannel('powerMonitor', powerMonitorChannel(powerMonitor));
 		this.mainProcessIpcServer.registerChannel('checksum', checksumChannel(app.getAppPath(), app.isPackaged, this._register(new ChecksumService(join(mainOutput, hostIntegrityExecutable)))));
 		const wasUpdated = this.lifecycleMainService.wasRestarted;
-		const workspaces = new WorkspacesManagementMainService();
+		const workspaces = new WorkspacesManagementMainService(undefined, new RemoteWorkspaceFile((resource, operation, signal) => this.accessRemoteWorkspaceFile(resource, operation, signal)));
 		this.workspaces = workspaces;
 		this.remoteConnections = this.createRemoteConnections(workspaces);
 		launchServices.registerInstance(IWindowsMainService, this.windowsMainService);
@@ -1591,6 +1592,29 @@ export class AshApplication extends Disposable {
 		return this.developmentAppServerReloader.value.registerConnection(...connection);
 	}
 
+	private async accessRemoteWorkspaceFile(resource: URI, operation: object, signal?: AbortSignal): Promise<unknown> {
+		const authority = getRemoteAuthority(resource);
+		if (!authority || !hasWorkspaceFileExtension(resource)) throw new TypeError('Invalid SSH workspace file');
+		const deadline = AbortSignal.timeout(60_000);
+		const cancellation = signal ? AbortSignal.any([signal, deadline]) : deadline;
+		const existing = [...this.workbenchWindowData.values()].find(record => getWorkspaceRemoteAuthority(record.workspaceContext.getWorkspace()) === authority.authority);
+		const options = existing?.supervisor.options;
+		if (options?.enabled && options.processLauncher instanceof RemoteAppServerProcessLauncher) {
+			return options.processLauncher.workspaceFile(resource, operation, cancellation);
+		}
+		// A restored or explicitly launched workspace needs its manifest before
+		// any renderer starts. Use the same runtime selection and SSH settings.
+		using resources = new DisposableStore();
+		const workspace = getWorkspaceIdentifier(resource, authority.authority);
+		const relay = resources.add(this.createAppServerConnectionRelay(workspace, resources));
+		if (!relay.options.enabled || !(relay.options.processLauncher instanceof RemoteAppServerProcessLauncher)) {
+			throw new Error(localize('workspace.remoteFileUnavailable', 'Remote workspace file access is unavailable.'));
+		}
+		const launcher = relay.options.processLauncher;
+		await launcher.validate();
+		return launcher.workspaceFile(resource, operation, cancellation);
+	}
+
 	private createRemoteAppServerProcessLauncher(workspace: IAnyWorkspaceIdentifier, resources: DisposableStore, carrier: AppServerDaemonLauncher): RemoteAppServerProcessLauncher {
 		const remoteAuthority = getWorkspaceRemoteAuthority(workspace);
 		if (!remoteAuthority) throw new Error('SSH App Server launcher requires a Remote window');
@@ -1609,6 +1633,7 @@ export class AshApplication extends Disposable {
 		}) : undefined;
 		const bootstrap = resources.add(new RemoteRuntimeBootstrapMainService({
 			workspace: remoteWorkspace,
+			configurationPath: isWorkspaceIdentifier(workspace) && isRemoteResource(workspace.configPath) ? getRemoteWorkspacePath(workspace.configPath) : undefined,
 			sshExecutable,
 			remoteExecutable: configuredRuntime ?? 'ash-remote-server',
 			localEnvironment: process.env,
@@ -1912,6 +1937,15 @@ export class AshApplication extends Disposable {
 			persistDirectoryGrant: (path, grant) => workspaceHost.persistDirectoryGrant(path, grant),
 			setFolders: folders => workspaceHost.setFolders(folders),
 			validateFolders: folders => workspaceHost.validateFolders(folders),
+			confirmRemoteOverwrite: async resource => {
+				const { response } = await this.dialogs.showMessageBox({
+					type: 'warning',
+					message: localize('workspace.remoteOverwrite', 'Replace the workspace file at {0} on {1}?', getRemoteWorkspacePath(resource), getRemoteAuthority(resource)!.host),
+					buttons: [localize('dialog.cancel', 'Cancel'), localize('workspace.remoteReplace', 'Replace')],
+					defaultId: 0, cancelId: 0, noLink: true,
+				}, window);
+				return response === 1;
+			},
 		}, error => {
 			this.logService.error('workspaces', String(error));
 			if (!window.isDestroyed()) windowHost.send(WORKSPACE_EDIT_ERROR_CHANNEL, error instanceof Error ? error.message : String(error));
@@ -1952,7 +1986,17 @@ export class AshApplication extends Disposable {
 					await replaceWorkspace(workspace, true);
 				},
 				openWorkspace: async (root, forceNewWindow) => {
-					if (hasWorkspaceFileExtension(root)) {
+					if (root.startsWith('ash-remote:')) {
+						const resource = URI.parse(root, true);
+						const authority = getRemoteAuthority(resource);
+						if (!authority || authority.authority !== getWorkspaceRemoteAuthority(workspaceContext.getWorkspace()) || !hasWorkspaceFileExtension(resource)) {
+							throw new TypeError('Workspace file must belong to the current SSH host');
+						}
+						getRemoteWorkspacePath(resource);
+						const workspace = getWorkspaceIdentifier(resource, authority.authority);
+						if (forceNewWindow) await this.openWorkspace(workspace, workspaces, true);
+						else await replaceWorkspace(workspace, true);
+					} else if (hasWorkspaceFileExtension(root)) {
 						const workspace = await this.windowsMainService.resolveWorkspaceOpenTarget({ kind: WorkspaceOpenTargetKind.Workspace, path: root }, process.cwd());
 						if (forceNewWindow) await this.openWorkspace(workspace, workspaces, true);
 						else await replaceWorkspace(workspace, true);

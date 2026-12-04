@@ -34,7 +34,7 @@ export const WORKSPACE_EDIT_CHANNEL = 'ash:workspace:edit';
 
 export type WorkspaceEditRequest =
 	| { readonly operation: 'folders'; readonly index: number; readonly deleteCount: number; readonly folders: readonly { readonly uri: string; readonly name?: string; }[]; }
-	| { readonly operation: 'save'; readonly path: string; }
+	| { readonly operation: 'save'; readonly uri: string; }
 	| {
 		readonly operation: 'folderLocation';
 		readonly workspaceId: string;
@@ -48,8 +48,8 @@ export type WorkspaceEditRequest =
 export function validateWorkspaceEdit(value: unknown): WorkspaceEditRequest {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid workspace edit');
 	const request = value as Record<string, unknown>;
-	if (request.operation === 'save' && Object.keys(request).sort().join(',') === 'operation,path'
-		&& typeof request.path === 'string' && request.path.length > 0 && request.path.length <= 32768 && !request.path.includes('\0')) return request as WorkspaceEditRequest;
+	if (request.operation === 'save' && Object.keys(request).sort().join(',') === 'operation,uri'
+		&& isFolderLocationEditString(request.uri)) return request as WorkspaceEditRequest;
 	if (request.operation === 'folderLocation') {
 		const { workspaceId, current, target, reason, alternate } = request;
 		const keys = Object.keys(request).sort().join(',');
@@ -89,6 +89,7 @@ export interface IWorkspaceContextApi {
 	readonly onWillChangeFolders?: Event<{ readonly folders: readonly URI[]; veto(reason: Error): void; }>;
 	readonly configurationFiles?: IWorkspaceConfigurationFileApi;
 	getWorkspace(): Promise<unknown>;
+	/** Returns null when the user declines a write confirmation. */
 	editWorkspace?(request: WorkspaceEditRequest): Promise<unknown>;
 	onDidChange(
 		listener: (workspace: unknown) => void,

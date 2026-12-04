@@ -29,6 +29,7 @@ export interface IRemoteRuntimeConnectionProfiles {
 
 export interface RemoteRuntimeBootstrapMainServiceOptions {
 	readonly workspace: URI | SshRemoteAuthority;
+	readonly configurationPath?: string;
 	readonly sshExecutable: string;
 	readonly remoteExecutable: string;
 	readonly localEnvironment: NodeJS.ProcessEnv;
@@ -50,9 +51,10 @@ export class RemoteRuntimeBootstrapMainService extends Disposable {
 
 	constructor(private readonly options: RemoteRuntimeBootstrapMainServiceOptions) {
 		super();
-		const profiles = options.workspace instanceof URI ? options.connectionProfiles : undefined;
+		const profiles = options.workspace instanceof URI || options.configurationPath ? options.connectionProfiles : undefined;
 		this.processLauncher = new RemoteAppServerProcessLauncher({
 			workspace: options.workspace,
+			configurationPath: options.configurationPath,
 			sshExecutable: options.sshExecutable,
 			remoteExecutable: options.remoteExecutable,
 			localEnvironment: options.localEnvironment,

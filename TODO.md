@@ -109,12 +109,6 @@
 
 - [ ] **扩展 Rust 函数热更新范围**。泛型实例、布局失效、堆对象、可变借用、drop／unwind、间接调用和其他注册入口仍待实现。[App Server 依赖函数的已验收范围](docs/rust-analysis.md#app-server-依赖函数的原生调用检查)
 
-## Remote / Browser 多根工作区 · TODO
-
-工作区契约见 `docs/desktop-architecture.md` §4.2。
-
-- [ ] **后端前置** · 实现直接保存工作区配置到远端机器；当前 SSH 配置仍保存在 Desktop 本地，内容为远端 URI 根。
-
 ## Desktop 跨机器验收 · TODO
 
 - [ ] **验收** · 完成指定 Windows 主机真实 Desktop → SSH／Tailscale 全部十步、远端清理和证据 QA；同机 SSH fixture 不能替代跨机器验收。2026-10-19 已通过严格主机校验、公钥登录及原检出的 major10 Windows runtime 构建，真实冷部署一步通过；FILES 在扩展激活超时后的重连中失败，其余步骤未执行。SSH 握手／通道持续不稳定，按用户要求停止重试；待连接稳定后重跑全套并复核远端清理。失败证据保留在 `.build/ash-playwright-mcp/evidence/desktop-cross-machine-windows-major10-2026-10-19T13-46-20-671Z/report.html`，本轮未据此消项。

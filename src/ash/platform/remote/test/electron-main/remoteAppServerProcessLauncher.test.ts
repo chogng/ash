@@ -1,9 +1,12 @@
 import { strict as assert } from 'node:assert';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { test } from 'mocha';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AppServerDaemonLauncher } from '../../../../platform/app-server-daemon/electron-main/appServerDaemonLauncher.js';
 import { AppServerProtocolIncompatibleError } from '../../../agentHost/common/appServerProtocolCompatibility.js';
-import { createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
+import { createSshRemoteAuthority, createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
 import { RemoteAppServerProcessLauncher, SshRuntimeProbeError, sshRuntimeProbeArguments } from '../../../../platform/remote/electron-main/remoteAppServerProcessLauncher.js';
 
 test('Windows launcher probes PowerShell and passes canonical drive paths to the carrier', async () => {
@@ -23,6 +26,38 @@ test('Windows launcher probes PowerShell and passes canonical drive paths to the
 	assert.ok(script.includes("[WildcardPattern]::Escape('C:/Program Files/Ash/ash-remote-server.exe')"));
 	assert.equal(environment?.ASH_REMOTE_ROOT, "C:/开发 O'Brien");
 	assert.equal(environment?.ASH_REMOTE_RUNTIME, executable);
+});
+
+test('workspace file access upgrades a connector that rejected the operation before reading stdin', async function () {
+	if (process.platform === 'win32') this.skip();
+	const directory = await mkdtemp(join(tmpdir(), 'ash-workspace-file-launcher-'));
+	try {
+		const ssh = join(directory, 'ssh');
+		await writeFile(ssh, `#!/bin/sh
+case "$*" in
+  */old/ash-remote-server*)
+    printf '%s\\n' 'ash-remote-server: usage: ash-remote-server connect | app-server --listen stdio://' >&2
+    exit 1;;
+  */new/ash-remote-server*) exec /bin/cat;;
+esac
+exit 2
+`, { mode: 0o700 });
+		const provisioned: string[] = [];
+		const runtime = '/new/ash-remote-server';
+		const launcher = new RemoteAppServerProcessLauncher({
+			workspace: createSshRemoteAuthority('build'), sshExecutable: ssh,
+			remoteExecutable: '/old/ash-remote-server', localEnvironment: {}, carrier: createCarrier(),
+			provisionRuntime: async host => { provisioned.push(host); return runtime; },
+			probeRuntime: async () => ({ exitCode: 0, stdout: `__ASH_REMOTE_RUNTIME_FOUND__:${runtime}\n`, stderr: '' }),
+		});
+		const path = "/srv/team's 中文.ash-workspace";
+		const request = { operation: 'read' };
+		assert.deepEqual(await launcher.workspaceFile(createSshRemoteWorkspaceUri('build', path), request), { path, request });
+		assert.deepEqual(provisioned, ['build']);
+		await assert.rejects(launcher.workspaceFile(createSshRemoteWorkspaceUri('another-host', path), request), /another host/);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
 });
 
 test('Remote launcher starts a local daemon carrier with a remote connection scope', () => {

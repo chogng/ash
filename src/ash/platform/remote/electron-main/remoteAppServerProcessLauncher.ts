@@ -4,7 +4,7 @@ import { AppServerProtocolIncompatibleError } from '../../agentHost/common/appSe
 import type { IAppServerProcessLauncher } from '../../agentHost/electron-main/appServerProcessLauncher.js';
 import type { AppServerDaemonLauncher } from '../../app-server-daemon/electron-main/appServerDaemonLauncher.js';
 import { createSshRemoteWorkspaceUri, getRemoteAuthority, getRemoteWorkspacePath, isWindowsRemotePath, SSH_REMOTE_INITIALIZE_TIMEOUT_MS, type SshRemoteAuthority } from '../common/remote.js';
-import { isCanonicalAbsoluteRemotePath, validLocalCommand } from './remoteCommand.js';
+import { isCanonicalAbsoluteRemotePath, runRemoteCommand, validLocalCommand } from './remoteCommand.js';
 
 interface SshRuntimeProbeOptions {
 	readonly environment: NodeJS.ProcessEnv;
@@ -27,6 +27,7 @@ export type SettleSshRuntimeProvision = () => void;
 
 export interface RemoteAppServerProcessLauncherOptions {
 	readonly workspace: URI | SshRemoteAuthority;
+	readonly configurationPath?: string;
 	readonly sshExecutable: string;
 	readonly remoteExecutable: string;
 	readonly localEnvironment: NodeJS.ProcessEnv;
@@ -57,6 +58,7 @@ export class RemoteAppServerProcessLauncher implements IAppServerProcessLauncher
 	private remoteExecutable: string;
 	private profileResolved = false;
 	private provisionAttempted = false;
+	private workspaceFileUpgrade: Promise<void> | undefined;
 
 	readonly description: string;
 	readonly initializeTimeoutMs = SSH_REMOTE_INITIALIZE_TIMEOUT_MS;
@@ -67,7 +69,7 @@ export class RemoteAppServerProcessLauncher implements IAppServerProcessLauncher
 		if (!validLocalCommand(options.sshExecutable) || !validLocalCommand(options.remoteExecutable)) throw new Error('SSH and Remote Ash executable names must be non-empty and contain no control characters');
 		this.host = authority.host;
 		this.workspacePath = options.workspace instanceof URI ? getRemoteWorkspacePath(options.workspace) : undefined;
-		this.profileWorkspacePath = this.workspacePath;
+		this.profileWorkspacePath = options.configurationPath ?? this.workspacePath;
 		this.description = `ssh://${authority.host}`;
 		this.remoteExecutable = options.remoteExecutable;
 		this.probeRuntime = options.probeRuntime ?? defaultProbe;
@@ -146,6 +148,35 @@ export class RemoteAppServerProcessLauncher implements IAppServerProcessLauncher
 		return this.options.carrier.launch();
 	}
 
+	/** Calls the exact-file operation on the same verified runtime and SSH alias. */
+	async workspaceFile(resource: URI, request: object, signal?: AbortSignal): Promise<unknown> {
+		if (getRemoteAuthority(resource)?.host !== this.host) throw new TypeError('Remote workspace file belongs to another host');
+		const path = getRemoteWorkspacePath(resource);
+		const input = JSON.stringify({ path, request });
+		const run = () => {
+			const executable = this.remoteExecutable;
+			const windows = isWindowsRemotePath(path);
+			const command = windows
+				? `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(`& '${executable.replaceAll("'", "''")}' workspace-file; exit $LASTEXITCODE`, 'utf16le').toString('base64')}`
+				: `${quotePosixShellArgument(executable)} workspace-file`;
+			return runRemoteCommand(this.options.sshExecutable, sshCommandArguments(this.host, command), this.options.localEnvironment, {
+				input, maximumOutputLength: 13 * 1024 * 1024, onStderrData: () => { }, signal,
+			});
+		};
+		let result = await run();
+		// The previous connector's usage error proves it rejected the command
+		// before any file I/O. Only this failure permits replay after an upgrade.
+		if (result.exitCode === 1 && result.stderr.includes('ash-remote-server: usage: ash-remote-server connect |') && this.options.provisionRuntime) {
+			if (!this.provisionAttempted) {
+				this.workspaceFileUpgrade = this.provision().finally(() => { this.workspaceFileUpgrade = undefined; });
+			}
+			await this.workspaceFileUpgrade;
+			result = await run();
+		}
+		if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `SSH workspace file operation failed (${result.exitCode})`);
+		return JSON.parse(result.stdout);
+	}
+
 	private async provision(): Promise<void> {
 		const provisionRuntime = this.options.provisionRuntime;
 		if (!provisionRuntime) throw new SshRuntimeProbeError('runtime-unavailable', 'No trusted Remote runtime provisioner is available');
@@ -172,7 +203,7 @@ export class RemoteAppServerProcessLauncher implements IAppServerProcessLauncher
 	}
 
 	private async probe(executable: string): Promise<SshRuntimeProbeResult> {
-		const windows = isWindowsRemotePath(this.workspacePath ?? executable);
+		const windows = isWindowsRemotePath(this.workspacePath ?? this.profileWorkspacePath ?? executable);
 		const result = await this.probeRuntime(
 			this.options.sshExecutable,
 			sshRuntimeProbeArguments(this.host, executable, windows),
@@ -190,6 +221,10 @@ const RUNTIME_MISSING_MARKER = '__ASH_REMOTE_RUNTIME_MISSING__';
 
 /** Builds the non-interactive SSH command used by Main to classify runtime availability. */
 export function sshRuntimeProbeArguments(host: string, executable: string, windows = false): readonly string[] {
+	return sshCommandArguments(host, remoteRuntimeProbeCommand(executable, windows));
+}
+
+function sshCommandArguments(host: string, command: string): readonly string[] {
 	return [
 		'-T',
 		'-o',
@@ -201,7 +236,7 @@ export function sshRuntimeProbeArguments(host: string, executable: string, windo
 		'-o',
 		'ServerAliveCountMax=3',
 		host,
-		remoteRuntimeProbeCommand(executable, windows),
+		command,
 	];
 }
 

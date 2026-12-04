@@ -8,6 +8,7 @@ import { expect, test } from '../../../automation/test.js';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { createSshFixture } from '../../../automation/ssh.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
+import type { Page } from '@playwright/test';
 import { developmentAshPackagePath } from '../../../../src/ash/platform/environment/node/developmentArtifacts.js';
 import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 import type { RemoteAgentConnection } from '../../../../src/ash/platform/remote/common/remoteAgentApi.js';
@@ -140,33 +141,40 @@ test('SSH Desktop edits, searches, forwards ports and recovers the same terminal
 	}
 });
 
-test('SSH multi-root menus persist remote identities and retain a terminal in the surviving root', { tag: ['@electron-app-server', '@darwin'] }, async ({ }, testInfo) => {
+test('SSH multi-root saves and reopens a configuration on the remote host', { tag: ['@electron-app-server', '@darwin'] }, async ({ }, testInfo) => {
 	test.setTimeout(240_000);
 	const packageRoot = developmentAshPackagePath(process.env.ASH_SMOKE_DESKTOP_DIRECTORY ?? resolve('.'));
 	const fixture = await createSshFixture(join(packageRoot, 'bin/ash-app-server-daemon'), process.env.ASH_TEST_SSH_ADDRESS);
 	const first = join(fixture.root, 'work-client');
 	const second = join(fixture.root, 'work-server');
-	const saved = join(fixture.root, 'team.ash-workspace');
+	const configDirectory = join(fixture.root, 'remote config');
+	const saved = join(configDirectory, 'team 中文.ash-workspace');
+	const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
+	const readRemote = () => fixture.run(`cat ${quote(saved)}`);
 	let desktop: Awaited<ReturnType<typeof launchElectron>> | undefined;
+	const environment = { ...process.env, ASH_SSH_PATH: fixture.ssh, ASH_REMOTE_ASH_PATH: join(packageRoot, 'bin/ash-remote-server') };
+	const contextFor = (page: Page) => page.evaluate(() => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:workspace:context:read') as Promise<{ folders: { id: string; uri: string; }[]; configuration?: string; remoteAuthority?: string; }>);
+	const attachTrace = async (page: Page, name: string) => {
+		const path = testInfo.outputPath(`${name}.zip`);
+		await page.context().tracing.stop({ path });
+		await testInfo.attach(name, { path, contentType: 'application/zip' });
+	};
 	try {
-		await Promise.all([mkdir(first), mkdir(second)]);
+		await Promise.all([mkdir(first), mkdir(second), mkdir(configDirectory)]);
 		await writeFile(join(first, 'client.txt'), 'remote_workspace_token client\n');
 		await writeFile(join(second, 'server.txt'), 'remote_workspace_token server\n');
 		desktop = await launchElectron({
 			appServerMode: 'required', userDataDirectory: join(fixture.root, 'desktop'),
 			workspaceDirectory: first, workspacePermissions: 'development', startupTimeout: 60_000,
 			extraArgs: [`--remote-ssh=${fixture.host}`],
-			environment: { ...process.env, ASH_SSH_PATH: fixture.ssh, ASH_REMOTE_ASH_PATH: join(packageRoot, 'bin/ash-remote-server') },
+			environment,
 		});
 		const { workbench } = desktop.driver;
 		const page = workbench.page;
 		const app = desktop.application;
 		await page.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
-		await app.evaluate(({ dialog }, saved) => {
-			dialog.showSaveDialog = (async () => ({ canceled: false, filePath: saved })) as typeof dialog.showSaveDialog;
-			dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [saved] })) as typeof dialog.showOpenDialog;
-		}, saved);
-		const context = () => page.evaluate(() => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:workspace:context:read') as Promise<{ folders: { id: string; uri: string; }[]; configuration?: string; remoteAuthority?: string; }>);
+
+		const context = () => contextFor(page);
 		const fileMenu = async (label: string) => {
 			await expect.poll(() => app.evaluate(({ Menu }, label) => Menu.getApplicationMenu()?.items.find(item => item.label === 'File')?.submenu?.items.find(item => item.label === label)?.enabled, label)).toBe(true);
 			await app.evaluate(({ Menu }, label) => Menu.getApplicationMenu()!.items.find(item => item.label === 'File')!.submenu!.items.find(item => item.label === label)!.click({ altKey: false }), label);
@@ -190,19 +198,30 @@ test('SSH multi-root menus persist remote identities and retain a terminal in th
 			const errors = page.getByRole('region', { name: 'Notifications', exact: true });
 			await expect(errors.getByText(/Save or revert unsaved files/)).toBeVisible();
 			expect((await context()).folders).toHaveLength(2);
-			await errors.getByRole('button', { name: 'Remove notification', exact: true }).click();
+			await errors.getByRole('article').filter({ hasText: /Save or revert unsaved files/ }).getByRole('button', { name: 'Remove notification', exact: true }).click();
 			await workbench.quickaccess.runCommand('workbench.action.files.save');
 			await expect.poll(() => readFile(join(second, 'server.txt'), 'utf8')).toContain('saved_in_second_remote_root');
 			await workbench.search.open(); await workbench.search.search('remote_workspace_token');
 			await expect(workbench.search.status).toHaveText('2 results');
 		});
-		await test.step('Save local metadata containing remote URI roots', async () => {
+		await test.step('Cancel Save As, then publish a workspace file outside both remote roots', async () => {
+			const old = (await context()).configuration;
 			await fileMenu('Save Workspace As...');
-			await expect.poll(async () => (await context()).configuration).toContain('team.ash-workspace');
-			const metadata = JSON.parse(await readFile(saved, 'utf8'));
-			expect(metadata.remoteAuthority).toBe(`ssh+${fixture.host}`);
-			expect(metadata.folders.map((folder: { uri: string; }) => folder.uri)).toEqual(roots.map(folder => folder.uri));
+			const input = page.locator('.ash-quick-pick input');
+			await input.fill(saved);
+			await input.press('Escape');
+			await expect(input).toBeHidden();
+			expect((await context()).configuration).toBe(old);
+			expect(await fixture.run(`test ! -e ${quote(saved)}`)).toBe('');
+			await fileMenu('Save Workspace As...');
+			await input.fill(saved.replace(/\.ash-workspace$/, ''));
+			await input.press('Enter');
+			await expect.poll(async () => (await context()).configuration).toMatch(/^ash-remote:/);
+			const metadata = JSON.parse(await readRemote());
+			expect(metadata).toEqual({ folders: [{ path: '../work-client', name: 'work-client' }, { path: '../work-server', name: 'work-server' }] });
+			expect((await context()).folders).toEqual(roots);
 		});
+
 		await page.getByRole('tab', { name: 'Explorer', exact: true }).click();
 		await test.step('Remove the first root from Explorer while a second-root terminal survives', async () => {
 			await workbench.terminal.show();
@@ -222,18 +241,52 @@ test('SSH multi-root menus persist remote identities and retain a terminal in th
 			await workbench.waitForReady();
 			expect((await context()).remoteAuthority).toBe(`ssh+${fixture.host}`);
 			await fileMenu('Open Workspace from File...');
+			const input = page.locator('.ash-quick-pick input');
+			await input.fill(saved);
+			await input.press('Enter');
 			await expect.poll(async () => (await context()).folders.map(folder => folder.uri)).toEqual([roots[1]!.uri]);
 			await workbench.waitForReady();
 			await expect(page.locator('.ash-explorer .ash-tree-row').filter({ hasText: 'server' }).first()).toBeVisible();
 		});
+		await test.step('Read the exact file in Ash and apply an external atomic replacement', async () => {
+			const uri = (await context()).configuration!;
+			await workbench.quickaccess.runCommand('workbench.action.openWorkspaceConfigFile');
+			await expect(page.getByRole('tab', { name: /team 中文\.ash-workspace/ })).toBeVisible();
+			const file = await page.evaluate(uri => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:workspace:configuration', { operation: 'read', uri }) as Promise<{ content: string; }>, uri);
+			expect(file.content).toBe(await readRemote());
+			const document = '// external SSH update\n' + JSON.stringify({ folders: [{ path: '../work-client', name: 'From SSH' }] }, null, 2);
+			await fixture.run(`printf '%s' ${quote(document)} > ${quote(`${saved}.tmp`)} && mv ${quote(`${saved}.tmp`)} ${quote(saved)}`);
+			await expect.poll(async () => (await context()).folders.map(folder => folder.uri), { timeout: 15_000 }).toEqual([roots[0]!.uri]);
+			await expect(page.locator('.ash-explorer .ash-tree-row').filter({ hasText: 'From SSH' }).first()).toBeVisible();
+		});
 		const screenshot = testInfo.outputPath('remote-multi-root-reopened.png');
 		await page.screenshot({ path: screenshot });
 		await testInfo.attach('remote-multi-root-reopened', { path: screenshot, contentType: 'image/png' });
+		await attachTrace(page, 'remote-multi-root-trace');
+		await desktop.close();
+		desktop = undefined;
+		await test.step('Launch directly into the remote workspace with a fresh Chinese Desktop profile', async () => {
+			const userDataDirectory = join(fixture.root, 'desktop-zh-CN');
+			await mkdir(join(userDataDirectory, 'profile'), { recursive: true });
+			await writeFile(join(userDataDirectory, 'profile', 'settings.json'), JSON.stringify({ 'workbench.locale': 'zh-CN' }));
+			desktop = await launchElectron({
+				appServerMode: 'required', userDataDirectory, startupTimeout: 60_000,
+				extraArgs: [`--remote-ssh=${fixture.host}`, `--workspace=${saved}`], environment
+			});
+			const reopened = desktop.driver.workbench;
+			await reopened.page.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+			const restored = await contextFor(reopened.page);
+			expect(restored.configuration).toMatch(/^ash-remote:/);
+			expect(restored.folders.map(folder => folder.uri)).toEqual([roots[0]!.uri]);
+			await reopened.quickaccess.runCommand('workbench.action.saveWorkspaceAs');
+			const input = reopened.page.locator('.ash-quick-pick input');
+			await expect(input).toHaveAttribute('placeholder', `输入 ${fixture.host} 上的工作区文件绝对路径。`);
+			await expect(input).toHaveValue(saved);
+			await input.press('Escape');
+		});
 	} finally {
 		if (desktop) {
-			const trace = testInfo.outputPath('remote-multi-root-trace.zip');
-			await desktop.driver.workbench.page.context().tracing.stop({ path: trace }).catch(() => { });
-			await testInfo.attach('remote-multi-root-trace', { path: trace, contentType: 'application/zip' }).catch(() => { });
+			await attachTrace(desktop.driver.workbench.page, 'remote-workspace-final-trace').catch(() => { });
 			await desktop.close();
 		}
 		await fixture.close();

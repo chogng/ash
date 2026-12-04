@@ -82,7 +82,7 @@ export async function createSshFixture(daemon: string, address = '127.0.0.1') {
 			if (sshd!.exitCode !== null) throw new Error(`OpenSSH fixture exited: ${errors}`);
 			return run('printf SSH_READY').catch(() => '');
 		}, { timeout: 15_000, message: 'Disposable OpenSSH accepts its generated client key' }).toBe('SSH_READY');
-		return { root, ssh, host: 'ash-desktop-fixture', address, get connectionCount() { return connectionCount; }, disconnect, close };
+		return { root, ssh, host: 'ash-desktop-fixture', address, get connectionCount() { return connectionCount; }, run, disconnect, close };
 	} catch (error) {
 		await close();
 		throw error;

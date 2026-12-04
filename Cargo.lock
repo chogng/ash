@@ -3122,6 +3122,8 @@ dependencies = [
  "ash-core-api",
  "ash-exec-server",
  "ash-exec-server-protocol",
+ "ash-file-access",
+ "ash-file-system",
  "ash-install-context",
  "ash-package-store",
  "ash-process-hardening",
@@ -3130,6 +3132,7 @@ dependencies = [
  "ash-thread-store",
  "ash-utils-home-dir",
  "base64 0.22.1",
+ "serde",
  "serde_json",
  "tempfile",
 ]

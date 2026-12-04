@@ -84,6 +84,9 @@ pub fn run_from_environment_with_product_services(
             serve_stdio(options()?)
         }
         [command] if command == "connect" => connect(options()?),
+        [command] if command == "workspace-file" => {
+            super::workspace_file::run().map_err(RemoteServerError::new)
+        }
         [command, receiver] if command == "history-export" => {
             let mut command = backend_command(&options()?)?;
             command.args(["history-export", receiver]);
@@ -126,7 +129,7 @@ pub fn run_from_environment_with_product_services(
                 .map_err(RemoteServerError::new)
         }
         _ => Err(RemoteServerError::new(
-            "usage: ash-remote-server connect | execution-connect ENVIRONMENT | history-export RECEIVER | app-server --listen stdio://",
+            "usage: ash-remote-server connect | execution-connect ENVIRONMENT | history-export RECEIVER | workspace-file | app-server --listen stdio://",
         )),
     }
 }

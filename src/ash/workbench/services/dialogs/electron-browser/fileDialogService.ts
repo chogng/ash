@@ -26,6 +26,9 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 	}
 
 	async showSaveDialog(options: ISaveDialogOptions): Promise<URI | undefined> {
+		if (options.defaultUri?.scheme === 'ash-remote' && options.filters?.some(filter => filter.extensions.includes('ash-workspace'))) {
+			return this.instantiation.createInstance(SimpleFileDialog).showSaveDialog(options);
+		}
 		validateFileSystem(options.availableFileSystems, options.defaultUri);
 		// Untitled editors carry only a suggested name in a root-level URI.
 		// Pass that name to the system dialog without opening the filesystem root.
@@ -43,7 +46,8 @@ export class FileDialogService extends AbstractFileDialogService implements IFil
 	}
 
 	async showOpenDialog(options: IOpenDialogOptions): Promise<readonly URI[] | undefined> {
-		if (options.canSelectFolders && options.canSelectFiles === false && getWorkspaceRemoteAuthority(this.workspace.getWorkspace())) {
+		const ssh = getWorkspaceRemoteAuthority(this.workspace.getWorkspace())?.startsWith('ssh+');
+		if (ssh && options.defaultUri?.scheme !== 'file' && (options.canSelectFolders && options.canSelectFiles === false || options.filters?.some(filter => filter.extensions.includes('ash-workspace')))) {
 			return this.instantiation.createInstance(SimpleFileDialog).showOpenDialog(options);
 		}
 		return showLocalOpenDialog(this.host, options);

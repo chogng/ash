@@ -60,6 +60,7 @@ export class NativeHostService extends BrowserHostService {
 		if (IsSessionsWindowContext.isEqualTo(true).evaluate(this.contexts.getContext())) throw new Error(localize('workspace.openUnavailable', 'Opening workspaces is unavailable in this host.'));
 		if (toOpenOrOptions.length !== 1) throw new Error(localize('workspace.oneWindowTarget', 'Open one workspace per window request.'));
 		const target = toOpenOrOptions[0]!;
-		return this.host.openWorkspace(('workspaceUri' in target ? target.workspaceUri : target.folderUri).fsPath, options.forceNewWindow === true);
+		const path = 'workspaceUri' in target ? target.workspaceUri : target.folderUri;
+		return this.host.openWorkspace('workspaceUri' in target && path.scheme === 'ash-remote' ? path.toString() : path.fsPath, options.forceNewWindow === true);
 	}
 }
