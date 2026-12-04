@@ -35,7 +35,8 @@ import type { IAshLanguageService } from '../../../../editor/common/languages/la
 import type { IExtensionApi, ExtensionCatalogReload, ExtensionCatalog as TransportExtensionCatalog, ExtensionDescriptor as TransportExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { parseJsonc } from '../common/jsonc.js';
-import { parseExtensionManifest, verifyExtensionManifestDigest } from '../common/extensionManifest.js';
+import { parseExtensionManifest, parseExtensionManifestValue, verifyExtensionManifestDigest } from '../common/extensionManifest.js';
+import type { BuiltinExtensionDeclaration } from './builtinExtensionDeclarations.js';
 import { getNLSLanguage } from '../../../../nls.js';
 import { match } from '../../../../base/common/glob.js';
 import { basename } from '../../../../base/common/resources.js';
@@ -321,6 +322,10 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 		const editorPanes: IEditorPaneDescriptor[] = [];
 		let activeExtension: ExtensionDescriptor | undefined;
 		try {
+			// The renderer bundle carries data only. The live, enabled catalog still
+			// determines membership, identity, executable owners and resource generations.
+			const declarationIndex = import('./builtinExtensionDeclarations.js')
+				.then(({ builtinExtensionDeclarations }) => builtinExtensionDeclarations, () => undefined);
 			if (startup) performance.mark('ash.workbench.extension-catalog-start');
 			const transportCatalog = await this.options.api.list(reload);
 			if (this.isDisposed) return;
@@ -330,8 +335,11 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 			// unchanged scan must preserve factory identities and pending Debug launches.
 			const signature = getNLSLanguage() + '\0' + JSON.stringify(transportCatalog);
 			if (signature === this.activeCatalogSignature && snippetOwnerRevision === this.activeSnippetOwnerRevision) return;
+			const indexedDeclarations = await declarationIndex;
+			if (this.isDisposed) return;
 			const catalog = projectExtensionCatalog(transportCatalog);
 			const preparedManifests = new Map<string, ExtensionManifest>();
+			const indexedManifests = new Map<string, BuiltinExtensionDeclaration>();
 			const treeSitterGrammars: ExtensionTreeSitterGrammar[] = [];
 			const syntaxLanguages = new Set<string>();
 			const keybindings: IKeybindingRule[] = [];
@@ -345,9 +353,11 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 					try {
 						await verifyExtensionManifestDigest(extension);
 						if (this.isDisposed) return;
-						const manifestJson = await this.localizeManifest(extension, catalog.generation, resources);
+						const declaration = extension.sourceKind === 'builtIn' ? indexedDeclarations?.[extension.id] : undefined;
+						const indexed = declaration?.packageSha256 === extension.packageSha256 && declaration.manifestSha256 === extension.manifestSha256 ? declaration : undefined;
+						const manifest = await this.loadManifest(extension, catalog.generation, resources, indexed);
 						if (this.isDisposed) return;
-						const manifest = parseExtensionManifest(manifestJson, extension);
+						if (indexed) indexedManifests.set(extension.id, indexed);
 						preparedManifests.set(extension.id, manifest);
 					} catch (error) {
 						preparationFailures.set(index, Object.freeze({ extension: projectExtensionDescriptor(extension), error }));
@@ -397,9 +407,13 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 						const key = /^%(.+)%$/.exec(name)?.[1];
 						if (key) {
 							const locale = getNLSLanguage() === 'en' ? '' : '.' + getNLSLanguage();
-							const messages = parseJsonc(new TextDecoder().decode(await this.loadResource(resources, catalog.generation, extension.id, `package.nls${locale}.json`)), 'Editor labels') as Record<string, unknown>;
-							if (typeof messages[key] !== 'string') { throw new TypeError(`Missing editor label '${key}' in '${extension.id}'`); }
-							name = messages[key];
+							const path = `package.nls${locale}.json`;
+							const indexed = indexedManifests.get(extension.id);
+							const source = indexed ? indexed.messages[path] : new TextDecoder().decode(await this.loadResource(resources, catalog.generation, extension.id, path));
+							const messages = source === undefined ? undefined : parseJsonc(source, 'Editor labels') as Record<string, unknown>;
+							const label = messages?.[key];
+							if (typeof label !== 'string') { throw new TypeError(`Missing editor label '${key}' in '${extension.id}'`); }
+							name = label;
 						}
 						editorPanes.push({
 							id: editor.viewType, name, create: options => factory.create(options, name),
@@ -438,7 +452,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 				// Do not expose a generation invalidated while its manifests were being verified.
 				if (this.reloadQueued) return;
 				this.registerStartupDeclarations(catalog, manifests, editorPanes, languages, configurations, configurationDefaults, keybindings);
-				performance.mark('ash.workbench.editor-declarations-ready');
+				performance.mark('ash.workbench.editor-declarations-ready', { detail: { indexed: indexedManifests.size, total: transportCatalog.extensions.length } });
 				void this.editorDeclarationsReady.complete();
 				await this.options.loadStartupAssetsAfter;
 				if (this.isDisposed || this.reloadQueued) return;
@@ -661,28 +675,30 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 		this.activeConfigurationDefaults = defaults;
 	}
 
-	private async localizeManifest(extension: TransportExtensionDescriptor, generation: number, resources: Map<string, Promise<Uint8Array>>): Promise<string> {
+	private async loadManifest(extension: TransportExtensionDescriptor, generation: number, resources: Map<string, Promise<Uint8Array>>, indexed: BuiltinExtensionDeclaration | undefined): Promise<ExtensionManifest> {
 		if (!extension.manifestJson.includes('%')) {
-			return extension.manifestJson;
+			return indexed ? parseExtensionManifestValue(indexed.manifest, extension) : parseExtensionManifest(extension.manifestJson, extension);
 		}
 		const messages: Record<string, unknown> = {};
 		const language = getNLSLanguage();
 		for (const suffix of ['', ...(language !== 'en' ? ['.' + language.split('-')[0], '.' + language] : [])]) {
-			let bytes: Uint8Array;
+			const path = `package.nls${suffix}.json`;
+			let source: string | undefined;
 			try {
-				bytes = await this.loadResource(resources, generation, extension.id, 'package.nls' + suffix + '.json');
+				source = indexed ? indexed.messages[path] : new TextDecoder().decode(await this.loadResource(resources, generation, extension.id, path));
 			} catch {
 				// Static language packages may omit message files; locale bundles are optional too.
 				continue;
 			}
-			Object.assign(messages, parseJsonc(new TextDecoder().decode(bytes), 'Extension messages'));
+			if (source !== undefined) Object.assign(messages, parseJsonc(source, 'Extension messages'));
 		}
 		const translationUri = await this.languagePacks.getBuiltInExtensionTranslationsUri(extension.id, language);
 		if (translationUri) {
 			const translation = JSON.parse(translationUri.path.slice('application/json,'.length));
 			Object.assign(messages, translation.contents.package);
 		}
-		return JSON.stringify(localizeManifest(JSON.parse(extension.manifestJson), messages));
+		const manifest = indexed ? indexed.manifest : JSON.parse(extension.manifestJson);
+		return parseExtensionManifestValue(localizeManifest(manifest, messages), extension);
 	}
 
 	private replaceContributions(languages: readonly LanguageDescriptionContribution[], languageConfigurations: readonly LanguageConfigurationContribution[], themes: readonly ExtensionThemeDefinition[], fileTemplates: readonly ExtensionFileTemplateDefinition[], debugAdapters: readonly ExtensionDebugAdapterDefinition[], debugAdapterFactories: readonly DebugAdapterFactory[], fileIconThemes: readonly IWorkbenchFileIconTheme[], productIconThemes: readonly IWorkbenchProductIconTheme[], themeContributions: ThemeContributions, problemContributions: ProblemMatcherContributions, configurations: IConfigurationNode[], configurationDefaults: IConfigurationDefaults[], declarationsAlreadyRegistered: boolean): void {

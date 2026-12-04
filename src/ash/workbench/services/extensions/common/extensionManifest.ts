@@ -132,6 +132,11 @@ export function parseExtensionManifest(manifestJson: string, descriptor: Extensi
 	} catch {
 		throw new TypeError(`Extension '${descriptor.id}' manifest is not valid JSON`);
 	}
+	return parseExtensionManifestValue(value, descriptor);
+}
+
+/** Validates parsed manifest data from a verified package, including localized declarations. */
+export function parseExtensionManifestValue(value: unknown, descriptor: ExtensionManifestDescriptor): ExtensionManifest {
 	const manifest = record(value, `Extension '${descriptor.id}' manifest`);
 	const name = requiredString(manifest.name, 'name', 256);
 	const publisher = requiredString(manifest.publisher, 'publisher', 256);

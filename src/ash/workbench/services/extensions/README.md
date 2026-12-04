@@ -190,6 +190,12 @@ debugger, grammar, and `IExtensionService` events are delivered only after every
 the same candidate generation. A synchronous commit failure discards buffered candidate events and
 restores the previous generation.
 
+The renderer build includes an index of built-in manifests and their package-local message files.
+The declaration service uses an entry only when its package and manifest digests match the enabled
+catalog descriptor. Other entries use generation-bound package reads. Both paths use the same
+manifest parser and language-pack overlay. The catalog owns membership and resource generations.
+Workspace settings supply editor association overrides and save rules.
+
 `ExtensionColorThemeService` loads color-theme contributions through the same generation-bound
 resource loader and owns their Workbench registrations. Independent themes and their include chains
 load through a pool of at most eight tasks and publish in manifest order after all admitted work settles.

@@ -88,6 +88,11 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		assert.equal(packaged.status, 0, packaged.stderr);
 		const bundle = JSON.parse(await readFile(join(directory, '.build/builtin/fixture.json'), 'utf8'));
 		assert.deepEqual(bundle.catalog.extensions.map((extension: { id: string; }) => extension.id), ['test.git', 'test.language', 'test.language-pack', 'test.node-language', 'test.theme-defaults']);
+		const declarations = JSON.parse(await readFile(join(directory, '.build/builtin/extensionDeclarations.json'), 'utf8'));
+		assert.deepEqual(Object.keys(declarations), ['test.git', 'test.language', 'test.language-pack', 'test.node-language', 'test.theme-defaults']);
+		assert.match(declarations['test.git'].packageSha256, /^sha256:[a-f0-9]{64}$/u);
+		assert.deepEqual(declarations['test.git'].manifest.ashRuntime, { kind: 'rust', entrypoint: 'test-capability' });
+		assert.deepEqual(JSON.parse(declarations['test.git'].messages['package.nls.zh-CN.json']), { displayName: 'Git 支持' });
 		const nodeResources = bundle.resources['test.node-language'];
 		assert.equal(Buffer.from(nodeResources['licenses/fixture-runtime/LICENSE'], 'base64').toString(), 'Synthetic license fixture');
 		assert.equal(Buffer.from(nodeResources['node_modules/fixture-runtime/index.cjs'], 'base64').toString(), 'module.exports = "bundled language server";');

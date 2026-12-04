@@ -22,7 +22,7 @@ test('plain editing and Markdown preview leave the bundled JSON Worker dormant u
 	const plain = join(testWorkspace.directory, 'startup-plain.txt');
 	await Promise.all([
 		writeFile(plain, 'First file\n'),
-		writeFile(join(testWorkspace.directory, 'startup-preview.md'), '# Preview on request\n'),
+		writeFile(join(testWorkspace.directory, 'startup-preview.md'), '# Preview\n'),
 		writeFile(join(testWorkspace.directory, 'startup-language.json'), '{"enabled": }\n'),
 	]);
 	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
@@ -39,9 +39,9 @@ test('plain editing and Markdown preview leave the bundled JSON Worker dormant u
 	await expect.poll(() => readFile(plain, 'utf8')).toBe('Saved before JSON');
 	expect(await jsonWorkerActive(page)).toBe(false);
 	await explorer.getByRole('treeitem', { name: 'startup-preview.md', exact: true }).dblclick();
-	await group.editor.waitForEditorContents(text => text.includes('# Preview on request'));
+	await group.editor.waitForEditorContents(text => text.includes('# Preview'));
 	await workbench.quickaccess.runCommand('markdown.reopenAsPreview');
-	await expect(group.content.frameLocator('iframe.ash-webview:visible').frameLocator('iframe').getByRole('heading', { name: 'Preview on request', exact: true })).toBeVisible();
+	await expect(group.content.frameLocator('iframe.ash-webview:visible').frameLocator('iframe').getByRole('heading', { name: 'Preview', exact: true })).toBeVisible();
 	expect(await jsonWorkerActive(page)).toBe(false);
 	await explorer.getByRole('treeitem', { name: 'startup-language.json', exact: true }).dblclick();
 	await group.editor.waitForEditorContents(text => text.includes('"enabled"'));

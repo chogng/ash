@@ -28,6 +28,7 @@ import type { IServerEventApi } from '../../../../../platform/agentHost/common/a
 import type { ServerNotification } from '../../../../../../../.build/protocol/typescript/index.js';
 import { AppServerExtensionService } from '../../browser/appServerExtensionService.js';
 import { parseExtensionManifest, type ExtensionCatalog as WorkbenchExtensionCatalog } from '../../common/extensionService.js';
+import type { ExtensionCustomEditorContribution } from '../../common/extensionManifest.js';
 import { parseJsonc } from '../../common/jsonc.js';
 import { SnippetsService } from '../../../../contrib/snippets/browser/snippetsService.js';
 import { MainThreadLocalization } from '../../../../api/browser/mainThreadLocalization.js';
@@ -794,6 +795,57 @@ test('publishes editor declarations while optional package assets are blocked', 
 	await loading;
 	assert.deepEqual(reads, ['language.json']);
 	assert.equal(languages.languageConfigurationService.getLanguageConfiguration('startup-test').comments?.lineCommentToken, '#');
+});
+
+test('serves localized editor selectors and defaults from the exact built-in declaration index', async () => {
+	using localization = toDisposable(resetNlsResolver);
+	await import('../../../../contrib/codeEditor/common/editorConfiguration.js');
+	const index = JSON.parse(await readFile('.build/builtin/extensionDeclarations.json', 'utf8'));
+	const id = 'ash.markdown-language-features';
+	const indexed = index[id];
+	const manifestJson = JSON.stringify(indexed.manifest);
+	const entry: ExtensionDescriptor = {
+		...descriptor, id, name: indexed.manifest.name, publisher: indexed.manifest.publisher,
+		version: indexed.manifest.version, manifestJson, manifestSha256: digestText(manifestJson), packageSha256: indexed.packageSha256,
+	};
+	for (const locale of ['en', 'zh-CN']) {
+		initializeTestLocalization(locale);
+		const startAssets = deferred<void>();
+		const reads: { generation: number; path: string; }[] = [];
+		let generation = 1;
+		let extension = entry;
+		using configuration = new WorkbenchConfigurationService();
+		using service = new AppServerExtensionService({
+			api: {
+				list: async () => ({ generation, extensions: [extension], diagnostics: [] }),
+				resources: new ExtensionResourceLoaderService(async request => {
+					reads.push(request);
+					return new TextEncoder().encode('{ "markdown.preview.editor": "Replacement label" }');
+				}),
+			},
+			loadStartupAssetsAfter: startAssets.promise,
+		}, createEmptyTestLanguagePacks(), adapters);
+		const preview = () => service.getExtensionPointContributions<readonly ExtensionCustomEditorContribution[]>('customEditors')[0].value[0];
+		const loading = service.start();
+		try {
+			await service.whenEditorContributionsReady();
+			assert.equal(service.currentCatalog.generation, 1);
+			assert.equal(preview().viewType, 'vscode.markdown.preview.editor');
+			assert.ok(preview().selector.some(selector => selector.filenamePattern === '*.md'));
+			assert.equal(preview().displayName, locale === 'en' ? 'Markdown Preview' : 'Markdown 预览');
+			assert.equal(configuration.getValue('editor.wordWrap', { overrideIdentifier: 'markdown' }), 'on');
+			assert.equal(reads.length, 0);
+		} finally {
+			startAssets.resolve();
+			await loading;
+		}
+		generation = 2;
+		extension = { ...entry, packageSha256: descriptor.packageSha256 };
+		await service.reload();
+		assert.equal(service.currentCatalog.generation, 2);
+		assert.equal(preview().displayName, 'Replacement label');
+		assert.ok(reads.length > 0 && reads.every(read => read.generation === 2 && read.path.startsWith('package.nls')));
+	}
 });
 
 test('prepares extension resources with bounded concurrency and commits in catalog order', async () => {

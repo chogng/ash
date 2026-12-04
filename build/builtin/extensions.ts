@@ -16,6 +16,8 @@ const root = resolve(import.meta.dirname, '../..');
 export const browserExtensionRoots = [resolve(root, 'extensions'), ...String(process.env.ASH_WEB_EXTENSION_PATHS ?? '').split(delimiter).filter(Boolean).map(path => resolve(path))];
 
 const prepared = new PreparedInputs(resolve(root, '.build/browser-extension-inputs.json'));
+const declarationIndexPath = resolve(root, '.build/builtin/extensionDeclarations.json');
+const manifestMessagesPath = /^package\.nls(?:\.[a-z0-9-]+)?\.json$/iu;
 // Vite sets NODE_ENV during its first build; cache hits must use that same default.
 const buildEnvironment = process.env.NODE_ENV ?? 'production';
 const toolchainFiles = [
@@ -49,6 +51,7 @@ async function extensionOutputFingerprint(): Promise<string> {
 	const packages = [...preparedReferences(publication?.builtIn), ...preparedReferences(publication?.user)];
 	return fingerprintPaths([
 		resolve(root, '.build/builtin/fixture.json'),
+		declarationIndexPath,
 		resolve(root, '.build/builtin/current.json'),
 		...packages.filter(value => /^[a-f0-9]{64}(?:-[a-f0-9]{32})?$/u.test(value)).map(value => resolve(root, '.build/builtin/packages', value)),
 		resolve(root, '.build/browser-extensions'), ...await browserExtensionWatchFiles(),
@@ -92,6 +95,7 @@ async function preparePackages(): Promise<boolean> {
 	if (packages.length > 4096) { throw new RangeError('Too many browser extension packages'); }
 	let snapshotBytes = 0;
 	const extensions = [];
+	const declarations: Record<string, BuiltinExtensionDeclaration> = Object.create(null);
 	const bundledResources: Record<string, Record<string, string>> = {};
 	const packageNames: Record<string, string> = Object.create(null);
 	for (const [index, packageRoot] of packages.entries()) {
@@ -326,11 +330,40 @@ async function preparePackages(): Promise<boolean> {
 		}
 		bundledResources[id] = packageResources;
 		extensions.push({ id, name: manifest.name, publisher: manifest.publisher, version: manifest.version, displayName: manifest.name, sourceKind: index < builtInCount ? 'builtIn' : 'user', manifestJson, manifestSha256: digest(manifestJson), packageSha256: digest(JSON.stringify(packageResources)) });
+		if (index < builtInCount) declarations[id] = indexDeclaration(manifest, packageResources);
 	}
 	// This JSON is a test fixture; product hosts discover and read the prepared directories in Rust.
 	const fixtureChanged = await publish(resolve(root, '.build/builtin/fixture.json'), { catalog: { generation: 1, diagnostics: [], extensions }, resources: bundledResources });
+	const declarationsChanged = await publish(declarationIndexPath, declarations);
 	const packagesChanged = await publishPackages(extensions, bundledResources, packageNames);
-	return fixtureChanged || packagesChanged;
+	return fixtureChanged || declarationsChanged || packagesChanged;
+}
+
+interface BuiltinExtensionDeclaration {
+	readonly packageSha256: string;
+	readonly manifestSha256: string;
+	readonly manifest: unknown;
+	readonly messages: Readonly<Record<string, string>>;
+}
+
+function indexDeclaration(manifest: unknown, resources: Readonly<Record<string, string>>): BuiltinExtensionDeclaration {
+	// Match the App Server's package_digest framing and UTF-8 path order. The
+	// digest includes executable and other resources even though the index does not.
+	const hash = createHash('sha256').update('ash-extension-package-v1\0');
+	const length = Buffer.alloc(8);
+	const decoder = new TextDecoder();
+	const messages: Record<string, string> = Object.create(null);
+	const files = Object.keys(resources).map(path => ({ path, encodedPath: Buffer.from(path) }));
+	files.sort((a, b) => Buffer.compare(a.encodedPath, b.encodedPath));
+	for (const { path, encodedPath } of files) {
+		const bytes = Buffer.from(resources[path], 'base64');
+		for (const value of [encodedPath, bytes]) {
+			length.writeBigUInt64BE(BigInt(value.length));
+			hash.update(length).update(value);
+		}
+		if (manifestMessagesPath.test(path)) messages[path] = decoder.decode(bytes);
+	}
+	return { packageSha256: 'sha256:' + hash.digest('hex'), manifestSha256: digest(JSON.stringify(manifest)), manifest, messages };
 }
 
 /** Ship Node servers and the runtime files they load dynamically in the same immutable package. */
