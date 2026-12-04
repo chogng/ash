@@ -905,6 +905,9 @@ impl App {
                 }
                 .into(),
             ),
+            CommandPanelOutcome::Sessions(SessionSelectionAction::Restore { session_id }) => {
+                Some(SessionCommand::RestoreAndOpen { session_id }.into())
+            }
             CommandPanelOutcome::Extensions(command) => Some(command.into()),
             CommandPanelOutcome::Lsp(crate::lsp::Outcome::Command(command)) => Some(command.into()),
             CommandPanelOutcome::Lsp(crate::lsp::Outcome::Extensions(command)) => {
@@ -2970,6 +2973,9 @@ impl App {
                     }
                     Some(CommandPanel::Extensions(panel)) => panel.fail(error.clone()),
                     Some(CommandPanel::Lsp(panel)) => panel.fail(error.clone()),
+                    Some(CommandPanel::Sessions(panel)) => {
+                        panel.state_mut().set_message(Some(error.clone()));
+                    }
                     _ => {}
                 }
             }
@@ -3573,6 +3579,16 @@ impl App {
             SessionEvent::CatalogReceived(catalog) => {
                 let writable = self.viewed_thread_accepts_input();
                 self.sessions.refresh_catalog(catalog);
+                if matches!(self.command_panel(), Some(CommandPanel::Sessions(_))) {
+                    let mut view = crate::sessions::session_choices(
+                        self.sessions.catalog(),
+                        self.sessions.active_session_id().map(|id| id.as_str()),
+                    );
+                    self.localize_selection(&mut view);
+                    if let Some(CommandPanel::Sessions(panel)) = self.panels_mut().command_mut() {
+                        panel.replace(view.model, view.actions);
+                    }
+                }
                 self.refresh_conversation_mentions();
                 if writable && !self.viewed_thread_accepts_input() {
                     self.thread_presentations.active_mut().input.freeze_draft();

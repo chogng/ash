@@ -185,7 +185,11 @@ impl ExecExitCode {
     rename_all_fields = "camelCase"
 )]
 pub enum ExecFinalOutput {
-    AgentMessage { text: String },
+    AgentMessage {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        phase: Option<ash_protocol::MessagePhase>,
+    },
     Empty,
 }
 
@@ -317,7 +321,7 @@ impl ExecOutcome {
     pub fn final_message(&self) -> Option<&str> {
         match self {
             Self::Completed {
-                output: ExecFinalOutput::AgentMessage { text },
+                output: ExecFinalOutput::AgentMessage { text, .. },
                 ..
             } => Some(text),
             _ => None,

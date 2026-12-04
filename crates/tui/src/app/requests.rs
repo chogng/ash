@@ -238,6 +238,7 @@ pub(super) fn request_key(command: &AppCommand) -> Option<RequestKey> {
         AppCommand::Sessions(SessionCommand::Preview { .. }) => Some(RequestKey::Preview),
         AppCommand::Sessions(
             SessionCommand::Restore { .. }
+            | SessionCommand::RestoreAndOpen { .. }
             | SessionCommand::Delete { .. }
             | SessionCommand::Resume { .. }
             | SessionCommand::Archive { .. }

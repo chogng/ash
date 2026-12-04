@@ -1223,6 +1223,14 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         )
     }
 
+    pub fn model_availability(
+        &mut self,
+        params: ash_app_server_protocol::protocol::model::ModelAvailabilityParams,
+    ) -> Result<ash_app_server_protocol::protocol::model::ModelAvailabilityResult, ClientError>
+    {
+        self.call(ClientMethod::ModelAvailability, params)
+    }
+
     pub fn list_provider_models(
         &mut self,
         provider: String,

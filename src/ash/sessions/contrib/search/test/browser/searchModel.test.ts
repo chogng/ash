@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { expect } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { Event } from '../../../../../base/common/event.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import type { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
@@ -18,7 +20,7 @@ function fixture() {
 			{ threadId: 'archived', status: 'archived', origin: { type: 'root' } },
 		],
 	};
-	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
+	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', title: 'Old review', status: 'archived' }, { ...session, sessionId: 'chat-only', kind: 'chat', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
 		query: 'Unrelated page filter', sortOrder: 'updated', loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
@@ -53,6 +55,20 @@ suite('Sessions search model', () => {
 		assert.deepEqual(model.state.get().results.map(result => result.target), [{ kind: 'session', sessionId: 'alpha', threadId: 'root' }]);
 	});
 
+	test('groups archived Code sessions after active results and finds them by name', () => {
+		const source = fixture();
+		using model = new SessionsSearchModel(source.results, source.sessions, source.projects, source.automations);
+		model.setCategory('sessions');
+		assert.deepEqual(model.state.get().results.map(result => result.target), [
+			{ kind: 'session', sessionId: 'alpha', threadId: 'root' },
+			{ kind: 'archivedSession', sessionId: 'old' },
+		]);
+		model.setQuery('old host a');
+		const [archived] = model.state.get().results;
+		assert.deepEqual(archived.target, { kind: 'archivedSession', sessionId: 'old' });
+		assert.equal(archived.startsArchivedSection, true);
+	});
+
 	test('contributed conversations match their project in All and Sessions and follow their source', async () => {
 		const source = fixture();
 		let opened = false;
@@ -84,5 +100,35 @@ suite('Sessions search model', () => {
 		assert.deepEqual(model.state.get().results.map(result => result.title), ['Beta project']);
 		source.projectState.set({ ...source.projectState.get(), projects: [] });
 		assert.deepEqual(model.state.get().results, []);
+	});
+});
+
+suite('Sessions archive search', () => {
+	const browser = useBrowserTests();
+
+	test('restores the archived root by keyboard and keeps the query after a failed attempt in Chinese', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&search&searchArchived&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.locator('[data-action-id="sessions.search"] button').press('Enter');
+		const dialog = page.locator('.ash-sessions-search-dialog:visible');
+		const input = dialog.getByRole('combobox');
+		await input.fill('Task from Host B');
+		const archived = dialog.getByRole('option', { name: /Task from Host B.*已归档/ });
+		await expect(archived.locator('.ash-sessions-search-heading')).toHaveText('已归档');
+		await expect(input).toHaveAttribute('aria-activedescendant', (await archived.getAttribute('id'))!);
+		await input.press('Enter');
+		await expect(dialog.getByRole('status')).toHaveText('无法恢复会话。');
+		await expect(input).toHaveValue('Task from Host B');
+		await expect(input).toBeFocused();
+		await input.press('Enter');
+		await expect(dialog).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-list:visible .ash-sessions-list-item[aria-current="page"]').filter({ hasText: 'Task from Host B' })).toBeVisible();
+		const calls = await page.evaluate(() => window.ashSessionsIntegration.multiHost?.calls.filter(({ method }) => method === 'restore'));
+		assert.deepEqual(calls, [
+			{ method: 'restore', host: 'Host B', sessionId: 'same', threadId: 'same' },
+			{ method: 'restore', host: 'Host B', sessionId: 'same', threadId: 'same' },
+		]);
 	});
 });

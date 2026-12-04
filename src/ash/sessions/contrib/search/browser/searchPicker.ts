@@ -6,7 +6,7 @@ import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/key
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
-import { autorun, type IObservable } from '../../../../base/common/observable.js';
+import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { Keybinding, logicalKey, resolveKeybinding, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { localize } from '../../../../nls.js';
@@ -22,7 +22,14 @@ import {
 	AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { SessionsSearchDialog } from '../../../browser/ui/sessionsSearchDialog.js';
+import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { SessionsSearchModel, type SearchCategory, type SearchResult, type SearchTarget } from './searchModel.js';
+
+interface SearchPickerState {
+	readonly query: string;
+	readonly category: SearchCategory;
+	readonly selectedId: string | undefined;
+}
 
 /** Product search owns its DOM and presentation; shared controls supply interaction primitives. */
 export class SessionsSearchPicker extends Disposable {
@@ -32,10 +39,14 @@ export class SessionsSearchPicker extends Disposable {
 	private readonly results: List<SearchResult>;
 	private readonly rowHovers = this._register(new DisposableMap<HTMLDivElement, DisposableStore>());
 	private accepted: SearchTarget | undefined;
+	private readonly restoring = observableValue(this, false);
+	private readonly openError = observableValue<string | undefined>(this, undefined);
+	private acceptGeneration = 0;
 
 	constructor(
 		container: HTMLElement,
 		sourceResults: IObservable<readonly SearchResult[]>,
+		private readonly restore: (sessionId: SessionId, isCurrent: () => boolean) => Promise<Extract<SearchTarget, { kind: 'session'; }> | undefined>,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
@@ -43,6 +54,7 @@ export class SessionsSearchPicker extends Disposable {
 	) {
 		super();
 		const document = container.ownerDocument;
+		const archived = localize('chatSession.archived', 'Archived');
 		this.model = this._register(instantiation.createInstance(SessionsSearchModel, sourceResults));
 		const content = h(document, 'div', { className: 'ash-sessions-search' });
 		const title = localize('sessions.search.title', 'Search');
@@ -80,23 +92,24 @@ export class SessionsSearchPicker extends Disposable {
 				domFocusable: false,
 				scrolling: 'managed',
 				getId: result => result.id,
-				getHeight: result => (result.category === 'actions' ? 68 : 36),
+				getHeight: result => (result.category === 'actions' || result.startsArchivedSection ? 68 : 36),
 				accessibilityProvider: {
-					getAriaLabel: result => [result.title, result.description].filter(Boolean).join(', '),
+					getAriaLabel: result => [result.title, result.description, result.target.kind === 'archivedSession' ? archived : undefined].filter(Boolean).join(', '),
 				},
 				onDidRemoveRow: row => this.rowHovers.deleteAndDispose(row),
 				renderItem: (result, _index, listRow) => {
 					this.rowHovers.deleteAndDispose(listRow);
 					const hovers = this.rowHovers.set(listRow, new DisposableStore());
-					listRow.classList.toggle('ash-sessions-search-action', result.category === 'actions');
+					const heading = result.startsArchivedSection ? archived : result.category === 'actions' ? localize('sessions.search.actions', 'Actions') : undefined;
+					listRow.classList.toggle('ash-sessions-search-section', !!heading);
 					const row = h(document, 'div', { className: 'ash-sessions-search-result' });
-					if (result.category === 'actions') {
+					if (heading) {
 						row.append(
 							h(
 								document,
 								'div',
-								{ className: 'ash-sessions-search-heading' },
-								localize('sessions.search.actions', 'Actions'),
+								{ className: 'ash-sessions-search-heading', attributes: { 'aria-hidden': 'true' } },
+								heading,
 							),
 						);
 					}
@@ -190,10 +203,7 @@ export class SessionsSearchPicker extends Disposable {
 		this._register(this.results.onDidChangeActive(updateActive));
 		this._register(this.results.onDidRenderRows(updateActive));
 		this._register(
-			this.results.onDidAccept(({ item }) => {
-				this.accepted = item.target;
-				this.dialog.dispose();
-			}),
+			this.results.onDidAccept(({ item }) => void this.accept(item.target)),
 		);
 		this._register(addDisposableListener(this.input, 'input', () => this.model.setQuery(this.input.value)));
 		this._register(
@@ -226,6 +236,8 @@ export class SessionsSearchPicker extends Disposable {
 		this._register(
 			autorun(reader => {
 				const state = this.model.state.read(reader);
+				const restoring = this.restoring.read(reader);
+				const error = this.openError.read(reader) ?? state.error;
 				categories.setTabs(categoryTabs, state.category);
 				body.setAttribute('aria-labelledby', `${body.id}-${state.category}`);
 				this.results.items = state.results;
@@ -233,21 +245,59 @@ export class SessionsSearchPicker extends Disposable {
 					this.results.setActiveIndex(0);
 				}
 				message.textContent =
-					state.error ??
-					(state.loading
-						? localize('sessions.search.loading', 'Searching…')
-						: localize('sessions.search.empty', 'No matching results'));
-				message.hidden = !state.error && state.results.length > 0;
+					error ?? (restoring
+						? localize('sessions.search.restoring', 'Restoring session…')
+						: state.loading
+							? localize('sessions.search.loading', 'Searching…')
+							: localize('sessions.search.empty', 'No matching results'));
+				message.hidden = !error && !restoring && state.results.length > 0;
 				body.setAttribute('aria-busy', String(state.loading));
 			}),
 		);
 	}
 
-	async show(refreshSources: () => Promise<unknown>): Promise<SearchTarget | undefined> {
+	private async accept(target: SearchTarget): Promise<void> {
+		if (target.kind === 'archivedSession' && this.restoring.get()) return;
+		const generation = ++this.acceptGeneration;
+		const isCurrent = () => !this.isDisposed && generation === this.acceptGeneration;
+		this.openError.set(undefined);
+		if (target.kind === 'archivedSession') {
+			this.restoring.set(true);
+			try {
+				const restored = await this.restore(target.sessionId, isCurrent);
+				if (!restored || !isCurrent()) return;
+				target = restored;
+			} catch {
+				if (isCurrent()) this.openError.set(localize('sessions.search.restoreFailed', 'Could not restore the session.'));
+				return;
+			} finally {
+				if (isCurrent()) this.restoring.set(false);
+			}
+		}
+		this.accepted = target;
+		await this.dialog.requestClose();
+	}
+
+	get state(): SearchPickerState {
+		const { query, category } = this.model.state.get();
+		return { query, category, selectedId: this.results.activeItem?.id };
+	}
+
+	async show(refreshSources: () => Promise<unknown>, retry?: SearchPickerState): Promise<SearchTarget | undefined> {
+		if (retry) {
+			this.input.value = retry.query;
+			this.model.setQuery(retry.query);
+			this.model.setCategory(retry.category);
+			const index = this.results.items.findIndex(result => result.id === retry.selectedId);
+			if (index !== -1) this.results.setActiveIndex(index);
+			this.openError.set(localize('sessions.search.openFailed', 'Could not open the session.'));
+		}
 		const closed = this.dialog.show();
 		this.focus();
 		void this.model.refresh(refreshSources);
 		await closed;
+		this.acceptGeneration++;
+		this.restoring.set(false);
 		return this.accepted;
 	}
 

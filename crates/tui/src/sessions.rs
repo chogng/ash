@@ -79,6 +79,9 @@ pub(crate) enum Command {
     Restore {
         session_id: SessionId,
     },
+    RestoreAndOpen {
+        session_id: SessionId,
+    },
     Delete {
         session_id: SessionId,
     },
@@ -141,14 +144,27 @@ pub(crate) fn restore<T: JsonRpcTransport>(
     client: &mut AppServerClient<T>,
     session_id: SessionId,
 ) -> Result<Vec<Session>, ClientError> {
-    client
+    restore_session(client, session_id)?;
+    load_catalog(client)
+}
+
+fn restore_session<T: JsonRpcTransport>(
+    client: &mut AppServerClient<T>,
+    session_id: SessionId,
+) -> Result<Session, ClientError> {
+    let result = client
         .request_session(SessionRequestParams {
             command_id: crate::client::new_command_id("restore"),
-            session_id,
+            session_id: session_id.clone(),
             request: SessionRequest::Restore,
         })
         .and_then(active::expect_session_result)?;
-    load_catalog(client)
+    if result.session.session_id != session_id {
+        return Err(ClientError::Protocol(
+            "restore returned a different Session".into(),
+        ));
+    }
+    Ok(result.session)
 }
 
 pub(crate) fn delete<T: JsonRpcTransport>(

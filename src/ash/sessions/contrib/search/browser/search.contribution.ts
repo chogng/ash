@@ -134,7 +134,7 @@ AccessibleViewRegistry.register({
 			() =>
 				localize(
 					'sessions.search.help',
-					'Search finds sessions, drafts, projects, tasks and bots. Type to filter results. Choose Bots to find a bot by name or description. Use Up and Down to select a result, then Enter to open it. Tab reaches the category tabs. Use Left and Right to focus a category and Enter or Space to select it. Down returns to the search input. Escape closes Search and restores focus to the previous control.',
+					'Search finds sessions, drafts, projects, tasks and bots. Type to filter results. Choose Bots to find a bot by name or description. Use Up and Down to select a result, then Enter to open it. Enter on an archived session restores it and opens its root conversation. Tab reaches the category tabs. Use Left and Right to focus a category and Enter or Space to select it. Down returns to the search input. Escape closes Search and restores focus to the previous control.',
 				),
 			() => search.focus(),
 			AccessibilityVerbositySettingId.SessionsSearch,

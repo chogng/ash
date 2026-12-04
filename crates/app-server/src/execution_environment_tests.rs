@@ -3,15 +3,22 @@ use super::*;
 struct EnvironmentModel {
     calls: AtomicUsize,
     arguments: serde_json::Value,
+    initially_offline: bool,
 }
 impl ModelService for EnvironmentModel {
     fn invoke(
         &self,
         _: core_api::ModelSelection<'_>,
-        _: &ModelRequest,
+        request: &ModelRequest,
         _: &CancellationToken,
     ) -> Result<ModelResponse, CoreError> {
         let output = if self.calls.fetch_add(1, Ordering::Relaxed) == 0 {
+            assert_eq!(
+                serde_json::to_string(request)
+                    .unwrap()
+                    .contains("Execution environment worker is offline."),
+                self.initially_offline,
+            );
             vec![ResponseItem::ToolCall(ToolCall {
                 id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
                 name: ash_protocol::ToolName::new("environment").unwrap(),
@@ -82,9 +89,11 @@ fn run_environment_turn(
     arguments: serde_json::Value,
     before_approval: impl FnOnce(),
 ) -> Vec<ash_protocol::ThreadItem> {
+    let initially_offline = remote.availability() == exec_server::ConnectionAvailability::Offline;
     let server = server_with_model(Arc::new(EnvironmentModel {
         calls: AtomicUsize::new(0),
         arguments,
+        initially_offline,
     }))
     .with_execution_environments(vec![exec_server::ExecutionEnvironment::Remote(remote)])
     .unwrap();
@@ -160,6 +169,45 @@ fn run_environment_turn(
         .read_thread(&protocol_thread_id)
         .unwrap()
         .items
+}
+
+#[test]
+fn execution_environment_offline_is_reported_in_context_and_tool_result() {
+    let root = tempfile::tempdir().unwrap();
+    let environment = Arc::new(
+        exec_server::LocalEnvironment::open(
+            "worker".into(),
+            root.path(),
+            exec_server_protocol::FileAccess::ReadOnly,
+            exec_server_protocol::NetworkAccess::Denied,
+            Arc::new(mxc_sandbox::MxcSandbox::new(
+                ash_install_context::InstallContext::current(),
+            )),
+        )
+        .unwrap(),
+    );
+    let token = "a1".repeat(32);
+    let listener =
+        exec_server::ExecListener::bind("127.0.0.1:0".parse().unwrap(), &token, environment)
+            .unwrap();
+    let remote = exec_server::ExecClient::connect(
+        exec_server::RemoteEndpoint::new(listener.address(), token).unwrap(),
+    )
+    .unwrap();
+    drop(listener);
+    assert!(
+        remote
+            .request(exec_server_protocol::Request::EnvironmentInfo)
+            .is_err()
+    );
+    let items = run_environment_turn(
+        remote,
+        serde_json::json!({"environment":"worker", "operation":{"type":"read", "path":"result.txt"}}),
+        || {},
+    );
+    assert!(items.iter().any(|item| matches!(item,
+        ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("Execution environment worker is offline.")
+    )));
 }
 
 #[test]
@@ -295,6 +343,7 @@ fn recover_command_response(lost: LostResponse) {
         exec_server::RemoteEndpoint::new(address, "a1".repeat(32)).unwrap(),
     )
     .unwrap();
+    let availability = remote.clone();
     let file_commit = matches!(lost, LostResponse::FileCommit | LostResponse::FileChunk);
     let arguments = if file_commit {
         serde_json::json!({"environment":"worker", "operation":{"type":"write", "path":"count", "content":"x", "expected_revision":null}})
@@ -315,11 +364,19 @@ fn recover_command_response(lost: LostResponse) {
         );
         assert!(!root.path().join("count").exists());
         assert!(items.iter().any(|item| matches!(item,
-            ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("file was not published") && !text.contains("outcome is unknown")
+            ash_protocol::ThreadItem::ToolResult { text, is_error: true, .. } if text.contains("file was not published") && text.contains("Execution environment worker is offline.") && !text.contains("outcome is unknown")
         )), "{items:?}");
+        assert_eq!(
+            availability.availability(),
+            exec_server::ConnectionAvailability::Offline
+        );
         return;
     }
     assert_eq!(peer.join().unwrap(), 1, "mutation must never be replayed");
+    assert_eq!(
+        availability.availability(),
+        exec_server::ConnectionAvailability::Ready
+    );
     assert_eq!(std::fs::read(root.path().join("count")).unwrap(), b"x");
     let expected = if file_commit {
         "file written"

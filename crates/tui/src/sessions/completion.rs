@@ -68,6 +68,9 @@ pub(crate) enum CommandRequest {
     Restore {
         session_id: SessionId,
     },
+    RestoreAndOpen {
+        session_id: SessionId,
+    },
     Delete {
         session_id: SessionId,
     },
@@ -96,6 +99,7 @@ impl Command {
             Self::SideChat { .. }
             | Self::Preview { .. }
             | Self::Restore { .. }
+            | Self::RestoreAndOpen { .. }
             | Self::Delete { .. }
             | Self::Archive { .. }
             | Self::CreateAndEnter { .. }
@@ -111,6 +115,7 @@ impl CommandRequest {
             Self::Fork { .. } => "ash-tui-fork-session",
             Self::Preview { .. } => "ash-tui-preview-session",
             Self::Restore { .. } => "ash-tui-restore-session",
+            Self::RestoreAndOpen { .. } => "ash-tui-restore-and-open-session",
             Self::Delete { .. } => "ash-tui-delete-session",
             Self::Resume { .. } => "ash-tui-resume-session",
             Self::Archive { .. } => "ash-tui-archive-sessions",
@@ -193,6 +198,13 @@ impl CommandRequest {
             Self::Restore { session_id } => SessionCompletion::Catalog(
                 super::restore(&mut client, session_id).map_err(|error| error.to_string()),
             ),
+            Self::RestoreAndOpen { session_id } => {
+                let command = format!("/resume {session_id}");
+                let result = ActiveConversation::restore_and_open(&mut client, session_id)
+                    .map_err(|error| error.to_string())
+                    .and_then(|conversation| finish_resume(&mut client, current, conversation));
+                SessionCompletion::Changed { command, result }
+            }
             Self::Delete { session_id } => SessionCompletion::Catalog(
                 super::delete(&mut client, session_id).map_err(|error| error.to_string()),
             ),
@@ -207,22 +219,7 @@ impl CommandRequest {
                     preferred_thread_id.as_ref(),
                 )
                 .map_err(|error| error.to_string())
-                .and_then(|conversation| {
-                    let change = super::ConversationChange {
-                        notice: format!(
-                            "Resumed session {} on thread {}.",
-                            conversation.session_id(),
-                            conversation.thread_id()
-                        ),
-                        transcript: super::ConversationTranscript::Replace,
-                    };
-                    finish_conversation_request(
-                        &mut client,
-                        conversation,
-                        current.map(|c| c.subscription),
-                        change,
-                    )
-                });
+                .and_then(|conversation| finish_resume(&mut client, current, conversation));
                 SessionCompletion::Changed { command, result }
             }
             Self::Archive { session_ids } => SessionCompletion::Catalog(
@@ -275,6 +272,7 @@ pub(crate) fn prepare_command(approval_mode: ApprovalMode, command: Command) -> 
         },
         Command::Preview { generation, params } => CommandRequest::Preview { generation, params },
         Command::Restore { session_id } => CommandRequest::Restore { session_id },
+        Command::RestoreAndOpen { session_id } => CommandRequest::RestoreAndOpen { session_id },
         Command::Delete { session_id } => CommandRequest::Delete { session_id },
         Command::Resume {
             session_id,
@@ -290,6 +288,27 @@ pub(crate) fn prepare_command(approval_mode: ApprovalMode, command: Command) -> 
         },
         Command::SwitchThread { thread_id } => CommandRequest::SwitchThread { thread_id },
     }
+}
+
+fn finish_resume(
+    client: &mut AppServerRequestHandle,
+    current: Option<Conversation>,
+    conversation: ActiveConversation,
+) -> Result<ConversationCompletion, String> {
+    let change = ConversationChange {
+        notice: format!(
+            "Resumed session {} on thread {}.",
+            conversation.session_id(),
+            conversation.thread_id()
+        ),
+        transcript: super::ConversationTranscript::Replace,
+    };
+    finish_conversation_request(
+        client,
+        conversation,
+        current.map(|value| value.subscription),
+        change,
+    )
 }
 
 pub(crate) fn finish_conversation_request(

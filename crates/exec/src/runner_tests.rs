@@ -3,6 +3,7 @@ use super::ExecRunner;
 use super::ExecRunnerOptions;
 use crate::DiscardExecEventSink;
 use crate::ExecEntry;
+use crate::ExecError;
 use crate::ExecEvent;
 use crate::ExecEventKind;
 use crate::ExecFinalOutput;
@@ -24,6 +25,7 @@ use ash_app_server_protocol::protocol::turn::TurnStartResult;
 use ash_protocol::ApprovalMode;
 use ash_protocol::CommandId;
 use ash_protocol::ItemId;
+use ash_protocol::MessagePhase;
 use ash_protocol::Session;
 use ash_protocol::SessionId;
 use ash_protocol::SessionStatus;
@@ -78,6 +80,76 @@ fn completed_turn_emits_terminal_event_and_last_agent_message() {
         Some(ExecEventKind::RunCompleted { .. })
     ));
     assert!(connection.unsubscribed);
+}
+
+#[test]
+fn completed_turn_preserves_final_answer_phase_ahead_of_trailing_commentary() {
+    let ids = TestIds::new();
+    let mut final_answer = agent_message(&ids, "final");
+    let mut commentary = agent_message(&ids, "trailing");
+    for (item, message_phase) in [
+        (&mut final_answer, MessagePhase::FinalAnswer),
+        (&mut commentary, MessagePhase::Commentary),
+    ] {
+        let ThreadItem::AgentMessage { phase, .. } = item else {
+            unreachable!()
+        };
+        *phase = Some(message_phase);
+    }
+    let mut connection = FakeConnection::new(
+        &ids,
+        vec![
+            thread(&ids, 1, vec![]),
+            thread(
+                &ids,
+                2,
+                vec![turn(
+                    &ids,
+                    TurnStatus::Completed,
+                    vec![final_answer, commentary],
+                )],
+            ),
+        ],
+    );
+    let mut jsonl = Vec::new();
+    let outcome = test_runner()
+        .run_connected(
+            &mut connection,
+            new_request(),
+            &mut crate::JsonLinesExecEventSink::new(&mut jsonl),
+            &NeverCancelled,
+        )
+        .unwrap();
+    assert_eq!(outcome.final_message(), Some("final"));
+    let terminal = std::str::from_utf8(&jsonl).unwrap().lines().last().unwrap();
+    let terminal: serde_json::Value = serde_json::from_str(terminal).unwrap();
+    assert_eq!(
+        terminal["event"]["outcome"]["output"]["phase"],
+        "final_answer"
+    );
+}
+
+#[test]
+fn unavailable_model_connection_fails_before_creating_a_session() {
+    let ids = TestIds::new();
+    let model = ash_protocol::ModelRef::new(
+        ash_protocol::ProviderId::new("fixture-provider").unwrap(),
+        ash_protocol::ModelId::new("fixture-model").unwrap(),
+    );
+    for request in [new_request(), new_request().with_model(model.clone())] {
+        let mut connection = FakeConnection::new(&ids, vec![]);
+        connection.unavailable_model = Some(model.clone());
+        let result = test_runner().run_connected(
+            &mut connection,
+            request,
+            &mut DiscardExecEventSink,
+            &NeverCancelled,
+        );
+        assert!(
+            matches!(result, Err(ExecError::ModelConnectionUnavailable(ref failed)) if *failed == model)
+        );
+        assert!(connection.preparation_calls.is_empty());
+    }
 }
 
 #[test]
@@ -396,6 +468,7 @@ fn agent_message(ids: &TestIds, text: &str) -> ThreadItem {
 }
 
 struct FakeConnection {
+    unavailable_model: Option<ash_protocol::ModelRef>,
     session: Session,
     thread_id: ThreadId,
     snapshots: VecDeque<Thread>,
@@ -416,6 +489,7 @@ impl FakeConnection {
             .cloned()
             .unwrap_or_else(|| thread(ids, 1, vec![]));
         Self {
+            unavailable_model: None,
             session: session(ids),
             thread_id: ids.thread_id.clone(),
             snapshots: snapshots.into(),
@@ -432,6 +506,13 @@ impl FakeConnection {
 }
 
 impl ExecConnection for FakeConnection {
+    fn unavailable_model_connection(
+        &mut self,
+        _model: Option<ash_protocol::ModelRef>,
+    ) -> Option<ash_protocol::ModelRef> {
+        self.unavailable_model.clone()
+    }
+
     fn create_session(
         &mut self,
         _command_id: CommandId,

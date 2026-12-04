@@ -6,6 +6,9 @@ use ash_action_policy::ExecutionDecision;
 use ash_action_policy::ResolvedAction;
 use ash_action_policy::SandboxCompatibility;
 use ash_async_utils::CancellationToken;
+use ash_core::ContextEvidence;
+use ash_core::ContextSource;
+use ash_core::ContextSourceRequest;
 use ash_core::ToolAuthorization;
 use ash_core::ToolExecutionFacts;
 use ash_core::ToolOutputSink;
@@ -25,6 +28,7 @@ use ash_protocol::ToolName;
 use ash_protocol::ToolOutputStream;
 use core_api::ActionPolicyService;
 use core_api::CoreError;
+use exec_server::ConnectionAvailability;
 use exec_server::ExecutionEnvironment;
 use exec_server_protocol::ProcessRead;
 use exec_server_protocol::ProcessStart;
@@ -191,6 +195,56 @@ impl EnvironmentTools {
             }
         };
         Ok((environment, request))
+    }
+}
+
+impl ContextSource for EnvironmentTools {
+    fn collect(
+        &self,
+        _: &ContextSourceRequest<'_>,
+        _: &CancellationToken,
+    ) -> Result<Vec<ContextEvidence>, CoreError> {
+        Ok(self
+            .environments
+            .values()
+            .filter_map(|environment| {
+                let availability = unavailable_state(environment)?;
+                let id = &environment.info().environment_id;
+                Some(ContextEvidence {
+                    source: "execution environment".into(),
+                    reference: id.clone(),
+                    revision: availability.into(),
+                    body: format!("Execution environment {id} is {availability}."),
+                })
+            })
+            .take(32)
+            .collect())
+    }
+}
+
+fn unavailable_state(environment: &ExecutionEnvironment) -> Option<&'static str> {
+    match environment.availability() {
+        ConnectionAvailability::Ready => None,
+        ConnectionAvailability::Reconnecting => Some("reconnecting"),
+        ConnectionAvailability::Offline => Some("offline"),
+    }
+}
+
+fn describe_availability(
+    environment: &ExecutionEnvironment,
+    output: ToolExecutionOutput,
+) -> ToolExecutionOutput {
+    let Some(availability) = unavailable_state(environment) else {
+        return output;
+    };
+    let id = &environment.info().environment_id;
+    let detail = |message| format!("Execution environment {id} is {availability}. {message}");
+    match output {
+        ToolExecutionOutput::Failure(message) => ToolExecutionOutput::Failure(detail(message)),
+        ToolExecutionOutput::OutcomeUnknown(message) => {
+            ToolExecutionOutput::OutcomeUnknown(detail(message))
+        }
+        output => output,
     }
 }
 
@@ -462,7 +516,8 @@ impl EnvironmentTools {
                     interactions,
                     parent,
                     sink,
-                );
+                )
+                .map(|output| describe_availability(&environment, output));
             }
             PreparedOperation::Read { path } => match environment.read_file(&path, cancellation) {
                 Ok(content) => Ok(match String::from_utf8(content.bytes) {
@@ -483,7 +538,7 @@ impl EnvironmentTools {
                 .write_file(&operation_id, &path, &bytes, condition, cancellation)
                 .map(|()| ToolExecutionOutput::Success("file written".into())),
         };
-        match outcome {
+        let output = match outcome {
             Ok(output) => Ok(output),
             Err(exec_server::Error::Cancelled(reason)) => Err(CoreError::Cancelled(reason)),
             Err(error @ exec_server::Error::FileNotPublished(_)) => {
@@ -493,7 +548,8 @@ impl EnvironmentTools {
                 "execution rejected: {error:?}"
             ))),
             Err(error) => Ok(ToolExecutionOutput::OutcomeUnknown(error.to_string())),
-        }
+        }?;
+        Ok(describe_availability(&environment, output))
     }
 }
 
@@ -888,13 +944,16 @@ fn connect_environment(path: &Path, entry: EndpointConfig) -> Result<ExecutionEn
 pub(crate) fn port(
     environments: Vec<ExecutionEnvironment>,
     permissions: Arc<dyn Fn() -> crate::local_tools::LocalToolConfig + Send + Sync>,
-) -> Result<crate::tool_composition::ToolPort, String> {
+) -> Result<(crate::tool_composition::ToolPort, Arc<dyn ContextSource>), String> {
     let tools = Arc::new(EnvironmentTools::new(environments, permissions)?);
-    crate::tool_composition::ToolPort::environment(
+    let port = crate::tool_composition::ToolPort::environment(
         tools.clone(),
-        Arc::new(EnvironmentPolicy { tools: Some(tools) }),
+        Arc::new(EnvironmentPolicy {
+            tools: Some(tools.clone()),
+        }),
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    Ok((port, tools))
 }
 
 #[cfg(test)]

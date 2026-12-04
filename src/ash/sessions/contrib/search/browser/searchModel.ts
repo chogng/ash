@@ -12,6 +12,7 @@ export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled' | 'bo
 export type SearchTarget =
 	| { readonly kind: 'draft'; readonly id: string; }
 	| { readonly kind: 'session'; readonly sessionId: SessionId; readonly threadId: ThreadId; }
+	| { readonly kind: 'archivedSession'; readonly sessionId: SessionId; }
 	| { readonly kind: 'project'; readonly id: string; }
 	| { readonly kind: 'automation'; readonly id: string; }
 	| { readonly kind: 'contributed'; readonly open: () => Promise<void>; }
@@ -25,6 +26,7 @@ export interface SearchResult {
 	readonly description?: string;
 	readonly icon: ThemeIcon;
 	readonly target: SearchTarget;
+	readonly startsArchivedSection?: true;
 }
 
 export interface SearchState {
@@ -60,6 +62,7 @@ export class SessionsSearchModel extends Disposable {
 			const scheduleState = automations.catalogueState.read(reader);
 			const contributed = sourceResults.read(reader);
 			const results: SearchResult[] = contributed.filter(result => result.category !== 'bots');
+			const archived: SearchResult[] = [];
 			for (const draft of sessions.untitledSessions) {
 				results.push({
 					id: `draft:${draft.untitledSessionId}`, category: 'sessions',
@@ -69,7 +72,17 @@ export class SessionsSearchModel extends Disposable {
 				});
 			}
 			for (const session of sessions.sessions) {
-				if (session.status !== 'active' || session.kind === 'chat') { continue; }
+				if (session.kind === 'chat') { continue; }
+				if (session.status === 'archived') {
+					const root = session.chats.find(thread => thread.origin.type === 'root');
+					archived.push({
+						id: root ? `session:${session.sessionId}:${root.threadId}` : `archived:${session.sessionId}`,
+						category: 'sessions', title: session.title.trim() || localize('chat.sessions.new', 'New Session'),
+						description: session.providerLabel, icon: Lxicon.chat,
+						target: { kind: 'archivedSession', sessionId: session.sessionId },
+					});
+					continue;
+				}
 				for (const thread of session.chats) {
 					if (thread.status !== 'active') { continue; }
 					results.push({
@@ -106,9 +119,11 @@ export class SessionsSearchModel extends Disposable {
 			results.push(...contributed.filter(result => result.category === 'bots'));
 			results.push({ id: 'action:newSession', category: 'actions', title: localize('chat.sessions.new', 'New Session'), icon: Lxicon.add, target: { kind: 'newSession' } });
 			const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+			const matches = (result: SearchResult) => (category === 'all' || result.category === category)
+				&& words.every(word => `${result.title} ${result.description ?? ''}`.toLocaleLowerCase().includes(word));
 			return {
 				query, category,
-				results: results.filter(result => (category === 'all' || result.category === category) && words.every(word => `${result.title} ${result.description ?? ''}`.toLocaleLowerCase().includes(word))),
+				results: [...results.filter(matches), ...archived.filter(matches).map((result, index) => index === 0 ? { ...result, startsArchivedSection: true as const } : result)],
 				loading: this.refreshingSources.read(reader) || sessions.state === 'loading' || projectState.loading || scheduleState === 'loading',
 				error: this.error.read(reader),
 			};

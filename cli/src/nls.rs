@@ -26,6 +26,7 @@ pub(crate) enum Message {
     ExecTimeoutHelp,
     ExecTraceHelp,
     ExecInvalidModel,
+    ExecModelConnectionUnavailable,
     ExecTraceFailed,
     ExecChangesHelp,
     ExecChangesFailed,
@@ -66,6 +67,12 @@ pub(crate) fn format(message: Message, argument: impl AsRef<str>) -> String {
 fn localized(message: Message, locale: &str) -> &'static str {
     let language = locale.split(['-', '_', '.']).next().unwrap_or_default();
     match (message, language) {
+        (Message::ExecModelConnectionUnavailable, "zh") => {
+            "模型提供商 {0} 的连接不可用。请在 Ash 中登录或配置该提供商后重试。"
+        }
+        (Message::ExecModelConnectionUnavailable, _) => {
+            "The model connection for {0} is unavailable. Sign in or configure that provider in Ash, then try again."
+        }
         (Message::UninstallAbout, "zh") => "卸载当前 CLI，默认保留用户数据。",
         (Message::UninstallAbout, _) => "Uninstall this CLI, keeping user data by default.",
         (Message::UninstallPurge, "zh") => {

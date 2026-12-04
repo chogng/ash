@@ -6,6 +6,8 @@ use ash_app_server_client::ServerNotification;
 use ash_app_server_client::StdioAppServerCommand;
 use ash_app_server_protocol::protocol::common::ClientCapabilities;
 use ash_app_server_protocol::protocol::common::ClientInfo;
+use ash_app_server_protocol::protocol::model::ModelAvailabilityParams;
+use ash_app_server_protocol::protocol::model::ModelExecutionAvailability;
 use ash_app_server_protocol::protocol::session::SessionCreateParams;
 use ash_app_server_protocol::protocol::session::SessionReadParams;
 use ash_app_server_protocol::protocol::session::SessionRequest;
@@ -63,6 +65,12 @@ impl fmt::Display for ConnectionError {
 }
 
 pub(crate) trait ExecConnection {
+    /// Identifies a model with a confirmed unavailable connection before opening a Thread.
+    fn unavailable_model_connection(
+        &mut self,
+        model: Option<ash_protocol::ModelRef>,
+    ) -> Option<ash_protocol::ModelRef>;
+
     fn create_session(
         &mut self,
         command_id: CommandId,
@@ -187,6 +195,32 @@ impl ServerConnection {
 }
 
 impl ExecConnection for ServerConnection {
+    fn unavailable_model_connection(
+        &mut self,
+        model: Option<ash_protocol::ModelRef>,
+    ) -> Option<ash_protocol::ModelRef> {
+        let availability = self
+            .client
+            .model_availability(ModelAvailabilityParams {
+                model: model.clone(),
+            })
+            .ok()?;
+        let (model, status) = match model {
+            Some(model) => (Some(model), availability.selected),
+            None => (
+                availability.configured_default,
+                availability.default_availability,
+            ),
+        };
+        match status {
+            ModelExecutionAvailability::ConnectionUnavailable => model,
+            ModelExecutionAvailability::Ready
+            | ModelExecutionAvailability::Unknown
+            | ModelExecutionAvailability::Retired
+            | ModelExecutionAvailability::ModelUnavailable => None,
+        }
+    }
+
     fn create_session(
         &mut self,
         command_id: CommandId,

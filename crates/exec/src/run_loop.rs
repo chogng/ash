@@ -36,6 +36,13 @@ where
     S: ExecEventSink + ?Sized,
     K: ExecCancellation + ?Sized,
 {
+    // An existing Thread can have an agent-selected model, so its implicit
+    // selection must be resolved by the Turn owner.
+    if (request.model.is_some() || matches!(&request.entry, ExecEntry::New { .. }))
+        && let Some(model) = connection.unavailable_model_connection(request.model.clone())
+    {
+        return Err(ExecError::ModelConnectionUnavailable(model));
+    }
     let prepared = prepare_run(connection, &request)?;
     let subscription = connection
         .subscribe_thread(

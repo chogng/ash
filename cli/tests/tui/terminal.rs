@@ -575,8 +575,13 @@ fn inline_submitted_message_appears_once_while_working_and_after_completion() {
     fixture.append_config("\n[tui]\nscreenMode = \"inline\"\n");
     let mut process = TuiProcess::start_in_vscode(&fixture, &[], LARGE_SIZE);
     process.wait_for_stable_screen("Manual");
+    assert!(
+        fixture.sessions().is_empty(),
+        "opening the TUI must leave the startup draft unsaved"
+    );
     process.submit("start conversation");
     process.wait_for_stable_screen("SETUP-DONE");
+    assert_eq!(fixture.sessions().len(), 1);
     process.submit("rebase");
     gate.wait_until_reached();
     process.wait_for_screen("REBASE-IN-PROGRESS");

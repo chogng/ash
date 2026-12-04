@@ -361,6 +361,14 @@ pub enum ExecutionEnvironment {
 }
 
 impl ExecutionEnvironment {
+    pub fn availability(&self) -> crate::ConnectionAvailability {
+        match self {
+            Self::Local(_) => crate::ConnectionAvailability::Ready,
+            Self::Remote(remote) => remote.availability(),
+            Self::Constrained { environment, .. } => environment.availability(),
+        }
+    }
+
     pub fn info(&self) -> &EnvironmentInfo {
         match self {
             Self::Local(local) => local.info(),

@@ -1527,7 +1527,7 @@ impl AppServer {
         }
         let config = self.env_config.clone();
         let store = self.config.clone();
-        let port = crate::execution_environments::port(
+        let (port, context_source) = crate::execution_environments::port(
             environments,
             Arc::new(move || {
                 let tools = config
@@ -1564,6 +1564,15 @@ impl AppServer {
             .map_err(|error| error.to_string())?
             .expect("environment port is present");
             self = self.with_tool_service(combined.tools, combined.policy);
+        }
+        let context_source =
+            SessionExecutionRouter::new(&self.threads).workspace_evidence(context_source);
+        let executor = self
+            .turn_executor_snapshot()
+            .with_context_source("execution-environments", context_source);
+        self.env_runtime_mut().turn_executor = executor.clone();
+        if self.local_env_host.is_none() {
+            self.turn_backend.install_executor(executor);
         }
         self.execution_tool_port = Some(port);
         Ok(self)

@@ -1413,6 +1413,36 @@ test('a failed Session restore retains its archived catalog entry and can retry'
 	assert.equal(service.sessions[0]?.status, 'active');
 });
 
+test('a delayed archive read cannot replace a restored Session', async () => {
+	const fake = sessionHost([session('current', 'current'), session('archived', 'archived')]);
+	using service = createManagement(fake);
+	await service.initialize();
+	await service.archiveSession('archived');
+	const read = fake.host.session.readCatalog;
+	const reading = new DeferredPromise<void>();
+	const release = new DeferredPromise<void>();
+	fake.host.session.readCatalog = async params => {
+		const result = await read(params);
+		if (!reading.isSettled) {
+			await reading.complete();
+			await release.p;
+		}
+		return result;
+	};
+	fake.emit({ method: 'session/changed', params: { sessionId: 'archived', agentTreeChanged: false } });
+	await reading.p;
+	await service.restoreSession('archived');
+	const observed: string[] = [];
+	using listener = service.onDidChange(() => {
+		const updated = service.sessions.find(session => session.sessionId === 'archived');
+		if (updated) observed.push(updated.status);
+	});
+	fake.sessions[1] = { ...fake.sessions[1]!, title: 'Newer restored title' };
+	await release.complete();
+	await waitFor(() => service.sessions.some(session => session.title === 'Newer restored title'));
+	assert.deepEqual(observed, ['active']);
+});
+
 for (const disposed of [false, true]) {
 	test(`a late Session restore cannot publish after ${disposed ? 'disposal' : 'connection loss'}`, async () => {
 		const initial = { ...session('first', 'root'), status: 'archived' as const };

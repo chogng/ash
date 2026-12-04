@@ -1,4 +1,5 @@
 import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { derived, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -6,8 +7,10 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IAutomationService } from '../../../../workbench/contrib/chat/common/automations/automationService.js';
 import { IAutomationDialogService } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { SessionsSearchPicker } from './searchPicker.js';
-import type { SearchResult } from './searchModel.js';
+import type { SearchResult, SearchTarget } from './searchModel.js';
 
 export interface ISessionsSearchService {
 	registerSource(results: IObservable<readonly SearchResult[]>, refresh?: () => Promise<void>): IDisposable;
@@ -27,6 +30,7 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ILayoutService private readonly layout: ILayoutService,
 		@ISessionsService private readonly sessions: ISessionsService,
+		@ISessionsManagementService private readonly sessionCatalog: ISessionsManagementService,
 		@IAutomationService private readonly automations: IAutomationService,
 		@IAutomationDialogService private readonly automationDialogs: IAutomationDialogService,
 		@ICommandService private readonly commands: ICommandService,
@@ -41,17 +45,32 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 
 	async show(): Promise<void> {
 		if (this.active.value) { this.focus(); return; }
-		const picker = this.instantiation.createInstance(SessionsSearchPicker, this.layout.activeContainer, this.sourceResults);
-		this.active.value = picker;
+		const createPicker = () => this.instantiation.createInstance(SessionsSearchPicker, this.layout.activeContainer, this.sourceResults,
+			(sessionId: SessionId, isCurrent: () => boolean) => this.restore(sessionId, isCurrent));
+		const refresh = () => Promise.allSettled(this.sources.get().map(source => source.refresh?.()));
+		let picker = this.active.value = createPicker();
 		let target;
 		try {
-			target = await picker.show(() => Promise.allSettled(this.sources.get().map(source => source.refresh?.())));
+			target = await picker.show(refresh);
+			while (target?.kind === 'session') {
+				const navigation = this.sessionCatalog.navigationRevision;
+				try {
+					await this.sessions.openSession(target.sessionId, target.threadId, { reveal: 'code' });
+					// A catalog change can remove the target before navigation reaches selection.
+					if (this.sessionCatalog.navigationRevision !== navigation) return;
+				} catch (error) {
+					if (isCancellationError(error)) return;
+				}
+				if (picker.isDisposed) return;
+				const retry = picker.state;
+				picker = this.active.value = createPicker();
+				target = await picker.show(refresh, retry);
+			}
 		} finally { this.active.clear(); }
 		// Close the modal and release its model before handing focus to a domain page.
 		switch (target?.kind) {
 			case 'contributed': await target.open(); break;
 			case 'draft': await this.sessions.openUntitledSession(target.id, { reveal: 'code' }); break;
-			case 'session': await this.sessions.openSession(target.sessionId, target.threadId, { reveal: 'code' }); break;
 			case 'project': await this.commands.executeCommand('sessions.open.projects', target.id); break;
 			case 'automation': {
 				const plan = this.automations.getAutomation(target.id);
@@ -61,6 +80,16 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 			case 'newSession': await this.commands.executeCommand('sessions.newSession'); break;
 			case 'projects': await this.commands.executeCommand('sessions.open.projects', undefined, 'search'); break;
 		}
+	}
+
+	private async restore(sessionId: SessionId, isCurrent: () => boolean): Promise<Extract<SearchTarget, { kind: 'session'; }> | undefined> {
+		const navigation = this.sessionCatalog.navigationRevision;
+		await this.sessionCatalog.restoreSession(sessionId);
+		if (!isCurrent() || this.sessionCatalog.navigationRevision !== navigation) return undefined;
+		const session = this.sessionCatalog.sessions.find(candidate => candidate.sessionId === sessionId && candidate.kind !== 'chat');
+		const root = session?.chats.find(thread => thread.origin.type === 'root' && thread.status === 'active');
+		if (!root) throw new Error('The restored session has no active root conversation');
+		return { kind: 'session', sessionId, threadId: root.threadId };
 	}
 
 	focus(): void { this.active.value?.focus(); }

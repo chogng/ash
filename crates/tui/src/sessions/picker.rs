@@ -1,4 +1,5 @@
 use crate::keymap::bindings;
+use crate::nls::Text;
 use crate::sessions::session_size_label;
 use crate::widgets::list_selection::ListSelectionGroup;
 use crate::widgets::list_selection::ListSelectionItem;
@@ -7,6 +8,7 @@ use crate::widgets::list_selection::ListSelectionModel;
 use crate::widgets::list_selection::ListSelectionSpec;
 use crate::widgets::search_box::SearchBoxModel;
 use ash_protocol::Session;
+use ash_protocol::SessionId;
 use ash_protocol::SessionStatus;
 use chrono::DateTime;
 use chrono::Local;
@@ -17,6 +19,7 @@ use std::time::UNIX_EPOCH;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum SessionSelectionAction {
     Resume { session_id: String },
+    Restore { session_id: SessionId },
 }
 
 pub(crate) type SessionChoices = ListSelectionSpec<SessionSelectionAction>;
@@ -35,7 +38,7 @@ fn session_choices_at(
 ) -> SessionChoices {
     let mut actions = BTreeMap::new();
     let mut selected = 0;
-    let items = sessions
+    let mut items = sessions
         .iter()
         .filter(|session| session.status == SessionStatus::Active)
         .enumerate()
@@ -46,6 +49,14 @@ fn session_choices_at(
             session_item(session, now_unix_ms, &mut actions)
         })
         .collect::<Vec<_>>();
+    let mut archived = sessions
+        .iter()
+        .filter(|session| session.status == SessionStatus::Archived)
+        .peekable();
+    if archived.peek().is_some() {
+        items.push(ListSelectionItem::new("Archived").as_section_divider());
+        items.extend(archived.map(|session| session_item(session, now_unix_ms, &mut actions)));
+    }
 
     SessionChoices {
         model: ListSelectionModel::new(
@@ -67,19 +78,30 @@ fn session_item(
     actions: &mut BTreeMap<ListSelectionItemId, SessionSelectionAction>,
 ) -> ListSelectionItem {
     let item_id = ListSelectionItemId::new(format!("session:{}", session.session_id));
-    actions.insert(
-        item_id.clone(),
-        SessionSelectionAction::Resume {
+    let action = match session.status {
+        SessionStatus::Active => SessionSelectionAction::Resume {
             session_id: session.session_id.to_string(),
         },
+        SessionStatus::Archived => SessionSelectionAction::Restore {
+            session_id: session.session_id.clone(),
+        },
+    };
+    actions.insert(item_id.clone(), action);
+    let description = format!(
+        "{}  ·  {}",
+        session_time(session, now_unix_ms),
+        session_size_label(session)
     );
-    ListSelectionItem::new(super::session_title(session).to_owned())
+    let description = match session.status {
+        SessionStatus::Active => Text::literal(description),
+        SessionStatus::Archived => Text::template(
+            "{0}  ·  {1}",
+            vec![Text::from("Restore and open"), Text::literal(description)],
+        ),
+    };
+    ListSelectionItem::new(Text::literal(super::session_title(session)))
         .with_id(item_id)
-        .with_description(format!(
-            "{}  ·  {}",
-            session_time(session, now_unix_ms),
-            session_size_label(session),
-        ))
+        .with_description(description)
 }
 
 fn session_time(session: &Session, now_unix_ms: u64) -> String {

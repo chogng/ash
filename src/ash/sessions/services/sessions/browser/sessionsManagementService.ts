@@ -784,10 +784,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		try {
 			const provider = this.owner(sessionId);
 			const result = await provider.restore(backendSession(session, this.defaultProviderId));
+			// A catalog request that started before restore may still return the archived row.
+			while (this._state === 'loading' && this.initializePromise) {
+				const pending = this.initializePromise;
+				await pending;
+				if (this.initializePromise === pending) break;
+			}
 			this.assertCurrentProvider(provider);
-			const restored = this.project(result, provider);
-			if (this.isDisposed) throw canceled();
-			this.replaceSession(restored);
+			const current = this._sessions.find(candidate => candidate.sessionId === sessionId);
+			if (this.isDisposed || !current) throw canceled();
+			if (current.status === 'archived') this.replaceSession(this.project(result, provider));
 			this._error = undefined;
 			this._onDidChange.fire();
 		} catch (error) {
@@ -946,8 +952,13 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				await this.hydrating.get(sessionId);
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
 				const current = this._sessions.find(candidate => candidate.sessionId === sessionId);
+				const hasCurrentBase = () => this._sessions.find(candidate => candidate.sessionId === sessionId) === current;
 				const listed = await this.readCatalog(sessionId, current);
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
+				if (!hasCurrentBase()) {
+					this.pendingRefreshes.add(sessionId);
+					continue;
+				}
 				const detailChanged = this.pendingDetailRefreshes.delete(sessionId);
 				if (current?.agentTree && listed?.status !== 'active') await this.unsubscribe(sessionId);
 				const membershipChanged = listed && current && (listed.chats.length !== current.chats.length
@@ -956,6 +967,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					? await this.subscribe(listed)
 					: listed;
 				if (this.isDisposed || generation !== this.catalogGeneration) return;
+				if (!hasCurrentBase()) {
+					this.pendingRefreshes.add(sessionId);
+					continue;
+				}
 				if (sameSession(current, refreshed)) continue;
 				if (refreshed) this.replaceSession(refreshed);
 				else this._sessions = this._sessions.filter(candidate => candidate.sessionId !== sessionId);

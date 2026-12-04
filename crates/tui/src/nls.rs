@@ -2713,6 +2713,12 @@ const UI_TRANSLATIONS: &[Translation] = &[
         "Approuver une fois",
     ),
     translation("Archived", "アーカイブ", "已归档", "Archivées"),
+    translation(
+        "Restore and open",
+        "復元して開く",
+        "恢复并打开",
+        "Restaurer et ouvrir",
+    ),
     translation("Branches", "ブランチ", "分支", "Branches"),
     translation(
         "Project branches",

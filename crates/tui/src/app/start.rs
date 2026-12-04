@@ -97,6 +97,7 @@ pub(super) fn start(
         .terminal;
     let show_home = recovery.is_none()
         && (start_empty
+            || thread_title.is_empty()
             || terminal_settings.screen_mode() == crate::terminal::ScreenMode::Fullscreen);
     let initial = match recovery {
         Some(recovery) => Some(ActiveConversation::recover(&mut client, recovery)?),

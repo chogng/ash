@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -115,6 +116,15 @@ pub struct ExecClient {
     info: EnvironmentInfo,
     connections: Arc<Mutex<Vec<Connection>>>,
     active: Arc<AtomicUsize>,
+    reachable: Arc<AtomicBool>,
+}
+
+/// The latest pinned-host observation. Reading it never opens a connection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConnectionAvailability {
+    Ready,
+    Reconnecting,
+    Offline,
 }
 impl fmt::Debug for ExecClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -164,10 +174,21 @@ impl ExecClient {
             info,
             connections: Arc::new(Mutex::new(vec![connection])),
             active: Arc::new(AtomicUsize::new(0)),
+            reachable: Arc::new(AtomicBool::new(true)),
         })
     }
     pub fn info(&self) -> &EnvironmentInfo {
         &self.info
+    }
+
+    pub fn availability(&self) -> ConnectionAvailability {
+        if self.reachable.load(Ordering::Acquire) {
+            ConnectionAvailability::Ready
+        } else if self.active.load(Ordering::Acquire) > 0 {
+            ConnectionAvailability::Reconnecting
+        } else {
+            ConnectionAvailability::Offline
+        }
     }
     /// Reads a complete revision-pinned file through bounded protocol frames.
     pub fn read_file(
@@ -204,6 +225,26 @@ impl ExecClient {
             })
             .map_err(|_| Error::Remote(ExecError::Busy))?;
         let _admission = Admission(Arc::clone(&self.active));
+        let response = self.exchange_pooled(request);
+        self.reachable.store(
+            matches!(
+                &response,
+                Ok(_)
+                    | Err(Error::Remote(
+                        ExecError::InvalidInput
+                            | ExecError::PermissionDenied
+                            | ExecError::NotFound
+                            | ExecError::Conflict
+                            | ExecError::Busy
+                            | ExecError::Io
+                    ))
+            ),
+            Ordering::Release,
+        );
+        response
+    }
+
+    fn exchange_pooled(&self, request: Request) -> Result<Response, Error> {
         let connection = {
             let mut idle = self.connections.lock().map_err(|_| Error::Protocol)?;
             idle.retain(|connection| connection.used_at.elapsed() < IDLE_TIMEOUT);

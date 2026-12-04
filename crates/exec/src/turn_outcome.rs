@@ -7,6 +7,7 @@ use crate::ExecRequiredInteraction;
 use crate::ExecUnknownReason;
 use crate::HeadlessApprovalMode;
 use ash_protocol::ApprovalMode;
+use ash_protocol::MessagePhase;
 use ash_protocol::SessionId;
 use ash_protocol::ThreadId;
 use ash_protocol::ThreadItem;
@@ -29,17 +30,20 @@ pub(crate) fn terminal_outcome(
 ) -> Option<ExecOutcome> {
     match turn.status {
         TurnStatus::Completed => {
-            let output = turn
-                .items
-                .iter()
-                .rev()
-                .find_map(|item| match item {
-                    ThreadItem::AgentMessage { text, .. } => {
-                        Some(ExecFinalOutput::AgentMessage { text: text.clone() })
+            let mut messages = turn.items.iter().rev().filter_map(|item| match item {
+                ThreadItem::AgentMessage { text, phase, .. } => Some((text, phase)),
+                _ => None,
+            });
+            let output = messages
+                .clone()
+                .find(|(_, phase)| matches!(phase, Some(MessagePhase::FinalAnswer)))
+                .or_else(|| messages.next())
+                .map_or(ExecFinalOutput::Empty, |(text, phase)| {
+                    ExecFinalOutput::AgentMessage {
+                        text: text.clone(),
+                        phase: phase.clone(),
                     }
-                    _ => None,
-                })
-                .unwrap_or(ExecFinalOutput::Empty);
+                });
             Some(ExecOutcome::Completed {
                 session_id: session_id.clone(),
                 thread_id: thread_id.clone(),

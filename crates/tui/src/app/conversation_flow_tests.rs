@@ -3,12 +3,16 @@ use super::App;
 use super::AppCommand;
 use super::Status;
 use super::apply_active_turn_snapshot;
+use super::completion::apply_thread_snapshot;
 use crate::keymap::KeyEvent;
 use crate::models::set_model;
 use crate::sessions::Event as SessionEvent;
 use crate::thread::Command as ThreadCommand;
 use crate::thread::Event as ThreadEvent;
 use crate::thread::ThreadRequestScope;
+use crate::thread::ThreadSubscription;
+use crate::thread::ThreadSwitch;
+use crate::thread::TranscriptUpdateDisposition;
 use crate::thread::submit_prompt;
 use ash_app_server_client::AppServerClient;
 use ash_app_server_client::InProcessTransport;
@@ -17,6 +21,7 @@ use ash_app_server_client::start_in_process_client;
 use ash_app_server_protocol::protocol::common::ClientInfo;
 use ash_app_server_protocol::protocol::config::ProviderConfigDto;
 use ash_app_server_protocol::protocol::config::ProviderConfigureParams;
+use ash_app_server_protocol::protocol::registry::ServerNotification;
 use ash_app_server_protocol::protocol::session::SessionReadParams;
 use ash_app_server_protocol::protocol::session::SessionThreadReadParams;
 use ash_client::ClientError;
@@ -43,6 +48,7 @@ use tempfile::tempdir;
 
 const FIRST_PROMPT: &str = "请正常回复，并展示多行输出。";
 const FIRST_PARTIAL: &str = "你好！普通对话";
+const BACKGROUND_DELTA: &str = "已经连通。";
 const FIRST_RESPONSE: &str = concat!(
     "你好！普通对话已经连通。\n\n",
     "```rust\n",
@@ -98,6 +104,13 @@ fn normal_conversation_streams_completes_and_preserves_multi_turn_context() {
     set_model(&mut client, "openai/gpt-5.6", &catalog).unwrap();
     let mut conversation =
         ActiveConversation::start(&mut client, "Conversation flow".into()).unwrap();
+    let other = ActiveConversation::start(&mut client, "Other conversation".into()).unwrap();
+    let (mut subscription, _, _) = ThreadSubscription::start(
+        &mut client,
+        conversation.session_id(),
+        conversation.thread_id(),
+    )
+    .unwrap();
     let mut app = app_for_conversation(&mut client, &conversation);
 
     let first = submit_from_input(&mut app, FIRST_PROMPT);
@@ -152,8 +165,67 @@ fn normal_conversation_streams_completes_and_preserves_multi_turn_context() {
     );
     crate::tui_assert_snapshot!(app = &app; "conversation_streaming", streaming_frame);
 
+    let mut switched_app = app_for_conversation(&mut client, &conversation);
+    let ThreadSwitch::Complete {
+        snapshot,
+        transcript,
+    } = subscription
+        .switch(&mut client, other.session_id(), other.thread_id())
+        .unwrap()
+    else {
+        panic!("switching away left the outgoing subscription attached")
+    };
+    apply_thread_snapshot(&mut switched_app, snapshot, transcript);
+    assert!(switched_app.messages().is_empty());
+    model.first_response.release();
+    model.background_response.wait_until_entered();
+
+    let ThreadSwitch::Complete {
+        snapshot,
+        transcript,
+    } = subscription
+        .switch(
+            &mut client,
+            conversation.session_id(),
+            conversation.thread_id(),
+        )
+        .unwrap()
+    else {
+        panic!("switching back left the outgoing subscription attached")
+    };
+    apply_thread_snapshot(&mut switched_app, snapshot, transcript);
+    assert_eq!(switched_app.status(), &Status::Working);
+    assert!(switched_app.messages().iter().any(|message| {
+        message
+            .text()
+            .contains(&format!("{FIRST_PARTIAL}{BACKGROUND_DELTA}"))
+    }));
+    client.drain_notifications().unwrap();
+
     model.release_first_response();
     let completed = wait_for_completed_thread(&mut client, &conversation, 1);
+    let mut received_live_text = false;
+    for notification in client.drain_notifications().unwrap() {
+        if let ServerNotification::SessionThreadTranscriptUpdate(update) = notification
+            && subscription.classify_transcript_update(&update)
+                == TranscriptUpdateDisposition::Apply
+        {
+            received_live_text |= update.changes.iter().any(|change| matches!(change,
+                ash_app_server_protocol::protocol::transcript::ThreadTranscriptChange::Upsert {
+                    entry: ash_app_server_protocol::protocol::transcript::ThreadTranscriptEntry::Item { transient: true, .. },
+                }
+            ));
+            switched_app.update(ThreadEvent::TranscriptUpdateReceived(Box::new(update)));
+        }
+    }
+    assert!(received_live_text);
+    apply_thread_snapshot(
+        &mut switched_app,
+        completed.thread.clone(),
+        completed.transcript.clone(),
+    );
+    assert_eq!(switched_app.latest_agent_response(), Some(FIRST_RESPONSE));
+    assert_eq!(switched_app.status(), &Status::Ready);
     conversation.set_thread_sequence(completed.thread.sequence);
     app.update(ThreadEvent::TranscriptSnapshotReceived(
         completed.transcript,
@@ -359,6 +431,7 @@ fn json_contains_text(value: &serde_json::Value, expected: &str) -> bool {
 struct ScriptedModel {
     calls: AtomicUsize,
     first_response: ResponseGate,
+    background_response: ResponseGate,
     requests: Mutex<Vec<String>>,
 }
 
@@ -368,7 +441,7 @@ impl ScriptedModel {
     }
 
     fn release_first_response(&self) {
-        self.first_response.release();
+        self.background_response.release();
     }
 }
 
@@ -390,7 +463,12 @@ impl OperationClient for ScriptedModel {
         if call == 0 {
             emit_delta(sink, FIRST_PARTIAL)?;
             self.first_response.enter_and_wait();
-            emit_delta(sink, &FIRST_RESPONSE[FIRST_PARTIAL.len()..])?;
+            emit_delta(sink, BACKGROUND_DELTA)?;
+            self.background_response.enter_and_wait();
+            emit_delta(
+                sink,
+                &FIRST_RESPONSE[FIRST_PARTIAL.len() + BACKGROUND_DELTA.len()..],
+            )?;
             emit_completed(sink, FIRST_RESPONSE)?;
         } else {
             emit_delta(sink, SECOND_RESPONSE)?;
@@ -439,9 +517,11 @@ impl ResponseGate {
         let mut state = self.state.lock().unwrap();
         state.entered = true;
         self.changed.notify_all();
-        while !state.released {
-            state = self.changed.wait(state).unwrap();
-        }
+        let (_state, timeout) = self
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(10), |state| !state.released)
+            .unwrap();
+        assert!(!timeout.timed_out(), "model response was never released");
     }
 
     fn wait_until_entered(&self) {

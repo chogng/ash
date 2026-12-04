@@ -390,7 +390,13 @@ fn exec_error(error: ExecError) -> CliError {
         1
     };
     CliError {
-        message: error.to_string(),
+        message: match error {
+            ExecError::ModelConnectionUnavailable(model) => nls::format(
+                Message::ExecModelConnectionUnavailable,
+                model.provider.as_str(),
+            ),
+            error => error.to_string(),
+        },
         exit_code,
     }
 }

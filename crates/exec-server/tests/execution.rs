@@ -4,6 +4,7 @@
 #[path = "execution/windows.rs"]
 mod windows;
 
+use exec_server::ConnectionAvailability;
 use exec_server::ExecClient;
 use exec_server::RemoteEndpoint;
 #[cfg(unix)]
@@ -84,6 +85,21 @@ impl Drop for Host {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn remote_status_reflects_a_lost_connection_across_client_clones() {
+    let mut host = Host::start();
+    let client = host.client();
+    let observer = client.clone();
+    assert_eq!(observer.availability(), ConnectionAvailability::Ready);
+    host.child.kill().unwrap();
+    host.child.wait().unwrap();
+    assert!(matches!(
+        client.request(Request::EnvironmentInfo),
+        Err(exec_server::Error::Transport(_))
+    ));
+    assert_eq!(observer.availability(), ConnectionAvailability::Offline);
 }
 
 #[cfg(unix)]

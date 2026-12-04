@@ -190,6 +190,8 @@ pub enum ExecError {
     InvalidRequest(String),
     #[error("headless run was cancelled before a Turn started")]
     CancelledBeforeStart,
+    #[error("model connection is unavailable for {}/{}", .0.provider, .0.model)]
+    ModelConnectionUnavailable(ash_protocol::ModelRef),
     #[error("could not start App Server: {0}")]
     StartAppServer(String),
     #[error("App Server {operation} failed: {message}")]

@@ -70,7 +70,7 @@ fn resume_action_ids_do_not_change_when_sessions_are_reordered() {
 }
 
 #[test]
-fn resume_picker_excludes_archived_sessions_and_keeps_current_selection() {
+fn resume_picker_groups_archived_sessions_and_keeps_current_selection() {
     let sessions = vec![
         Session {
             kind: ash_protocol::SessionKind::Code,
@@ -111,8 +111,15 @@ fn resume_picker_excludes_archived_sessions_and_keeps_current_selection() {
     let mut state = ListSelectionState::new(view.model);
 
     assert!(!state.show_tabs());
-    assert_eq!(state.visible_items().len(), 2);
-    assert_eq!(view.actions.len(), 2);
+    assert_eq!(
+        state
+            .visible_items()
+            .iter()
+            .map(|item| item.label())
+            .collect::<Vec<_>>(),
+        ["Active work", "Other work", "Archived", "Archived work"]
+    );
+    assert_eq!(view.actions.len(), 3);
     assert_eq!(state.selected_item().unwrap().label(), "Active work");
     let ListSelectionInputOutcome::Activate(item_id) =
         state.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -127,7 +134,21 @@ fn resume_picker_excludes_archived_sessions_and_keeps_current_selection() {
     );
     state.focus_search();
     state.handle_paste("Archived work".into());
-    assert!(state.visible_items().is_empty());
+    assert_eq!(
+        state
+            .visible_items()
+            .iter()
+            .map(|item| item.label())
+            .collect::<Vec<_>>(),
+        ["Archived work"]
+    );
+    state.localize(crate::nls::Language::Chinese);
+    assert!(
+        state.visible_items()[0]
+            .description()
+            .unwrap()
+            .contains("恢复并打开")
+    );
 }
 
 #[test]
@@ -171,7 +192,7 @@ fn resume_items_show_time_and_tokens_without_branches_or_ids() {
 }
 
 #[test]
-fn resume_picker_is_empty_when_every_session_is_archived() {
+fn resume_picker_activates_archived_session_without_selecting_the_heading() {
     let session = Session {
         kind: ash_protocol::SessionKind::Code,
         source: None,
@@ -184,17 +205,23 @@ fn resume_picker_is_empty_when_every_session_is_archived() {
         threads: Vec::new(),
     };
     let view = session_choices(&[session], Some("archived"));
-    let mut state = ListSelectionState::new(view.model);
-    assert!(state.visible_items().is_empty());
-    assert!(view.actions.is_empty());
+    let mut state = crate::widgets::list_selection::ListSelection::new(view.model, view.actions);
+    assert_eq!(
+        state.state().selected_item().unwrap().label(),
+        "Archived work"
+    );
     assert_eq!(
         state.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-        ListSelectionInputOutcome::Consumed
+        crate::widgets::list_selection::ListSelectionOutcome::Activate(
+            SessionSelectionAction::Restore {
+                session_id: SessionId::new("archived").unwrap(),
+            }
+        ),
     );
 }
 
 #[test]
-fn resume_picker_renders_only_session_title_time_and_tokens() {
+fn resume_picker_renders_compact_metadata_and_the_archived_section() {
     use crate::render::test_context;
     use crate::widgets::list_selection::draw_body_with_pointer;
     use ratatui::Terminal;
@@ -211,7 +238,11 @@ fn resume_picker_renders_only_session_title_time_and_tokens() {
             model: None,
             session_id: SessionId::new(format!("thread:{index}")).unwrap(),
             title: format!("Conversation {}", index + 1),
-            status: SessionStatus::Active,
+            status: if index == 3 {
+                SessionStatus::Archived
+            } else {
+                SessionStatus::Active
+            },
             execution_target: None,
             manager: ash_protocol::SessionManagerInfo {
                 status_changed_at_unix_ms: now - elapsed,
@@ -223,12 +254,12 @@ fn resume_picker_renders_only_session_title_time_and_tokens() {
     let view = session_choices_at(&sessions, Some("thread:2"), now);
     let state = ListSelectionState::new(view.model);
     assert!(!state.show_tabs());
-    let mut terminal = Terminal::new(TestBackend::new(80, 7)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(80, 10)).unwrap();
     terminal
         .draw(|frame| {
             draw_body_with_pointer(
                 frame,
-                Rect::new(2, 0, 78, 7),
+                Rect::new(2, 0, 78, 10),
                 &state,
                 None,
                 None,
@@ -237,7 +268,7 @@ fn resume_picker_renders_only_session_title_time_and_tokens() {
         })
         .unwrap();
     let buffer = terminal.backend().buffer();
-    let text = (0..7)
+    let text = (0..10)
         .map(|row| {
             (0..80)
                 .map(|column| buffer[(column, row)].symbol())

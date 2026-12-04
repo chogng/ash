@@ -44,14 +44,14 @@
 	outline-offset: -1px;
 }
 
-.ash-sessions-search-results .ash-sessions-search-action.is-active,
-.ash-sessions-search-results .ash-sessions-search-action:hover {
+.ash-sessions-search-results .ash-sessions-search-section.is-active,
+.ash-sessions-search-results .ash-sessions-search-section:hover {
 	background: transparent;
 	outline: none;
 }
 
-.ash-sessions-search-action.is-active .ash-sessions-search-result-line,
-.ash-sessions-search-action .ash-sessions-search-result-line:hover {
+.ash-sessions-search-section.is-active .ash-sessions-search-result-line,
+.ash-sessions-search-section .ash-sessions-search-result-line:hover {
 	border-radius: var(--ash-list-row-radius);
 	background: var(--ash-toolbar-hoverBackground);
 }

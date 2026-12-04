@@ -207,6 +207,7 @@ export function installMultiHostSessionsFixture(): {
 				});
 				const automations = automation ? lifetime.add(child.createInstance(AgentHostAutomationStore, name, observableValue<'connected'>('searchFixtureConnection', 'connected'))) : undefined;
 				const title = comparisonPreview && name !== 'Judge' ? `Attempt ${name === 'Host A' ? 1 : 2} · ${name}` : `Task from ${name}`;
+				let failArchiveRestore = params.has('searchArchived') && name === 'Host B';
 				let session: ISession = { sessionId: 'same', kind: 'code' as const, title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: background ? [{
 					threadId: 'side', threadSequence: 1, title: 'Research worker',
 					origin: { type: 'agentSpawn', parentThreadId: 'same', parentSequence: 1, delegationId: 'delegate' },
@@ -216,6 +217,9 @@ export function installMultiHostSessionsFixture(): {
 						membershipStatus: 'active', executionStatus: 'queued', usage: { inputTokens: 0, outputTokens: 0 }, joins: [], children: [],
 					}],
 				}] : [] };
+				if (failArchiveRestore) {
+					session = { ...session, status: 'archived', chats: session.chats.map(thread => ({ ...thread, status: 'archived' })) };
+				}
 				const sourceAgent: AgentTreeNode = {
 					threadId: 'same', threadSequence: 1, title: session.title, origin: { type: 'root' },
 					role: { name: 'Agent A', selectionReason: 'explicit' }, membershipStatus: 'active', executionStatus: 'idle',
@@ -276,6 +280,15 @@ export function installMultiHostSessionsFixture(): {
 						: { type: 'current' },
 					readCatalog: async (id: string) => id === addressedChat?.sessionId ? addressedChat : catalogSession(),
 					subscribe: async (value: ISession) => value.sessionId === addressedChat?.sessionId ? addressedChat : session, unsubscribe: async () => { },
+					restore: async (target: ISession) => {
+						record('restore', target.sessionId, 'same');
+						if (failArchiveRestore) {
+							failArchiveRestore = false;
+							throw new Error('Synthetic archive restore failure');
+						}
+						session = { ...session, status: 'active', chats: session.chats.map(thread => ({ ...thread, status: 'active' })) };
+						return session;
+					},
 					renameSession: async (target: ISession, title: string) => {
 						record('rename', target.sessionId, 'same');
 						await pausedRename?.p;

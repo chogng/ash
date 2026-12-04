@@ -12,6 +12,7 @@ mod ssh;
 pub mod terminal;
 mod transport;
 
+pub use client::ConnectionAvailability;
 pub use client::ExecClient;
 pub use client::RemoteEndpoint;
 pub use environment::ExecutionEnvironment;

@@ -421,6 +421,22 @@ impl ActiveConversation {
         let session = client
             .read_session(SessionReadParams { session_id })?
             .session;
+        Self::open_session(client, session, preferred_thread_id)
+    }
+
+    pub(super) fn restore_and_open<T: JsonRpcTransport>(
+        client: &mut AppServerClient<T>,
+        session_id: SessionId,
+    ) -> Result<Self, SessionsError> {
+        let session = super::restore_session(client, session_id)?;
+        Self::open_session(client, session, None)
+    }
+
+    fn open_session<T: JsonRpcTransport>(
+        client: &mut AppServerClient<T>,
+        session: Session,
+        preferred_thread_id: Option<&ThreadId>,
+    ) -> Result<Self, SessionsError> {
         let thread_id = preferred_thread_id
             .and_then(|preferred| {
                 session.threads.iter().find(|thread| {
