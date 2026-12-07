@@ -17,6 +17,24 @@ test('Smart select expands a caret through word, pair, line, and document scopes
 	assert.equal(model.getTextInRange(line), 'const value = (one + two);');
 });
 
+test('Smart select expands to a pair at the start of the document without parser ranges', () => {
+	using model = new TextModel('(one) + two');
+	const start = new Position(1, 1);
+
+	const pair = expandSmartSelection(model, Selection.fromPositions(start));
+
+	assert.deepEqual(pair, Selection.fromPositions(start, new Position(1, 6)));
+});
+
+test('Smart select expands nested pairs through their matching closing brackets', () => {
+	using model = new TextModel('outer((one) + (two));');
+	let selection = Selection.fromPositions(new Position(1, 9));
+	for (const expected of ['one', '(one)', '((one) + (two))', 'outer((one) + (two));']) {
+		selection = expandSmartSelection(model, selection);
+		assert.equal(model.getTextInRange(selection), expected);
+	}
+});
+
 test('Smart select prefers the smallest parser scope before lexical pair and line fallbacks', () => {
 	using model = new TextModel('fn outer() { let value = call(1 + 2); }');
 	const valueStart = model.getText().indexOf('value');

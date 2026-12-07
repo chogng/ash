@@ -1,30 +1,48 @@
 import { Selection } from '../../../common/core/selection.js';
 import { Position } from '../../../common/core/position.js';
 import { Range } from '../../../common/core/range.js';
+import { WordPartOperations } from '../../../common/cursor/cursorWordOperations.js';
 import { type TextModel } from '../../../common/model/textModel.js';
 
-/** Expands one selection through word, parser, enclosing-pair, line, and document scopes. */
-export function expandSmartSelection(model: TextModel, selection: Selection, syntaxRanges: readonly Range[] = []): Selection {
-	const current = selection;
-	const next = expandRange(model, current, syntaxRanges);
+/** Returns the next word-level selection without requesting syntax ranges. */
+export function expandSmartSelectionToWord(model: TextModel, selection: Selection, selectSubwords: boolean): Selection | undefined {
+	if (selection.startLineNumber !== selection.endLineNumber || (!selectSubwords && !selection.isEmpty())) {
+		return undefined;
+	}
+	const position = selection.getStartPosition();
+	const word = model.getWordAtPosition(position);
+	if (!word || selection.endColumn > word.endColumn) {
+		return undefined;
+	}
+	const wordRange = new Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
+	if (wordRange.equalsRange(selection)) {
+		return undefined;
+	}
+	const part = selectSubwords ? WordPartOperations.getWordPartRange(word, position) : undefined;
+	const containingPart = part?.containsRange(selection) ? part : undefined;
+	if (!selection.isEmpty() && !containingPart) {
+		return undefined;
+	}
+	const next = containingPart && !containingPart.equalsRange(selection) ? containingPart : wordRange;
 	return Selection.fromRange(next, selection.getDirection());
 }
 
+/** Expands one selection through word, parser, enclosing-pair, line, and document scopes. */
+export function expandSmartSelection(model: TextModel, selection: Selection, syntaxRanges: readonly Range[] = [], selectSubwords = true): Selection {
+	return expandSmartSelectionToWord(model, selection, selectSubwords)
+		?? Selection.fromRange(expandRange(model, selection, syntaxRanges), selection.getDirection());
+}
+
 function expandRange(model: TextModel, range: Range, syntaxRanges: readonly Range[]): Range {
-	if (range.isEmpty()) {
-		const position = range.getStartPosition();
-		const word = model.getWordAtPosition(position);
-		if (word) return new Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
-	}
 	const structural = smallestStrictlyContainingRange(model, range, syntaxRanges);
 	if (structural) return structural;
 	const enclosing = findEnclosingPair(model, range);
-	if (enclosing && !enclosing.equalsRange(range)) return enclosing;
+	if (enclosing) return enclosing;
 	const lineStart = new Position(range.startLineNumber, 1);
 	const lineEnd = new Position(range.endLineNumber, model.getLineContent(range.endLineNumber).length + 1);
 	const lineRange = Range.fromPositions(lineStart, lineEnd);
 	if (!lineRange.equalsRange(range)) return lineRange;
-	return Range.fromPositions(new Position((0) + 1, (0) + 1), new Position((model.lineCount - 1) + 1, (model.getLineContent((model.lineCount - 1) + 1).length) + 1));
+	return model.getFullModelRange();
 }
 
 function smallestStrictlyContainingRange(model: TextModel, current: Range, ranges: readonly Range[]): Range | undefined {
@@ -41,26 +59,48 @@ function smallestStrictlyContainingRange(model: TextModel, current: Range, range
 	return best;
 }
 
+const closingDelimiters = new Map([['(', ')'], ['[', ']'], ['{', '}'], ['"', '"'], ["'", "'"]]);
+
 function findEnclosingPair(model: TextModel, range: Range): Range | undefined {
-	const pairs: readonly [string, string][] = [['(', ')'], ['[', ']'], ['{', '}'], ['"', '"'], ["'", "'"]];
 	const startOffset = model.offsetAt(range.getStartPosition());
 	const endOffset = model.offsetAt(range.getEndPosition());
-	const text = model.getText();
-	let best: Range | undefined;
+	const selectionLength = endOffset - startOffset;
+	const openingOffsets = new Map<string, number[]>();
+	let bestStart = 0;
 	let bestLength = Number.POSITIVE_INFINITY;
-	for (const [open, close] of pairs) {
-		let openOffset = text.lastIndexOf(open, Math.max(0, startOffset - 1));
-		while (openOffset >= 0) {
-			const closeOffset = text.indexOf(close, Math.max(openOffset + open.length, endOffset));
-			if (closeOffset < 0) break;
-			const candidate = Range.fromPositions(model.positionAt(openOffset), model.positionAt(closeOffset + close.length));
-			const candidateLength = closeOffset + close.length - openOffset;
-			if (candidate.containsRange(range) && candidateLength < bestLength) {
-				best = candidate;
-				bestLength = candidateLength;
+	for (const match of model.getText().matchAll(/[()[\]{}"']/g)) {
+		const delimiter = match[0];
+		const offset = match.index;
+		const closeEnd = offset + 1;
+		// A pair starting after the selection cannot enclose it. Once a pair is
+		// found, a later closing delimiter must still be able to shorten it.
+		if ((offset > startOffset && openingOffsets.size === 0) || closeEnd - startOffset >= bestLength) {
+			break;
+		}
+		const closing = closingDelimiters.get(delimiter);
+		const openings = openingOffsets.get(closing ?? delimiter);
+		if (closing !== undefined && (delimiter !== closing || !openings)) {
+			if (openings) {
+				openings.push(offset);
+			} else {
+				openingOffsets.set(closing, [offset]);
 			}
-			openOffset = text.lastIndexOf(open, openOffset - 1);
+			continue;
+		}
+		if (!openings) {
+			continue;
+		}
+		const openOffset = openings.pop()!;
+		if (openings.length === 0) {
+			openingOffsets.delete(delimiter);
+		}
+		const length = closeEnd - openOffset;
+		if (openOffset <= startOffset && closeEnd > startOffset && closeEnd >= endOffset && length > selectionLength && length < bestLength) {
+			bestStart = openOffset;
+			bestLength = length;
 		}
 	}
-	return best;
+	return Number.isFinite(bestLength)
+		? Range.fromPositions(model.positionAt(bestStart), model.positionAt(bestStart + bestLength))
+		: undefined;
 }

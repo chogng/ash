@@ -221,6 +221,27 @@ export class WordOperations {
 }
 
 export class WordPartOperations extends WordOperations {
+	/** Returns a proper word part containing the position. */
+	public static getWordPartRange(word: IWordAtPosition, position: Position): Range | undefined {
+		const text = word.word;
+		const index = Math.min(position.column - word.startColumn, text.length - 1);
+		if (isWordPartSeparator(text.charCodeAt(index))) {
+			return undefined;
+		}
+		let start = index;
+		let end = index + 1;
+		while (start > 0 && !isWordPartBoundary(text, start + 1, 'left')) {
+			start--;
+		}
+		while (end < text.length && !isWordPartBoundary(text, end + 1, 'right')) {
+			end++;
+		}
+		if (start === 0 && end === text.length) {
+			return undefined;
+		}
+		return new Range(position.lineNumber, word.startColumn + start, position.lineNumber, word.startColumn + end);
+	}
+
 	public static deleteWordPartLeft(context: DeleteWordContext): Range {
 		const candidates = defined([
 			WordOperations.deleteWordLeft(context, WordNavigationType.WordStart),
@@ -375,12 +396,16 @@ function isSingleSeparatorBeforeRegular(value: WordBoundary | null): boolean {
 function isWordPartBoundary(line: string, column: number, direction: 'left' | 'right'): boolean {
 	const left = line.charCodeAt(column - 2);
 	const right = line.charCodeAt(column - 1);
-	if (direction === 'left' && (left === CharCode.Underline || left === CharCode.Dash) && left !== right) return true;
-	if (direction === 'right' && (right === CharCode.Underline || right === CharCode.Dash) && left !== right) return true;
+	if (direction === 'left' && isWordPartSeparator(left) && left !== right) return true;
+	if (direction === 'right' && isWordPartSeparator(right) && left !== right) return true;
 	if ((strings.isLowerAsciiLetter(left) || strings.isAsciiDigit(left)) && strings.isUpperAsciiLetter(right)) return true;
 	return strings.isUpperAsciiLetter(left) && strings.isUpperAsciiLetter(right)
 		&& column < line.length
 		&& (strings.isLowerAsciiLetter(line.charCodeAt(column)) || strings.isAsciiDigit(line.charCodeAt(column)));
+}
+
+function isWordPartSeparator(character: number): boolean {
+	return character === CharCode.Underline || character === CharCode.Dash;
 }
 
 function isWhitespace(text: string, index: number): boolean {

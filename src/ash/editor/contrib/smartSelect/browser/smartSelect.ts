@@ -2,11 +2,11 @@ import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.j
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { registerEditorContribution } from '../../../browser/editorFeatureRegistration.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { EditorOption } from '../../../common/config/editorOptions.js';
 import { Selection } from '../../../common/core/selection.js';
 import { type Range } from '../../../common/core/range.js';
-import { type TextSnapshot } from '../../../common/core/textChange.js';
 import { type View } from '../../../browser/view.js';
-import { expandSmartSelection } from '../common/smartSelectionExpansion.js';
+import { expandSmartSelection, expandSmartSelectionToWord } from '../common/smartSelectionExpansion.js';
 import { createLanguageFeatureRequest, isLanguageFeatureRequestCurrent } from '../../../common/languages.js';
 import { ILanguageFeaturesService } from '../../../common/services/languageFeatures.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
@@ -52,13 +52,14 @@ export class SmartSelectController extends Disposable {
 			const before = this.editor.getSelections()!;
 			this.request?.abort();
 			this.request = undefined;
-			if (before.every(selection => selection.isEmpty())) {
-				this.commitExpansion(before, this.viewport.textModel.createVersionedSnapshot(), []);
+			const { selectSubwords } = this.editor.getOption(EditorOption.smartSelect);
+			const wordSelections = before.map(selection => expandSmartSelectionToWord(this.viewport.textModel, selection, selectSubwords));
+			if (wordSelections.every(selection => selection !== undefined)) {
+				this.commitExpansion(before, wordSelections);
 				return;
 			}
 			const request = this.request = new AbortController();
-			const snapshot = this.viewport.textModel.createVersionedSnapshot();
-			void this.expand(request, before, snapshot);
+			void this.expand(request, before);
 		} else if (event.key === 'ArrowLeft') {
 			stopEvent(event, { immediate: true });
 			this.request?.abort();
@@ -69,7 +70,7 @@ export class SmartSelectController extends Disposable {
 		}
 	}
 
-	private async expand(request: AbortController, before: readonly Selection[], snapshot: TextSnapshot): Promise<void> {
+	private async expand(request: AbortController, before: Selection[]): Promise<void> {
 		const model = this.viewport.textModel;
 		const context = Object.freeze({
 			...createLanguageFeatureRequest(model, model.getLanguageId(), request.signal),
@@ -91,7 +92,9 @@ export class SmartSelectController extends Disposable {
 				}
 			}
 			if (isLanguageFeatureRequestCurrent(context) && this.request === request) {
-				this.commitExpansion(before, snapshot, syntaxRanges);
+				const { selectSubwords } = this.editor.getOption(EditorOption.smartSelect);
+				const after = before.map(selection => expandSmartSelection(model, selection, syntaxRanges, selectSubwords));
+				this.commitExpansion(before, after);
 			}
 		} finally {
 			if (this.request === request) {
@@ -100,13 +103,12 @@ export class SmartSelectController extends Disposable {
 		}
 	}
 
-	private commitExpansion(before: readonly Selection[], snapshot: TextSnapshot, syntaxRanges: readonly Range[]): void {
-		if (this.viewport.textModel.version !== snapshot.version || !Selection.selectionsArrEqual(this.editor.getSelections()!, [...before])) return;
+	private commitExpansion(before: Selection[], after: Selection[]): void {
+		if (!Selection.selectionsArrEqual(this.editor.getSelections()!, before) || Selection.selectionsArrEqual(before, after)) {
+			return;
+		}
 		this.history.push(before);
-		this.editor.setSelections(
-			before.map(selection => expandSmartSelection(this.viewport.textModel, selection, syntaxRanges)),
-			'editor.action.smartSelect.expand',
-		);
+		this.editor.setSelections(after, 'editor.action.smartSelect.expand');
 		this.viewport.revealPosition(this.editor.getSelections()![0]!.getPosition());
 	}
 }
