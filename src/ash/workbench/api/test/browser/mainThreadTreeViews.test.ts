@@ -152,6 +152,41 @@ suite('treeView browser component', () => {
 		} finally { await page.evaluate(() => window.treeIntegration.dispose()); }
 	});
 
+	for (const full of [false, true]) {
+		test(`a failed extension branch leaves siblings refreshable during ${full ? 'full' : 'targeted'} refresh`, async function () {
+			const { page } = browserTests;
+			await page.goto('/treeView.html?branches&locale=zh-CN');
+			try {
+				await page.getByRole('treeitem', { name: 'Root', exact: true }).waitFor();
+				await page.evaluate(async () => {
+					await window.treeIntegration.operation('reveal', ['root', 'left', 'left-leaf']);
+					await window.treeIntegration.operation('reveal', ['root', 'right', 'right-leaf'], { focus: true });
+				});
+				await page.evaluate(full => window.treeIntegration.refreshBranches('fail', full), full);
+				await expect(page.locator('.ash-custom-tree-status')).toHaveText('无法加载项目：Left branch is unavailable');
+				await expect(page.getByRole('treeitem', { name: 'Root', exact: true })).toHaveAttribute('aria-expanded', 'true');
+				await expect(page.getByRole('treeitem', { name: 'Updated right leaf', exact: true })).toHaveAttribute('aria-selected', 'true');
+				await page.evaluate(() => window.treeIntegration.refreshBranches('recover'));
+				await page.evaluate(() => window.treeIntegration.operation('reveal', ['root', 'left', 'left-leaf']));
+				await expect(page.getByRole('treeitem', { name: 'Recovered left leaf', exact: true })).toBeVisible();
+				await expect(page.locator('.ash-custom-tree-status')).toBeEmpty();
+			} finally { await page.evaluate(() => window.treeIntegration.dispose()); }
+		});
+	}
+
+	test('rejecting an oversized branch replacement retains the previous item identities', async function () {
+		const { page } = browserTests;
+		await page.goto('/treeView.html?branches');
+		try {
+			await page.getByRole('treeitem', { name: 'Root', exact: true }).waitFor();
+			await page.evaluate(() => window.treeIntegration.operation('reveal', ['root', 'left', 'left-leaf']));
+			await page.evaluate(() => window.treeIntegration.refreshBranches('quota'));
+			await expect(page.locator('.ash-custom-tree-status')).toHaveText('Could not load items: Tree node quota exceeded');
+			await page.evaluate(() => window.treeIntegration.operation('select', ['left-leaf']));
+			await expect(page.getByText('Replacement', { exact: true })).toHaveCount(0);
+		} finally { await page.evaluate(() => window.treeIntegration.dispose()); }
+	});
+
 	test('native drag and drop delivers the asynchronous provider payload to the target', async function () {
 		const { page } = browserTests;
 		await page.goto('/treeView.html');

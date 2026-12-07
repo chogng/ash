@@ -98,9 +98,12 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		await page.getByRole('menuitemradio', { name: project.name, exact: true }).click();
 		await picker().click();
 		await page.getByRole('menuitemradio', { name: 'Repository Worktree environment', exact: true }).click();
+		await expect(picker()).toHaveText('Repository Worktree environment');
 		await expect(selectedProject()).toHaveText(project.name);
 		await picker().click();
-		await page.getByRole('menuitemradio', { name: 'Repository Worktree environment', exact: true }).click();
+		const selectedEnvironment = page.getByRole('menuitemradio', { name: 'Repository Worktree environment', exact: true });
+		await expect(selectedEnvironment).toHaveAttribute('aria-checked', 'true');
+		await selectedEnvironment.click();
 		await expect(selectedProject()).toHaveText(project.name);
 		const activeDraft = await active().getAttribute('data-untitled-session-id');
 		await expect.poll(async () => {

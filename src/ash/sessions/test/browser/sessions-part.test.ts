@@ -200,6 +200,7 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 		setUntitledSessionReasoningEffort() { },
 		setUntitledSessionAgent() { },
 		setUntitledSessionWorkspace() { throw new Error('Unexpected workspace edit'); },
+		async resolveUntitledSessionWorkspace() { return undefined; },
 		cancelUntitledSessionPreparation() { throw new Error('Unexpected preparation cancellation'); },
 		async materializeUntitledSession() {
 			throw new Error('Session creation is unavailable');

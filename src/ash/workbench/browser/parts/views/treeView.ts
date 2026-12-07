@@ -1,6 +1,7 @@
 import './media/views.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Emitter } from '../../../../base/common/event.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -238,6 +239,7 @@ export class TreeView extends Disposable {
 			else loading.delete(event.element);
 			this.loadingChanged.fire(loading.size > 0);
 		}));
+		mounting.add(tree.onDidError(({ error }) => this.showLoadError(error)));
 		mounting.add(tree.onDidOpen(event => {
 			if (event.element.command) {
 				void this.commands.executeCommand(event.element.command.id, ...event.element.command.arguments ?? []).catch(error => this.notifications.error(error));
@@ -372,7 +374,11 @@ export class TreeView extends Disposable {
 				this.status!.textContent = this.options.message ?? '';
 				if (this.initialized) {
 					for (const item of items ?? [null]) {
-						await tree.updateChildren(item, { recursive: true, deferIfCollapsed: item !== null });
+						try {
+							await tree.updateChildren(item, { recursive: true, deferIfCollapsed: item !== null, isolateDescendantErrors: true });
+						} catch (error) {
+							if (tree === this.tree) this.showLoadError(error);
+						}
 						if (tree !== this.tree) { return; }
 					}
 					// Providers may update their retained node objects without changing identity.
@@ -383,13 +389,17 @@ export class TreeView extends Disposable {
 					if (tree === this.tree) { this.initialized = true; this.viewState = undefined; }
 				}
 			} catch (error) {
-				if (tree === this.tree) {
-					this.status!.textContent = localize('treeView.failed', 'Could not load items: {0}', error instanceof Error ? error.message : String(error));
-				}
+				if (tree === this.tree) this.showLoadError(error);
 			} finally {
 				if (tree === this.tree && this.dimensions) { this.layout(this.dimensions.height, this.dimensions.width); }
 			}
 		}
+	}
+
+	private showLoadError(error: unknown): void {
+		if (!this.status || isCancellationError(error) || error instanceof DOMException && error.name === 'AbortError') return;
+		const message = localize('treeView.failed', 'Could not load items: {0}', error instanceof Error ? error.message : String(error));
+		if (this.status.textContent !== message) this.status.textContent = message;
 	}
 
 	public focus(): void { this.tree?.domFocus(); }

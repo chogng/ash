@@ -3414,6 +3414,40 @@ test('EditorPart saves and restores groups, tabs, previews, active state, and pa
 	dom.window.close();
 });
 
+test('a working set preserves an editor opened while closing confirmation is pending', async () => {
+	using lifetime = new DisposableStore();
+	const dom = new JSDOM('<!doctype html><body></body>');
+	lifetime.add(toDisposable(() => dom.window.close()));
+	const registry = lifetime.add(new EditorPaneRegistry());
+	registry.registerEditorPane(descriptor('stanza.editor.code', '.ts', () => new TestEditorPane('stanza.editor.code')));
+	const confirming = new DeferredPromise<void>();
+	const confirmation = new DeferredPromise<boolean>();
+	const original = input('C:/project/original.ts');
+	const openedDuringConfirmation = input('C:/project/concurrent.ts');
+	const editor = lifetime.add(createEditorPart(dom.window.document.body, {
+		registry,
+		beforeCloseEditor: async resource => {
+			assert.equal(resource.toString(), original.resource.toString());
+			void confirming.complete(undefined);
+			return confirmation.p;
+		},
+	}));
+	await editor.openEditor(original, { pinned: true });
+	const originalPane = editor.activePane as TestEditorPane;
+	const applying = editor.applyWorkingSet('empty');
+	await confirming.p;
+	let concurrentPane: IEditorPane;
+	try {
+		concurrentPane = await editor.openEditor(openedDuringConfirmation, { pinned: true });
+	} finally {
+		await confirmation.complete(true);
+	}
+	await applying;
+	assert.deepEqual(editor.groups.flatMap(group => group.inputs), [openedDuringConfirmation]);
+	assert.equal(editor.groups.find(group => group.inputs.includes(openedDuringConfirmation))?.getEditorPane(openedDuringConfirmation), concurrentPane);
+	assert.equal(originalPane.disposed, true);
+});
+
 test('a file requested during startup opens after recovery and takes precedence over the fallback editor', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const panes: TestEditorPane[] = [];

@@ -78,6 +78,8 @@ export interface AsyncDataTreeUpdateOptions {
 	readonly recursive?: boolean;
 	/** Invalidate folded branches without reading them until their next expansion. */
 	readonly deferIfCollapsed?: boolean;
+	/** Report descendant failures against their own nodes and keep refreshing the other branches. */
+	readonly isolateDescendantErrors?: boolean;
 }
 
 export interface IAsyncDataTreeViewState {
@@ -369,14 +371,16 @@ abstract class AbstractAsyncDataTree<TInput, T, TOptions extends AsyncDataTreeCo
 				if (!options.recursive) return;
 				const childIds = parentId === undefined ? this.rootChildren : this.states.get(parentId)?.children ?? [];
 				const refreshLoaded = async (ids: readonly string[]): Promise<void> => {
-					await Promise.all(ids.flatMap(id => {
+					const refreshes = ids.flatMap(id => {
 						const child = this.states.get(id);
 						if (child?.children !== undefined && this.tree.isCollapsed(child.element) === false) {
 							return [resolvedCompact.has(id) ? refreshLoaded(child.children) : this.loadChildren(child.element, id, generation, options)];
 						}
 						if (options.deferIfCollapsed && !resolvedCompact.has(id) && child?.children !== undefined) this.invalidateChildren(id);
 						return [];
-					}));
+					});
+					if (options.isolateDescendantErrors) await Promise.allSettled(refreshes);
+					else await Promise.all(refreshes);
 				};
 				await refreshLoaded(childIds);
 			})

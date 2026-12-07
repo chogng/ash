@@ -54,8 +54,10 @@ exports.activate = context => {
 	};
 	await manage();
 	await workbench.dialogs.confirm(application, 'Extension tree smoke', 'Grant permissions', () => details.getByRole('button', { name: 'Grant permissions', exact: true }).click());
-	await details.getByRole('switch').press('Space');
-	await expect(details.getByRole('switch')).toBeChecked();
+	const enablement = details.getByRole('switch');
+	await expect(enablement).toBeEnabled();
+	await enablement.press('Space');
+	await expect(enablement).toBeChecked();
 	await workbench.openExplorer();
 	const pane = page.locator('[data-view-id="acme.treeSmoke"]');
 	const label = pane.locator('.ash-custom-tree-label');
@@ -80,6 +82,7 @@ exports.activate = context => {
 	await expect(pane.locator('.ash-custom-tree-badge')).toHaveText('2');
 	await expect(pane.locator('.ash-icon-label-highlight')).toHaveText('Pro');
 	await manage();
-	await details.getByRole('switch').press('Space');
+	await expect(enablement).toBeEnabled();
+	await enablement.press('Space');
 	await expect(pane).toHaveCount(0);
 });

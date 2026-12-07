@@ -1,4 +1,5 @@
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
+import { canceled } from '../../../base/common/errors.js';
 import Severity from '../../../base/common/severity.js';
 import { URI, isUriComponents } from '../../../base/common/uri.js';
 import type { CancellationToken } from '../../../base/common/cancellation.js';
@@ -91,11 +92,6 @@ export class MainThreadTreeViews extends Disposable {
 		const records = new Map<string, ITreeItem>();
 		const children = new Map<string | undefined, Set<string>>();
 		binding.add(toDisposable(() => { records.clear(); children.clear(); }));
-		const retire = (handle: string): void => {
-			for (const child of children.get(handle) ?? []) { retire(child); }
-			children.delete(handle);
-			records.delete(handle);
-		};
 		const invoke = async (payload: JsonValue, readSignal?: AbortSignal): Promise<JsonValue> => {
 			const signal = readSignal ? AbortSignal.any([lifetime.signal, readSignal]) : lifetime.signal;
 			signal.throwIfAborted();
@@ -131,13 +127,22 @@ export class MainThreadTreeViews extends Disposable {
 		tree.dataProvider = {
 			getChildren: async (parent, signal) => {
 				const response = await invoke({ method: 'children', ...(parent ? { handle: parent.handle } : {}) }, signal);
+				if (parent && records.get(parent.handle) !== parent) throw canceled();
 				const items = parseTreeItems(response);
 				const handles = new Set(items.map(item => item.handle));
 				for (const item of items) {
 					if (records.has(item.handle) && records.get(item.handle)!.parentHandle !== parent?.handle || item.handle === parent?.handle) { throw new TypeError('Tree items must have one acyclic parent'); }
 				}
-				for (const old of children.get(parent?.handle) ?? []) { if (!handles.has(old)) { retire(old); } }
-				if (records.size + items.filter(item => !records.has(item.handle)).length > 10000) { throw new RangeError('Tree node quota exceeded'); }
+				// Compute the replacement before withdrawing any of the last successful response.
+				const retired = [...(children.get(parent?.handle) ?? [])].filter(old => !handles.has(old));
+				for (const handle of retired) {
+					for (const child of children.get(handle) ?? []) retired.push(child);
+				}
+				if (records.size - retired.length + items.filter(item => !records.has(item.handle)).length > 10000) { throw new RangeError('Tree node quota exceeded'); }
+				for (const handle of retired) {
+					children.delete(handle);
+					records.delete(handle);
+				}
 				children.set(parent?.handle, handles);
 				return items.map(item => {
 					const canonical = Object.assign(records.get(item.handle) ?? {}, item, { parent, parentHandle: parent?.handle }) as ITreeItem;

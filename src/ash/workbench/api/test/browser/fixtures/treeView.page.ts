@@ -103,6 +103,7 @@ const api = createDisconnectedExtensionHostApi(operation => { throw new Error(`U
 services.registerInstance(IExtensionHostApi, api);
 let label = 'Child';
 let checked = false;
+let branchRefresh: 'initial' | 'fail' | 'recover' | 'quota' = 'initial';
 let pending: DeferredPromise<JsonValue> | undefined;
 const signals: AbortSignal[] = [];
 const requests: ExtensionHostInvocationRequest[] = [];
@@ -114,6 +115,20 @@ api.invoke = async (request, signal) => {
 	if (payload.method === 'children') {
 		if (params.has('empty')) { return []; }
 		if (pending) { return pending.p; }
+		if (params.has('branches')) {
+			if (!payload.handle) return [{ handle: 'root', label: 'Root', collapsibleState: 1 }];
+			if (payload.handle === 'root') return [
+				{ handle: 'left', label: 'Left', collapsibleState: 1 },
+				{ handle: 'right', label: 'Right', collapsibleState: 1 },
+			];
+			if (payload.handle === 'left') {
+				if (branchRefresh === 'fail') throw new Error('Left branch is unavailable');
+				if (branchRefresh === 'quota') return Array.from({ length: 10000 }, (_, index) => ({ handle: `replacement-${index}`, label: 'Replacement', collapsibleState: 0 }));
+				return [{ handle: 'left-leaf', label: branchRefresh === 'recover' ? 'Recovered left leaf' : 'Left leaf', collapsibleState: 0 }];
+			}
+			if (payload.handle === 'right') return [{ handle: 'right-leaf', label: branchRefresh === 'initial' ? 'Right leaf' : 'Updated right leaf', collapsibleState: 0 }];
+			return [];
+		}
 		return payload.handle === 'root'
 			? [{ handle: 'child', label, collapsibleState: 0, checkboxState: checked ? 1 : 0, editable: true, description: 'Provider owned',
 				...(params.has('rich') ? { highlights: [[0, 2]], themeIcon: { id: 'file' }, contextValue: 'editable', resourceUri: { scheme: 'file', path: '/fixture/child.ts' }, tooltip: { value: '**Provider** tooltip' }, accessibilityInformation: { label: 'Provider child' } } : {}),
@@ -142,6 +157,7 @@ declare global {
 	interface Window {
 		treeIntegration: {
 			requests(): readonly ExtensionHostInvocationRequest[]; commands(): unknown[][]; refresh(value: string, handle?: string): void;
+			refreshBranches(state: 'fail' | 'recover' | 'quota', full?: boolean): void;
 			operation(action: string, handles?: string[], options?: JsonValue): Promise<void>;
 			iconReads(): readonly string[];
 			move(): void; stop(): void; block(): void; release(): void; aborted(): boolean; stale(): boolean;
@@ -154,6 +170,10 @@ window.treeIntegration = {
 	iconReads: () => iconReads,
 	operation: (action, handles, options) => bridge.handleOperation({ method: 'treeViewOperation', registrationId: 'tree', action, ...(handles ? { handles } : {}), ...(options === undefined ? {} : { options }) }, source, new AbortController().signal),
 	refresh: (value, handle) => { label = value; bridge.handleChange({ method: 'treeViewChanged', registrationId: 'tree', ...(handle ? { handles: [handle] } : {}) }, source); },
+	refreshBranches: (state, full) => {
+		branchRefresh = state;
+		bridge.handleChange({ method: 'treeViewChanged', registrationId: 'tree', ...(full ? {} : { handles: ['left-leaf', 'right-leaf'] }) }, source);
+	},
 	move: () => descriptors.moveViewsToContainer([descriptors.getViewDescriptorById('test.tree')!], second),
 	stop: () => bridge.clear(),
 	block: () => { pending = new DeferredPromise<JsonValue>(); bridge.handleChange({ method: 'treeViewChanged', registrationId: 'tree' }, source); },

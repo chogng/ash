@@ -72,11 +72,13 @@ function environmentHarness() {
 	services.registerInstance(ISessionsProvidersService, providers);
 	const created: SessionWorkspaceSelection[] = [];
 	let authorize = async (_workspace: SessionWorkspaceSelection, _signal?: AbortSignal) => true;
+	let canReuse = async (_workspace: SessionWorkspaceSelection) => true;
 	const provider = {
 		id: LOCAL_AGENT_HOST_PROVIDER_ID, label: 'Local', order: 0,
 		onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
 		currentWorkspace: () => ({ type: 'local', root: '/repo' }),
 		authorizeWorkspace: (workspace: SessionWorkspaceSelection, signal?: AbortSignal) => authorize(workspace, signal),
+		canReuseWorkspace: (workspace: SessionWorkspaceSelection) => canReuse(workspace),
 		getWorktrees: async () => [{ label: 'Topic Worktree', target: { type: 'local', root: '/worktree' } }],
 		create: async (_title: string, workspace: SessionWorkspaceSelection) => {
 			created.push(workspace);
@@ -127,6 +129,7 @@ function environmentHarness() {
 		management, providers, provider, catalog, storage, model, picker, created, errors, recent, document, button, select, newDraft, save,
 		set beforeList(value: typeof beforeList) { beforeList = value; },
 		set authorize(value: typeof authorize) { authorize = value; },
+		set canReuse(value: typeof canReuse) { canReuse = value; },
 		set persist(value: typeof persist) { persist = value; },
 	};
 }
@@ -224,6 +227,67 @@ test('Selecting the same saved environment again does not create another Project
 	await fixture.select(worktreeEnvironment.name);
 	assert.equal(fixture.management.activeUntitledSession!.projectId, 'original-project');
 	assert.equal(fixture.catalog.size, 2);
+	assert.deepEqual(fixture.errors, []);
+});
+
+test('Switching saved environments on the same host restores each draft workspace and its worktree options', async () => {
+	using fixture = environmentHarness();
+	const first: SessionEnvironmentSelection = {
+		...worktreeEnvironment, folders: [{ type: 'local', root: '/repo' }, { type: 'local', root: '/shared' }],
+	};
+	const second: SessionEnvironmentSelection = {
+		...first, id: 'sessions.environment.profile.other', name: 'Other Environment', folders: [first.folders[0]!],
+	};
+	fixture.save(first, 'original-project');
+	fixture.save(second, 'original-project');
+	const draft = fixture.newDraft();
+	await fixture.select(first.name);
+	const checkout = worktreeEnvironment.folders[0]!;
+	fixture.management.setUntitledSessionWorkspace(draft.untitledSessionId, checkout, {
+		projectId: 'original-project', branchName: 'review/topic', devContainer: true,
+	});
+	await fixture.select(second.name);
+	assert.deepEqual(fixture.management.activeUntitledSession!.workspace, second.folders[0]);
+	const authorized: SessionWorkspaceSelection[] = [];
+	fixture.authorize = async workspace => { authorized.push(workspace); return true; };
+	await fixture.select(first.name);
+	const restored = fixture.management.activeUntitledSession!;
+	assert.deepEqual(restored.workspace, checkout);
+	assert.equal(restored.projectId, 'original-project');
+	assert.equal(restored.devContainer, true);
+	assert.equal(restored.branchName, 'review/topic');
+	assert.deepEqual(restored.environment!.folders, first.folders);
+	assert.deepEqual(authorized, [...first.folders, checkout]);
+	await fixture.select(second.name);
+	assert.deepEqual(fixture.management.activeUntitledSession!.workspace, second.folders[0]);
+	assert.equal(fixture.management.activeUntitledSession!.branchName, undefined);
+	const beforeDenial = fixture.management.activeUntitledSession;
+	fixture.authorize = async workspace => workspace !== checkout;
+	await fixture.select(first.name);
+	assert.equal(fixture.management.activeUntitledSession, beforeDenial);
+	fixture.newDraft();
+	await fixture.select(first.name);
+	assert.deepEqual(fixture.management.activeUntitledSession!.workspace, first.folders[0]);
+	assert.deepEqual(fixture.errors, []);
+});
+
+test('Switching hosts restores their draft folders and falls back when a remembered folder is unavailable', async () => {
+	using fixture = environmentHarness();
+	const remoteDefault = { type: 'ssh', host: 'fixture', root: '/remote' } as const;
+	const remote = { ...fixture.provider, id: 'ssh:fixture', label: 'Build Host', currentWorkspace: () => remoteDefault } as ISessionsProvider;
+	using registration = fixture.providers.registerProvider(remote);
+	const localChoice = { type: 'local', root: '/worktree' } as const;
+	const remoteChoice = { ...remoteDefault, root: '/remote/topic' };
+	const draft = fixture.newDraft(localChoice);
+	await fixture.select(remote.label);
+	fixture.management.setUntitledSessionWorkspace(draft.untitledSessionId, remoteChoice);
+	await fixture.select('This Computer');
+	assert.deepEqual(fixture.management.activeUntitledSession!.workspace, localChoice);
+	await fixture.select(remote.label);
+	assert.deepEqual(fixture.management.activeUntitledSession!.workspace, remoteChoice);
+	fixture.canReuse = async workspace => workspace !== localChoice;
+	await fixture.select('This Computer');
+	assert.deepEqual(fixture.management.activeUntitledSession!.workspace, fixture.provider.currentWorkspace());
 	assert.deepEqual(fixture.errors, []);
 });
 

@@ -496,6 +496,19 @@ class CiWorkflowTests(unittest.TestCase):
                     "startsWith(github.event.release.tag_name, 'v')", workflow
                 )
 
+    def test_platform_checks_scope_oidc_to_the_windows_signing_job(self):
+        workflow = (ROOT / ".github/workflows/platform-checks.yml").read_text()
+        header, job_definitions = workflow.split("\njobs:\n", 1)
+        jobs = re.split(r"^  ([\w-]+):\n", job_definitions, flags=re.MULTILINE)
+        self.assertNotIn("id-token:", header)
+        self.assertEqual(
+            [name for name, job in zip(jobs[1::2], jobs[2::2]) if "id-token:" in job],
+            ["build-windows"],
+        )
+        signing_job = jobs[jobs.index("build-windows") + 1]
+        self.assertIn("id-token: write", signing_job)
+        self.assertIn("uses: ./.github/workflows/release-windows.yml", signing_job)
+
     def test_checkpoint_is_retained_even_after_domain_failure(self):
         workflow = (ROOT / ".github/workflows/blocking-ci.yml").read_text()
         self.assertIn("--since-completed-main", workflow)

@@ -114,7 +114,6 @@ jobs:
     name: ${{ matrix.target }} (${{ matrix.runner }})
     permissions:
       contents: read
-      id-token: write
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:

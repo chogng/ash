@@ -6,7 +6,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 import type { ChatAgent, StartTurnOptions, Thread } from '../../../services/chat/common/chatService.js';
-import type { ISessionCreateOptions } from './sessionsProvider.js';
+import type { ISessionCreateOptions, ISessionsProvider } from './sessionsProvider.js';
 import type { AgentBot } from './agentBot.js';
 
 /** A feature may own replies to its durable workflow threads. */
@@ -21,6 +21,8 @@ export interface IThreadRequestHandler {
 }
 
 export type SessionsManagementState = 'loading' | 'ready' | 'creating' | 'stopping' | 'archiving' | 'error';
+
+export type UntitledSessionWorkspace = Pick<IUntitledChatSession, 'workspace' | 'projectId' | 'devContainer' | 'branchName'>;
 
 /** Owns canonical Session management, active selection, and window-local untitled Chats. */
 export interface ISessionsManagementService {
@@ -64,6 +66,8 @@ export interface ISessionsManagementService {
 	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<IUntitledChatSession['modelDefaults']>, unavailableModel?: ModelRef): void;
 	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<IUntitledChatSession['reasoningEffortSelection']> | null): void;
 	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined): void;
+	/** Resolves the draft's previous selection for an environment against its current provider. */
+	resolveUntitledSessionWorkspace(untitledSessionId: string, provider: ISessionsProvider, environmentId?: string): Promise<UntitledSessionWorkspace | undefined>;
 	setUntitledSessionWorkspace(untitledSessionId: string, workspace: SessionWorkspaceSelection | undefined, options?: { readonly devContainer?: boolean; readonly branchName?: string; readonly providerId?: string; readonly environment?: SessionEnvironmentSelection; readonly clearEnvironment?: boolean; readonly projectId?: string; }): void;
 	/** Organization and first send share one creation; creating a durable identity does not submit a request. */
 	materializeUntitledSession(untitledSessionId: string, signal?: AbortSignal): Promise<IActiveSessionThread>;

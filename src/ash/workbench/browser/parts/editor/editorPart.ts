@@ -1406,19 +1406,23 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			: target.layout;
 		const hadEditorFocus = this.domNode.contains(this.domNode.ownerDocument.activeElement);
 		if (!await this.closeActiveModalEditor()) throw new CancellationError('Applying the editor working set was cancelled');
-		const retained = (options.preserveGroups ?? []).map(id => this.groupHosts.get(id)!);
-		const retainedLayout = retained.length ? filterWorkingSetLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
-		const closing = this._groups.filter(host => !retained.includes(host));
+		const preserved = new Set(options.preserveGroups);
+		const closing = this._groups.filter(({ group }) => !preserved.has(group.id));
+		const closingGroupIds = closing.map(({ group }) => group.id);
 		const discards = new EditorCloseDiscards();
-		const closingEditors = closing.flatMap(({ group }) => group.inputs.map(editor => ({ editor, groupId: group.id })));
-		for (const { group } of closing) {
-			for (const input of group.inputs) {
-				if (!await group.confirmCloseEditor(input, closing.map(host => host.group.id), closingEditors, discards)) throw new CancellationError('Applying the editor working set was cancelled');
+		const closingEntries = closing.flatMap(({ group }) => group.inputs.map(input => ({ group, input, pane: group.getEditorPane(input) })));
+		const closingEditors = closingEntries.map(({ group, input }) => ({ editor: input, groupId: group.id }));
+		for (const { group, input, pane } of closingEntries) {
+			if (pane && group.getEditorPane(input) === pane && !await group.confirmCloseEditor(input, closingGroupIds, closingEditors, discards)) {
+				throw new CancellationError('Applying the editor working set was cancelled');
 			}
 		}
-		for (const { group } of closing) {
-			for (const input of [...group.inputs]) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
+		for (const { group, input, pane } of closingEntries) {
+			if (pane && group.getEditorPane(input) === pane) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
 		}
+		// A tab opened or replaced during confirmation stays with its live pane and working copy.
+		const retained = this._groups.filter(({ group }) => preserved.has(group.id) || group.inputs.length > 0);
+		const retainedLayout = retained.length ? filterWorkingSetLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
 		this.changeGrid(() => this.rebuildGroups(groups, layout, activeGroupIndex, retained, retainedLayout));
 		const destinations = groups.map((state, index) => ({ state, group: this._groups[retained.length + index]!.group }));
 		if (startup) {

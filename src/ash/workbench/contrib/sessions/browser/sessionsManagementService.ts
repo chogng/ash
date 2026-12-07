@@ -34,6 +34,7 @@ import type { ISessionsManagementService, IThreadRequestHandler, SessionsManagem
 import type { ISessionCreateOptions, ISessionsProvider } from '../common/sessionsProvider.js';
 import type { ChatAgent, Thread } from '../../../services/chat/common/chatService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvider.js';
+import type { UntitledSessionWorkspace } from '../common/sessionsManagement.js';
 import { localize } from '../../../../nls.js';
 import { writePendingCreationKind } from '../common/newChatDraftState.js';
 import { ISessionsProvidersService } from './sessionsProvidersService.js';
@@ -46,6 +47,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private _primaryCatalogReady = false;
 	private _active: IActiveSessionThread | undefined;
 	private _untitledSessions: readonly IUntitledChatSession[] = [];
+	// The live choice stays on the draft. Remember only the environments it left.
+	private readonly inactiveDraftWorkspaces = new Map<string, Map<string, UntitledSessionWorkspace>>();
 	private _activeUntitledSessionId: string | undefined;
 	private _state: SessionsManagementState = 'loading';
 	private _error: string | undefined;
@@ -87,6 +90,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._register(toDisposable(() => {
 			for (const entry of this.materializations.values()) entry.cancellation.dispose(true);
 			this.materializations.clear();
+			this.inactiveDraftWorkspaces.clear();
 			this.threadRequestHandlers.clear();
 		}));
 		for (const entry of this.availableProviders()) this.observeProvider(entry);
@@ -467,6 +471,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (sessions.length === this._untitledSessions.length) return;
 		this.materializations.get(untitledSessionId)?.cancellation.cancel();
 		this.materializations.delete(untitledSessionId);
+		this.inactiveDraftWorkspaces.delete(untitledSessionId);
 		this._untitledSessions = sessions;
 		if (this._activeUntitledSessionId === untitledSessionId) {
 			this.selectionRevision++;
@@ -522,6 +527,19 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
+	async resolveUntitledSessionWorkspace(untitledSessionId: string, provider: ISessionsProvider, environmentId?: string): Promise<UntitledSessionWorkspace | undefined> {
+		const draft = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
+		if (!draft) return undefined;
+		const key = draftEnvironmentKey(provider.id, environmentId);
+		const selection = draftEnvironmentKey(draft.providerId ?? this.defaultProviderId, draft.environment?.id) === key
+			? draft : this.inactiveDraftWorkspaces.get(untitledSessionId)?.get(key);
+		if (!selection || !this.isAvailableForNewSession(provider)) return undefined;
+		if (selection.workspace.type !== 'current' && !await this.canReuseWorkspace(provider, selection.workspace, selection.devContainer)) return undefined;
+		if (this.isDisposed || !this._untitledSessions.some(session => session.untitledSessionId === untitledSessionId) || !this.isAvailableForNewSession(provider)) return undefined;
+		const { workspace, projectId, devContainer, branchName } = selection;
+		return { workspace, projectId, devContainer, branchName };
+	}
+
 	setUntitledSessionWorkspace(untitledSessionId: string, workspace: SessionWorkspaceSelection | undefined, options?: Parameters<ISessionsManagementService['setUntitledSessionWorkspace']>[2]): void {
 		const current = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
 		if (!current) throw new Error(`Untitled Chat Session is not available: ${untitledSessionId}`);
@@ -530,11 +548,21 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const providerId = options?.providerId ?? current.providerId;
 		const changedHost = providerId !== current.providerId;
 		const selection = workspace ?? this.creationProvider(undefined, providerId).currentWorkspace();
+		const environment = options?.environment ?? (changedHost || options?.clearEnvironment ? undefined : current.environment);
+		const previousKey = draftEnvironmentKey(current.providerId ?? this.defaultProviderId, current.environment?.id);
+		const nextKey = draftEnvironmentKey(providerId ?? this.defaultProviderId, environment?.id);
+		if (previousKey !== nextKey) {
+			let inactive = this.inactiveDraftWorkspaces.get(untitledSessionId);
+			if (!inactive) this.inactiveDraftWorkspaces.set(untitledSessionId, inactive = new Map());
+			inactive.delete(nextKey);
+			const { workspace, projectId, devContainer, branchName } = current;
+			inactive.set(previousKey, { workspace, projectId, devContainer, branchName });
+		}
 		this._untitledSessions = this._untitledSessions.map(session => session === current
 			? {
 				...session, providerId, workspace: selection,
 				projectId: options?.projectId ?? (!changedHost && selection === current.workspace ? current.projectId : undefined),
-				environment: options?.environment ?? (changedHost || options?.clearEnvironment ? undefined : current.environment),
+				environment,
 				devContainer: options?.devContainer === true, branchName: options?.branchName,
 				...(changedHost ? { model: undefined, modelSelectionKind: undefined, modelDefaults: undefined, agent: current.agent?.builtIn ? current.agent : undefined } : {}),
 			} : session);
@@ -639,6 +667,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	promoteUntitledSession(untitledSessionId: string, active: IActiveSessionThread): void {
 		this.materializations.delete(untitledSessionId);
+		this.inactiveDraftWorkspaces.delete(untitledSessionId);
 		const wasActive = this._activeUntitledSessionId === untitledSessionId;
 		const draft = this._untitledSessions.find(draft => draft.untitledSessionId === untitledSessionId);
 		const nested = !!draft?.forkSource;
@@ -1062,6 +1091,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._error = error instanceof Error ? error.message : 'Unable to load sessions.';
 		this._onDidChange.fire();
 	}
+}
+
+function draftEnvironmentKey(providerId: string, environmentId: string | undefined): string {
+	return JSON.stringify([providerId, environmentId]);
 }
 
 function firstActiveThread(sessions: readonly ISession[]): IActiveSessionThread | undefined {

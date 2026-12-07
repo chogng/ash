@@ -1057,6 +1057,7 @@ class FakeSessionService implements ISessionsManagementService {
 	setUntitledSessionReasoningEffort() { }
 	setUntitledSessionAgent(_untitledSessionId: string, _agent: import('../../../workbench/services/chat/common/chatService.js').ChatAgent | undefined): void { }
 	setUntitledSessionWorkspace(): void { throw new Error('Unexpected workspace edit'); }
+	async resolveUntitledSessionWorkspace(): Promise<undefined> { return undefined; }
 	cancelUntitledSessionPreparation(): void { throw new Error('Unexpected preparation cancellation'); }
 	async materializeUntitledSession(_untitledSessionId: string): Promise<IActiveSessionThread> {
 		const id = this.nextMaterializedId++;

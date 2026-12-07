@@ -14,7 +14,7 @@ import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js
 import { URI } from '../../../../base/common/uri.js';
 import { StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { selectionFromResource, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { selectionFromResource, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { sessionWorkspaceUri, type SessionEnvironmentSelection, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { listSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
@@ -380,11 +380,16 @@ export class SessionEnvironmentPicker extends Disposable {
 		environment: SessionEnvironmentSelection,
 		options: { readonly projectFolder?: SessionExecutionTarget; readonly projectId?: string; readonly signal?: AbortSignal; } = {},
 	): Promise<{ readonly projectId?: string; } | undefined> {
-		const { signal, projectFolder = environment.folders[0] } = options;
+		const { signal } = options;
 		const isCurrent = () => !signal?.aborted && this.isCurrent(draft);
 		if (!isCurrent()) return;
 		const provider = this.providers.getProvider(providerId) as IAgentHostSessionsProvider | undefined;
-		if (!provider || !await this.authorizeFolders(provider, environment.folders, signal) || !isCurrent()) return;
+		if (!provider) return;
+		const remembered = await this.resolveWorkspace(draft, provider, environment.id);
+		const workspace = remembered?.workspace ?? environment.folders[0] ?? provider.currentWorkspace();
+		const folders = [...environment.folders, ...workspaceTargets(workspace)];
+		if (!isCurrent() || !await this.authorizeFolders(provider, folders, signal) || !isCurrent()) return;
+		const projectFolder = options.projectFolder ?? (workspace.type === 'local' ? workspace : environment.folders[0]);
 		let projectId: string | undefined;
 		let projectResource: URI | undefined;
 		if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID && projectFolder?.type === 'local'
@@ -392,7 +397,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			const resource = URI.file(projectFolder.root);
 			const projects = await readCodeProjects(this.projects);
 			if (!isCurrent()) return;
-			projectId = options.projectId ?? (draft.workspace.type === 'local'
+			projectId = remembered?.projectId ?? options.projectId ?? (draft.workspace.type === 'local'
 				&& extUriBiasedIgnorePathCase.isEqual(URI.file(draft.workspace.root), resource) ? draft.projectId : undefined);
 			const project = projectId ? projects.find(project => project.id === projectId && !project.archived)
 				: await projectForFolder(this.projects, projects, resource);
@@ -403,8 +408,10 @@ export class SessionEnvironmentPicker extends Disposable {
 			projectResource = resource;
 		}
 		await this.persistDraft();
-		if (!isCurrent() || this.providers.getProvider(providerId) !== provider) return;
-		this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, environment.folders[0], { providerId, environment, projectId });
+		if (!isCurrent() || this.providers.getProvider(providerId) !== provider || provider.connectionStatus?.get() === 'disconnected') return;
+		this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, workspace, {
+			providerId, environment, projectId, devContainer: remembered?.devContainer, branchName: remembered?.branchName,
+		});
 		if (projectResource) {
 			void this.workspaces.addRecentlyOpened([{ folderUri: projectResource }]).catch(error => {
 				if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error));
@@ -419,8 +426,12 @@ export class SessionEnvironmentPicker extends Disposable {
 		const signal = parentSignal ? AbortSignal.any([controller.signal, parentSignal]) : controller.signal;
 		const operation = this.folderAuthorization.value = toDisposable(() => controller.abort());
 		try {
+			const authorized = new Set<string>();
 			for (const target of folders) {
+				const key = sessionWorkspaceUri(buildAgentHostSessionWorkspace(target)!).toString();
+				if (authorized.has(key)) continue;
 				if (!await provider.authorizeWorkspace(target, signal) || signal.aborted) return false;
+				authorized.add(key);
 			}
 			return true;
 		} finally {
@@ -543,7 +554,8 @@ export class SessionEnvironmentPicker extends Disposable {
 		const current = this.draft;
 		return !this.isDisposed && this.dropdown?.element.disabled === false && current?.untitledSessionId === draft.untitledSessionId
 			&& current.providerId === draft.providerId && current.environment === draft.environment
-			&& current.workspace === draft.workspace && current.projectId === draft.projectId;
+			&& current.workspace === draft.workspace && current.projectId === draft.projectId
+			&& current.devContainer === draft.devContainer && current.branchName === draft.branchName;
 	}
 
 	private findSSHProvider(target: RemoteConnectionDefinition, providers = this.providers.getProviders()): ISessionsProvider | undefined {
@@ -556,12 +568,24 @@ export class SessionEnvironmentPicker extends Disposable {
 	private async select(draft: IUntitledChatSession, provider: ISessionsProvider): Promise<void> {
 		if ((provider.id === draft.providerId && !draft.environment) || !this.isCurrent(draft)) return;
 		if (this.providers.getProvider(provider.id) !== provider || provider.connectionStatus?.get() === 'disconnected') return;
-		const workspace = provider.currentWorkspace();
-		const folders = workspace.type === 'current' ? [] : workspace.type === 'multiple' ? workspace.folders.map(folder => folder.target) : [workspace];
-		if (!await this.authorizeFolders(provider as IAgentHostSessionsProvider, folders) || !this.isCurrent(draft)) return;
+		const remembered = await this.resolveWorkspace(draft, provider);
+		const workspace = remembered?.workspace ?? provider.currentWorkspace();
+		if (!this.isCurrent(draft) || !await this.authorizeFolders(provider as IAgentHostSessionsProvider, workspaceTargets(workspace)) || !this.isCurrent(draft)) return;
 		await this.persistDraft();
 		if (!this.isCurrent(draft) || this.providers.getProvider(provider.id) !== provider || provider.connectionStatus?.get() === 'disconnected') return;
-		this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, undefined, { providerId: provider.id, clearEnvironment: true });
+		this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, workspace, {
+			providerId: provider.id, clearEnvironment: true, projectId: remembered?.projectId,
+			devContainer: remembered?.devContainer, branchName: remembered?.branchName,
+		});
+	}
+
+	private async resolveWorkspace(draft: IUntitledChatSession, provider: ISessionsProvider, environmentId?: string) {
+		const remembered = await this.sessions.resolveUntitledSessionWorkspace(draft.untitledSessionId, provider, environmentId);
+		if (remembered?.projectId && this.contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code') {
+			const projects = await readCodeProjects(this.projects);
+			if (!projects.some(project => project.id === remembered.projectId && !project.archived)) return undefined;
+		}
+		return remembered;
 	}
 
 	private async connect(draft: IUntitledChatSession, target: RemoteConnectionDefinition): Promise<void> {
@@ -589,6 +613,11 @@ export class SessionEnvironmentPicker extends Disposable {
 
 }
 
+
+function workspaceTargets(workspace: SessionWorkspaceSelection): readonly SessionExecutionTarget[] {
+	if (workspace.type === 'current') return [];
+	return workspace.type === 'multiple' ? workspace.folders.map(folder => folder.target) : [workspace];
+}
 
 function readEnvironment(raw: string | undefined): { providerId: string; environment: SessionEnvironmentSelection; projectId?: string; } | undefined {
 	if (!raw) return;
