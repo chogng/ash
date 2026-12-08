@@ -1,0 +1,84 @@
+import { addDisposableListener, h } from '../../base/browser/dom.js';
+import { cloneDocumentStyles } from '../../base/browser/domStylesheets.js';
+import { observeMutations } from '../../base/browser/observer.js';
+import { Emitter } from '../../base/common/event.js';
+import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { generateUuid } from '../../base/common/uuid.js';
+import { localize } from '../../nls.js';
+import { invoke, subscribe } from '../../platform/ipc/electron-browser/rendererIpc.js';
+import type { IExternalActivityBarHost } from '../browser/parts/activitybar/activityBarPart.js';
+import { ActivityBarWindowNamePrefix, SESSIONS_ACTIVITY_BAR_WINDOW_READY, SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, validateActivityBarWindowVisibility } from '../common/activityBarWindow.js';
+
+/** The same-origin mouse surface never owns Workbench commands or keyboard focus. */
+export class ActivityBarWindow extends Disposable implements IExternalActivityBarHost {
+	private readonly hostChanged = this._register(new Emitter<HTMLElement | undefined>());
+	readonly onDidChangeHost = this.hostChanged.event;
+
+	constructor(source: HTMLElement) {
+		super();
+		const owner = source.ownerDocument.defaultView!;
+		const name = ActivityBarWindowNamePrefix + generateUuid();
+		const target = owner.open('about:blank', name, 'popup=yes');
+		if (!target) return;
+		let closing = false;
+		this._register(toDisposable(() => { if (!closing && !target.closed) target.close(); }));
+		try {
+			const document = target.document;
+			const root = h(document, 'main', { className: 'ash-sessions-window' });
+			const sourceChrome = source.closest('.ash-workbench') ?? source;
+			const chrome = sourceChrome.cloneNode(false) as HTMLElement;
+			chrome.removeAttribute('id');
+			document.documentElement.classList.add('ash-sessions-activity-bar-document');
+			document.title = localize('sessions.activityBar.windowTitle', 'Activity Bar');
+			chrome.append(root);
+			document.body.append(chrome);
+			const attributes = ['class', 'data-os', 'data-runtime', 'data-color-theme', 'data-color-scheme'];
+			const sync = (): void => {
+				for (const attribute of attributes) {
+					const value = sourceChrome.getAttribute(attribute);
+					if (value !== null) chrome.setAttribute(attribute, value);
+					else chrome.removeAttribute(attribute);
+				}
+				chrome.classList.add('ash-sessions-external-activity-bar');
+				root.dataset.interfaceFont = source.dataset.interfaceFont;
+				document.documentElement.lang = source.ownerDocument.documentElement.lang;
+			};
+			sync();
+			this._register(observeMutations(sourceChrome, sync, { attributes: true, attributeFilter: attributes }));
+			this._register(observeMutations(source, sync, { attributes: true, attributeFilter: ['data-interface-font'] }));
+			const styles = this._register(cloneDocumentStyles(source.ownerDocument, document));
+			let currentHost: HTMLElement | undefined;
+			const setVisible = (visible: boolean): void => {
+				const host = visible ? root : undefined;
+				if (host === currentHost) return;
+				currentHost = host;
+				this.hostChanged.fire(host);
+			};
+			const visibility = subscribe<unknown>(SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, raw => {
+				const event = validateActivityBarWindowVisibility(raw);
+				if (event.name === name) setVisible(event.visible);
+			});
+			this._register(toDisposable(() => visibility.dispose()));
+			this._register(addDisposableListener(target, 'pagehide', () => {
+				closing = true;
+				setVisible(false);
+				this.dispose();
+			}));
+			const place = (): Promise<void> => target.closed || this.isDisposed
+				? Promise.resolve()
+				: invoke<void>(SESSIONS_ACTIVITY_BAR_WINDOW_READY, name);
+			void styles.whenStylesHaveLoaded.then(async () => {
+				await place();
+				if (!this.isDisposed && !target.closed) {
+					// Renderer zoom can resize the viewport without changing the native bounds.
+					this._register(addDisposableListener(owner, 'resize', () => { void place().catch(() => setVisible(false)); }));
+				}
+			}).catch(() => {
+				setVisible(false);
+				this.dispose();
+			});
+		} catch {
+			this.dispose();
+		}
+	}
+}

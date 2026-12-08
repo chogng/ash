@@ -55,7 +55,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 	}
 });
 
-test('Activity Bar setting offers the five positions in Chinese', () => {
+test('Activity Bar setting offers Automatic, Inside Left and the sidebar positions in Chinese', () => {
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN');
 	assert.ok(chinese);
 	setNlsResolver((bundle, key, fallback) => chinese.bundles[bundle]?.[key] ?? fallback);
@@ -63,9 +63,11 @@ test('Activity Bar setting offers the five positions in Chinese', () => {
 		const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const setting = registry.getConfiguration(SessionsConfiguration.activityBarLocation)?.setting;
 		assert.ok(setting?.valueType === 'select');
-		assert.equal(setting.description, '使用默认布局，或将活动栏放在侧栏左侧、右侧、顶部或底部。');
+		assert.equal(setting.description, '在 macOS 上，自动模式将活动栏放在主窗口外，不抢占焦点。无法在窗外显示时使用窗内左侧。');
 		assert.deepEqual(setting.options, [
-			{ value: 'default', label: '默认' },
+			{ value: 'auto', label: '自动' },
+			{ value: 'windowEdge', label: '窗内左侧' },
+			{ value: 'default', label: '侧栏' },
 			{ value: 'left', label: '左侧' },
 			{ value: 'right', label: '右侧' },
 			{ value: 'top', label: '顶部' },
@@ -79,8 +81,9 @@ test('Activity Bar setting offers the five positions in Chinese', () => {
 test('Activity Bar positions persist as strings and legacy Hidden falls back only in Sessions', async () => {
 	const configuration = new WorkbenchConfigurationService();
 	try {
+		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'auto');
 		await configuration.updateValue(WorkbenchConfiguration.activityBarLocation, ActivityBarPosition.TOP);
-		for (const location of ['left', 'right', ActivityBarPosition.BOTTOM] as const) {
+		for (const location of ['left', 'right', ActivityBarPosition.BOTTOM, 'windowEdge'] as const) {
 			await configuration.updateValue(SessionsConfiguration.activityBarLocation, location);
 			assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), location);
 			assert.equal(JSON.parse((await configuration.read()).source)[SessionsConfiguration.activityBarLocation], location);
@@ -88,14 +91,14 @@ test('Activity Bar positions persist as strings and legacy Hidden falls back onl
 		const saved = await configuration.read();
 		assert.deepEqual(JSON.parse(saved.source), {
 			[WorkbenchConfiguration.activityBarLocation]: 'top',
-			[SessionsConfiguration.activityBarLocation]: 'bottom',
+			[SessionsConfiguration.activityBarLocation]: 'windowEdge',
 		});
 		await configuration.write(JSON.stringify({
 			[WorkbenchConfiguration.activityBarLocation]: 'hidden',
 			[SessionsConfiguration.activityBarLocation]: 'hidden',
 		}), saved.revision);
 		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.HIDDEN);
-		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
+		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'auto');
 	} finally {
 		configuration.dispose();
 	}

@@ -1286,6 +1286,17 @@ suite('sessions browser component', () => {
 		await expect(done.getByRole('button', { name: 'Task from Host A Unread reply' })).toBeFocused();
 	});
 
+	test('Automatic Activity Bar uses the inside left rail in the browser', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?automaticActivityBar&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const rail = page.locator('[data-part="window-edge-activitybar"]');
+		await expect(rail).toBeVisible();
+		await page.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
+		await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
+		await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeVisible();
+	});
+
 	test('Activity Bar uses fixed sizes across positions and preserves account ownership', async function () {
 		const { page } = browserTests;
 		const activityBar = page.locator('[data-part="activitybar"]');
@@ -1342,7 +1353,7 @@ suite('sessions browser component', () => {
 		await expectActivityIconSize(activityNavigation, 18, 'bottom');
 		await page.locator('.ash-sessions-activity-host.bottom button').first().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await page.getByRole('menuitemradio', { name: 'Default' }).click();
+		await page.getByRole('menuitemradio', { name: 'Sidebar' }).click();
 		await expect(activityBar).toHaveCount(0);
 		await expectActivityIconSize(activityNavigation, 18);
 		await expect(createProject).toHaveCount(0);
@@ -1361,12 +1372,12 @@ suite('sessions browser component', () => {
 		const sidebarAccounts = page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Accounts', exact: true });
 		await sidebarAccounts.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await page.getByRole('menuitemradio', { name: 'Default' }).click();
+		await page.getByRole('menuitemradio', { name: 'Sidebar' }).click();
 		await expectActivityIconSize(activityNavigation, 18);
 		await chatButton.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['Default', 'Left', 'Right', 'Top', 'Bottom']);
-		await expect(page.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'true');
+		await expect(page.getByRole('menuitemradio')).toHaveText(['Automatic', 'Inside Left', 'Sidebar', 'Left', 'Right', 'Top', 'Bottom']);
+		await expect(page.getByRole('menuitemradio', { name: 'Sidebar' })).toHaveAttribute('aria-checked', 'true');
 		await page.keyboard.press('Escape');
 		await expect(topHost.locator('.ash-sessions-activity-content')).toBeVisible();
 		await expect(activityBar).toHaveCount(0);
@@ -1392,10 +1403,10 @@ suite('sessions browser component', () => {
 
 		const defaultWidth = (await newButton.boundingBox())!.width;
 		await openPositionMenu();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['默认', '左侧', '右侧', '顶部', '底部']);
-		await expect(page.getByRole('menuitemradio', { name: '默认' })).toHaveAttribute('aria-checked', 'true');
-		for (const [side, label, nextLabel] of [['left', '左侧', '右侧'], ['right', '右侧', '默认']] as const) {
-			await page.getByRole('menuitemradio', { name: label }).press('Enter');
+		await expect(page.getByRole('menuitemradio')).toHaveText(['自动', '窗内左侧', '侧栏', '左侧', '右侧', '顶部', '底部']);
+		await expect(page.getByRole('menuitemradio', { name: '侧栏' })).toHaveAttribute('aria-checked', 'true');
+		for (const [side, label, nextLabel] of [['left', '左侧', '右侧'], ['right', '右侧', '侧栏']] as const) {
+			await page.getByRole('menuitemradio', { name: label, exact: true }).press('Enter');
 			await expect(sidebar).toHaveAttribute('data-activity-bar-side', side);
 			await expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
 			await expect(newButton).toBeVisible();
@@ -1429,10 +1440,10 @@ suite('sessions browser component', () => {
 			await expect(page.getByRole('menuitem', { name: '向前移动', exact: true })).toHaveCount(0);
 			await page.keyboard.press('Escape');
 			await openPositionMenu();
-			await expect(page.getByRole('menuitemradio', { name: label })).toHaveAttribute('aria-checked', 'true');
-			await expect(page.getByRole('menuitemradio', { name: nextLabel })).toHaveAttribute('aria-checked', 'false');
+			await expect(page.getByRole('menuitemradio', { name: label, exact: true })).toHaveAttribute('aria-checked', 'true');
+			await expect(page.getByRole('menuitemradio', { name: nextLabel, exact: true })).toHaveAttribute('aria-checked', 'false');
 		}
-		await page.getByRole('menuitemradio', { name: '默认' }).press('Enter');
+		await page.getByRole('menuitemradio', { name: '侧栏' }).press('Enter');
 		await expect(rail).toBeHidden();
 		await expect(newButton).toBeFocused();
 		expect((await newButton.boundingBox())!.width).toBe(defaultWidth);

@@ -150,10 +150,15 @@ items follow the entry context published by the Sessions entry service. Focusing
 `SidebarPart` places a `MenuWorkbenchToolBar` backed by `Menus.SidebarFooter`.
 Feature owners register custom action views with the window's
 `IActionViewItemService`. The same footer moves to the vertical Activity Bar in
-Left and Right. Accounts uses the title bar's account menu slot in Top. Closing
-or suppressing the sidebar hides its navigation and footer without reserving an
-icon rail. The titlebar workspace mode control follows sidebar and entry
-visibility, and the sidebar toggle restores navigation in the current page.
+Left, Right, Inside Left and Automatic. Accounts uses the title bar slot in Top.
+Automatic is the default. On macOS, it places the rail outside the main
+window's native bounds in an owned, non-focusable window. Items retain the same
+Workbench action state. Menus and the Focus Activity Bar keyboard picker open
+in the main window. The fallback uses the fixed Inside Left Grid slot when
+the display has no room for the rail, the window is maximized or fullscreen,
+or the host does not support external placement. Both presentations keep the
+rail visible when the sidebar is collapsed.
+Sidebar positions continue to follow SidebarPart visibility.
 
 Both workbenches open, hide and focus view containers through
 `IPaneCompositePartService`. Sidebar and Auxiliary Bar retain their

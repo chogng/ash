@@ -4,7 +4,7 @@ import './media/sidebarPart.css';
 import { h, isHTMLElement } from '../../../base/browser/dom.js';
 import { localize } from '../../../nls.js';
 import { ActivityBarPosition } from '../../../workbench/common/configuration.js';
-import type { SessionsActivityBarLocation } from '../../common/configuration.js';
+import { getSessionsActivityBarSide, isWindowEdgeActivityBar, type SessionsActivityBarLocation } from '../../common/configuration.js';
 import { SidebarPart as WorkbenchSidebarPart } from '../../../workbench/browser/parts/sidebar/sidebarPart.js';
 import { IViewDescriptorService } from '../../../workbench/common/views.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -137,27 +137,28 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		super.showComposite(id, focus);
 		this.contentDomNode.insertBefore(this.getComposite(id)!.element, this.updateStatus);
 	}
-	setNavigationLocation(location: SessionsActivityBarLocation): HTMLElement {
-		const side = location === 'left' || location === 'right' ? location : undefined;
+	setNavigationLocation(location: SessionsActivityBarLocation, windowEdgeHost: HTMLElement): HTMLElement {
+		const side = getSessionsActivityBarSide(location);
+		const atWindowEdge = isWindowEdgeActivityBar(location);
 		const integrated = location === ActivityBarPosition.DEFAULT;
 		const atBottom = location === ActivityBarPosition.BOTTOM;
 		const focused = this.footer.ownerDocument.activeElement;
 		this.topActivityBarHost.classList.toggle('integrated', integrated);
 		this.bottomActivityBarHost.classList.toggle('integrated', !atBottom);
 		this.topActivityBarHost.hidden = atBottom || side !== undefined;
-		this.sideActivityBarHost.hidden = side === undefined;
+		this.sideActivityBarHost.hidden = side === undefined || atWindowEdge;
 		this.bottomActivityBarHost.hidden = side !== undefined;
-		const footerHost = side ? this.sideActivityBarHost : this.bottomActivityBarHost;
+		const footerHost = atWindowEdge ? windowEdgeHost : side ? this.sideActivityBarHost : this.bottomActivityBarHost;
 		this.footerToolbar.setOrientation(side ? 'vertical' : 'horizontal');
 		if (this.footer.parentElement !== footerHost) {
 			footerHost.append(this.footer);
 			if (isHTMLElement(focused) && this.footer.contains(focused)) focused.focus();
 		}
-		if (side) {
+		if (side && !atWindowEdge) {
 			this.domNode.dataset.activityBarSide = side;
 			return this.sideActivityBarHost;
 		}
 		delete this.domNode.dataset.activityBarSide;
-		return atBottom ? this.bottomNavigationHost : this.topActivityBarHost;
+		return atWindowEdge ? windowEdgeHost : atBottom ? this.bottomNavigationHost : this.topActivityBarHost;
 	}
 }

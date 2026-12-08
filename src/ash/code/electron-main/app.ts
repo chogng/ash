@@ -124,6 +124,8 @@ import { NATIVE_HOST_ACCESSIBILITY_SUPPORT_CHANGED_CHANNEL, NATIVE_HOST_TERMINAL
 import { DialogMainService, IDialogMainService } from '../../platform/dialogs/electron-main/dialogMainService.js';
 import type { DialogRequest } from '../../platform/dialogs/common/dialogs.js';
 import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
+import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_READY, validateActivityBarWindowName } from '../../sessions/common/activityBarWindow.js';
+import { ActivityBarWindow } from '../../sessions/electron-main/activityBarWindow.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, validateAgentsWindowHandoffComplete, validateAgentsWindowHandoffTake, type AgentsWindowHandoff, type IAgentsWindowHandoffResult } from '../../platform/window/common/window.js';
 import { GlobalKeybindingsMainService } from '../../platform/globalKeybindings/electron-main/globalKeybindingsMainService.js';
 import { OPEN_AGENTS_WINDOW_COMMAND_ID, ScreenshotCommandId, ScreenshotShortcutId } from '../../workbench/contrib/chat/common/constants.js';
@@ -2199,11 +2201,15 @@ export class AshApplication extends Disposable {
 		};
 	}
 
-	private configureWindowNavigation(window: BrowserWindow, windowDisposables: DisposableStore, titleBarStyle: TitleBarStyleConfiguration, openerWindow: BrowserWindow = window): ContextMenuWindow {
+	private configureWindowNavigation(window: BrowserWindow, windowDisposables: DisposableStore, titleBarStyle: TitleBarStyleConfiguration, openerWindow: BrowserWindow = window, activityBar?: ActivityBarWindow): ContextMenuWindow {
 		const auxiliaryWindows = windowDisposables.add(new DisposableMap<number, IDisposable>());
 		const menuWindows = windowDisposables.add(new ContextMenuWindow(window, scheduleMacMainWindowRestore, () => BrowserWindow.getFocusedWindow()));
 		// Apply restored popup bounds before creation; Chromium ignores its position features here.
 		window.webContents.setWindowOpenHandler(details => {
+			if (isActivityBarWindowName(details.frameName)) {
+				const options = activityBar?.windowOptions(details);
+				return options ? { action: 'allow', overrideBrowserWindowOptions: options } : { action: 'deny' };
+			}
 			const menuOptions = menuWindows.getWindowOpenOptions(details);
 			if (menuOptions) return { action: 'allow', overrideBrowserWindowOptions: menuOptions };
 			if (details.url !== 'about:blank') {
@@ -2225,6 +2231,7 @@ export class AshApplication extends Disposable {
 		});
 		const onDidCreateWindow = (child: BrowserWindow, details: { readonly url: string; readonly frameName: string; readonly options: BrowserWindowConstructorOptions; }): void => {
 			if (details.url !== 'about:blank') return;
+			if (isActivityBarWindowName(details.frameName) && activityBar) { activityBar.register(child, details.frameName); return; }
 			if (isContextMenuWindowName(details.frameName)) { menuWindows.registerWindow(child); return; }
 			const childResources = new DisposableStore();
 			childResources.add(this.auxiliaryWindowsMainService.registerWindow(child.webContents, window.id, details.options));
@@ -2432,7 +2439,8 @@ export class AshApplication extends Disposable {
 				state: this.windowsMainService.getNewWindowState(sessionsWindowState, this.windowConfigurationValues(), this.lifecycleMainService.wasRestarted),
 				webPreferences: this.createSandboxWebPreferences(),
 				initialize: async (window, windowDisposables) => {
-					const menuWindows = this.configureWindowNavigation(window, windowDisposables, titleBarStyle);
+					const activityBar = process.platform === 'darwin' ? windowDisposables.add(new ActivityBarWindow(window)) : undefined;
+					const menuWindows = this.configureWindowNavigation(window, windowDisposables, titleBarStyle, window, activityBar);
 					const tracking = windowDisposables.add(sessionsWindowState.trackWindow(window));
 					session.windowState = { window, workspaceId: session.workspaceId, handler: sessionsWindowState, tracking };
 					windowDisposables.add(toDisposable(() => this.globalKeybindings.removeWindow(window.id)));
@@ -2613,6 +2621,11 @@ export class AshApplication extends Disposable {
 						windowCloseResponseIpcRoute(this.lifecycleMainService, window),
 					];
 					ipcRoutes.push(...this.contextMenuIpcRoutes(systemContextMenu, menuWindows));
+					if (activityBar) ipcRoutes.push({
+						channel: SESSIONS_ACTIVITY_BAR_WINDOW_READY,
+						validate: validateActivityBarWindowName,
+						invoke: name => activityBar.showWhenPlaced(name as string),
+					});
 					if (this.nativeMenubar) {
 						windowDisposables.add(this.nativeMenubar.registerWindow(window));
 						ipcRoutes.push(...nativeMenubarIpcRoutes(this.nativeMenubar, window));

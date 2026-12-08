@@ -24,9 +24,8 @@ export const SessionBrowserTabsAvailableContext = new RawContextKey<boolean>('se
 /** The navigation action whose context menu is being resolved. */
 export const ActivityBarItemContext = new RawContextKey<string>('sessions.activityBar.actionId', '');
 
-/** Layout projection for the actions shared by the sidebar footer and title bar. */
+/** Layout projection for the actions shared by the navigation footer and title bar. */
 export const SessionsActivityBarLocationContext = new RawContextKey<SessionsActivityBarLocation | undefined>('sessions.activityBar.location', undefined);
-export const SessionsActivityBarOnSide = ContextKeyExpr.or(SessionsActivityBarLocationContext.isEqualTo('left'), SessionsActivityBarLocationContext.isEqualTo('right'))!;
 
 /** Describes the row that opened a Sessions context menu. */
 export const SessionsMenuActiveConversationContext = new RawContextKey<boolean>('sessions.menu.activeConversation', false);

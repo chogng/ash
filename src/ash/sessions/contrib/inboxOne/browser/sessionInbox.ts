@@ -18,7 +18,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 import { IAgentSessionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
+import { getSessionsActivityBarSide, isWindowEdgeActivityBar, SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
@@ -104,8 +104,10 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 	}
 
 	showInbox(): void {
+		if (this.panel) return;
+		if (isWindowEdgeActivityBar(this.activityBarLocation.get())) { this.show(); return; }
 		if (!this.layout.isPartVisible('sidebar')) this.layout.showPart('sidebar');
-		if (this.layout.isPartVisible('sidebar') && !this.panel) this.show();
+		if (this.layout.isPartVisible('sidebar')) this.show();
 	}
 
 	createActionViewItem(action: IAction, options: ActionViewItemOptions): ActionViewItem {
@@ -133,7 +135,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		}));
 		store.add(autorun(reader => {
 			const location = this.activityBarLocation.read(reader);
-			button.toggleClassName('ash-sessions-activity-item', location === 'left' || location === 'right');
+			button.toggleClassName('ash-sessions-activity-item', getSessionsActivityBarSide(location) !== undefined);
 			const count = this.inbox.attentionCount.read(reader);
 			dot.hidden = count === 0;
 			element.setAttribute('aria-label', count
@@ -156,8 +158,8 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		const button = trigger.element;
 		const footer = button.closest('.ash-sessions-sidebar-footer');
 		if (!footer) return;
-		const location = this.activityBarLocation.get();
-		const inRail = location === 'left' || location === 'right';
+		const side = getSessionsActivityBarSide(this.activityBarLocation.get());
+		const inRail = side !== undefined;
 		const panel = h(button.ownerDocument, 'section', { className: 'ash-sessions-inbox' });
 		panel.classList.toggle('ash-sessions-inbox-rail', inRail);
 		panel.setAttribute('role', 'dialog');
@@ -191,7 +193,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 				width: 0,
 				get height() { return button.getBoundingClientRect().height; },
 			},
-			anchorPosition: location === 'left' ? AnchorPosition.Below : AnchorPosition.Above,
+			anchorPosition: side === 'left' ? AnchorPosition.Below : AnchorPosition.Above,
 			anchorAlignment: inRail ? AnchorAlignment.Right : AnchorAlignment.Center,
 			anchorAxisAlignment: inRail ? AnchorAxisAlignment.Horizontal : undefined,
 			content: panel,

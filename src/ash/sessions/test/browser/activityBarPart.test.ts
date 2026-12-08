@@ -216,8 +216,8 @@ test('Sessions Activity Bar context menu changes its own position with a fixed s
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
 	const registry = new CommandRegistry();
-	const moveLeft = 'sessions.action.activityBar.position.left';
-	using moveLeftCommand = registry.register(moveLeft, CommandsRegistry.getCommand(moveLeft)!);
+	const moveToWindowEdge = 'sessions.action.activityBar.position.windowEdge';
+	using moveToWindowEdgeCommand = registry.register(moveToWindowEdge, CommandsRegistry.getCommand(moveToWindowEdge)!);
 	using menuServices = registerMenus(services, registry);
 	using itemMenu = MenusRegistry.appendMenuItem(Menus.ActivityBarContext, {
 		command: { id: 'test.activity.context', title: 'Code action' },
@@ -229,10 +229,10 @@ test('Sessions Activity Bar context menu changes its own position with a fixed s
 		assert.deepEqual(shownActions.map(action => action.label), ['Activity Bar Position']);
 		const position = shownActions[0] as import('../../../base/common/actions.js').SubmenuAction;
 		assert.deepEqual(position.actions.map(action => [action.label, action.checked]), [
-			['Default', true], ['Left', false], ['Right', false], ['Top', false], ['Bottom', false],
+			['Automatic', true], ['Inside Left', false], ['Sidebar', false], ['Left', false], ['Right', false], ['Top', false], ['Bottom', false],
 		]);
-		await position.actions[1]!.run();
-		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'left');
+		await position.actions.find(action => action.id === moveToWindowEdge)!.run();
+		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'windowEdge');
 		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
 		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarCompact), false);
 		bar.domNode.querySelector('button')?.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));

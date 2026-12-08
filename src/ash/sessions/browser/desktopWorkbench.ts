@@ -230,6 +230,7 @@ function createSessionsWorkbenchGridDescriptor(
 		size: bodyHeight,
 		priority: SESSIONS_LAYOUT_PRIORITY,
 		children: [
+			...(views.has('window-edge-activitybar') ? [leaf('window-edge-activitybar', requiredView(views, 'window-edge-activitybar').minimumWidth, false)] : []),
 			leaf('sidebar', state.sidebar.width, state.sidebar.visible),
 			leaf('sessions', sessionsWidth, !editorPrimary, editorPrimary ? LayoutPriority.Normal : SESSIONS_LAYOUT_PRIORITY),
 			...(views.has('customview') ? [leaf('customview', sessionsWidth, false, SESSIONS_LAYOUT_PRIORITY)] : []),
@@ -378,6 +379,9 @@ export class DesktopWorkbenchLayout
 	private get titlebarHeight(): number {
 		return this.views.get('titlebar')?.minimumHeight ?? 0;
 	}
+	private get activityBarWidth(): number {
+		return this.isPartVisible('window-edge-activitybar') ? this.view('window-edge-activitybar').minimumWidth : 0;
+	}
 	private readonly initialDimension: Dimension;
 	private readonly stateModel: SessionsWorkbenchLayoutStateModel;
 	private readonly partVisibility = new Map<SessionsPartId, boolean>();
@@ -396,6 +400,7 @@ export class DesktopWorkbenchLayout
 	private auxiliaryBarDocked = false;
 	private readonly auxiliaryContainers = this._register(new DisposableMap<IAuxiliaryWindow, DisposableStore>());
 	private focusedContainer: HTMLElement | undefined;
+	private externalActivityBarWindow: Window | undefined;
 
 	readonly onDidChangePartVisibility = this._onDidChangePartVisibility.event;
 	readonly domNode: HTMLDivElement;
@@ -479,6 +484,14 @@ export class DesktopWorkbenchLayout
 
 	override getContainer(targetWindow: Window): HTMLElement {
 		return this.getAuxiliaryWindow(targetWindow)?.container ?? super.getContainer(targetWindow);
+	}
+
+	setExternalActivityBarWindow(window: Window | undefined): void {
+		this.externalActivityBarWindow = window;
+	}
+
+	getOverlayContainer(sourceWindow: Window): HTMLElement | undefined {
+		return sourceWindow === this.externalActivityBarWindow ? this.mainContainer : undefined;
 	}
 
 	override whenContainerStylesLoaded(targetWindow: Window): Promise<void> | undefined {
@@ -779,7 +792,7 @@ export class DesktopWorkbenchLayout
 			.filter(id => this.isPartVisible(id) && !(this.auxiliaryBarDocked && id === 'auxiliarybar'))
 			.reduce((width, id) => width + this.view(id).minimumWidth, 0);
 		const wasSuppressed = this.sidebarSuppressed;
-		this.sidebarSuppressed = requested && dimension.width < sidebar.minimumWidth + centerWidth;
+		this.sidebarSuppressed = requested && dimension.width < this.activityBarWidth + sidebar.minimumWidth + centerWidth;
 		if (wasSuppressed === this.sidebarSuppressed) return;
 		if (wasSuppressed && requested) {
 			// Restore the cached width against the expanded window's constraints.
@@ -801,7 +814,7 @@ export class DesktopWorkbenchLayout
 		const sidebar = wanted('sidebar') ? this.view('sidebar').minimumWidth : 0;
 		const details = !this.auxiliaryBarDocked && wanted('auxiliarybar') ? this.view('auxiliarybar').part.minimumWidth : 0;
 		const conversationView = this.view('sessions');
-		const workspaceWidth = dimension.width;
+		const workspaceWidth = dimension.width - this.activityBarWidth;
 		const toolPane = this.contextKeys.getValue(ChatConversationPageContext.key) === true
 			|| this.contextKeys.getValue(SessionsCodeEditorContext.key) === true;
 		const showEditor = wanted('editor') && (area.hasContent || toolPane || this.primaryPart === 'editor' || !wanted('sessions'));
@@ -838,7 +851,7 @@ export class DesktopWorkbenchLayout
 		if (!this.customViewVisible) this.setViewVisible(editorView, showEditor && (!single || !this.narrowConversation));
 		// A body wider than the window must not widen the titlebar above it.
 		conversationView.setConversationOverflow((overflow && this.isPartVisible('editor'))
-			|| (wanted('sessions') && dimension.width < conversationView.part.minimumWidth));
+			|| (wanted('sessions') && workspaceWidth < conversationView.part.minimumWidth));
 	}
 
 	/** Part changes share one geometry commit when several Parts change together. */
@@ -1025,7 +1038,7 @@ export class DesktopWorkbenchLayout
 			const otherMinimum = (['sidebar', 'sessions', 'editor'] as const)
 				.filter(id => id !== partId && this.isPartVisible(id))
 				.reduce((width, id) => width + this.view(id).minimumWidth, 0);
-			const requiredWidth = dimension.width + otherMinimum;
+			const requiredWidth = this.activityBarWidth + dimension.width + otherMinimum;
 			// An explicit resize can borrow room from the outer auxiliary column.
 			if (requiredWidth > this.getPartSize('titlebar').width) {
 				this.grid.resizeView(this.view('titlebar'), { width: requiredWidth });
@@ -1048,6 +1061,10 @@ export class DesktopWorkbenchLayout
 	}
 
 	private updatePartVisibility(partId: SessionsPartId, visible: boolean): void {
+		if (partId === 'window-edge-activitybar') {
+			this.setViewVisible(this.view(partId), visible);
+			return;
+		}
 		if (partId === 'customview') {
 			this.setCustomViewVisible(visible);
 			return;
@@ -1169,7 +1186,9 @@ export class DesktopWorkbenchLayout
 	private updateLayoutChrome(): void {
 		const visibleWidth = (id: 'sidebar' | 'auxiliarybar') => this.isPartVisible(id) ? this.getViewSize(this.view(id)).width : 0;
 		const sidebarWidth = visibleWidth('sidebar');
+		const leadingWidth = this.activityBarWidth + sidebarWidth;
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
+		this.mainContainer.style.setProperty('--ash-sessions-leading-region-width', `${leadingWidth}px`);
 		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${this.auxiliaryBarDocked ? 0 : visibleWidth('auxiliarybar')}px`);
 
 		// The desktop Grid places the editor immediately after the conversation when both are visible.
@@ -1179,7 +1198,7 @@ export class DesktopWorkbenchLayout
 		titlebarFrame.classList.toggle('ash-sessions-titlebar-frame-divider', split);
 		titlebarFrame.style.setProperty(
 			'--ash-sessions-editor-divider-offset',
-			split ? `${sidebarWidth + this.getViewSize(this.view('sessions')).width}px` : '',
+			split ? `${leadingWidth + this.getViewSize(this.view('sessions')).width}px` : '',
 		);
 	}
 

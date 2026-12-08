@@ -38,6 +38,8 @@ export interface ILayoutService {
 	readonly containers: Iterable<HTMLElement>;
 
 	getContainer(targetWindow: Window): HTMLElement;
+	/** Returns the keyboard window's overlay container for an owned pointer-only window. */
+	getOverlayContainer?(sourceWindow: Window): HTMLElement | undefined;
 	whenContainerStylesLoaded(targetWindow: Window): Promise<void> | undefined;
 
 	readonly mainContainerOffset: ILayoutOffsetInfo;

@@ -12,11 +12,22 @@ const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationE
 
 export const SESSIONS_GENERAL_SETTINGS_TAG = 'sessionsGeneral';
 
-export type SessionsActivityBarLocation = Exclude<ActivityBarPosition, ActivityBarPosition.HIDDEN> | SideBarLocation;
+export type SessionsActivityBarLocation = Exclude<ActivityBarPosition, ActivityBarPosition.HIDDEN> | SideBarLocation | 'auto' | 'windowEdge';
+
+export function isWindowEdgeActivityBar(location: SessionsActivityBarLocation): boolean {
+	return location === 'auto' || location === 'windowEdge';
+}
+
+/** Side from which a vertical rail opens its anchored menus and hovers. */
+export function getSessionsActivityBarSide(location: SessionsActivityBarLocation): SideBarLocation | undefined {
+	return isWindowEdgeActivityBar(location) || location === 'left' ? 'left' : location === 'right' ? 'right' : undefined;
+}
 
 export function getSessionsActivityBarLocationOptions(): readonly { value: SessionsActivityBarLocation; label: string; }[] {
 	return [
-		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('workbench.activityBarPositionDefault', 'Default'); } },
+		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Automatic'); } },
+		{ value: 'windowEdge', get label() { return localize('sessions.activityBar.location.windowEdge', 'Inside Left'); } },
+		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('sessions.activityBar.location.sidebar', 'Sidebar'); } },
 		{ value: 'left', get label() { return localize('workbench.sideBar.location.left', 'Left'); } },
 		{ value: 'right', get label() { return localize('workbench.sideBar.location.right', 'Right'); } },
 		{ value: ActivityBarPosition.TOP, get label() { return localize('workbench.activityBarPositionTop', 'Top'); } },
@@ -104,21 +115,21 @@ export const SessionsConfiguration = Object.freeze({
 	}),
 	activityBarLocation: configurationRegistry.registerConfiguration<SessionsActivityBarLocation>({
 		key: 'sessions.activityBar.location',
-		defaultValue: ActivityBarPosition.DEFAULT,
+		defaultValue: 'auto',
 		parse(value: unknown): SessionsActivityBarLocation {
 			if (value === ActivityBarPosition.DEFAULT) return ActivityBarPosition.DEFAULT;
 			if (value === ActivityBarPosition.TOP) return ActivityBarPosition.TOP;
 			if (value === ActivityBarPosition.BOTTOM) return ActivityBarPosition.BOTTOM;
-			if (value === 'left' || value === 'right') return value;
+			if (value === 'left' || value === 'right' || value === 'auto' || value === 'windowEdge') return value;
 			// Restore navigation for profiles that saved the former Hidden option.
-			if (value === ActivityBarPosition.HIDDEN) return ActivityBarPosition.DEFAULT;
+			if (value === ActivityBarPosition.HIDDEN) return 'auto';
 			throw new TypeError(`Unknown Sessions Activity Bar location: ${String(value)}`);
 		},
 		setting: {
 			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.activityBar.location.title', 'Activity Bar position'); },
-			get description() { return localize('sessions.activityBar.location.description', 'Choose the default layout or place the Activity Bar on the left, right, top, or bottom of the sidebar.'); },
+			get description() { return localize('sessions.activityBar.location.description', 'On macOS, Automatic places the Activity Bar outside the main window without taking focus. When unavailable it uses Inside Left.'); },
 			get options() { return getSessionsActivityBarLocationOptions(); },
 		},
 	}),

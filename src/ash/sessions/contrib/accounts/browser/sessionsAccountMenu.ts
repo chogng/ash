@@ -19,7 +19,7 @@ import { getActivityHoverPosition } from '../../../../workbench/browser/parts/co
 import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
+import { getSessionsActivityBarSide, SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
 import './media/sessionsAccountMenu.css';
@@ -131,7 +131,7 @@ class AccountsActionViewItem extends ActionViewItem {
 
 	override render(container: HTMLElement): void {
 		const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-		const side = location === 'left' || location === 'right' ? location : undefined;
+		const side = getSessionsActivityBarSide(location);
 		const anchorLifetime = new CancellationTokenSource();
 		const button = this.button = this.createButton(container, {
 			label: this.action.label,
@@ -152,8 +152,8 @@ class AccountsActionViewItem extends ActionViewItem {
 		button.element.setAttribute('aria-expanded', 'false');
 		this._register(this.hover.setupDelayedHover(button.element, () => {
 			const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-			const hoverPosition = location === 'left' || location === 'right'
-				? getActivityHoverPosition(ActivityBarPosition.DEFAULT, location)
+			const hoverPosition = location === 'left' || location === 'right' || location === 'auto' || location === 'windowEdge'
+				? getActivityHoverPosition(ActivityBarPosition.DEFAULT, location === 'right' ? 'right' : 'left')
 				: getActivityHoverPosition(location, 'left');
 			return {
 				content: this.action.label,

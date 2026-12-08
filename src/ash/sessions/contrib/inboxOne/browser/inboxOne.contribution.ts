@@ -11,17 +11,16 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { IInboxNotificationsService } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { SHOW_INBOX_NOTIFICATIONS_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/inboxNotificationsConstants.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsActivityBarLocationContext, SessionsActivityBarOnSide } from '../../../common/contextkeys.js';
+import { SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
 import { InboxNotificationsService } from './inboxNotificationsService.js';
 import { ISessionInbox, SessionInbox } from './sessionInbox.js';
 
 registerSingleton(IInboxNotificationsService, InboxNotificationsService, InstantiationType.Delayed);
 registerSingleton(ISessionInbox, SessionInbox, InstantiationType.Delayed);
 
-const inboxInSidebar = ContextKeyExpr.and(
-	ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, 'left'),
-	ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, 'right'),
-);
+const railLocations = ['left', 'right', 'auto', 'windowEdge'] as const;
+const inboxInRail = ContextKeyExpr.or(...railLocations.map(location => SessionsActivityBarLocationContext.isEqualTo(location)));
+const inboxInSidebar = ContextKeyExpr.and(...railLocations.map(location => ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, location)));
 
 registerAction2(class extends Action2 {
 	constructor() {
@@ -31,7 +30,7 @@ registerAction2(class extends Action2 {
 			shortTitle: localize2({ bundle: 'ash.sessions', key: 'sessions.inbox.title' }, 'Inbox'),
 			f1: true,
 			menu: [
-				{ id: Menus.SidebarFooter, group: 'navigation', order: 0, when: SessionsActivityBarOnSide },
+				{ id: Menus.SidebarFooter, group: 'navigation', order: 0, when: inboxInRail },
 				{ id: Menus.SidebarFooter, group: 'navigation', order: 20, when: inboxInSidebar },
 			],
 		});
@@ -57,7 +56,7 @@ AccessibleViewRegistry.register({
 		return new AccessibleContentProvider(
 			AccessibleViewProviderId.SessionsActivityBar,
 			{ type: AccessibleViewType.Help },
-			() => localize({ bundle: 'ash.sessions', key: 'sessions.inbox.help' }, 'Inbox is at the bottom of the sidebar. In the Left and Right positions, it is just above Accounts in the Activity Bar. Use Tab to focus Inbox and press Enter to show unread replies, failed runs, conversations needing your input and pull request notifications in the current mode. Show Inbox is also available in the Command Palette. Use Tab to move through the entries, Enter to open a conversation, or Escape to return to the Inbox button. Press Shift+F10 on Inbox to sort or view dismissed, held and done items. Press Shift+F10 on an entry to open or dismiss the notification, or to put its session on hold, resume it or mark it done.'),
+			() => localize({ bundle: 'ash.sessions', key: 'sessions.inbox.help' }, 'Inbox is at the bottom of the sidebar. In the Left, Right, Automatic and Inside Left positions, it is just above Accounts in the Activity Bar. Use Tab to focus Inbox and press Enter to show unread replies, failed runs, conversations needing your input and pull request notifications in the current mode. Show Inbox is also available in the Command Palette. Use Tab to move through the entries, Enter to open a conversation, or Escape to return to the Inbox button. Press Shift+F10 on Inbox to sort or view dismissed, held and done items. Press Shift+F10 on an entry to open or dismiss the notification, or to put its session on hold, resume it or mark it done.'),
 			() => focused.focus(),
 			AccessibilityVerbositySettingId.SessionsActivityBar,
 		);

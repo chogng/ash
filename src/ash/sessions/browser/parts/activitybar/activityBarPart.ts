@@ -10,8 +10,9 @@ import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown
 import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { AnchorAxisAlignment } from '../../../../base/common/layout.js';
+import type { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -27,6 +28,9 @@ import { IMenuService, MenusRegistry } from '../../../../platform/actions/common
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { Part } from '../../../../workbench/browser/part.js';
+import { sessionsActivityBarWidth } from '../../../common/activityBarWindow.js';
 import { activityBarPositionCommandPrefix, Menus } from '../../menus.js';
 import { ActivityBarItemContext, SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
 
@@ -52,7 +56,34 @@ for (const menuId of [Menus.ActivityBarContext, Menus.TitleBarContext]) {
 	});
 }
 
-/** Owns navigation actions; SidebarPart supplies the host for the configured position. */
+export interface IExternalActivityBarHost extends IDisposable {
+	readonly onDidChangeHost: Event<HTMLElement | undefined>;
+}
+
+/** Fixed Grid slot for window-edge navigation, outside the conversation sidebar. */
+export class ActivityBarPart extends Part {
+	readonly host: HTMLElement;
+	override get minimumWidth(): number { return sessionsActivityBarWidth; }
+	override get maximumWidth(): number { return this.minimumWidth; }
+
+	constructor(container: HTMLElement, @IThemeService theme: IThemeService, @IStorageService storage: IStorageService) {
+		super(container, 'window-edge-activitybar', theme, storage);
+		this.host = this.contentDomNode;
+		this.host.classList.add('ash-sessions-activity-host', 'side');
+		this.host.dataset.activityBarSide = 'left';
+		this.setVisible(false);
+	}
+
+	moveHost(container?: HTMLElement): void {
+		const target = container ?? this.domNode;
+		if (this.host.parentElement === target) return;
+		const focused = this.host.ownerDocument.activeElement;
+		target.append(this.host);
+		if (target.ownerDocument === this.domNode.ownerDocument && isHTMLElement(focused) && this.host.contains(focused)) focused.focus();
+	}
+}
+
+/** Owns navigation actions and moves between hosts without replacing its action state. */
 export class ActivityBar extends Disposable {
 	public readonly domNode: HTMLDivElement;
 	private readonly navigation: ActionBar;
@@ -198,12 +229,25 @@ export class ActivityBar extends Disposable {
 		}
 	}
 
+	getNavigationActions(): readonly IAction[] {
+		return this.orderedActions.filter(action => action.enabled);
+	}
+
+	focus(): void {
+		this.navigation.focus();
+	}
+
 	private getHoverPosition(): HoverPosition {
 		const location = this.configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-		if (location === 'left' || location === 'right') {
-			return getActivityHoverPosition(ActivityBarPosition.DEFAULT, location);
+		switch (location) {
+			case 'left':
+			case 'right':
+			case 'auto':
+			case 'windowEdge':
+				return getActivityHoverPosition(ActivityBarPosition.DEFAULT, location === 'right' ? 'right' : 'left');
+			default:
+				return getActivityHoverPosition(location, 'left');
 		}
-		return getActivityHoverPosition(location, 'left');
 	}
 
 	public showContextMenu(event: MouseEvent | KeyboardEvent): void {
