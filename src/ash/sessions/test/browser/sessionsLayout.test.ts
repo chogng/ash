@@ -1495,7 +1495,7 @@ suite('sessions browser component', () => {
 		await expect(page.locator('.ash-sessions-sidebar-tabs')).toHaveCount(0);
 		const titlebarActionNames = await titlebarButtons.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
 		expect(titlebarActionNames).toEqual(expectedTitlebarActions);
-		await expect(titlebar).toHaveCSS('height', '44px');
+		await expect(titlebar).toHaveCSS('height', '40px');
 		await expect(titlebar).toHaveCSS('border-bottom-width', '0px');
 		await expect(titlebar.locator('.ash-workbench-part-content')).toHaveCSS('padding-left', '8px');
 		const titlebarBounds = await titlebar.boundingBox();

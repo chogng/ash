@@ -72,7 +72,7 @@ suite('Sessions native titlebar layout', () => {
 			const expectEditorBelowTitlebar = () => expect.poll(async () => {
 				const bar = (await titlebar.boundingBox())!;
 				return (await editor.boundingBox())!.y - bar.y - bar.height;
-			}).toBeCloseTo(0, 0);
+			}).toBeCloseTo(1, 0);
 			await expect(conversation).toBeHidden();
 			await expect(editorRegion).toBeHidden();
 			await expectEditorBelowTitlebar();

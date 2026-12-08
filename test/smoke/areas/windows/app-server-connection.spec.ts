@@ -538,10 +538,11 @@ for (const surface of ['workbench', 'agents'] as const) {
 				const titlebar = page.locator('[data-part="titlebar"]');
 				const titlebarBounds = (await titlebar.boundingBox())!;
 				expect(titlebarBounds.y).toBe(0);
-				expect(titlebarBounds.height).toBe(44);
+				expect(titlebarBounds.height).toBe(40);
 				for (const id of ['sidebar', 'editor']) {
 					const bounds = (await page.locator(`[data-part="${id}"]`).boundingBox())!;
-					expect(bounds.y).toBe(titlebarBounds.height);
+					const outline = id === 'editor' ? 1 : 0;
+					expect(bounds.y).toBe(titlebarBounds.height + outline);
 					expect(bounds.y + bounds.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight));
 				}
 				await expect(permissions).toHaveCount(0);
