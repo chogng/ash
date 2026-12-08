@@ -112,7 +112,7 @@ fn listener_authenticates_and_isolates_connections() {
             request
         );
 
-        listener.shutdown().await.unwrap();
+        listener.run_until(std::future::ready(())).await.unwrap();
     });
 }
 
@@ -161,6 +161,20 @@ fn a_backpressured_connection_preserves_frames_and_does_not_block_another_connec
 
         listener.shutdown().await.unwrap();
     });
+}
+
+#[tokio::test]
+async fn websocket_does_not_start_handler_after_shutdown_sender_drops() {
+    let (socket, _peer) = tokio::io::duplex(128);
+    let websocket = WebSocketStream::from_raw_socket(socket, Role::Server, None).await;
+    let (shutdown, stopping) = watch::channel(false);
+    drop(shutdown);
+
+    let (started, mut observed_start) = mpsc::unbounded_channel();
+    let handler = Arc::new(move |_, _| started.send(()).unwrap());
+    serve_websocket(websocket, handler, stopping).await;
+
+    assert_eq!(observed_start.recv().await, None);
 }
 
 #[test]

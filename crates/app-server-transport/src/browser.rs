@@ -334,8 +334,7 @@ where
                 _ = stopping.changed() => {}
             }
         }
-        connections.abort_all();
-        while connections.join_next().await.is_some() {}
+        connections.shutdown().await;
         Ok(())
     });
     Ok(BrowserListener {

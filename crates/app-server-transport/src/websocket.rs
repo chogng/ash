@@ -166,7 +166,7 @@ impl Write for WebSocketWriter {
 pub struct StartedWebSocketListener {
     address: SocketAddr,
     shutdown: watch::Sender<bool>,
-    task: Option<JoinHandle<io::Result<()>>>,
+    task: JoinHandle<io::Result<()>>,
 }
 
 impl StartedWebSocketListener {
@@ -178,7 +178,7 @@ impl StartedWebSocketListener {
     /// Stops accepting connections, closes active connections, and joins the accept task.
     pub async fn shutdown(mut self) -> io::Result<()> {
         let _ = self.shutdown.send(true);
-        self.join().await
+        join_task((&mut self.task).await)
     }
 
     /// Runs until the listener fails or the process owner requests shutdown.
@@ -186,34 +186,17 @@ impl StartedWebSocketListener {
     where
         F: Future<Output = ()>,
     {
-        let mut task = self
-            .task
-            .take()
-            .expect("started WebSocket listener owns one accept task");
         tokio::select! {
-            result = &mut task => join_task(result),
-            () = shutdown => {
-                let _ = self.shutdown.send(true);
-                join_task(task.await)
-            }
+            result = &mut self.task => join_task(result),
+            () = shutdown => self.shutdown().await,
         }
-    }
-
-    async fn join(&mut self) -> io::Result<()> {
-        let task = self
-            .task
-            .take()
-            .expect("started WebSocket listener owns one accept task");
-        join_task(task.await)
     }
 }
 
 impl Drop for StartedWebSocketListener {
     fn drop(&mut self) {
         let _ = self.shutdown.send(true);
-        if let Some(task) = &self.task {
-            task.abort();
-        }
+        self.task.abort();
     }
 }
 
@@ -245,7 +228,7 @@ where
     Ok(StartedWebSocketListener {
         address,
         shutdown,
-        task: Some(task),
+        task,
     })
 }
 
@@ -253,19 +236,17 @@ async fn run_accept_loop<H>(
     listener: TcpListener,
     token_sha256: CapabilityTokenSha256,
     handler: Arc<H>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
 ) -> io::Result<()>
 where
     H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
 {
+    let stopping = wait_for_shutdown(shutdown.clone());
+    tokio::pin!(stopping);
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    break;
-                }
-            }
+            () = &mut stopping => break,
             result = listener.accept() => {
                 let (stream, peer) = result?;
                 if peer.ip().is_loopback() {
@@ -280,8 +261,8 @@ where
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
         }
     }
-    connections.abort_all();
-    while connections.join_next().await.is_some() {}
+    drop(listener);
+    connections.shutdown().await;
     Ok(())
 }
 
@@ -310,12 +291,12 @@ async fn run_connection<H>(
 pub(crate) async fn serve_websocket<S, H>(
     mut websocket: tokio_tungstenite::WebSocketStream<S>,
     handler: Arc<H>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     H: Fn(WebSocketReader, WebSocketWriter) + Send + Sync + 'static,
 {
-    if *shutdown.borrow() {
+    if shutdown.is_closed() || *shutdown.borrow() {
         return;
     }
     let (inbound_sender, inbound_receiver) = mpsc::channel(INBOUND_QUEUE_CAPACITY);
@@ -346,14 +327,11 @@ pub(crate) async fn serve_websocket<S, H>(
     let mut ping_sequence = 0_u64;
     let mut awaiting_pong: Option<[u8; 8]> = None;
     let liveness = sleep(IDLE_BEFORE_PING);
-    tokio::pin!(liveness);
+    let stopping = wait_for_shutdown(shutdown);
+    tokio::pin!(liveness, stopping);
     loop {
         tokio::select! {
-            changed = shutdown.changed() => {
-                if changed.is_err() || *shutdown.borrow() {
-                    break;
-                }
-            }
+            () = &mut stopping => break,
             _ = &mut done_receiver => break,
             permit = inbound_sender.reserve(), if pending.is_some() => {
                 let Ok(permit) = permit else { return; };
@@ -374,7 +352,7 @@ pub(crate) async fn serve_websocket<S, H>(
                         continue;
                     }
                     Some(Ok(Message::Ping(payload))) => {
-                        if !write_frame(&mut websocket, Message::Pong(payload), &mut shutdown).await {
+                        if !write_frame(&mut websocket, Message::Pong(payload), &mut stopping).await {
                             return;
                         }
                     }
@@ -392,7 +370,7 @@ pub(crate) async fn serve_websocket<S, H>(
             }
             outgoing = outbound_receiver.recv() => {
                 let Some(outgoing) = outgoing else { break; };
-                if !write_frame(&mut websocket, Message::Text(outgoing.into()), &mut shutdown).await {
+                if !write_frame(&mut websocket, Message::Text(outgoing.into()), &mut stopping).await {
                     return;
                 }
             }
@@ -403,7 +381,7 @@ pub(crate) async fn serve_websocket<S, H>(
                 ping_sequence = ping_sequence.wrapping_add(1);
                 let payload = ping_sequence.to_be_bytes();
                 let ping = Message::Ping(Bytes::copy_from_slice(&payload));
-                if !write_frame(&mut websocket, ping, &mut shutdown).await {
+                if !write_frame(&mut websocket, ping, &mut stopping).await {
                     return;
                 }
                 awaiting_pong = Some(payload);
@@ -416,10 +394,15 @@ pub(crate) async fn serve_websocket<S, H>(
     let _ = timeout(WRITE_TIMEOUT, websocket.close(None)).await;
 }
 
+async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {
+    // Losing the shutdown sender also ends the lifetime it owns.
+    let _ = shutdown.wait_for(|stopping| *stopping).await;
+}
+
 async fn write_frame<S>(
     websocket: &mut tokio_tungstenite::WebSocketStream<S>,
     frame: Message,
-    shutdown: &mut watch::Receiver<bool>,
+    stopping: impl Future<Output = ()>,
 ) -> bool
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -428,7 +411,7 @@ where
     // so close cannot try to flush the same stalled data.
     tokio::select! {
         biased;
-        _ = shutdown.wait_for(|stopping| *stopping) => false,
+        () = stopping => false,
         result = timeout(WRITE_TIMEOUT, websocket.send(frame)) => matches!(result, Ok(Ok(()))),
     }
 }
