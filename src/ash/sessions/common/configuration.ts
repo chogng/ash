@@ -129,7 +129,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.activityBar.location.title', 'Activity Bar position'); },
-			get description() { return localize('sessions.activityBar.location.description', 'On macOS, Automatic places the Activity Bar outside the main window without taking focus. When unavailable it uses Inside Left.'); },
+			get description() { return localize('sessions.activityBar.location.description', 'Automatic places the Activity Bar outside the desktop window without taking focus. Inside Left is used when external placement is unavailable.'); },
 			get options() { return getSessionsActivityBarLocationOptions(); },
 		},
 	}),

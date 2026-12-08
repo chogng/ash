@@ -85,7 +85,9 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });
 
-test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+const sidebarActivityBarTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
+
+sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
@@ -139,7 +141,7 @@ test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@el
 	await expect(sidebar.getByText('No review threads yet.', { exact: true })).toHaveCount(0);
 	await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
 	await tree.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Bots groups conversations by assistant/);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Select a role to open its conversation/);
 	await page.keyboard.press('Escape');
 	await expect(tree).toBeFocused();
 	await back.click();
@@ -230,6 +232,7 @@ test.describe('Window Edge Activity Bar', () => {
 		await expect(sidebar).toBeHidden();
 		await projects.press('Alt+F1');
 		const help = page.getByRole('dialog', { name: '无障碍帮助', exact: true });
+		await expect(help.getByRole('textbox')).toHaveValue(/自动模式将活动栏放在桌面窗口外/u);
 		await expect(help.getByRole('textbox')).toHaveValue(/两种位置在收起侧栏后仍可使用导航/u);
 		await help.press('Escape');
 		await expect(projects).toBeFocused();
@@ -267,10 +270,13 @@ test.describe('Window Edge Activity Bar', () => {
 });
 
 test.describe('Automatic Activity Bar', () => {
-	test.use({ electronWindowMode: 'active', electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+	test.use({
+		electronWindowMode: 'active',
+		electronUserSettings: { 'workbench.locale': 'zh-CN' },
+		electronArgs: process.platform === 'linux' ? ['--ozone-platform=x11'] : [],
+	});
 
-	test('macOS Activity Bar sits outside the native window without taking focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
-		test.skip(process.platform !== 'darwin', 'The outside Activity Bar is a macOS presentation');
+	test('Activity Bar sits outside the native window without taking focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
 		if (!('windows' in application)) throw new Error('Expected Electron');
 		const page = await workbench.openAgentsWindow(target.kind);
 		const owner = await application.browserWindow(page);
@@ -343,6 +349,13 @@ test.describe('Automatic Activity Bar', () => {
 		await testInfo.attach('external-activity-bar', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
 		await testInfo.attach('agent-window-with-external-activity-bar', { body: await page.screenshot(), contentType: 'image/png' });
 		await testInfo.attach('native-window-bounds', { body: JSON.stringify({ main: ownerBounds, rail: railBounds.bounds }, null, 2), contentType: 'application/json' });
+
+		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX + 32);
+		await expect.poll(async () => {
+			const main = await owner.evaluate(window => window.getBounds());
+			const child = await nativeRail.evaluate(window => window.getBounds());
+			return Math.abs(main.x - child.x - child.width - 8);
+		}).toBeLessThanOrEqual(1);
 
 		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), workArea.x);
 		await expect(inside.locator('[data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');

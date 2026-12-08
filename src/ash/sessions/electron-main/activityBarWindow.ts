@@ -1,7 +1,15 @@
-import { screen, type BrowserWindow, type BrowserWindowConstructorOptions, type HandlerDetails, type Rectangle } from 'electron';
+import { app, screen, type BrowserWindow, type BrowserWindowConstructorOptions, type HandlerDetails, type Rectangle } from 'electron';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { SessionsWindowTitlebarHeight } from '../../platform/window/common/window.js';
 import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, sessionsActivityBarWidth } from '../common/activityBarWindow.js';
+
+export function supportsExternalActivityBar(): boolean {
+	if (process.platform !== 'linux') return true;
+	const ozonePlatform = app.commandLine.getSwitchValue('ozone-platform');
+	// Native Wayland does not let Electron position a top-level window or show it inactive.
+	return ozonePlatform === 'x11'
+		|| ((!ozonePlatform || ozonePlatform === 'auto') && process.env.XDG_SESSION_TYPE !== 'wayland');
+}
 
 /** Owns a mouse-interactive surface that must never become a native keyboard window. */
 export class ActivityBarWindow extends Disposable {
@@ -21,6 +29,10 @@ export class ActivityBarWindow extends Disposable {
 		owner.on('restore', sync);
 		owner.on('enter-full-screen', sync);
 		owner.on('leave-full-screen', sync);
+		if (process.platform === 'linux') {
+			owner.on('focus', sync);
+			owner.on('blur', sync);
+		}
 		screen.on('display-added', sync);
 		screen.on('display-removed', sync);
 		screen.on('display-metrics-changed', sync);
@@ -42,6 +54,8 @@ export class ActivityBarWindow extends Disposable {
 			owner.off('restore', sync);
 			owner.off('enter-full-screen', sync);
 			owner.off('leave-full-screen', sync);
+			owner.off('focus', sync);
+			owner.off('blur', sync);
 			screen.off('display-added', sync);
 			screen.off('display-removed', sync);
 			screen.off('display-metrics-changed', sync);
@@ -113,12 +127,15 @@ export class ActivityBarWindow extends Disposable {
 			const current = window.getBounds();
 			if (current.x !== bounds.x || current.y !== bounds.y || current.width !== bounds.width || current.height !== bounds.height) window.setBounds(bounds);
 		}
-		const visible = !!bounds;
-		if (visible && !window.isVisible()) window.showInactive();
-		else if (!visible && window.isVisible()) window.hide();
-		if (child.presented !== visible) {
-			child.presented = visible;
-			this.owner.webContents.send(SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, { name: child.name, visible });
+		const placed = !!bounds;
+		// A non-focusable X11 window can float above other apps and workspaces.
+		// Hide its native surface on blur while keeping the toolbar's layout in place.
+		const show = placed && (process.platform !== 'linux' || this.owner.isFocused());
+		if (show && !window.isVisible()) window.showInactive();
+		else if (!show && window.isVisible()) window.hide();
+		if (child.presented !== placed) {
+			child.presented = placed;
+			this.owner.webContents.send(SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, { name: child.name, visible: placed });
 		}
 	}
 }

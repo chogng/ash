@@ -40,7 +40,6 @@ import { ISessionFolderAuthorizationService } from '../services/workspace/common
 import { WorkspaceTrustPrompt } from '../../workbench/contrib/workspace/browser/workspace.contribution.js';
 import { ElectronContextMenuService } from '../../workbench/services/contextmenu/electron-browser/contextMenuService.js';
 import { ActivityBarWindow } from './activityBarWindow.js';
-import { isMacintosh } from '../../base/common/platform.js';
 import * as nativeContextMenu from '../../base/parts/contextmenu/electron-browser/contextmenu.js';
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import type { Workbench } from '../browser/workbench.js';
@@ -462,7 +461,7 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 				nativeHostApi: api.nativeHost,
 				createAuxiliaryWindowService: (opener, root, services) =>
 					services.createInstance(ElectronAuxiliaryWindowService, opener, root),
-				createExternalActivityBarHost: isMacintosh ? root => new ActivityBarWindow(root) : undefined,
+				createExternalActivityBarHost: root => new ActivityBarWindow(root),
 				keyboardLayoutProvider: api.keyboardLayout,
 				userKeyboardLayoutApi: api.userKeyboardLayout,
 				returnToWorkbench: () => {

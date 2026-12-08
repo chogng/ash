@@ -125,7 +125,7 @@ import { DialogMainService, IDialogMainService } from '../../platform/dialogs/el
 import type { DialogRequest } from '../../platform/dialogs/common/dialogs.js';
 import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
 import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_READY, validateActivityBarWindowName } from '../../sessions/common/activityBarWindow.js';
-import { ActivityBarWindow } from '../../sessions/electron-main/activityBarWindow.js';
+import { ActivityBarWindow, supportsExternalActivityBar } from '../../sessions/electron-main/activityBarWindow.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, validateAgentsWindowHandoffComplete, validateAgentsWindowHandoffTake, type AgentsWindowHandoff, type IAgentsWindowHandoffResult } from '../../platform/window/common/window.js';
 import { GlobalKeybindingsMainService } from '../../platform/globalKeybindings/electron-main/globalKeybindingsMainService.js';
 import { OPEN_AGENTS_WINDOW_COMMAND_ID, ScreenshotCommandId, ScreenshotShortcutId } from '../../workbench/contrib/chat/common/constants.js';
@@ -2439,7 +2439,7 @@ export class AshApplication extends Disposable {
 				state: this.windowsMainService.getNewWindowState(sessionsWindowState, this.windowConfigurationValues(), this.lifecycleMainService.wasRestarted),
 				webPreferences: this.createSandboxWebPreferences(),
 				initialize: async (window, windowDisposables) => {
-					const activityBar = process.platform === 'darwin' ? windowDisposables.add(new ActivityBarWindow(window)) : undefined;
+					const activityBar = supportsExternalActivityBar() ? windowDisposables.add(new ActivityBarWindow(window)) : undefined;
 					const menuWindows = this.configureWindowNavigation(window, windowDisposables, titleBarStyle, window, activityBar);
 					const tracking = windowDisposables.add(sessionsWindowState.trackWindow(window));
 					session.windowState = { window, workspaceId: session.workspaceId, handler: sessionsWindowState, tracking };
