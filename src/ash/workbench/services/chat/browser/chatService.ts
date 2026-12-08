@@ -11,13 +11,13 @@ import { createUuid } from '../../../../base/common/uuid.js';
 import { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
-import { ITurnChangesApi } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import { ITurnChangesApi } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { QueuedMessage, QueueMessageTarget, ModelRef, SessionId, ThreadId } from '../common/chatService.js';
 import type { AdvisorConfig, ChatSubmissionOptions, ChatInteractionOfferChange, ConfigureAdvisorOptions, ConsultAdvisorOptions, CompactContextOptions, IChatService, InterruptTurnOptions, ResolveInteractionOptions, SlashCommandDefinition, StartTurnOptions, SteerTurnOptions, Thread, ThreadGoalUpdate, ThreadItem, ThreadSubscription, ThreadTranscriptEntry, ThreadTranscriptSnapshot, ThreadTranscriptUpdateEnvelope, ThreadUpdate, ThreadUpdateEnvelope } from '../common/chatService.js';
-import type { TurnChangeDetails, TurnChangeSetSummary, TurnCommitSelection, TurnCommitPreview, TurnChangesUpdate } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeDetails, TurnChangeSetSummary, TurnCommitSelection, TurnCommitPreview, TurnChangesUpdate } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { parseChatToolSelection, type ResolvedChatContext } from '../common/chatContextService.js';
 import type { ChatCheckpoint, RestoreChatCheckpointOptions } from '../common/chatService.js';
-import type { ThreadChangesSummary, TurnChangeFileContents } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ThreadChangesSummary, TurnChangeFileContents } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 
 interface SharedThreadSubscription {
 	readonly generation: number;

@@ -7,6 +7,7 @@ suite('changes browser component', () => {
 	test('commit preview selects captured files before asking for a message', async () => {
 		const { page } = browserTests;
 		await page.goto('/changes.html?commitPreview&multiple');
+		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => window.ashChangesIntegration.previewCommit());
 		const picker = page.getByRole('listbox');
 		await expect(picker.getByRole('option')).toHaveCount(2);
@@ -42,6 +43,7 @@ suite('changes browser component', () => {
 		const { page } = browserTests;
 
 		await page.goto('/changes.html');
+		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(direction => {
 			window.ashChangesIntegration.counter(9, direction);
 		}, direction);
@@ -90,6 +92,7 @@ suite('changes browser component', () => {
 		const errors: string[] = [];
 		page.on('pageerror', error => errors.push(error.message));
 		await page.goto('/changes.html');
+		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => {
 			window.ashChangesIntegration.counter(1);
 			window.ashChangesIntegration.updateCounter(99);
@@ -161,6 +164,44 @@ suite('changes browser component', () => {
 		await expect(summary).toHaveText(locale === 'en' ? '2 files +6 −4' : '2 个文件 +6 −4');
 		await expect.poll(() => summary.locator('.ash-animated-counter-outgoing').count()).toBe(0);
 		expect(await page.evaluate(() => window.ashChangesIntegration.content())).toContain(locale === 'en' ? '2 files +6 −4' : '2 个文件 +6 −4');
+	});
+
+	test('Changes loads only the selected Turn and ignores unrelated session directory updates', async function () {
+		const { page } = browserTests;
+		await page.goto('/changes.html?large=1');
+		const scope = page.getByRole('combobox', { name: 'Changes from Turn' });
+		const summary = page.locator('.ash-sessions-changes-summary');
+		await expect(summary).toContainText('100 files');
+		const reads = () => page.evaluate(() => window.ashChangesIntegration.changesReads());
+		expect(await reads()).toEqual(['list', 'summary']);
+		await page.evaluate(() => window.ashChangesIntegration.updateSessionDirectory());
+		expect(await reads()).toEqual(['list', 'summary']);
+		await scope.selectOption('second');
+		await expect(page.getByRole('treeitem')).toHaveCount(1);
+		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
+		expect(await reads()).toEqual(['list', 'summary', 'second']);
+		await scope.selectOption('');
+		await expect(summary).toContainText('100 files');
+		expect(await reads()).toEqual(['list', 'summary', 'second']);
+	});
+
+	test('Changes keeps the picker focused and ignores a late Turn when choosing another', async function () {
+		const { page } = browserTests;
+		await page.goto('/changes.html?multiple=1');
+		const scope = page.getByRole('combobox', { name: 'Changes from Turn' });
+		await expect(page.getByRole('treeitem')).toHaveCount(2);
+		await page.evaluate(() => window.ashChangesIntegration.holdTurn('change'));
+		await scope.focus();
+		await scope.selectOption('change');
+		await expect(page.getByRole('tree')).toHaveAttribute('aria-busy', 'true');
+		await expect(scope).toBeFocused();
+		await scope.selectOption('second');
+		await expect(page.getByRole('treeitem')).toHaveCount(1);
+		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
+		await page.evaluate(() => window.ashChangesIntegration.releaseTurn('change'));
+		await expect(scope).toHaveValue('second');
+		await expect(scope).toBeFocused();
+		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
 	});
 
 	for (const locale of ['en', 'zh-CN'] as const) test(`Changes restores per-conversation choices and Viewed after a window reload (${locale})`, async function () {
@@ -759,6 +800,7 @@ suite('session Code Review', () => {
 	test('shows localized symbol changes for the focused comparison and clears them when it switches', async function () {
 		const { page } = browserTests;
 		await page.goto('/changes.html?locale=zh-CN');
+		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => window.ashChangesIntegration.openCodeReview({ symbols: true }));
 		const review = page.locator('#code-review');
 		await expect(review.locator('.ash-session-code-review-diff')).toContainText('added');
@@ -775,6 +817,7 @@ suite('session Code Review', () => {
 	test('keeps Changes independent, batches line drafts and opens the saved comparison from its reply', async function () {
 		const { page } = browserTests;
 		await page.goto('/changes.html?locale=zh-CN');
+		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => window.ashChangesIntegration.openCodeReview());
 		const review = page.locator('#code-review');
 		const changes = page.locator('#existing-changes-editor .ash-sessions-changes-editor');
@@ -878,6 +921,7 @@ suite('session Code Review', () => {
 		test(`keeps repository identity for identical paths in the ${scope} comparison`, async function () {
 			const { page } = browserTests;
 			await page.goto('/changes.html');
+			await page.locator('body[data-ready="true"]').waitFor();
 			await page.evaluate(() => window.ashChangesIntegration.openCodeReview({ multipleRepositories: true }));
 			const review = page.locator('#code-review');
 			await review.getByRole('combobox', { name: 'Comparison' }).selectOption(scope);

@@ -58,7 +58,7 @@ import { IAssetService } from '../../platform/assets/common/assetService.js';
 import { INetworkDiagnosticsService } from '../../platform/networkDiagnostics/common/networkDiagnosticsService.js';
 import { IAgentHostInputCompletionService, IAgentThreadService, IAgentTurnService, IAgentSessionService, IAgentConnection } from '../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService } from '../../platform/models/common/agentModels.js';
-import { ITurnChangesApi } from '../../platform/turnChanges/common/turnChangesApi.js';
+import { ITurnChangesApi } from '../../platform/agentHost/common/agentTurnChanges.js';
 import { IAppServerApi as AppServerApiId, IServerEventApi as ServerEventApiId } from '../../platform/agentHost/common/appServerApi.js';
 import { ILanguageModelsService, LanguageModelsService } from '../contrib/chat/common/languageModels.js';
 import { ILanguageModelsConfigurationService } from '../contrib/chat/common/languageModelsConfiguration.js';

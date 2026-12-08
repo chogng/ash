@@ -3,7 +3,7 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import type { IActiveSessionThread, ISession, ModelRef, SessionExecutionTarget, SessionId, SessionWorkspaceSelection, ThreadId } from '../../../services/sessions/common/session.js';
 import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/common/chatService.js';
-import type { IAutomationStore } from '../../chat/common/automations/automationService.js';
+import type { IAutomationStore } from '../../../services/automation/common/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { AgentRoleCatalog, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
 import type { GitWorktreeWatchEvent } from '../../../../platform/git/common/localGitService.js';

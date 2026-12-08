@@ -1,3 +1,4 @@
+import { getWindow } from '../../base/browser/dom.js';
 import {
 	registerAction2,
 } from '../../platform/actions/common/actions.js';
@@ -185,7 +186,8 @@ registerAction2(ShowPreviousWindowTabAction);
 registerAction2(MoveWindowTabToNewWindowAction);
 registerAction2(MergeWindowTabsAction);
 registerWorkbenchContribution('workbench.contrib.nativeWindow', WorkbenchPhase.AfterRestored, accessor => {
-	const window = accessor.get(IInstantiationService).createInstance(NativeWindow);
-	void window.initialize(accessor.get(ILayoutService).mainContainer).catch(onUnexpectedError);
+	const root = accessor.get(ILayoutService).mainContainer;
+	const window = accessor.get(IInstantiationService).createInstance(NativeWindow, getWindow(root));
+	void window.initialize(root).catch(onUnexpectedError);
 	return window;
 });

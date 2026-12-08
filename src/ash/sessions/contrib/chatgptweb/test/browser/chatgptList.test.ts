@@ -263,7 +263,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await remote.press('ArrowRight');
 		await list.getByRole('button', { name: '无法加载项目文件。重试', exact: true }).press('Enter');
 		await expect(files).toBeVisible();
-		await expect(files.locator('..').locator('.ash-icon-file')).toBeVisible();
+		await expect(files.locator('..').locator('.ash-icon-file-text')).toBeVisible();
 		const paper = list.getByRole('button', { name: 'paper.PDF', exact: true });
 		const pdfIcon = paper.locator('..').locator('.ash-icon-pdf-red');
 		await expect(pdfIcon).toBeVisible();

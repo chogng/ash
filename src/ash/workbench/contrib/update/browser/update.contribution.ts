@@ -52,6 +52,7 @@ function showWebUpdate(notifications: INotificationService, update: IUpdateServi
 				tooltip: '',
 				enabled: true,
 				id: 'update.reload',
+				keepOpen: true,
 				label: localize('update.reload', 'Reload to Update'),
 				run: async () => {
 					try {

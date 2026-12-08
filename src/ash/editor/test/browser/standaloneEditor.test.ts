@@ -2123,7 +2123,10 @@ suite('standalone browser component', () => {
 			const { page } = browserTests;
 
 			await page.goto('/standalone.html');
-			await page.evaluate(() => window.ashStandaloneIntegration.prepareStickyHeaders());
+			await page.evaluate(() => {
+				window.ashStandaloneIntegration.updateContributionOptions({ stickyScroll: { defaultModel: 'indentationModel' } });
+				window.ashStandaloneIntegration.prepareStickyHeaders();
+			});
 			const header = page.locator('#caller .stanza-editor-sticky-scroll-item').last();
 			await expect(header).toHaveText('  function inner() {');
 			await header.focus();
@@ -4307,8 +4310,13 @@ suite('standalone browser component', () => {
 		await expect(first).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		await expect(last).toBeFocused();
+		const filter = menu.getByRole('searchbox', { name: 'Filter actions' });
+		await page.keyboard.press('ArrowDown');
+		await expect(filter).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		await expect(first).toBeFocused();
+		await page.keyboard.press('ArrowUp');
+		await expect(filter).toBeFocused();
 		await page.keyboard.press('ArrowUp');
 		await expect(last).toBeFocused();
 		await page.keyboard.press('Home');
@@ -4395,7 +4403,7 @@ suite('standalone browser component', () => {
 		}
 	});
 
-	test('code action outside dismissal leaves focus with the clicked editor', async function () {
+	test('code action outside dismissal consumes the first click before focusing another editor', async function () {
 		const { page } = browserTests;
 
 		await page.goto('/standalone.html');
@@ -4405,8 +4413,13 @@ suite('standalone browser component', () => {
 		await page.keyboard.press('ControlOrMeta+.');
 		await expect(page.locator('.ash-action-widget')).toBeVisible();
 		const outside = page.locator('#owned .stanza-editor-input');
-		await page.locator('#owned .view-line').first().click();
+		const line = page.locator('#owned .view-line').first();
+		const bounds = (await line.boundingBox())!;
+		const point = { x: bounds.x + bounds.width - 8, y: bounds.y + bounds.height / 2 };
+		await page.mouse.click(point.x, point.y);
 		await expect(page.locator('.ash-action-widget')).toHaveCount(0);
+		await expect(outside).not.toBeFocused();
+		await page.mouse.click(point.x, point.y);
 		await expect(outside).toBeFocused();
 	});
 
@@ -4756,8 +4769,8 @@ suite('standalone browser component', () => {
 		expect(initial.modelLineCount).toBe(1);
 		expect(initial.contentHeight).toBeGreaterThan(80);
 		const rows = page.locator('#caller .view-line');
+		await expect(rows.nth(1)).toBeVisible();
 		const initialRows = await rows.count();
-		expect(initialRows).toBeGreaterThan(1);
 		const firstText = (await rows.first().textContent()) ?? '';
 		const second = await rows.nth(1).boundingBox();
 		expect(second).not.toBeNull();
@@ -4778,11 +4791,11 @@ suite('standalone browser component', () => {
 		expect(await page.evaluate(() => window.ashStandaloneIntegration.getCallerPosition())).toEqual(selected);
 
 		const short = await page.evaluate(() => window.ashStandaloneIntegration.editWrappedText('short'));
+		await expect(rows).toHaveCount(1);
+		await expect(rows.first()).toHaveText('short');
 		const lineHeight = await rows.first().evaluate(element => element.getBoundingClientRect().height);
 		expect(short).toEqual({ value: 'short', version: initial.version + 1, modelLineCount: 1, contentHeight: lineHeight });
 		expect(short.contentHeight).toBeLessThan(80);
-		await expect(rows).toHaveCount(1);
-		await expect(rows.first()).toContainText('short');
 		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
 		expect(errors).toEqual([]);
 	});
@@ -6342,6 +6355,11 @@ suite('standalone browser component', () => {
 		await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.state('caller').value)).toBe('const color = #00ff0080;');
 		await expect(page.locator('#caller .stanza-editor-input')).toBeFocused();
 		await page.keyboard.press('ControlOrMeta+z');
+		await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.state('caller').value)).toBe('const color = #ff000080;');
+		const input = page.locator('#caller .stanza-editor-input');
+		await input.press('End');
+		for (let index = 0; index < 4; index++) await input.press('ArrowLeft');
+		await expect(page.locator('#caller .colorpicker-color-decoration')).toBeVisible();
 		await page.evaluate(() => window.ashStandaloneIntegration.runLineAction('editor.action.showHover'));
 		const hoverPicker = page.locator('.stanza-editor-hover.interactive .stanza-editor-color-picker');
 		await expect(hoverPicker.getByRole('slider', { name: 'Saturation and brightness' })).toBeFocused();

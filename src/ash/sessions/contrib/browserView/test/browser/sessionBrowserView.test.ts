@@ -416,6 +416,7 @@ function fixture() {
 	const configuration = resources.add(new InMemoryConfigurationService());
 	const services = resources.add(new InstantiationService(new ServiceCollection(
 		[IConfigurationService, configuration],
+		[INotificationService, resources.add(new TestNotificationService())],
 		[IWorkspaceContextService, {
 			onDidChangeWorkspace: Event.None,
 			onDidChangeWorkspaceFolders: Event.None,
@@ -446,6 +447,8 @@ function fixture() {
 }
 
 import { IFileService } from '../../../../../platform/files/common/files.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
 
 import { IConfigurationService, ConfigurationTarget } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';

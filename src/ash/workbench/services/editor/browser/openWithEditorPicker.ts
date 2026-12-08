@@ -9,7 +9,7 @@ interface EditorPickItem extends IQuickPickItem {
 	readonly id: string;
 }
 
-/** Selects an editor implementation; the caller owns opening it in the captured group. */
+/** Selects an editor implementation for the caller to open in its original container. */
 export class OpenWithEditorPicker {
 	constructor(
 		@IQuickInputService private readonly quickInputService: IQuickInputService,

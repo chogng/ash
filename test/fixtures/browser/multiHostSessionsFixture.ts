@@ -29,6 +29,13 @@ import { buildOpenSessionLinkUri } from '../../../src/ash/platform/agentHost/com
 import { sessionIdentity, sessionProviderAuthority, threadIdentity } from '../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
 import type { InstantiationService } from '../../../src/ash/platform/instantiation/common/instantiationService.js';
 
+const builtInBotRoles = ['code-review', 'advisor', 'issue'].map(name => ({
+	name, description: name, source: { type: 'builtIn' as const }, launch: 'any' as const,
+	callers: [], delegates: null, contentDigest: name, model: null,
+	tools: null, disallowedTools: [], requiredTools: [],
+	delegationTools: null, disallowedDelegationTools: [], requiredDelegationTools: [],
+	skills: null, requiredSkills: [], instructions: [], prompt: '',
+}));
 const replacementAgent = { name: 'Agent B', sourceId: 'fixture', description: 'An alternative Agent' };
 type Submission = { host: string; } & Pick<StartTurnOptions, 'text' | 'model' | 'skills' | 'contexts'>;
 
@@ -96,7 +103,7 @@ export function installMultiHostSessionsFixture(): {
 						entries: sessionId === addressedChat?.sessionId && addressedReply ? [{
 							type: 'item', entryId: 'addressed-reply', turnId: 'agent-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'addressed-reply', turnId: 'agent-turn', text: `${replacementAgent.name} received the message on ${name}.` },
-						}] : botsInbox && name === 'Host A' && threadId === 'side' ? [{
+						}] : botsInbox && name === 'Host A' && sessionId === 'same' ? [{
 							type: 'item', entryId: 'review-reply', turnId: 'review-turn', transient: false,
 							item: { type: 'agentMessage', itemId: 'reply', turnId: 'review-turn', text: 'I reviewed the change.' },
 						}] : [],
@@ -208,7 +215,8 @@ export function installMultiHostSessionsFixture(): {
 				const automations = automation ? lifetime.add(child.createInstance(AgentHostAutomationStore, name, observableValue<'connected'>('searchFixtureConnection', 'connected'))) : undefined;
 				const title = comparisonPreview && name !== 'Judge' ? `Attempt ${name === 'Host A' ? 1 : 2} · ${name}` : `Task from ${name}`;
 				let failArchiveRestore = params.has('searchArchived') && name === 'Host B';
-				let session: ISession = { sessionId: 'same', kind: 'code' as const, title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: background ? [{
+				let session: ISession = { sessionId: 'same', kind: 'code' as const, title, model: model.model, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: 'same', status: 'active', origin: { type: 'root' } }, ...(sideThreads ? [{ threadId: 'side', title: 'Follow-up chat', status: 'active' as const, origin: { type: 'fork' as const, parentThreadId: 'same', parentSequence: 1 } }] : [])], agentTree: [] };
+				const backgroundAgent: AgentTreeNode = {
 					threadId: 'side', threadSequence: 1, title: 'Research worker',
 					origin: { type: 'agentSpawn', parentThreadId: 'same', parentSequence: 1, delegationId: 'delegate' },
 					membershipStatus: 'active', executionStatus: 'running', usage: { inputTokens: 0, outputTokens: 0 }, joins: [], children: [{
@@ -216,7 +224,7 @@ export function installMultiHostSessionsFixture(): {
 						origin: { type: 'agentSpawn', parentThreadId: 'side', parentSequence: 1, delegationId: 'nested' },
 						membershipStatus: 'active', executionStatus: 'queued', usage: { inputTokens: 0, outputTokens: 0 }, joins: [], children: [],
 					}],
-				}] : [] };
+				};
 				if (failArchiveRestore) {
 					session = { ...session, status: 'archived', chats: session.chats.map(thread => ({ ...thread, status: 'archived' })) };
 				}
@@ -225,7 +233,7 @@ export function installMultiHostSessionsFixture(): {
 					role: { name: 'Agent A', selectionReason: 'explicit' }, membershipStatus: 'active', executionStatus: 'idle',
 					usage: { inputTokens: 0, outputTokens: 0 }, joins: [], children: [],
 				};
-				if (nestedDraft) session = { ...session, agentTree: [sourceAgent] };
+				if (nestedDraft || background) session = { ...session, agentTree: [{ ...sourceAgent, children: background ? [backgroundAgent] : [] }] };
 				if (!params.has('directorylessSession') || name === 'Host A') {
 					session = { ...session, workspace: { authorityId: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' } };
 				}
@@ -248,6 +256,10 @@ export function installMultiHostSessionsFixture(): {
 				if (botsInbox && name === 'Host A') {
 					const sessionId = sessionIdentity(name, session.sessionId, 'local-agent-host');
 					const repliedAt = Date.now() - 1000;
+					services.get(IStorageService).store(
+						'sessions.bots.conversation.' + JSON.stringify([name, { type: 'local', root: '/workspace/host-a' }, false, 'reviewer']),
+						sessionId, StorageScope.PROFILE, StorageTarget.MACHINE,
+					);
 					session = {
 						...session,
 						chats: session.chats.map(thread => ({
@@ -274,6 +286,7 @@ export function installMultiHostSessionsFixture(): {
 					automations,
 					id: name, label: name, order: 1, instantiationService: child, onDidChangeCatalog: Event.None, onDidChangeSession: Event.None,
 					list: async () => [catalogSession(), ...(addressedChat ? [addressedChat] : [])],
+					...(botsInbox ? { readRoleCatalog: async () => ({ agents: builtInBotRoles, diagnostics: [] }) } : {}),
 					listAgents: async () => nestedDraft || addressableAgents ? [replacementAgent] : [],
 					currentWorkspace: (): SessionWorkspaceSelection => sideChatHostSwitch
 						? { type: 'local', root: name === 'Host A' ? '/workspace/host-a' : '/workspace/host-b' }

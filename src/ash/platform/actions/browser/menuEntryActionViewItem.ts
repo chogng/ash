@@ -262,6 +262,8 @@ export class DropdownWithDefaultActionViewItem extends ActionViewItem {
 
 	public override render(container: HTMLElement): void {
 		container.classList.add('ash-dropdown-with-default-action-view-item', 'ash-split-action');
+		const split = this.action instanceof SubmenuItemAction ? this.action.item.isSplitButton : undefined;
+		container.classList.toggle('highlight-checked', typeof split === 'object' && split.highlightChecked === true);
 		container.classList.toggle('primary', this.options.buttonPresentation === 'primary');
 		const updateChecked = (): void => { container.classList.toggle('checked', this.defaultAction.checked === true); };
 		updateChecked();

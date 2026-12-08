@@ -9,7 +9,7 @@ import { IAgentModelsService } from '../../../../../platform/models/common/agent
 import { IAgentSessionService, IAgentThreadService, IAgentTurnService, IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { IAppServerApi, IAppServerHookApi, IAppServerSkillApi, IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { ITurnChangesApi } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
+import { ITurnChangesApi } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { LanguageModelsService, ILanguageModelsService } from '../../../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { PromptsService } from '../../../../../workbench/contrib/chat/common/promptSyntax/service/promptsServiceImpl.js';

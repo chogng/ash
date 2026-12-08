@@ -690,7 +690,7 @@ function prepareSettings(): void {
 						'sample.count': { type: 'integer', default: 2, minimum: 1, maximum: 10 },
 						'sample.text': { type: 'string', default: 'original' },
 						'sample.mode': { type: 'string', enum: ['first', 'second'], default: 'first' },
-						'sample.rules': { type: 'array', default: [], items: { type: 'string' } },
+						'sample.rules': { type: 'array', default: [], items: { type: 'object', properties: { name: { type: 'string' } } } },
 					}
 				}
 			},

@@ -831,13 +831,13 @@ suite('quickAccess browser component', () => {
 			await expect(input).toBeFocused();
 			await input.fill('Other');
 			await input.press('Enter');
-			await expect(page.getByRole('status', { name: 'Executed commands' })).toHaveText(JSON.stringify({ preferredEditorId: 'test.other', preserveFocus: false, pinned: true }));
+			await expect(page.getByRole('status', { name: 'Executed commands' })).toHaveText(JSON.stringify({ preferredEditorId: 'test.other', preserveFocus: false }));
 			await expect(picker).toHaveCount(0);
 
 			await trigger.click();
 			await input.fill('Other');
 			await input.press('Control+Enter');
-			await expect(page.getByRole('status', { name: 'Executed commands' })).toHaveText(JSON.stringify({ preferredEditorId: 'test.other', preserveFocus: true, pinned: true }));
+			await expect(page.getByRole('status', { name: 'Executed commands' })).toHaveText(JSON.stringify({ preferredEditorId: 'test.other', preserveFocus: true }));
 			await expect(trigger).toBeFocused();
 
 			await trigger.click();

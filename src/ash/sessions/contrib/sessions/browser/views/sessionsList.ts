@@ -252,6 +252,8 @@ export class SessionsList extends DomWidget {
 	private readonly listToolbar: MenuWorkbenchToolBar | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
+	private selectedNativeRow: SessionListItem | undefined;
+	private activeUnlistedSessionId: string | undefined;
 	private projects: readonly (ProjectSummary & { readonly sessionIds: readonly string[]; readonly description?: string; })[] = [];
 	private readonly repositoryGroups = new Map<string, SessionBucket | undefined>();
 	private readonly repositoryLookup = new MutableDisposable<CancellationTokenSource>();
@@ -430,7 +432,7 @@ export class SessionsList extends DomWidget {
 		const activeContext = this.entry?.activeContext ?? (mode === 'code' ? CodeConversationPageContext.key : undefined);
 		if (activeContext && contextKeys) {
 			const keys = new Set([activeContext]);
-			this._register(contextKeys.onDidChangeContext(event => { if (event.affectsSome(keys)) this.render(); }));
+			this._register(contextKeys.onDidChangeContext(event => { if (event.affectsSome(keys)) this.updateNativeSelection(); }));
 		}
 		this.empty = h(ownerDocument, 'p');
 		this.empty.className = 'ash-sessions-empty';
@@ -497,7 +499,7 @@ export class SessionsList extends DomWidget {
 		}
 		this._register(toDisposable(() => this.resetRepositoryGroups()));
 		this._register(sectionOrder.onDidChange(() => this.render()));
-		this._register(viewService.onDidChange(() => this.render()));
+		if (!this.catalog) { this._register(viewService.onDidChange(() => this.updateNativeSelection())); }
 		this._register(github.onDidChange(() => this.render()));
 		this._register(groups.onDidChange(() => this.render()));
 		if (contributed) {
@@ -1349,6 +1351,36 @@ export class SessionsList extends DomWidget {
 		return this.viewService.activeSelection;
 	}
 
+	private unlistedSessionId(selection: SessionsViewSelection | undefined): string | undefined {
+		const session = selection?.kind === 'session' ? selection.active.session : undefined;
+		return session?.kind === 'code' && session.status === 'active' && !this.listModel.isSessionListed(session)
+			? session.sessionId : undefined;
+	}
+
+	private updateNativeSelection(): void {
+		if (this.catalog) { return; }
+		const selection = this.displayedSelection;
+		// Search can select the parent of a filtered Thread. The active automation
+		// exception can add or remove a row, so both cases use the full projection.
+		if (this.search?.hasQuery || this.unlistedSessionId(selection) !== this.activeUnlistedSessionId) {
+			this.render();
+			return;
+		}
+		let row: SessionListItem | undefined;
+		if (selection?.kind === 'untitled') {
+			row = this.items.get(`untitled:${selection.session.untitledSessionId}`);
+		} else if (selection?.kind === 'session') {
+			const { session, threadId } = selection.active;
+			const root = this.items.get(`session:${session.sessionId}`);
+			row = root?.selectionThreadId === threadId ? root : this.items.get(`chat:${JSON.stringify([session.sessionId, threadId])}`);
+		}
+		if (row === this.selectedNativeRow) { return; }
+		this.selectedNativeRow?.setSelected(false);
+		this.selectedNativeRow = row;
+		row?.setSelected(true);
+		if (this.mode === 'code') { this.syncTreeSelection(); }
+	}
+
 	private render(): void {
 		const ownerDocument = this.domNode.ownerDocument;
 		const focused = this.list.contains(ownerDocument.activeElement) ? ownerDocument.activeElement as HTMLElement : undefined;
@@ -1383,6 +1415,8 @@ export class SessionsList extends DomWidget {
 		this.catalogProjects.clear();
 		this.catalogFileSources.clear();
 		const activeSelection = this.displayedSelection;
+		this.activeUnlistedSessionId = this.unlistedSessionId(activeSelection);
+		let selectedNativeRow: SessionListItem | undefined;
 		const restingIcon = this.mode === 'code' ? quietSessionIcon : undefined;
 		const statusIcons = this.mode === 'code' ? codeManagementIcons : managementIcons;
 		const itemFor = (key: string, kind: 'conversation' | 'draft' | 'project' | 'file', icon = restingIcon, forkReference = false): SessionListItem => {
@@ -1636,6 +1670,7 @@ export class SessionsList extends DomWidget {
 			const selected = activeSelection?.kind === 'untitled' && activeSelection.session.untitledSessionId === session.untitledSessionId;
 			const item = itemFor(`untitled:${session.untitledSessionId}`, 'draft');
 			item.update(localize('sessions.list.draft', '{0} (draft)', session.title || localize('chat.sessions.new', 'New Session')), selected, () => this.openRow(options => this.viewService.openUntitledSession(session.untitledSessionId, options)));
+			if (selected) { selectedNativeRow = item; }
 			item.setContextMenu(anchor => this.showItemMenu({ kind: 'untitled', session }, item, anchor));
 			if (session.forkSource) {
 				const id = session.forkSource.sessionId;
@@ -1681,19 +1716,23 @@ export class SessionsList extends DomWidget {
 			sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
 			const target = { sessionId: session.sessionId, threadId: alert?.threadId ?? thread.threadId };
 			item.target = target;
+			item.selectionThreadId = thread.threadId;
 			const open = () => this.openRow(options => this.viewService.openSession(target.sessionId, target.threadId, options));
 			const management = alert?.reason === 'input' ? activeChats.find(chat => chat.threadId === alert.threadId)?.management ?? session.management : session.management;
 			const selected = current !== undefined && (current.threadId === thread.threadId
 				|| this.search?.hasQuery === true && !nested.some(chat => chat.threadId === current.threadId));
 			item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected, open, management);
+			if (selected) { selectedNativeRow = item; }
 			item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
 			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
 			this.updateSessionPreview(item, thread, projectName);
 			const children = nested.map(chat => {
 				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation', restingIcon ?? Lxicon.chatSession);
 				child.target = { sessionId: session.sessionId, threadId: chat.threadId };
-				child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), current?.threadId === chat.threadId,
+				const selected = current?.threadId === chat.threadId;
+				child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), selected,
 					() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
+				if (selected) { selectedNativeRow = child; }
 				this.updateSessionPreview(child, chat, projectName);
 				child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
 				return child.domNode;
@@ -1867,8 +1906,8 @@ export class SessionsList extends DomWidget {
 			for (const key of this.items.keys()) if (!present.has(key)) this.items.deleteAndDispose(key);
 			for (const key of this.sections.keys()) if (!activeSections.has(key)) this.sections.deleteAndDispose(key);
 		}
-		if (this.catalog) this.tree.updateCatalogChildren(branches);
-		else this.tree.setChildren(branches);
+		this.selectedNativeRow = selectedNativeRow;
+		this.tree.updateChildren(branches);
 		if (toolbarSection && toolbarSectionChanged && focused && toolbar?.contains(focused)) {
 			this.tree.reveal(SessionsListTree.id(toolbarSection));
 		}
@@ -1885,7 +1924,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private syncTreeSelection(): void {
-		const current = this.tree.getVisibleElements().find(element => element.classList.contains('selected'));
+		const current = this.catalog ? this.tree.getVisibleElements().find(element => element.classList.contains('selected')) : this.selectedNativeRow?.domNode;
 		this.tree.setSelection(current ? [SessionsListTree.id(current)] : []);
 	}
 
@@ -1955,6 +1994,7 @@ class CreateProjectActionViewItem extends ButtonActionViewItem {
 class SessionListItem extends AbstractDisposable {
 	readonly domNode: HTMLElement;
 	target: { readonly sessionId: string; readonly threadId: string; } | undefined;
+	selectionThreadId: string | undefined;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview;
 	get title(): string { return this.row.title; }
@@ -1965,6 +2005,7 @@ class SessionListItem extends AbstractDisposable {
 	private readonly statusAnnouncement: HTMLSpanElement;
 	private managementDescription: string | undefined;
 	private pullRequestDescription = '';
+	private pullRequestIconKey: string | undefined;
 	private open: () => void = () => { };
 	private readonly clickListener;
 	private readonly contextListeners;
@@ -2156,18 +2197,26 @@ class SessionListItem extends AbstractDisposable {
 		this.leadingIcon?.setTitle(title);
 		this.managementDescription = description;
 		this.updateDescription();
-		this.domNode.classList.toggle('selected', selected);
-		const current = selected ? 'page' : 'false';
-		if (this.button.getAttribute('aria-current') !== current) this.button.setAttribute('aria-current', current);
+		this.setSelected(selected);
 		this.open = open;
 	}
 
+	setSelected(selected: boolean): void {
+		this.domNode.classList.toggle('selected', selected);
+		const current = selected ? 'page' : 'false';
+		if (this.button.getAttribute('aria-current') !== current) this.button.setAttribute('aria-current', current);
+	}
+
 	updatePullRequests(icon: ThemeIcon | undefined, description: string): void {
-		this.pullRequest.replaceChildren();
-		this.pullRequest.hidden = icon === undefined;
-		if (icon) {
-			appendIcon(icon, this.pullRequest);
-			this.pullRequest.style.color = `var(${colorCssVariable(icon.color!.id)})`;
+		const iconKey = icon && `${icon.id}:${icon.color?.id}`;
+		if (this.pullRequestIconKey !== iconKey) {
+			this.pullRequestIconKey = iconKey;
+			this.pullRequest.replaceChildren();
+			this.pullRequest.hidden = icon === undefined;
+			if (icon) {
+				appendIcon(icon, this.pullRequest);
+				this.pullRequest.style.color = `var(${colorCssVariable(icon.color!.id)})`;
+			}
 		}
 		this.pullRequestDescription = description;
 		this.updateDescription();
@@ -2238,7 +2287,7 @@ class SessionListRowRenderer extends Disposable {
 /** Shared tree renderer for the retained controls supplied by each session sidebar. */
 class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
-	private readonly catalogRowMetadata = new WeakMap<HTMLElement, { readonly label: string; readonly draggable: boolean; }>();
+	private readonly rowMetadata = new WeakMap<HTMLElement, { readonly label: string; readonly draggable: boolean; }>();
 
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, highlightRows: boolean, scrolling: 'external' | 'managed', dragOptions?: SessionsListDragOptions) {
 		const dnd = dragOptions && new SessionsListDragAndDrop(container.ownerDocument, dragOptions);
@@ -2315,10 +2364,11 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		return title?.getAttribute('aria-label') ?? title?.textContent ?? element.textContent ?? '';
 	}
 
-	updateCatalogChildren(branches: readonly ObjectTreeElement<HTMLElement>[]): void {
-		// The retained controls already have the latest callbacks. The tree only needs
-		// to reconcile changes to hierarchy, collapse state, or its own row metadata.
+	updateChildren(branches: readonly ObjectTreeElement<HTMLElement>[]): void {
+		// The retained controls own their presentation. Reconcile the tree only for
+		// structural changes and update the accessible labels of affected rows.
 		let changed = false;
+		const updatedLabels: string[] = [];
 		const compare = (children: readonly ObjectTreeElement<HTMLElement>[], nodes: readonly ObjectTreeNode<HTMLElement>[]): void => {
 			if (children.length !== nodes.length) changed = true;
 			for (const [index, branch] of children.entries()) {
@@ -2330,16 +2380,18 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 				}
 				const label = SessionsListTree.getRowLabel(element);
 				const draggable = this.dragAndDrop?.getDragURI(element) !== undefined;
-				const previous = this.catalogRowMetadata.get(element);
+				const previous = this.rowMetadata.get(element);
 				if (previous?.label !== label || previous.draggable !== draggable) {
-					changed = true;
-					this.catalogRowMetadata.set(element, { label, draggable });
+					if (previous?.draggable !== draggable) changed = true;
+					else if (node) updatedLabels.push(node.id);
+					this.rowMetadata.set(element, { label, draggable });
 				}
 				compare(branch.children ?? [], node?.children ?? []);
 			}
 		};
 		compare(branches, this.model.rootNodes);
 		if (changed) this.setChildren(branches);
+		else for (const id of updatedLabels) this.rerender(id);
 	}
 
 	setSectionCollapsed(key: string, collapsed?: boolean): void {

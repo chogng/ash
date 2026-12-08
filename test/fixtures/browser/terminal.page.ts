@@ -152,7 +152,7 @@ function createTerminalFixtureLayout(root: HTMLElement, lifetime: DisposableStor
 	});
 }
 
-function setupTerminalFixtureServices(services: import('../../../src/ash/platform/instantiation/common/instantiationService.js').InstantiationService, lifetime: DisposableStore, fallbackProcess = true, provideLayout = true): void {
+function setupTerminalFixtureServices(services: import('../../../src/ash/platform/instantiation/common/instantiationService.js').InstantiationService, lifetime: DisposableStore, fallbackProcess = true, provideLayout = true, installContributions?: () => void): void {
 	if (!services.has(IWorkspaceTrustManagementService)) services.registerSingleton(IWorkspaceTrustManagementService, () => services.createInstance(TestWorkspaceTrustManagementService));
 	// The editor parent imports default registrations without a trust manager.
 	// Resolve requests here, alongside this terminal window's trust manager.
@@ -175,7 +175,7 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	if (!services.has(IDialogService)) services.registerSingleton(IDialogService, () => services.createInstance(DialogService));
 	if (!services.has(ISecretStorageService)) services.registerInstance(ISecretStorageService, lifetime.add(new BaseSecretStorageService()));
 	if (!services.has(ITerminalGroupService)) services.registerSingleton(ITerminalGroupService, () => services.createInstance(TerminalGroupService), { instantiation: InstantiationType.Delayed });
-	if (!services.has(ITerminalConfigurationService)) services.registerSingleton(ITerminalConfigurationService, () => services.createInstance(TerminalConfigurationService), { instantiation: InstantiationType.Delayed });
+	if (!installContributions && !services.has(ITerminalConfigurationService)) services.registerSingleton(ITerminalConfigurationService, () => services.createInstance(TerminalConfigurationService), { instantiation: InstantiationType.Delayed });
 	if (!services.has(ITerminalEditorService)) services.registerSingleton(ITerminalEditorService, () => services.createInstance(TerminalEditorService), { instantiation: InstantiationType.Delayed });
 	if (!services.has(IStorageService)) services.registerInstance(IStorageService, lifetime.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'terminal-integration', flushInterval: 0 })));
 	if (!services.has(ITerminalCompletionService)) services.registerInstance(ITerminalCompletionService, lifetime.add(services.createInstance(TerminalCompletionService)));
@@ -205,6 +205,7 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	services.registerSingleton(ILabelService, () => services.createInstance(LabelService));
 	if (fallbackProcess && !services.has(ITerminalProcessService)) services.registerInstance(ITerminalProcessService, { getEnvironment: async () => ({ HOME: '/home/test' }) } as unknown as ITerminalProcessService);
 	services.registerInstance(IConfigurationResolverService, lifetime.add(services.createInstance(ConfigurationResolverService)));
+	installContributions?.();
 }
 
 const writes: string[] = [];
@@ -811,8 +812,9 @@ if (new URLSearchParams(location.search).has('assembly')) {
 			container.registerInstance(ICommandService, widgetServices.get(ICommandService));
 			container.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 			container.registerInstance(IEditorService, widgetServices.get(IEditorService));
-			setupTerminalFixtureServices(container, resources, false);
-			installWorkbenchServiceContributions({ container, register: value => resources.add(value), blockRestorationUntil: () => { } });
+			setupTerminalFixtureServices(container, resources, false, true, () => {
+				installWorkbenchServiceContributions({ container, register: value => resources.add(value), blockRestorationUntil: () => { } });
+			});
 		};
 		const services = [0, 1].map(() => {
 			const container = resources.add(new InstantiationService(new ServiceCollection([ITerminalProcessService, processes], [IWorkspaceContextService, workspace], [IConfigurationService, resources.add(new InMemoryConfigurationService())])));

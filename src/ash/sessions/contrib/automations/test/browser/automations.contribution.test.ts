@@ -20,7 +20,7 @@ import type { Automation, AutomationDefinition, AutomationRun, IAutomationBacken
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
-import { IAutomationService } from '../../../../../workbench/contrib/chat/common/automations/automationService.js';
+import { IAutomationService } from '../../../../../workbench/services/automation/common/automationService.js';
 import { SessionsProvidersService, ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { AgentHostAutomationStore } from '../../../providers/agentHost/browser/agentHostAutomationStore.js';

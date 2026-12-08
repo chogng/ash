@@ -38,7 +38,7 @@ function fixture() {
 		selectThread: (sessionId: string, threadId: string) => { opened.push([sessionId, threadId]); selected = threadId; changed.fire(); },
 		refresh: async () => { refreshes++; changed.fire(); },
 	} as unknown as ISessionsManagementService);
-	services.registerInstance(IStorageService, { getBoolean: () => pinned, onDidChangeValue: storageChanged.event } as unknown as IStorageService);
+	services.registerInstance(IStorageService, { get: () => undefined, getBoolean: () => pinned, onDidChangeValue: storageChanged.event } as unknown as IStorageService);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerInstance(ISessionGroupsService, { get groups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
 	services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });

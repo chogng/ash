@@ -19,7 +19,7 @@ export class NotificationsToasts extends Disposable {
 	private readonly pending: PendingNotificationToasts<number>;
 	private readonly toastLifetimes = this._register(new DisposableMap<number, DisposableStore>());
 	private hidden = false;
-	private previousFocus: HTMLElement | undefined;
+	private previousFocus: WeakRef<HTMLElement> | undefined;
 	private readonly visibilityChanges = this._register(new Emitter<boolean>());
 	readonly onDidChangeVisibility = this.visibilityChanges.event;
 	private wasVisible = false;
@@ -59,7 +59,7 @@ export class NotificationsToasts extends Disposable {
 			const HTMLElement = document.defaultView?.HTMLElement;
 			const target = event.relatedTarget;
 			if (HTMLElement && target instanceof HTMLElement && target !== document.body && !this.element.contains(target)) {
-				this.previousFocus = target;
+				this.previousFocus = new WeakRef(target);
 			}
 		}));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
@@ -69,7 +69,7 @@ export class NotificationsToasts extends Disposable {
 			if (!HTMLElement || !(target instanceof HTMLElement) || target !== document.activeElement || !this.element.isConnected || !this.element.contains(target) || !target.closest('.ash-notification')) return;
 			event.preventDefault();
 			event.stopPropagation();
-			const previousFocus = this.previousFocus;
+			const previousFocus = this.previousFocus?.deref();
 			// Passive dismissal clears this presentation, leaving the model and future arrivals intact.
 			this.visible.clear();
 			this.pending.clear();
@@ -86,15 +86,16 @@ export class NotificationsToasts extends Disposable {
 			const focusedIndex = document.activeElement === button ? buttons.indexOf(button!) : -1;
 			const rows = [...this.element.children] as HTMLElement[];
 			const focusedRowIndex = rows.findIndex(row => row.contains(document.activeElement));
+			const previousFocus = this.previousFocus?.deref();
 			model.remove(id);
 			// Removal listeners can open the center, move focus, or dispose this owner.
 			if (focusedIndex >= 0 && !this.hidden && !this.isDisposed && this.element.isConnected && document.activeElement === document.body) {
 				const remaining = this.element.querySelectorAll<HTMLButtonElement>('[data-notification-close]');
-				const nextFocus = remaining[Math.min(focusedIndex, remaining.length - 1)] ?? this.previousFocus;
+				const nextFocus = remaining[Math.min(focusedIndex, remaining.length - 1)] ?? previousFocus;
 				if (nextFocus?.isConnected) nextFocus.focus();
 			} else if (focusedRowIndex >= 0 && !this.hidden && !this.isDisposed && this.element.isConnected && document.activeElement === document.body) {
 				const nextFocus = this.element.children[Math.min(focusedRowIndex, this.element.children.length - 1)] as HTMLElement | undefined;
-				(nextFocus ?? this.previousFocus)?.focus();
+				(nextFocus ?? previousFocus)?.focus();
 			}
 		}));
 		for (const item of model.getNotifications().filter(item => item.priority !== NotificationPriority.SILENT && !this.isFiltered(item) && !this.coversActiveInput(item)).slice(-3)) this.visible.add(item.id);
@@ -115,6 +116,7 @@ export class NotificationsToasts extends Disposable {
 
 	private render(): void {
 		if (this.isDisposed) return;
+		if (!this.isVisible) { this.previousFocus = undefined; }
 		const items = this.hidden ? [] : this.model.getNotifications().filter(item => this.visible.has(item.id)).reverse();
 		this.list.updateNotificationsList(0, this.element.children.length, items);
 		for (const [id] of this.toastLifetimes) {

@@ -22,7 +22,7 @@ import { createDisconnectedExtensionApi } from '../../platform/extensions/browse
 import { createDisconnectedSyntaxApi } from '../../platform/syntax/browser/syntaxApi.js';
 import { unavailableOperation, WebAppServerUnavailableError } from '../../platform/agentHost/browser/disconnectedAppServer.js';
 import { createDisconnectedContentSearchApi, createDisconnectedContentSearchConfigurationApi } from '../../platform/search/browser/searchApi.js';
-import { createDisconnectedAgentHostInputCompletionService, createDisconnectedAgentSessionService, createDisconnectedAgentThreadService, createDisconnectedAgentTurnService } from '../../platform/agentHost/browser/appServerAgentService.js';
+import { createDisconnectedAgentHostInputCompletionService, createDisconnectedAgentSessionService, createDisconnectedAgentThreadService, createDisconnectedAgentTurnService, createDisconnectedTurnChangesApi } from '../../platform/agentHost/browser/appServerAgentService.js';
 import { createDisconnectedAgentModelsService } from '../../platform/models/browser/appServerAgentModels.js';
 import { DisconnectedTerminalProcessService } from '../../platform/terminal/browser/disconnectedTerminalProcessService.js';
 import { createDisconnectedCollabApi } from '../../platform/collab/browser/collabApi.js';
@@ -41,7 +41,6 @@ import { createDisconnectedMcpServerStatusApi } from '../../platform/mcp/browser
 import { createDisconnectedMcpServerManagementService } from '../../platform/mcp/browser/appServerMcpServerManagementService.js';
 import { createDisconnectedTraceSettingsApi } from '../../platform/trace/browser/traceSettingsApi.js';
 import { createDisconnectedAccountApi } from '../../platform/accounts/browser/accountApi.js';
-import { createDisconnectedTurnChangesApi } from '../../platform/turnChanges/browser/turnChangesApi.js';
 import { createDisconnectedTeamApi } from '../../platform/teams/browser/teamApi.js';
 
 /** Optional product capabilities contributed by a statically selected host bundle. */

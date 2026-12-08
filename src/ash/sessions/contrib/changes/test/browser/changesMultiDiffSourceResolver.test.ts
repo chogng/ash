@@ -8,7 +8,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
-import type { TurnChangeSetSummary } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeSetSummary } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChangesMultiDiffSourceResolver } from '../../browser/changesMultiDiffSourceResolver.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';

@@ -1,4 +1,4 @@
-import type { TurnChangeSetSummary, TurnChangeDetails, ThreadChangesSummary, TurnChangeFileContents, TurnCommitSelection, TurnCommitPreview, TurnChangesUpdate } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeSetSummary, TurnChangeDetails, ThreadChangesSummary, TurnChangeFileContents, TurnCommitSelection, TurnCommitPreview, TurnChangesUpdate } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { EditSuggestionId } from '../../../../editor/common/textModelEditSource.js';
 import type { AgentInput, CommandInterpretation } from '../../../../platform/agentHost/common/agent.js';
@@ -51,7 +51,7 @@ export type {
 import type { ModelRef, AdvisorConfig, AdvisorSelection, ModelProviderCredentialStatus } from '../../../../platform/models/common/agentModels.js';
 export type { ModelRef, AdvisorConfig, AdvisorSelection, ModelProviderCredentialStatus } from '../../../../platform/models/common/agentModels.js';
 import type { Event } from '../../../../base/common/event.js';
-import { PRODUCT_SLASH_COMMANDS, TASK_SLASH_COMMAND_NAMES } from '../../../../../../.build/protocol/typescript/index.js';
+import { PRODUCT_SLASH_COMMANDS, TASK_SLASH_COMMAND_NAMES } from '../../../../../../.build/protocol/typescript/ProductSlashCommands.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { ModelReasoningEffort } from './modelCatalog.js';

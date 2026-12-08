@@ -81,7 +81,7 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 			},
 			review: () => isCurrent() ? open({ changesetSelection: { kind: 'turn', turnId: source.turnId } }) : undefined,
 			readFiles: () => captures.flatMap((summary): CapturedFileDiff[] => {
-				const details = this.model.turnChangeDetails(summary.changeSetId);
+				const details = this.model.requestTurnChangeDetails(summary);
 				if (!details || details.summary.revision !== summary.revision) return [];
 				return details.files.map(file => {
 					const change = createSessionFileChange(summary, file);

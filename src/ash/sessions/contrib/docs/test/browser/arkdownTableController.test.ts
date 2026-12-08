@@ -110,6 +110,7 @@ suite('Arkdown table interactions', () => {
 		await expect(heading).toHaveText('Schedule!');
 		await expect(cell(0, 0)).toHaveText('Task');
 		await undo();
+		await expect(heading).toHaveText('Schedule');
 		await cell(1, 1).evaluate(element => element.ownerDocument.getSelection()!.setBaseAndExtent(element.firstChild!, 3, element.firstChild!, 3));
 		await browser.page.keyboard.press('ArrowRight');
 		await expect.poll(() => body().getByText('After table', { exact: true }).evaluate(element => element.contains(element.ownerDocument.getSelection()?.focusNode ?? null))).toBe(true);

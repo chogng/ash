@@ -15,7 +15,7 @@ import { IAccessibleViewService, AccessibleViewType } from '../../../../../platf
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { createThreadChangeFileResource, IChatService, type ThreadUpdateEnvelope } from '../../../../../workbench/services/chat/common/chatService.js';
-import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';

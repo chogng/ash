@@ -1107,7 +1107,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 			const modelMenu = dialog.getByRole('menu');
 			const selectedModel = modelMenu.getByRole('menuitemradio', { name: 'GPT-6', exact: true });
 			const alternativeModel = modelMenu.getByRole('menuitemradio', { name: '5.6 Sol', exact: true });
-			await expect(modelMenu).toHaveClass(/\bash-menu-icons-trailing\b/u);
+			await expect(modelMenu).toHaveClass(/\bash-menu-indicators-trailing\b/u);
 			await expect(modelMenu).toBeFocused();
 			await expect(selectedModel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect(alternativeModel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');

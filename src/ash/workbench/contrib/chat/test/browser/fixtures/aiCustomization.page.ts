@@ -72,7 +72,7 @@ services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), 
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IStorageService, { onWillSaveState: Event.None } as IStorageService);
 services.registerInstance(ITextFileService, { onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => { throw new Error('Unexpected text resolve'); }, save: async () => { throw new Error('Unexpected persistence'); } });
-services.registerInstance(IFileService, { createDirectory: async () => { }, createFile: async () => { } } as unknown as IFileService);
+services.registerInstance(IFileService, { stat: async () => ({}) } as unknown as IFileService);
 services.registerInstance(IEditorService, { openEditor: async () => { opened++; if (editOutcome === 'failure') throw new Error('fixture editor failed'); if (editOutcome === 'cancelled') throw new CancellationError(); } } as unknown as IEditorService);
 const pane = resources.add(services.createInstance(AICustomizationManagementEditor));
 pane.create(document.body);

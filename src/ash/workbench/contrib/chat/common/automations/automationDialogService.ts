@@ -1,6 +1,6 @@
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
-import type { IAutomationDescriptor } from './automation.js';
-import type { ICreateAutomationOptions, IUpdateAutomationOptions } from './automationService.js';
+import type { IAutomationDescriptor } from '../../../../services/automation/common/automation.js';
+import type { ICreateAutomationOptions, IUpdateAutomationOptions } from '../../../../services/automation/common/automationService.js';
 
 export type AutomationDialogCreateInitialValues = Partial<ICreateAutomationOptions>;
 

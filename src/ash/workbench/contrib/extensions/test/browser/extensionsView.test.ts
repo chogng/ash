@@ -855,7 +855,7 @@ suite('extensions browser component', () => {
 			await page.goto(`/extensions.html?classification&preview&theme=${theme}`);
 			await page.evaluate(() => window.ashExtensionsIntegration.openEditorExtension());
 			const editor = page.locator('.ash-extension-editor');
-			await expect(editor.locator('.ash-markdown')).toContainText('Getting started');
+			await editor.getByRole('heading', { name: 'Getting started', exact: true }).waitFor();
 			const content = await editor.locator('.extension-detail-content').boundingBox();
 			const info = await editor.locator('.extension-detail-info').boundingBox();
 			expect(info!.x).toBeGreaterThan(content!.x + content!.width);

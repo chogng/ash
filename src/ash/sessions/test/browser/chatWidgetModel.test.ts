@@ -27,7 +27,7 @@ import type { AgentInteractionOffer, QueuedMessage, ThreadRead, ThreadSnapshotHi
 import type { AdvisorConfig, IAgentModelsService } from '../../../platform/models/common/agentModels.js';
 import type { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import type { IAppServerApi, AppServerConnectionState } from '../../../platform/agentHost/common/appServerApi.js';
-import type { ITurnChangesApi } from '../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ITurnChangesApi, TurnChangeDetails, TurnChangeSetSummary, TurnChangesUpdate } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import type { IAgentSkill, IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import type { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import type { INativeChatModelPreferencesService } from '../../contrib/chat/browser/nativeChatModelPreferencesService.js';
@@ -92,7 +92,8 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	} as IAgentTurnService;
 	const execution: IAgentExecutionSettingsService = { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } };
 	const appServer = { isAvailable: true, get connectionGeneration() { return generation; }, getConnectionState: async () => 'ready', onConnectionState: connection.event, getSlashCommands: async () => [] } as IAppServerApi;
-	const changeApi = { onDidChange: Event.None, list: async () => ({ changeSets: [] }), summary: async () => ({ sequence: 1, revision: 'initial', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] }) } as unknown as ITurnChangesApi;
+	const changeUpdates = resources.add(new Emitter<TurnChangesUpdate>());
+	const changeApi = { onDidChange: changeUpdates.event, list: async () => ({ changeSets: [] }), summary: async () => ({ sequence: 1, revision: 'initial', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] }) } as unknown as ITurnChangesApi;
 	const configuration = resources.add(new TestConfigurationService());
 	const sessionApi = createDisconnectedAgentSessionService(async operation => { throw new Error(`Unexpected ${operation}`); });
 	const chat = resources.add(new ChatService(modelApi, sessionApi, threadApi, turnApi, changeApi, appServer, configuration));
@@ -125,12 +126,47 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	const contextKeys = resources.add(new ContextKeyService());
 	SessionsWorkspaceModeContext.bindTo(contextKeys).set(kind === 'Code' ? 'code' : 'chat');
 	const model = resources.add(kind === 'Code' ? new ChatWidgetModel(routedChat, { selection }, sessions, prompts, models, execution, configuration, storage, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, undefined, preferences));
-	return { resources, model, configuration, storage, artifacts, contextKeys, chat, routedChat, models, prompts, executionSettings: execution, threadApi, turnApi, changeApi, modelApi, execution, starts, queues, steers, consults, compacts, historyRequests, updates, transcripts, offers, session, sessions, reconnect: () => { generation++; connection.fire('ready'); } };
+	return { resources, model, configuration, storage, artifacts, contextKeys, chat, routedChat, models, prompts, executionSettings: execution, threadApi, turnApi, changeApi, changeUpdates, modelApi, execution, starts, queues, steers, consults, compacts, historyRequests, updates, transcripts, offers, session, sessions, reconnect: () => { generation++; connection.fire('ready'); } };
 }
 
 async function turnTask(): Promise<void> { await new Promise(resolve => setTimeout(resolve, 0)); }
 async function waitFor(condition: () => boolean): Promise<void> { for (let i = 0; i < 200 && !condition(); i++) await turnTask(); assert.ok(condition(), 'expected deferred operation reached'); }
 function approval(requestId: string): AgentInteractionOffer { return { connectionGeneration: 1, sessionId: 'session', threadId: 'A', turnId: 'turn-A', interaction: { requestId, request: { type: 'approval', request: { reason: requestId, capabilities: [{ kind: 'fileWrite', scope: '/owned/file' }] } } } }; }
+
+test('Chat loads only requested Turn details and ignores a superseded revision', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	const summary: TurnChangeSetSummary = {
+		changeSetId: 'capture', sessionId: 'session', threadId: 'A', turnId: 'turn-A', repositoryId: 'repository',
+		statistics: { files: 1, additions: 1, deletions: 0 }, captureState: 'sealed', messageState: 'unconfigured',
+		commitState: 'idle', committedPaths: [], dependencies: [], externalDependencyPaths: [], warnings: [], conflictPaths: [], revision: 1,
+	};
+	const newer = { ...summary, revision: 2 };
+	const original = new DeferredPromise<TurnChangeDetails>();
+	const current = new DeferredPromise<TurnChangeDetails>();
+	let reads = 0;
+	f.changeApi.list = async () => ({ changeSets: [summary, { ...summary, changeSetId: 'other', turnId: 'other' }] });
+	f.changeApi.read = async ({ changeSetId }) => {
+		assert.equal(changeSetId, 'capture');
+		return ++reads === 1 ? original.p : current.p;
+	};
+	await f.model.initialize();
+	await waitFor(() => f.model.changeSets.length === 2);
+	assert.equal(reads, 0);
+	assert.equal(f.model.requestTurnChangeDetails(summary), undefined);
+	assert.equal(f.model.requestTurnChangeDetails(summary), undefined);
+	assert.equal(reads, 1);
+	f.changeUpdates.fire({ sessionId: 'session', threadId: 'A', changeSets: [newer] });
+	assert.equal(reads, 1);
+	assert.equal(f.model.requestTurnChangeDetails(newer), undefined);
+	assert.equal(reads, 2);
+	await original.complete({ summary, files: [] });
+	assert.equal(f.model.turnChangeDetails(summary.changeSetId), undefined);
+	await current.complete({ summary: newer, files: [] });
+	await waitFor(() => f.model.turnChangeDetails(summary.changeSetId)?.summary.revision === 2);
+	assert.deepEqual(f.model.requestTurnChangeDetails(newer)?.summary, newer);
+	assert.equal(reads, 2);
+});
 
 test('Code Chat sends an unassigned conversation mention to the exact Agent role', async () => {
 	const f = fixture('Code');

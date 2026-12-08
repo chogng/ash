@@ -127,13 +127,13 @@
 	margin-inline-end: var(--ash-spacing-size80);
 }
 
-.ash-chat-resources button:not(.ash-button) {
+.ash-chat-resource-copy {
 	color: var(--ash-button-foreground);
 	background: var(--ash-button-secondaryBackground);
 }
 
 .ash-chat-resources summary:focus-visible,
-.ash-chat-resources button:not(.ash-button):focus-visible {
+.ash-chat-resource-copy:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: var(--ash-spacing-size40);
 }

@@ -61,3 +61,9 @@
 	.stanza-editor-minimap-slider {
 	border-radius: var(--ash-cornerRadius-small);
 }
+
+.ash-workbench.modern-ui .ash-workbench-chat-content {
+	border: var(--ash-strokeThickness) solid
+		var(--ash-border, var(--ash-contrastBorder));
+	border-radius: var(--ash-cornerRadius-large);
+}

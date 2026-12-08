@@ -2,7 +2,7 @@ import { localize } from '../../../../nls.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { IAutomationService } from '../../../../workbench/contrib/chat/common/automations/automationService.js';
+import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDialogService, IShowAutomationDialogOptions, IAutomationDialogResult } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';

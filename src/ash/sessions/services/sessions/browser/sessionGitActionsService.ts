@@ -10,7 +10,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { sessionWorkspaceUri, chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
-import { readLocalRepositories, type LocalRepository } from '../../../../workbench/contrib/github/common/localRepository.js';
+import { readLocalRepositories, type LocalRepository } from '../../../../workbench/services/github/common/localRepository.js';
 import { ISessionsService } from './sessionsService.js';
 
 export interface ISessionGitActionsService {

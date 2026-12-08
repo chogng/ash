@@ -51,7 +51,7 @@ import { IConfigurationService } from '../../../../../../platform/configuration/
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { createThreadChangeFileResource, IChatService, type ThreadUpdateEnvelope } from '../../../../../../workbench/services/chat/common/chatService.js';
-import type { ThreadChangesSummary, TurnChangeDetails } from '../../../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ThreadChangesSummary, TurnChangeDetails, TurnChangesUpdate } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IEditorService } from '../../../../../../workbench/services/editor/common/editorService.js';
 import { emptyEditorServiceState } from '../../../../../../workbench/test/common/testEditorService.js';
 import { registerTestComponentServices } from '../../../../../../workbench/test/common/testEditorServices.js';
@@ -181,7 +181,15 @@ let ledger: readonly TurnChangeDetails[] = [details];
 function multipleTurns(): readonly TurnChangeDetails[] {
 	return [details, { ...details, summary: { ...details.summary, changeSetId: 'second', turnId: 'second-turn' }, files: [{ ...details.files[0]!, path: 'tests/main.test.ts' }] }];
 }
-if (new URL(location.href).searchParams.has('multiple')) { ledger = multipleTurns(); }
+const fixtureParams = new URL(location.href).searchParams;
+if (fixtureParams.has('multiple')) { ledger = multipleTurns(); }
+if (fixtureParams.has('large')) {
+	ledger = [...multipleTurns(), ...Array.from({ length: 98 }, (_, index) => ({
+		...details,
+		summary: { ...details.summary, changeSetId: `change-${index}`, turnId: `turn-${index}` },
+		files: [{ ...details.files[0]!, path: `generated/file-${index}.ts` }],
+	}))];
+}
 const checkoutState = new URL(location.href).searchParams.get('checkout');
 const checkoutAttempts: string[][] = [];
 if (checkoutState === 'blocked' || checkoutState === 'unavailable') {
@@ -196,10 +204,13 @@ if (checkoutState === 'blocked' || checkoutState === 'unavailable') {
 	}];
 }
 const threadUpdates = resources.add(new Emitter<ThreadUpdateEnvelope>());
+const changesUpdates = resources.add(new Emitter<TurnChangesUpdate>());
 let checkpoint: ThreadChangesSummary | undefined;
 const summaryReads: unknown[] = [];
+const changesReads: string[] = [];
 let sessionId = 'session';
 let threadId = 'thread';
+const publishChanges = () => changesUpdates.fire({ sessionId, threadId, changeSets: ledger.map(entry => entry.summary) });
 let pendingLedger: Promise<void> | undefined;
 let finishLedger: (() => void) | undefined;
 let pendingFileFailure: Promise<never> | undefined;
@@ -207,6 +218,7 @@ let failFile: ((error: Error) => void) | undefined;
 let fileReadStarted = false;
 let holdNextLedger: { key: string; missingSecond: boolean; } | undefined;
 const heldLedgers = new Map<string, { resolve(): void; reject(error: Error): void; }>();
+const heldTurns = new Map<string, { wait: Promise<void>; release(): void; }>();
 const reviewForks: Parameters<IAgentThreadService['fork']>[0][] = [];
 const codeReviewRequests: StartReviewOptions[] = [];
 let openedReviewThread: { sessionId: string; threadId: string; } | undefined;
@@ -244,7 +256,7 @@ services.registerInstance(IChatService, {
 	},
 	startReview: async (request: StartReviewOptions) => { codeReviewRequests.push(request); },
 	queueTurn: async (request: unknown) => { agentRequests.push({ action: 'queue', request }); },
-	onDidUpdateThread: threadUpdates.event, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None,
+	onDidUpdateThread: threadUpdates.event, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: changesUpdates.event,
 	commitTurnChange: async (sessionId: string, threadId: string, commitId: string) => {
 		checkoutAttempts.push([sessionId, threadId, commitId]);
 		ledger = [{
@@ -253,10 +265,11 @@ services.registerInstance(IChatService, {
 				...details.summary, commitState: 'committed', committedPaths: [details.files[0]!.path], revision: 2,
 			},
 		}];
-		changed.fire();
+		publishChanges();
 		return ledger.map(entry => entry.summary);
 	},
 	listTurnChanges: async (sessionId: string, threadId: string) => {
+		changesReads.push('list');
 		const held = holdNextLedger;
 		holdNextLedger = undefined;
 		const entries = held?.missingSecond ? ledger.filter(entry => entry.summary.changeSetId !== 'second') : ledger;
@@ -267,6 +280,7 @@ services.registerInstance(IChatService, {
 		return summaries;
 	},
 	readThreadChanges: async () => {
+		changesReads.push('summary');
 		if (pendingLedger) { await pendingLedger; }
 		if (fail) { throw new Error('Repository unavailable'); }
 		if (checkpoint) { return checkpoint; }
@@ -285,7 +299,10 @@ services.registerInstance(IChatService, {
 		return { path: details.files[0]!.path, binary: false, truncated: false, before: 'Before', after: 'After' };
 	},
 	readTurnChange: async (sessionId: string, threadId: string, id: string) => {
+		changesReads.push(id);
 		const entry = ledger.find(entry => entry.summary.changeSetId === id)!;
+		const held = heldTurns.get(id);
+		if (held) { await held.wait; }
 		return { ...entry, summary: { ...entry.summary, sessionId, threadId } };
 	},
 	readTurnChangeFile: async () => {
@@ -410,12 +427,16 @@ declare global {
 			reduceMotion(value: 'on' | 'off' | 'auto'): Promise<void>;
 			fail(value: boolean): void;
 			multipleTurns(): void;
+			changesReads(): readonly string[];
+			holdTurn(id: string): void;
+			releaseTurn(id: string): void;
 			checkpoint(value: ThreadChangesSummary): void;
 			summaryReads(): unknown[];
 			revision(value: number): void;
 			visible(value: boolean): void;
 			selectSession(id: string): void;
 			selectThread(id: string): void;
+			updateSessionDirectory(): void;
 			delayRefresh(): void;
 			completeRefresh(): void;
 			holdRefresh(key: string, missingSecond?: boolean): void;
@@ -566,24 +587,32 @@ window.ashChangesIntegration = {
 	activeTurn: value => { activeTurn = value; },
 	checkpoint: value => { checkpoint = value; threadUpdates.fire({ sessionId, threadId, durableSequence: value.sequence, update: { type: 'committed', event: { type: 'threadHistoryMoved' } } }); },
 	summaryReads: () => summaryReads,
+	changesReads: () => changesReads,
+	holdTurn: id => {
+		let release!: () => void;
+		const wait = new Promise<void>(resolve => { release = resolve; });
+		heldTurns.set(id, { wait, release });
+	},
+	releaseTurn: id => { heldTurns.get(id)?.release(); heldTurns.delete(id); },
 	multipleTurns: () => {
 		ledger = multipleTurns();
-		changed.fire();
+		publishChanges();
 	},
-	revision: value => { ledger = ledger.map(entry => ({ ...entry, summary: { ...entry.summary, revision: value } })); changed.fire(); },
+	revision: value => { ledger = ledger.map(entry => ({ ...entry, summary: { ...entry.summary, revision: value } })); publishChanges(); },
 	visible: value => view.setVisible(value),
 	selectSession: id => { sessionId = id; changed.fire(); },
 	selectThread: id => { threadId = id; changed.fire(); },
-	delayRefresh: () => { pendingLedger = new Promise<void>(resolve => { finishLedger = resolve; }); changed.fire(); },
+	updateSessionDirectory: () => { changed.fire(); },
+	delayRefresh: () => { pendingLedger = new Promise<void>(resolve => { finishLedger = resolve; }); publishChanges(); },
 	completeRefresh: () => { finishLedger!(); pendingLedger = undefined; finishLedger = undefined; },
-	holdRefresh: (key, missingSecond = false) => { holdNextLedger = { key, missingSecond }; changed.fire(); },
+	holdRefresh: (key, missingSecond = false) => { holdNextLedger = { key, missingSecond }; publishChanges(); },
 	releaseRefresh: (key, failed = false) => {
 		const request = heldLedgers.get(key)!;
 		heldLedgers.delete(key);
 		if (failed) { request.reject(new Error('Delayed catalogue failed')); }
 		else { request.resolve(); }
 	},
-	removeSecondTurn: () => { ledger = [details]; changed.fire(); },
+	removeSecondTurn: () => { ledger = [details]; publishChanges(); },
 	rebuild: () => {
 		viewOwner.clear();
 		view = viewServices.createInstance(ChangesViewPane, container, { id: 'sessions.changes', title: 'Changes' });
@@ -593,8 +622,8 @@ window.ashChangesIntegration = {
 	delayFileFailure: () => { fileReadStarted = false; pendingFileFailure = new Promise<never>((_resolve, reject) => { failFile = reject; }); },
 	fileReadStarted: () => fileReadStarted,
 	rejectFile: () => { failFile!(new Error('Delayed file read failed')); pendingFileFailure = undefined; failFile = undefined; },
-	fail: value => { fail = value; changed.fire(); },
-	setLocale: () => { setNlsMessages('zh-CN', chineseCatalog.bundles); changed.fire(); },
+	fail: value => { fail = value; publishChanges(); },
+	setLocale: () => { setNlsMessages('zh-CN', chineseCatalog.bundles); publishChanges(); },
 	opened: () => opened,
 	checkoutAttempts: () => checkoutAttempts,
 	previewCommit: async () => {

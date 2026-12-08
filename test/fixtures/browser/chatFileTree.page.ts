@@ -1,3 +1,4 @@
+import { createTestEditorServices } from '../../../src/ash/workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../src/ash/platform/theme/common/sizes/baseSizes.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
@@ -17,7 +18,6 @@ import { bindTestColorTheme } from './themeFixture.js';
 import { IEditorService } from '../../../src/ash/workbench/services/editor/common/editorService.js';
 import { ChatResourceGroupWidget } from '../../../src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatResourceGroupWidget.js';
 import { ChatResponseResourceFileSystemProvider, IChatResponseResourceFileSystemProvider } from '../../../src/ash/workbench/contrib/chat/common/widget/chatResponseResourceFileSystemProvider.js';
-import { registerChatFileTreeActions } from '../../../src/ash/workbench/contrib/chat/browser/actions/chatFileTreeActions.js';
 import { IChatWidgetService, type IChatWidget, type IChatWidgetService as WidgetService } from '../../../src/ash/workbench/contrib/chat/browser/chat.js';
 import type { IChatListItem } from '../../../src/ash/workbench/contrib/chat/common/model/chatViewModel.js';
 import { setNlsMessages } from '../../../src/ash/nls.js';
@@ -48,7 +48,8 @@ resources.add(bindTestColorTheme(theme, document.body));
 document.body.style.cssText = 'background:var(--ash-editor-background);color:var(--ash-foreground);font:var(--ash-fontSize-body) sans-serif';
 const container = document.querySelector<HTMLElement>('main')!;
 container.style.width = '320px';
-const group = resources.add(services.createInstance(ChatResourceGroupWidget, document));
+const editorServices = resources.add(createTestEditorServices(undefined, services));
+const group = resources.add(editorServices.createInstance(ChatResourceGroupWidget, document));
 container.append(group.domNode);
 let content: readonly ChatContentPart[] = [];
 const item = (): IChatListItem => ({ id: 'result', type: 'toolResult', content, text: '', transient: false });
@@ -57,7 +58,6 @@ const widget = {
 	reveal: () => { }, getFileTreeInfosForResponse: () => group.getFileTreeInfos(), getLastFocusedFileTreeForResponse: () => group.getLastFocusedFileTree(),
 } as unknown as IChatWidget;
 services.registerInstance(IChatWidgetService, { lastFocusedWidget: widget } as WidgetService);
-registerChatFileTreeActions();
 declare global {
 	interface Window {
 		chatFileTreeFixture: {

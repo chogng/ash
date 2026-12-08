@@ -153,7 +153,7 @@ test('Turn file selection commits a reviewed file and keeps another Session sepa
 		await expect(fileHeader).toHaveAttribute('aria-expanded', 'true');
 		const changes = page.locator('.ash-sessions-changes-editor:visible');
 		const header = page.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
-		const toggleFiles = header.getByRole('button', { name: 'Toggle Changed Files', exact: true });
+		const toggleFiles = page.locator('.ash-sessions-titlebar-editor-region').getByRole('button', { name: 'Toggle Changed Files', exact: true });
 		if (await toggleFiles.getAttribute('aria-pressed') === 'false') await toggleFiles.click();
 		const rows = changes.getByRole('tree', { name: 'Changed Files', exact: true }).getByRole('treeitem');
 		const previewFile = async (name: RegExp, committed?: RegExp): Promise<void> => {

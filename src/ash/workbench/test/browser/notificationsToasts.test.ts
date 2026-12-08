@@ -837,6 +837,38 @@ suite('notifications browser component', () => {
 		await expect(toast).toHaveCount(0);
 	});
 
+	test('retiring the last toast releases its focus wait and the previous focus target', async function () {
+		const { page } = browserTests;
+		await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+		await page.goto('/notifications.html');
+		await page.clock.pauseAt(new Date('2026-01-01T00:00:05Z'));
+		const toast = page.locator('.ash-notification');
+		const hasFocusListener = () => page.evaluate(() => window.ashNotificationsIntegration.hasHostFocusListeners());
+		expect(await hasFocusListener()).toBe(false);
+		await page.evaluate(() => {
+			const origin = document.createElement('button');
+			origin.textContent = 'Previous editor';
+			document.body.append(origin);
+			origin.focus();
+			window.ashNotificationsIntegration.setHostFocus(false);
+		});
+		for (let index = 0; index < 3; index++) {
+			const id = await page.evaluate(index => window.ashNotificationsIntegration.notifyOptions(`Notification ${index}`), index);
+			await page.clock.runFor(20);
+			await toast.focus();
+			await page.clock.fastForward(10001);
+			expect(await hasFocusListener()).toBe(true);
+			await page.evaluate(id => window.ashNotificationsIntegration.remove(id), id);
+			await expect(toast).toHaveCount(0);
+			expect(await hasFocusListener()).toBe(false);
+		}
+		await page.evaluate(() => window.ashNotificationsIntegration.notifyOptions('New focus visit'));
+		await page.clock.runFor(20);
+		await toast.press('Escape');
+		await expect(toast).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Previous editor' })).not.toBeFocused();
+	});
+
 	test('progress toast Escape preserves the task, exposes hidden progress, and reports cumulative work correctly', async function () {
 		const { page } = browserTests;
 		const testInfo = browserTests.info;

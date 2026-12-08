@@ -20,6 +20,10 @@
 
 .ash-tab-list-inset .ash-tab-list-scroll-content > .ash-action-bar {
 	padding: 0 var(--ash-tabList-contentInset);
+	padding-inline-start: var(
+		--ash-tab-list-padding-start,
+		var(--ash-tabList-contentInset)
+	);
 }
 
 .ash-tab-list-inset {
@@ -131,9 +135,40 @@
 }
 
 .ash-tab-list-inset .ash-tab {
-	border-radius: var(--ash-cornerRadius-small);
+	border-radius: var(
+		--ash-tab-list-item-radius,
+		var(--ash-cornerRadius-small)
+	);
 	color: var(--ash-description-foreground);
 	background: var(--ash-tab-list-inactive-background, transparent);
+}
+
+.ash-tab-list-inset .ash-tab:hover {
+	background: var(
+		--ash-tab-list-item-hover-background,
+		var(--ash-tab-list-inactive-background, transparent)
+	);
+}
+
+.ash-tab-list-inset .ash-tab.checked {
+	box-shadow: var(--ash-tab-list-item-checked-shadow, none);
+}
+
+/* Leave drop markers in charge of the separator while a tab is dragged. */
+.ash-tab-list-inset
+	.ash-tab
+	+ .ash-tab:not(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
+	content: var(--ash-tab-list-item-divider, none);
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: calc(
+		(var(--ash-actionBar-gap) + var(--ash-strokeThickness)) / -2
+	);
+	block-size: var(--ash-spacing-size160);
+	margin-block: auto;
+	border-inline-start: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+	pointer-events: none;
 }
 
 .ash-tab-list .ash-tab.selected {
@@ -156,6 +191,10 @@
 
 .ash-tab-list-inset .ash-tab-label {
 	--ash-icon-label-text-overflow: ellipsis;
+	--ash-icon-label-icon-display: var(
+		--ash-tab-list-item-icon-display,
+		inline-flex
+	);
 
 	position: relative;
 	overflow: hidden;
@@ -168,7 +207,7 @@
 }
 
 .ash-tab-list-sizing-fit .ash-tab {
-	max-width: none;
+	max-width: var(--ash-tab-list-item-max-width, none);
 	flex: 0 0 auto;
 }
 
@@ -182,7 +221,7 @@
 
 .ash-tab-list-sizing-shrink .ash-tab {
 	min-width: 80px;
-	max-width: fit-content;
+	max-width: var(--ash-tab-list-item-max-width, fit-content);
 	flex: 1 1 0;
 }
 

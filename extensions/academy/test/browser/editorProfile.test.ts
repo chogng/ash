@@ -41,6 +41,7 @@ for (const [locale, label] of [['en', 'Academy Document'], ['zh-CN', 'Academy æ–
 		const { AppServerExtensionService } = await import('../../../../src/ash/workbench/services/extensions/browser/appServerExtensionService.js');
 		const { EditorPanes } = await import('../../../../src/ash/workbench/browser/editor.js');
 		const { DocumentTypes } = await import('../../../../src/ash/workbench/services/documentEditor/common/documentTypes.js');
+		using fileEditors = DocumentTypes.enableFileEditors();
 		const { matchCodeEditor } = await import('../../../../src/ash/workbench/contrib/codeEditor/browser/codeEditorInput.js');
 		const { EditorPaneMatch } = await import('../../../../src/ash/workbench/browser/parts/editor/editorPane.js');
 		using localization = toDisposable(resetNlsResolver);

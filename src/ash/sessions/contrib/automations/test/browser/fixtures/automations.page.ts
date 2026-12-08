@@ -1,3 +1,5 @@
+import { IArtifactCatalogService } from '../../../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
 import { IChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/chat.js';
@@ -55,7 +57,7 @@ import { CommandService } from '../../../../../../workbench/services/commands/co
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { IChatSessionNavigationService } from '../../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { IAutomationService } from '../../../../../../workbench/contrib/chat/common/automations/automationService.js';
+import { IAutomationService } from '../../../../../../workbench/services/automation/common/automationService.js';
 import { IAutomationDialogService } from '../../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { ViewsRegistry } from '../../../../../../workbench/common/views.js';
@@ -83,6 +85,7 @@ await import('../../../../sessions/browser/sessions.contribution.js');
 const resources = new DisposableStore();
 
 const services = resources.add(new InstantiationService());
+services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 services.registerInstance(IOpenerService, { open: async () => { throw new Error('Unexpected opener request'); } } as unknown as IOpenerService);
 services.registerInstance(ISessionProviderScopeService, { onDidChangeScopes: Event.None, getScopes: () => [] } as unknown as ISessionProviderScopeService);
 

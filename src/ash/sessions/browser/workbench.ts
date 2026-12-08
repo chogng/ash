@@ -128,7 +128,7 @@ import { IPdfService } from '../../platform/pdf/common/pdfService.js';
 import { IApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { IAgentHostInputCompletionService, IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService } from '../../platform/models/common/agentModels.js';
-import { ITurnChangesApi } from '../../platform/turnChanges/common/turnChangesApi.js';
+import { ITurnChangesApi } from '../../platform/agentHost/common/agentTurnChanges.js';
 import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
 import { EditorPanes } from '../../workbench/browser/editor.js';
 import { EditorContextKeyController } from '../../workbench/browser/parts/editor/editorContextKeys.js';

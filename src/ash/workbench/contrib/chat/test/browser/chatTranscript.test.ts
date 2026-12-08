@@ -134,12 +134,14 @@ suite('chatTranscript browser component', () => {
 			await changes.press('Space');
 			await expect(page.locator('main[data-opened-turn]')).toHaveAttribute('data-opened-turn', JSON.stringify(feedbackSource));
 			const summary = row.locator('.ash-chat-changed-files > summary');
-			await expect(summary).toBeHidden();
+			await expect(summary).toHaveText(locale === 'en' ? 'Changed files (2)' : '已更改的文件（2）');
+			expect(await page.evaluate(() => window.ashChatTranscriptIntegration.turnFileReads())).toBe(0);
 			const captured = { id: 'capture', path: 'src/new.ts', previousPath: 'src/old.ts', kind: 'renamed' as const, additions: 3, deletions: 1 };
 			const setFiles = (files: (typeof captured)[]) => page.evaluate(files => window.ashChatTranscriptIntegration.setTurnFiles(files), files);
 			await setFiles([captured]);
-			await expect(summary).toHaveText(locale === 'en' ? 'Changed files (1)' : '已更改的文件（1）');
+			expect(await page.evaluate(() => window.ashChatTranscriptIntegration.turnFileReads())).toBe(0);
 			await summary.press('Enter');
+			await expect(summary).toHaveText(locale === 'en' ? 'Changed files (1)' : '已更改的文件（1）');
 			const file = row.getByRole('button', {
 				name: locale === 'en'
 					? 'Open changes for src/old.ts → src/new.ts, added 3, removed 1'
@@ -593,7 +595,9 @@ suite('chatTranscript browser component', () => {
 		await chat.locator('.ash-chat-request-bubble > pre').click();
 		const edit = chat.locator('.ash-chat-request-editor');
 		await expect(edit).toBeVisible();
+		await expect(edit).toBeFocused();
 		await scroll(0);
+		await expect(jump).toBeHidden();
 		await expect.poll(async () => (await position()).gap).toBeLessThan(1);
 		const editing = await position();
 		await reply(3);

@@ -36,7 +36,7 @@ test('an overflowing content widget reserves the same viewport clearance when me
 		});
 		view.layout({ width: 200, height: 100 });
 		view.render(true, false);
-		assert.equal(node.style.maxWidth, '170px');
+		assert.equal(node.style.maxWidth, 'min(170px, var(--stanza-content-widget-preferred-max-width, 170px))');
 		assert.equal(node.style.left, '15px');
 	} finally {
 		dom.window.close();

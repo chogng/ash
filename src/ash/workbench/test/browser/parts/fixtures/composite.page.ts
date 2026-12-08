@@ -473,16 +473,22 @@ modelServices.registerInstance(IUriIdentityService, uriIdentityServices.get(IUri
 const models = resources.add(uriIdentityServices.createInstance(BrowserTextModelService, resourceStore, {}));
 modelServices.registerInstance(IFileTextModelService, models);
 modelServices.registerInstance(ITextModelResourceService, models);
+if (new URLSearchParams(location.search).has('chatLinks')) {
+	modelServices.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, onConnectionState: Event.None, getConnectionState: async () => 'ready', getSlashCommands: async () => [] } as IAppServerApi);
+}
 const editorServices = resources.add(createTestEditorServices(undefined, modelServices));
+editorServices.registerInstance(IViewDescriptorService, services.get(IViewDescriptorService));
+editorServices.registerInstance(ILocalizationService, services.get(ILocalizationService));
 resources.add(bindTestColorTheme(editorServices.get(IThemeService), editorHost));
 if (new URLSearchParams(location.search).has('editorTabs')) {
+	const chatServices = editorServices.createChild(undefined, resources);
 	await import('../../../../contrib/modernUI/browser/media/roundedCorners.css');
 	await import('../../../../contrib/modernUI/browser/media/editorBorder.css');
+	await import('../../../../contrib/modernUI/browser/media/connectedPaneTabs.css');
+	await import('../../../../contrib/modernUI/browser/media/tabs.css');
 	// Use the same title-slot mounting as the product Auxiliary Bar.
 	class ChatTabsPart extends AuxiliaryBarPart {
 		setChatTitle(title: PartTitleProjection): void {
-	await import('../../../../contrib/modernUI/browser/media/connectedPaneTabs.css');
-	await import('../../../../contrib/modernUI/browser/media/tabs.css');
 			this.setTitleProjection(title);
 		}
 	}
@@ -492,42 +498,37 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 	chatHost.style.cssText = 'display:flex;width:800px;height:120px';
 	document.body.append(chatHost);
 	resources.add(toDisposable(() => chatHost.remove()));
+	resources.add(bindTestColorTheme(editorServices.get(IThemeService), chatHost));
 
 	let chats = [
 		{ id: 'chat-alpha', label: 'Chat alpha', panelId: 'chat-alpha-panel' },
-	resources.add(bindTestColorTheme(editorServices.get(IThemeService), chatHost));
 		{ id: 'chat-beta', label: 'Chat beta', panelId: 'chat-beta-panel' },
 	];
 	let activeChat = chats[0]!.id;
-	editorServices.registerInstance(IChatSessionNavigationService, {
+	chatServices.registerInstance(IChatSessionNavigationService, {
 		getActiveConversation: () => ({ sessionId: 'session', threadId: activeChat }),
 	} as IChatSessionNavigationService);
 	const copiedLinks: string[] = [];
 	if (new URLSearchParams(location.search).has('chatLinks')) {
 		await import('../../../../../base/browser/ui/styles.css');
-		const commands = resources.add(new CommandService(editorServices));
-		const menus = new MenuService(commands, editorServices.get(IContextKeyService));
-		editorServices.registerInstance(IMenuService, menus);
+		const commands = resources.add(new CommandService(chatServices));
+		const menus = new MenuService(commands, chatServices.get(IContextKeyService));
+		chatServices.registerInstance(IMenuService, menus);
 		const views = resources.add(new BrowserContextViewService(document.body));
 		const notifications = resources.add(new TestNotificationService());
 		const menuKeybindings = { onDidUpdateKeybindings: Event.None, lookupKeybinding: () => undefined } as unknown as IKeybindingService;
-		editorServices.registerInstance(IContextMenuService, resources.add(new BrowserContextMenuService(menus, editorServices.get(IContextKeyService), menuKeybindings, views, notifications)));
-		editorServices.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, onConnectionState: Event.None, getConnectionState: async () => 'ready', getSlashCommands: async () => [] } as IAppServerApi);
-		editorServices.registerInstance(IChatService, { readThread: async (sessionId, threadId) => ({ thread: { sessionId, threadId } }) } as IChatService);
-		editorServices.registerInstance(IClipboardService, { writeText: async value => { copiedLinks.push(value); } } as IClipboardService);
-		editorServices.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({ root: document.body, contextKeyService: editorServices.get(IContextKeyService), configurationService: editorServices.get(IConfigurationService) })));
+		chatServices.registerInstance(IContextMenuService, resources.add(new BrowserContextMenuService(menus, chatServices.get(IContextKeyService), menuKeybindings, views, notifications)));
+		chatServices.registerInstance(IChatService, { readThread: async (sessionId, threadId) => ({ thread: { sessionId, threadId } }) } as IChatService);
+		chatServices.registerInstance(IClipboardService, { writeText: async value => { copiedLinks.push(value); } } as IClipboardService);
+		chatServices.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({ root: document.body, contextKeyService: chatServices.get(IContextKeyService), configurationService: chatServices.get(IConfigurationService) })));
 	} else {
-		editorServices.registerInstance(IMenuService, services.get(IMenuService));
-		editorServices.registerInstance(IContextMenuService, services.get(IContextMenuService));
+		chatServices.registerInstance(IMenuService, services.get(IMenuService));
+		chatServices.registerInstance(IContextMenuService, services.get(IContextMenuService));
 	}
-	editorServices.registerInstance(IViewDescriptorService, services.get(IViewDescriptorService));
-	editorServices.registerInstance(ILocalizationService, services.get(ILocalizationService));
 	const hoverViews = resources.add(new BrowserContextViewService(document.body));
-	editorServices.registerInstance(IHoverService, resources.add(new HoverService(editorServices.get(IConfigurationService), hoverViews, editorServices.get(IContextMenuService))));
-	const chatPart = resources.add(editorServices.createInstance(ChatTabsPart, chatHost));
+	chatServices.registerInstance(IHoverService, resources.add(new HoverService(chatServices.get(IConfigurationService), hoverViews, chatServices.get(IContextMenuService))));
+	const chatPart = resources.add(chatServices.createInstance(ChatTabsPart, chatHost));
 	chatPart.domNode.style.cssText = 'box-sizing:border-box;width:100%;height:100%';
-	const chat = resources.add(editorServices.createInstance(ChatViewTitleControl, chatPart.domNode, 'chat', () => {
-		const pick = editorServices.get(IQuickInputService).createQuickPick<{ label: string; id: string; }>();
 	if (new URLSearchParams(location.search).has('sidebarColors')) {
 		await import('../../../../contrib/modernUI/browser/media/sidebarColors.css');
 		await import('../../../../contrib/files/browser/media/explorerviewlet.css');
@@ -543,6 +544,8 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 		explorer.append(tree);
 		sidebar.domNode.append(explorer);
 	}
+	const chat = resources.add(chatServices.createInstance(ChatViewTitleControl, chatPart.domNode, 'chat', () => {
+		const pick = chatServices.get(IQuickInputService).createQuickPick<{ label: string; id: string; }>();
 		const lifetime = new DisposableStore();
 		lifetime.add(pick);
 		pick.items = chats;
@@ -559,9 +562,9 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 	}));
 	chat.update(chats.find(entry => entry.id === activeChat)!.label);
 	chatPart.setChatTitle(chat.partTitleProjection);
+	chatPart.layout({ width: 800, height: 120 });
 	window.ashChatTitleIntegration = {
 		select: id => { activeChat = id; chat.update(chats.find(entry => entry.id === id)!.label); },
-	chatPart.layout({ width: 800, height: 120 });
 		clipboard: () => [...copiedLinks],
 		dispose: () => chat.dispose(),
 	};
@@ -639,7 +642,10 @@ if (editorMenu) {
 		ownerDocument: document, commandService: commands, contextKeyService: editorServices.get(IContextKeyService), keyboardLayoutService: layouts,
 	}));
 	editorServices.registerInstance(IKeybindingService, keybindings);
-	editorTitleActions = { menuService: menus, contextMenuProvider: resources.add(new BrowserContextMenuService(menus, editorServices.get(IContextKeyService), keybindings, views, notifications)) };
+	const contextMenuProvider = resources.add(new BrowserContextMenuService(menus, editorServices.get(IContextKeyService), keybindings, views, notifications));
+	editorServices.registerInstance(IMenuService, menus);
+	editorServices.registerInstance(IContextMenuService, contextMenuProvider);
+	editorTitleActions = { menuService: menus, contextMenuProvider };
 }
 const editor = resources.add(editorServices.createInstance(EditorPart, editorHost, { registry: editorRegistry, configurationService: editorServices.get(IConfigurationService), keybindingService: watermarkKeybindings, ...(editorMenu ? { contextKeyService: editorServices.get(IContextKeyService), titleActions: editorTitleActions } : {}) }));
 if (editorMenu) {

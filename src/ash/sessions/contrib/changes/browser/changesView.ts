@@ -16,7 +16,7 @@ import { ChangesStatsWidget } from '../../../../workbench/browser/changesStatsWi
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IChatService, canPreviewTurnChange, createThreadChangeFileResource } from '../../../../workbench/services/chat/common/chatService.js';
-import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { createDiffEditorInput } from '../../../../workbench/common/editor/diffEditorInput.js';
 import { createMultiDiffEditorInput } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
@@ -56,7 +56,8 @@ export class ChangesViewPane extends ViewPane {
 	private readonly retryCheckout: Button;
 	private readonly statsCache: SessionChangesStatsCache;
 	private readonly statistics = observableValue<TurnChangeSetSummary['statistics'] | undefined>(this, undefined);
-	private rows: readonly IChangesFileItem[] = [];
+	private turns: readonly TurnChangeSetSummary[] = [];
+	private turnRows: readonly IChangesTurnFileItem[] = [];
 	private threadRows: readonly IChangesThreadFileItem[] = [];
 	private threadSummary: ThreadChangesSummary | undefined;
 	private readonly changesetPicker: HTMLSelectElement;
@@ -193,9 +194,11 @@ export class ChangesViewPane extends ViewPane {
 				});
 				return;
 			}
+			const selectedTurn = this.changesetPicker.value || undefined;
+			if (selectedTurn === this.changesetId) { return; }
 			this.saveTreeState();
-			this.changesetId = this.changesetPicker.value || undefined;
-			this.renderRows();
+			this.changesetId = selectedTurn;
+			void this.refresh('selectedTurn');
 		}));
 		this._register(addDisposableListener(this.modePicker, 'change', () => {
 			this.viewState.setViewMode(this.modePicker.value === ChangesViewMode.Tree ? ChangesViewMode.Tree : ChangesViewMode.List);
@@ -227,9 +230,9 @@ export class ChangesViewPane extends ViewPane {
 		}));
 		this._register(autorun(reader => {
 			const id = viewState.getChangesetId(this.stateResource, reader);
-			if (!this.loading && this.rows.length && this.changesetPicker.value !== (id ?? '')) {
+			if (!this.loading && this.threadSummary && this.changesetPicker.value !== (id ?? '')) {
 				this.changesetPicker.value = id ?? '';
-				this.renderRows();
+				void this.refresh('selectedTurn');
 			}
 		}));
 		this._register(this.tree.onDidChangeSelection(event => {
@@ -257,7 +260,11 @@ export class ChangesViewPane extends ViewPane {
 				});
 			}
 		}));
-		this._register(sessions.onDidChange(() => { void this.refresh(); }));
+		this._register(sessions.onDidChange(() => {
+			const selection = sessions.activeSelection;
+			const resource = selection && SessionChangesEditorInput.resourceForSelection(selection);
+			if (resource?.toString() !== this.stateResource?.toString()) { void this.refresh(); }
+		}));
 		this._register(chat.onDidUpdateTurnChanges(event => {
 			const active = sessions.activeSelection;
 			if (active?.kind === 'session' && active.active.session.sessionId === event.sessionId && active.active.threadId === event.threadId) { void this.refresh(); }
@@ -345,7 +352,9 @@ export class ChangesViewPane extends ViewPane {
 	}
 
 	private visibleRows(): readonly IChangesFileItem[] {
-		return this.changesetId ? this.rows.filter(row => 'summary' in row && row.summary.changeSetId === this.changesetId) : this.threadRows;
+		const id = this.changesetId;
+		if (!id) { return this.threadRows; }
+		return this.turnRows[0]?.summary.changeSetId === id ? this.turnRows : [];
 	}
 
 	private get changesetId(): string | undefined {
@@ -375,8 +384,7 @@ export class ChangesViewPane extends ViewPane {
 	}
 
 	private get blockedCheckout(): TurnChangeSetSummary | undefined {
-		const blocked = this.rows.find(row => 'summary' in row && row.summary.commitState === 'recovering');
-		return blocked && 'summary' in blocked ? blocked.summary : undefined;
+		return this.turns.find(turn => turn.commitState === 'recovering');
 	}
 
 	private async retryCommitCheckout(): Promise<void> {
@@ -425,7 +433,7 @@ export class ChangesViewPane extends ViewPane {
 		if (!this.loading) {
 			const message = rows.length ? localize('sessions.changes.count', '{0} changed files', rows.length) : localize('sessions.changes.empty', 'No changes in this conversation.');
 			const blocked = this.blockedCheckout;
-			const unavailable = this.rows.some(row => 'summary' in row && row.summary.commitState === 'recoveryUnavailable');
+			const unavailable = this.turns.some(turn => turn.commitState === 'recoveryUnavailable');
 			if (!blocked && this.retryCheckout.element === this.contentElement.ownerDocument.activeElement) {
 				this.focus();
 			}
@@ -440,15 +448,14 @@ export class ChangesViewPane extends ViewPane {
 		}
 	}
 
-	private async refresh(): Promise<void> {
+	private async refresh(scope: 'conversation' | 'selectedTurn' = 'conversation'): Promise<void> {
 		if (!this.isVisible() || this.isDisposed) { return; }
+		if (scope === 'conversation' && !this.loading) { this.saveTreeState(); }
 		const request = ++this.request;
 		this.worktreeLabelRequest.clear();
 		this.statusDomNode.hidden = false;
 		this.loadingProgress.clear();
 		this.loading = true;
-		this.saveTreeState();
-		this.changesetPicker.disabled = true;
 		this.updatePreviewSelection();
 		this.review.enabled = false;
 		this.preview.enabled = false;
@@ -456,8 +463,8 @@ export class ChangesViewPane extends ViewPane {
 		this.retryCheckout.enabled = false;
 		this.tree.domNode.setAttribute('aria-busy', 'true');
 		const selection = this.sessions.activeSelection;
-		const resource = selection ? new SessionChangesEditorInput(selection).resource : undefined;
-		const owner = selection?.kind === 'session' ? resource!.toString() : undefined;
+		const resource = selection && SessionChangesEditorInput.resourceForSelection(selection);
+		const owner = selection?.kind === 'session' ? resource?.toString() : undefined;
 		const ownerChanged = owner !== this.owner;
 		if (ownerChanged) {
 			this.ownerEpoch++;
@@ -467,7 +474,8 @@ export class ChangesViewPane extends ViewPane {
 		this.stateResource = resource;
 		if (ownerChanged || !owner) {
 			this.changesetPicker.replaceChildren();
-			this.rows = [];
+			this.turns = [];
+			this.turnRows = [];
 			this.threadRows = [];
 			this.threadSummary = undefined;
 			this.retryCheckout.hidden = true;
@@ -476,7 +484,7 @@ export class ChangesViewPane extends ViewPane {
 			this.preview.enabled = false;
 			this.statistics.set(owner && !this.changesetId ? this.statsCache.get(owner) : undefined, undefined);
 		}
-		if (selection?.kind !== 'session') {
+		if (selection?.kind !== 'session' || !owner) {
 			this.loading = false;
 			this.changesetPicker.disabled = false;
 			this.tree.domNode.removeAttribute('aria-busy');
@@ -486,61 +494,57 @@ export class ChangesViewPane extends ViewPane {
 		}
 		this.statusDomNode.textContent = localize('sessions.changes.loading', 'Loading changes…');
 		this.statusDomNode.hidden = false;
+		let needsCatalogue = scope === 'conversation' || !this.threadSummary;
+		this.changesetPicker.disabled = needsCatalogue;
 		const progress = this.getProgressIndicator().show(true, 150);
 		this.loadingProgress.value = toDisposable(() => progress.done());
+		let requestedTurn: string | undefined;
 		try {
 			const active = selection.active;
-			const [summaries, summary] = await Promise.all([
-				this.chat.listTurnChanges(active.session.sessionId, active.threadId),
-				this.chat.readThreadChanges(active.session.sessionId, active.threadId),
-			]);
-			if (this.isDisposed || request !== this.request) { return; }
-			const details = await Promise.all(summaries.filter(summary => summary.captureState !== 'discarded').map(summary => this.chat.readTurnChange(active.session.sessionId, active.threadId, summary.changeSetId)));
-			if (this.isDisposed || request !== this.request) { return; }
-			this.loading = false;
-			this.threadSummary = summary;
-			this.statsCache.set(owner!, summary.statistics);
-			this.threadRows = summary.repositories.flatMap((repository, index) => repository.files.map(file => {
-				const uri = createThreadChangeFileResource(active.session.sessionId, active.threadId, summary.revision, repository.repositoryId, file.path);
-				return {
-					type: 'file' as const, id: JSON.stringify([repository.repositoryId, file.path]),
-					sessionId: active.session.sessionId, threadId: active.threadId, repositoryId: repository.repositoryId, revision: summary.revision,
-					repositoryLabel: summary.repositories.length > 1 ? localize('sessions.changes.repository', 'Repository {0}', index + 1) : undefined,
-					uri, originalUri: uri.with({ query: `${uri.query}&side=before` }), modifiedUri: uri.with({ query: `${uri.query}&side=after` }),
-					file, insertions: file.additions, deletions: file.deletions, warnings: summary.warnings,
-				};
-			}));
-			this.rows = details.flatMap((details, index) => details.files.map(file => ({
-				type: 'file' as const, id: `${details.summary.changeSetId}:${file.path}`,
-				...createSessionFileChange(details.summary, file), turnNumber: index + 1,
-			})));
-			const selectedTurn = this.changesetId;
-			this.changesetPicker.replaceChildren();
-			const all = h(this.contentElement.ownerDocument, 'option');
-			all.value = '';
-			all.textContent = localize('sessions.changes.conversationChanges', 'Conversation Changes');
-			this.changesetPicker.append(all);
-			for (const [index, entry] of details.entries()) {
-				const option = h(this.contentElement.ownerDocument, 'option');
-				option.value = entry.summary.changeSetId;
-				option.textContent = localize('sessions.changes.turn', 'Turn {0}', index + 1);
-				this.changesetPicker.append(option);
+			if (needsCatalogue) {
+				const [summaries, summary] = await Promise.all([
+					this.chat.listTurnChanges(active.session.sessionId, active.threadId),
+					this.chat.readThreadChanges(active.session.sessionId, active.threadId),
+				]);
+				if (this.isDisposed || request !== this.request) { return; }
+				this.setCatalogue(active, owner, summaries, summary);
+				needsCatalogue = false;
 			}
-			this.changesetPicker.append(this.workingTree);
-			// Only an authoritative successful catalogue can clear a missing preference.
-			this.changesetId = details.some(entry => entry.summary.changeSetId === selectedTurn) ? selectedTurn : undefined;
+			const selectedTurn = this.changesetId;
+			this.turnRows = [];
+			const index = selectedTurn ? this.turns.findIndex(turn => turn.changeSetId === selectedTurn) : -1;
+			if (selectedTurn && index !== -1) {
+				requestedTurn = selectedTurn;
+				this.changesetPicker.value = selectedTurn;
+				const details = await this.chat.readTurnChange(active.session.sessionId, active.threadId, selectedTurn);
+				if (this.isDisposed || request !== this.request) { return; }
+				// A shared view preference can change while the detail request is pending.
+				if (this.changesetId !== selectedTurn) { return this.refresh('selectedTurn'); }
+				this.turnRows = details.files.map(file => ({
+					type: 'file', id: `${details.summary.changeSetId}:${file.path}`,
+					...createSessionFileChange(details.summary, file), turnNumber: index + 1,
+				}));
+			} else if (selectedTurn !== undefined) {
+				// Only an authoritative successful catalogue can clear a missing preference.
+				this.changesetId = undefined;
+			}
+			this.loading = false;
 			this.changesetPicker.value = this.changesetId ?? '';
 			this.renderRows();
-			if (summary.repositories.length === 1 && this.threadRows.length) {
+			if (this.threadSummary?.repositories.length === 1 && this.threadRows[0] && !this.threadRows[0].repositoryLabel) {
 				void this.updateWorktreeLabel(active, request).catch(error => {
 					if (request === this.request) this.reportOperationError(error, this.ownerEpoch);
 				});
 			}
 		} catch (error) {
 			if (this.isDisposed || request !== this.request) { return; }
-			this.rows = [];
-			this.threadRows = [];
-			this.threadSummary = undefined;
+			if (requestedTurn && this.changesetId !== requestedTurn) { return this.refresh('selectedTurn'); }
+			this.turnRows = [];
+			if (needsCatalogue) {
+				this.turns = [];
+				this.threadRows = [];
+				this.threadSummary = undefined;
+			}
 			this.files.setFiles([], this.viewMode);
 			this.statistics.set(owner && !this.changesetId ? this.statsCache.get(owner) : undefined, undefined);
 			this.retry.hidden = false;
@@ -551,11 +555,41 @@ export class ChangesViewPane extends ViewPane {
 				this.loadingProgress.clear();
 				this.loading = false;
 				this.statusDomNode.hidden = false;
-				this.changesetPicker.disabled = !this.retry.hidden;
+				this.changesetPicker.disabled = !this.threadSummary;
 				this.updatePreviewSelection();
 				this.tree.domNode.removeAttribute('aria-busy');
 			}
 		}
+	}
+
+	private setCatalogue(active: IActiveSessionThread, owner: string, summaries: readonly TurnChangeSetSummary[], summary: ThreadChangesSummary): void {
+		this.turns = summaries.filter(turn => turn.captureState !== 'discarded');
+		this.threadSummary = summary;
+		this.statsCache.set(owner, summary.statistics);
+		const { session, threadId } = active;
+		this.threadRows = summary.repositories.flatMap((repository, index) => repository.files.map(file => {
+			const uri = createThreadChangeFileResource(session.sessionId, threadId, summary.revision, repository.repositoryId, file.path);
+			return {
+				type: 'file' as const, id: JSON.stringify([repository.repositoryId, file.path]),
+				sessionId: session.sessionId, threadId, repositoryId: repository.repositoryId, revision: summary.revision,
+				repositoryLabel: summary.repositories.length > 1 ? localize('sessions.changes.repository', 'Repository {0}', index + 1) : undefined,
+				uri, originalUri: uri.with({ query: `${uri.query}&side=before` }), modifiedUri: uri.with({ query: `${uri.query}&side=after` }),
+				file, insertions: file.additions, deletions: file.deletions, warnings: summary.warnings,
+			};
+		}));
+		const document = this.contentElement.ownerDocument;
+		const options = document.createDocumentFragment();
+		const all = h(document, 'option');
+		all.value = '';
+		all.textContent = localize('sessions.changes.conversationChanges', 'Conversation Changes');
+		options.append(all);
+		for (const [index, turn] of this.turns.entries()) {
+			const option = h(document, 'option');
+			option.value = turn.changeSetId;
+			option.textContent = localize('sessions.changes.turn', 'Turn {0}', index + 1);
+			options.append(option);
+		}
+		this.changesetPicker.replaceChildren(options, this.workingTree);
 	}
 
 	private async updateWorktreeLabel(active: IActiveSessionThread, request: number): Promise<void> {

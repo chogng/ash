@@ -32,7 +32,7 @@ import type { ChatContextAttachment } from '../../../../services/chat/common/cha
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { convertBufferToScreenshotVariable } from '../attachments/chatScreenshotContext.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { readLocalRepositories } from '../../../github/common/localRepository.js';
+import { readLocalRepositories } from '../../../../services/github/common/localRepository.js';
 import { createChatReferenceVariableEntry } from '../../common/attachments/chatVariableEntries.js';
 
 /** Registers stateless sources once; each invocation borrows its composer's state. */

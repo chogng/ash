@@ -1510,7 +1510,8 @@ type ResourceGroupMenuFixture = DisposableStore & {
 	readonly menuCount: () => number;
 	readonly hideMenu: () => void;
 	readonly layoutMenu: () => void;
-	readonly refresh: () => void;
+	readonly refresh: (label?: string) => void;
+	readonly resourceReads: (label: string) => number;
 	readonly removeGroup: (label: string) => void;
 	readonly resourceCalls: Array<{ path: string; options?: IEditorOptions; sideBySide?: boolean; }>;
 	readonly setBusy: (value: boolean) => void;
@@ -1545,11 +1546,16 @@ async function createResourceGroupMenuFixture(renderContextMenu = false, groupLa
 			actions: [{ id: `stage:${path}`, label: 'Stage Changes', tooltip: 'Stage Changes', enabled: true, run: () => { resourceCalls.push({ path }); } }],
 			open: async (options: IEditorOptions, sideBySide: boolean) => { resourceCalls.push({ path, options, sideBySide }); },
 		});
-		let groups: readonly ISCMResourceGroup[] = groupLabels.map((label, index) => ({
-			id: String(index), label,
-			resources: [resource('root.ts'), resource('src/one.ts'), resource('src/nested/two.ts'), resource('other/three.ts')],
-			actions: [],
-		}));
+		const resourceReads = new Map<string, number>();
+		let groups: readonly ISCMResourceGroup[] = groupLabels.map((label, index) => {
+			const entries = [resource('root.ts'), resource('src/one.ts'), resource('src/nested/two.ts'), resource('other/three.ts')];
+			return {
+				id: String(index), label, actions: [], get resources() {
+					resourceReads.set(label, (resourceReads.get(label) ?? 0) + 1);
+					return entries;
+				}
+			};
+		});
 		resources.add(scm.registerSCMProvider({
 			...testSCMProvider('first', 'first'), rootUri: URI.file('/workspace'),
 			get groups() { return groups; }, onDidChangeResources: changes.event,
@@ -1622,7 +1628,11 @@ async function createResourceGroupMenuFixture(renderContextMenu = false, groupLa
 			menuCount: () => menuCount,
 			hideMenu: () => services.get(IContextMenuService).hideContextMenu(),
 			layoutMenu: () => contextView?.layout(),
-			refresh: () => { groups = groups.map(group => ({ ...group, resources: [...group.resources, resource('src/added.ts')] })); changes.fire(); },
+			refresh: (label?: string) => {
+				groups = groups.map(group => label !== undefined && group.label !== label ? group : { ...group, resources: [...group.resources, resource('src/added.ts')] });
+				changes.fire();
+			},
+			resourceReads: (label: string) => resourceReads.get(label) ?? 0,
 			removeGroup: (label: string) => { groups = groups.filter(group => group.label !== label); changes.fire(); },
 			resourceCalls,
 			setBusy: (value: boolean) => { isBusy = value; },
@@ -1632,6 +1642,21 @@ async function createResourceGroupMenuFixture(renderContextMenu = false, groupLa
 		throw error;
 	}
 }
+
+test('SCM retains the other group projection and focus during a flat list refresh', async () => {
+	using fixture = await createResourceGroupMenuFixture();
+	fixture.pane.viewMode = 'list';
+	const staged = fixture.group('Staged Changes');
+	const button = fixture.tree.querySelector<HTMLButtonElement>('[aria-label="Open src/one.ts"]')!;
+	button.focus();
+	const reads = fixture.resourceReads('Staged Changes');
+	fixture.refresh('Changes');
+	assert.equal(fixture.resourceReads('Staged Changes'), reads);
+	assert.equal(fixture.group('Staged Changes'), staged);
+	assert.equal(fixture.browser.window.document.activeElement, button);
+	assert.ok(fixture.tree.querySelector('[aria-label="Open src/added.ts"]'));
+	assert.equal(fixture.tree.querySelector('.ash-scm-folder'), null);
+});
 
 test('SCM pane focus enters the commit input and restores the focused resource instead of the pane root', async () => {
 	using fixture = await createResourceGroupMenuFixture();

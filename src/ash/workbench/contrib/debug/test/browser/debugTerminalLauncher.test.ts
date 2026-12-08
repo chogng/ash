@@ -1,3 +1,5 @@
+import { IHostService } from '../../../../services/host/browser/host.js';
+import { TestHostService } from '../../../../services/host/test/browser/testHostService.js';
 import { testWorkbenchHostServices } from '../../../../test/common/workbenchHostTestServices.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { AbstractLifecycleService } from '../../../../services/lifecycle/common/lifecycleService.js';
@@ -324,6 +326,7 @@ async function launchWithTerminalRequest(terminals: ITerminalService, argumentsV
 		[IAdapterManager, adapters],
 		[ILogService, new NullLoggerService()],
 	));
+	services.registerInstance(IHostService, new TestHostService());
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	registerTestExtensionService(resources, services);

@@ -2,8 +2,8 @@ import { DeferredPromise } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { localize } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import type { IAutomationDescriptor } from '../../../../workbench/contrib/chat/common/automations/automation.js';
-import { IAutomationService } from '../../../../workbench/contrib/chat/common/automations/automationService.js';
+import type { IAutomationDescriptor } from '../../../../workbench/services/automation/common/automation.js';
+import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationRunner, IAutomationRunOperation, IAutomationRunDispatch } from '../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 
 /** Manual dispatch and observation only. Session creation and scheduling remain host operations. */

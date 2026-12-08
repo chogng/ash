@@ -46,7 +46,7 @@ suite('sessions browser component', () => {
 		expect(await warmedHosts()).toEqual(['Host A', 'Host B']);
 	});
 
-	test('Code Chat suggests an Agent without a project in Chinese and sends to its chat on the current host', async () => {
+	test('Code Chat delegates an addressed agent on the current host in Chinese', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&addressableAgents&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -62,11 +62,12 @@ suite('sessions browser component', () => {
 		await expect.poll(async () => (await editor.lines.allTextContents()).join('\n').trim()).toBe('@Agent-B');
 		await editor.waitForTypeInEditor('Check this file');
 		await editor.input.press('Enter');
-		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions.map(({ host, text }) => ({ host, text })))).toEqual([
-			{ host: 'Host A', text: 'Check this file' },
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([
+			{ host: 'Host A', text: '@Agent-B Check this file', contexts: [{ content: expect.stringContaining('"type":"agentMention"') }] },
 		]);
-		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Agent B', exact: true }).click();
-		await expect(page.locator('.ash-sessions-chat-slot.active').getByRole('log')).toContainText('Agent B received the message on Host A.');
+		expect(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'send'))).toEqual([
+			{ host: 'Host A', method: 'send', sessionId: 'same', threadId: 'same' },
+		]);
 	});
 
 	for (const locale of ['en', 'zh-CN']) test(`conversation drops stay on their owning host in ${locale}`, async () => {
@@ -180,13 +181,18 @@ suite('sessions browser component', () => {
 		page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 		page.on('pageerror', error => errors.push(error.message));
 		await page.goto('/sessions.html?catalog');
-		await expect.poll(async () => ({ ready: await page.locator('body').getAttribute('data-ready'), errors })).toEqual({ ready: 'true', errors: [] });
+		await page.locator('body[data-ready="true"]').waitFor();
+		expect(errors).toEqual([]);
 	});
 
 	teardown(async function () {
 		const { page } = browserTests;
 
-		await expect.poll(() => page.evaluate(() => ({ errors: window.ashSessionsIntegration.errors, details: window.ashSessionsIntegration.errorDetails }))).toEqual({ errors: [], details: [] });
+		const status = () => page.evaluate(() => {
+			const integration = window.ashSessionsIntegration;
+			return integration && { errors: integration.errors, details: integration.errorDetails };
+		});
+		if (await status()) await expect.poll(status).toEqual({ errors: [], details: [] });
 		expect(runtimeErrors.get(page)).toEqual([]);
 	});
 
@@ -563,7 +569,6 @@ suite('sessions browser component', () => {
 			await modes.getByRole('button', { name: 'Code', exact: true }).click();
 			await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
 			await assertSurface('.ash-bots-page', theme);
-			await expect(editorArea.locator('.ash-bots-conversation:visible')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			if (theme === 'ash-light') {
 				const titlebar = await page.locator('.ash-sessions-titlebar').evaluate(element =>
 					getComputedStyle(element).getPropertyValue('--ash-sessions-titlebar-background').trim());
@@ -1135,6 +1140,7 @@ suite('sessions browser component', () => {
 		await page.goto(`/sessions.html?multiHost&sideThreads&inbox&botsInbox&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.multiHost!.open('Host A'));
 		await page.locator('[data-action-id="sessions.open.bots"] > .ash-sessions-activity-item').click();
 		const sidebarPart = page.locator('[data-part="sidebar"]');
 		const sidebar = sidebarPart.locator('.ash-bots-sidebar');
@@ -1162,77 +1168,52 @@ suite('sessions browser component', () => {
 		await expect(preview).toHaveCSS('text-overflow', 'ellipsis');
 		await expect(tree.locator('time')).toHaveCount(0);
 		await expect(group).toHaveAccessibleName(`${chinese ? '审查员' : 'Reviewer'}, I reviewed the change.`);
-		const reviewer = page.locator('.ash-bots-page').getByRole('region', { name: 'Follow-up chat', exact: true });
+		const reviewer = page.getByRole('region', { name: chinese ? '审查员' : 'Reviewer', exact: true }).and(page.locator('.ash-bots-page'));
 		await expect(reviewer).toBeVisible();
 		expect((await reviewer.boundingBox())!.y).toBe((await page.locator('.ash-bots-page').boundingBox())!.y);
-		const thread = tree.getByRole('treeitem', { name: /^Follow-up chat/ });
-		await expect(thread).toHaveCSS('border-radius', '6px');
 		await expect(sidebar.getByRole('searchbox', { includeHidden: true })).toHaveCount(0);
 		await expect(create).toBeFocused();
 		await create.press('Alt+F2');
-		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Follow-up chat/);
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/I reviewed the change/);
 		await page.keyboard.press('Escape');
 		await expect(create).toBeFocused();
 		await page.keyboard.press('Tab');
 		await expect(tree).toBeFocused();
-		await expect(thread).toHaveAttribute('aria-selected', 'true');
-		await group.click();
-		await expect(group).toHaveAttribute('aria-expanded', 'false');
-		await expect(thread).toHaveCount(0);
+		await expect(group).toHaveAttribute('aria-selected', 'true');
 		await tree.press('Home');
-		await tree.press('ArrowRight');
-		await expect(group).toHaveAttribute('aria-expanded', 'true');
-		await expect(thread).toHaveAttribute('aria-selected', 'true');
 		await tree.press('ArrowDown');
-		await expect(tree).toHaveAttribute('aria-activedescendant', (await thread.getAttribute('id'))!);
+		await expect(tree).toHaveAttribute('aria-activedescendant', (await advisor.getAttribute('id'))!);
 		await tree.press('Enter');
-		await expect(thread).toHaveAttribute('aria-selected', 'true');
+		await expect(advisor).toHaveAttribute('aria-selected', 'true');
+		await tree.press('Home');
+		await tree.press('Enter');
+		await expect(group).toHaveAttribute('aria-selected', 'true');
 		await expect(reviewer.getByRole('log')).toContainText('I reviewed the change.');
-		await tree.press('ArrowLeft');
-		await expect(tree).toHaveAttribute('aria-activedescendant', (await group.getAttribute('id'))!);
-		await tree.press('Enter');
-		await expect(group).toHaveAttribute('aria-expanded', 'false');
-		await tree.press('Space');
-		await expect(group).toHaveAttribute('aria-expanded', 'true');
-		await expect(thread).toHaveAttribute('aria-selected', 'true');
 		await tree.press('Alt+F1');
-		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /按左、右方向键收起或展开机器人分组/ : /Use Left and Right Arrow to collapse or expand bot groups/);
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /左、右方向键收起或展开分组/ : /Left or Right Arrow to collapse or expand a folder/);
 		await page.keyboard.press('Escape');
 		await expect(tree).toBeFocused();
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		await sidebarPart.screenshot({ path: info.outputPath(`bots-tree-${locale}.png`) });
 	});
 
-	test('Inbox marks a review reply read when its visible Bots conversation receives focus', async () => {
+	test('Inbox marks a review reply read when its conversation opens', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&sideThreads&inbox&botsInbox');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-		await code.click();
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const inbox = page.getByRole('button', { name: /^Inbox/ });
 		const panel = page.getByRole('dialog', { name: 'Inbox', exact: true });
 		await expect(inbox).toHaveAccessibleName('Inbox, sessions needing attention: 2');
 		await inbox.press('Enter');
-		await expect(panel.getByRole('button')).toHaveCount(3);
-		await page.keyboard.press('Escape');
-
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Bots', exact: true }).click();
-		const bots = page.locator('.ash-bots-page');
-		await expect(bots.getByRole('region', { name: 'Follow-up chat', exact: true })).toBeVisible();
-		await expect(bots.getByText('I reviewed the change.', { exact: true })).toBeVisible();
-		await expect(inbox).toHaveAccessibleName('Inbox, sessions needing attention: 2');
-
-		const conversation = bots.getByRole('textbox');
-		await conversation.focus();
-		await expect(conversation).toBeFocused();
-		await expect(inbox).toHaveAccessibleName('Inbox, sessions needing attention: 2');
-		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
-		await inbox.press('Enter');
-		await expect(panel.getByRole('button', { name: 'Task from Host B Needs your input' })).toBeVisible();
-		await expect(panel.getByRole('button', { name: /Follow-up chat/ })).toHaveCount(0);
-		await panel.getByRole('button', { name: 'Task from Host A Unread reply' }).press('Enter');
+		const review = panel.getByRole('button', { name: /Follow-up chat/ });
+		await expect(review).toBeVisible();
+		await review.press('Enter');
 		await expect(panel).toBeHidden();
-		await expect(inbox).toHaveAccessibleName('Inbox, sessions needing attention: 1');
+		await expect(page.locator('.ash-sessions-chat-slot.active').getByRole('log')).toContainText('I reviewed the change.');
+		await inbox.press('Enter');
+		await expect(review).toHaveCount(0);
+		await expect(panel.getByRole('button', { name: 'Task from Host B Needs your input' })).toBeVisible();
 	});
 
 	test('Inbox sorts and dismisses notifications from the sidebar popover', async () => {

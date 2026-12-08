@@ -6,6 +6,7 @@ import { DisposableStore, MutableDisposable } from '../../../../../base/common/l
 import { createCodeEditorServices } from '../../../../../editor/test/browser/testCodeEditor.js';
 import { createTestEditorServices } from '../../../../../workbench/test/common/testEditorServices.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
+import { BrowserLayoutService, ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { IMarkdownRendererService } from '../../../browser/markdownRenderer.js';
 import { ChatMarkdownContentPart } from '../../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.js';
 import '../../../../../base/browser/ui/styles.css';
@@ -13,6 +14,7 @@ import '../../../../../base/browser/ui/styles.css';
 // This isolates the Markdown service boundary from the full chat/voice fixture.
 const chatResources = new DisposableStore();
 const chatServices = chatResources.add(createTestEditorServices(undefined, createCodeEditorServices(chatResources)));
+chatServices.registerInstance(ILayoutService, chatResources.add(new BrowserLayoutService({ root: document.body })));
 const chatPart = chatResources.add(new MutableDisposable<ChatMarkdownContentPart>());
 let defaultCodeCalls = 0;
 chatServices.get(IMarkdownRendererService).setDefaultCodeBlockRenderer({

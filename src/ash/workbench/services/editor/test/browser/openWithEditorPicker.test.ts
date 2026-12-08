@@ -42,15 +42,22 @@ function setup() {
 	let openResult: Promise<void> = Promise.resolve();
 	const group = {
 		id: 'main', inputs: [input], activeInput: input,
-		openEditor: async (input: IResourceEditorInput, options: EditorOpenOptions) => {
-			opened.push({ input, options });
+		reopenEditorWith: async (input: IResourceEditorInput, preferredEditorId: string, preserveFocus?: boolean) => {
+			opened.push({ input, options: { preferredEditorId, preserveFocus } });
 			void openStarted.complete(undefined);
 			await openResult;
 		},
 	};
 	const groups = [group];
+	let modalInput: IResourceEditorInput | undefined;
 	services.registerInstance(IEditorPart, {
 		groups, activeGroup: group,
+		get activeInput() { return modalInput ?? group.activeInput; },
+		get isModalEditorVisible() { return modalInput !== undefined; },
+		reopenActiveEditorWith: async (preferredEditorId: string, preserveFocus?: boolean) => {
+			assert.ok(modalInput);
+			opened.push({ input: modalInput, options: { preferredEditorId, preserveFocus } });
+		},
 		getEditorPaneChoices: (input: IResourceEditorInput | undefined) => input ? registry.getEditorPanesForInput(input) : [],
 	} as unknown as IEditorPart);
 	const commands = lifetime.add(new CommandService(services));
@@ -62,6 +69,7 @@ function setup() {
 		[Symbol.dispose]: () => lifetime.dispose(),
 		services, commands, quickInput, registry, input, group, groups, opened, currentPicker,
 		whenOpenStarts: openStarted.p,
+		setModalInput: (input: IResourceEditorInput | undefined) => { modalInput = input; },
 		deferOpen: (result: Promise<void>) => { openResult = result; },
 	};
 }
@@ -109,7 +117,7 @@ test('Reopen With waits for the selected editor to finish opening', async () => 
 	const result = context.commands.executeCommand(REOPEN_WITH_COMMAND_ID).then(() => { completed = true; });
 	await context.currentPicker().accept(true);
 	await context.whenOpenStarts;
-	assert.deepEqual(context.opened, [{ input: context.input, options: { preferredEditorId: 'test.first', preserveFocus: true, pinned: true } }]);
+	assert.deepEqual(context.opened, [{ input: context.input, options: { preferredEditorId: 'test.first', preserveFocus: true } }]);
 	assert.equal(completed, false);
 	await opening.complete(undefined);
 	await result;
@@ -134,15 +142,34 @@ test('Reopen With keeps the captured tab when the active tab changes during sele
 	context.group.activeInput = { resource: URI.file('/workspace/other.ts') };
 	await context.currentPicker().accept();
 	await result;
-	assert.deepEqual(context.opened, [{ input: context.input, options: { preferredEditorId: 'test.first', preserveFocus: false, pinned: true } }]);
+	assert.deepEqual(context.opened, [{ input: context.input, options: { preferredEditorId: 'test.first', preserveFocus: false } }]);
 });
 
 test('Reopen With rejects an opening failure through its command promise', async () => {
 	using context = setup();
 	const failure = new Error('The selected editor could not load');
-	context.deferOpen(Promise.reject(failure));
+	const opening = new DeferredPromise<void>();
+	context.deferOpen(opening.p);
 	const result = context.commands.executeCommand(REOPEN_WITH_COMMAND_ID);
 	const rejected = assert.rejects(result, error => error === failure);
 	await context.currentPicker().accept();
+	await context.whenOpenStarts;
+	await opening.error(failure);
 	await rejected;
+});
+
+test('Reopen With keeps an active modal in its owner and skips a superseded modal', async () => {
+	using context = setup();
+	const modal = { resource: URI.file('/workspace/modal.ts') };
+	context.setModalInput(modal);
+	const reopen = context.commands.executeCommand(REOPEN_WITH_COMMAND_ID);
+	await context.currentPicker().accept(true);
+	await reopen;
+	assert.deepEqual(context.opened, [{ input: modal, options: { preferredEditorId: 'test.first', preserveFocus: true } }]);
+
+	const superseded = context.commands.executeCommand(REOPEN_WITH_COMMAND_ID);
+	context.setModalInput(undefined);
+	await context.currentPicker().accept();
+	await superseded;
+	assert.equal(context.opened.length, 1);
 });

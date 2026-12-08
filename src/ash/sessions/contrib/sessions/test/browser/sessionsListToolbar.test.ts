@@ -151,7 +151,8 @@ suite('Sessions list toolbar', () => {
 					const sortName = chinese ? '排序方式 最近更新' : 'Sort By Last Updated';
 					const showName = chinese ? '显示' : 'Show';
 					const menuItems = filterMenu.getByRole('menuitem');
-					const names = [groupName, sortName, showName];
+					const resetName = chinese ? '重置筛选器' : 'Reset Filters';
+					const names = [groupName, sortName, showName, resetName];
 					await expect(menuItems).toHaveCount(names.length);
 					for (const [index, name] of names.entries()) await expect(menuItems.nth(index)).toHaveAccessibleName(name);
 					await expect(filterMenu.getByRole('menuitem', { name: chinese ? '在侧栏中搜索会话' : 'Search sessions in the sidebar', exact: true })).toHaveCount(0);

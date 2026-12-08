@@ -143,7 +143,7 @@ export class ChatResourceGroupWidget extends Disposable {
 		}, this.resourceLabels));
 		if (row.tree) node.append(row.tree.domNode);
 		if (text !== undefined) {
-			const copy = h(document, 'button');
+			const copy = h(document, 'button', { className: 'ash-chat-resource-copy' });
 			copy.type = 'button';
 			copy.textContent = artifact.source.type === 'resourceLink' ? localize('chat.resource.copyDescription', 'Copy description') : localize('chat.resource.copy', 'Copy content');
 			lifetime.add(addDisposableListener(copy, 'click', () => {

@@ -16,7 +16,7 @@ suite('sessionsArtifacts browser component', () => {
 		for (const width of [1_200, 760]) {
 			await page.setViewportSize({ width, height: 760 });
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-			await navigation.getByRole('button', { name: /^New(?:\.|$)/u }).click();
+			await navigation.getByRole('button', { name: 'New Session', exact: true }).click();
 			await expect(page.locator('.ash-sessions-surface-header')).toHaveCount(0);
 			await expect(sessionsContent.locator('.ash-sessions-chat-input')).toBeVisible();
 			await expect.poll(() => sessionsContent.evaluate(content => {
@@ -39,7 +39,7 @@ suite('sessionsArtifacts browser component', () => {
 			if (session === 1) {
 				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			} else {
-				await navigation.getByRole('button', { name: /^New(?:\.|$)/u }).click();
+				await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
 			}
 			const chat = page.locator('.ash-sessions-chat-slot :is(.ash-chat,.ash-native-chat):visible').first();
 			await expect(chat.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)')).toBeVisible();
@@ -49,7 +49,7 @@ suite('sessionsArtifacts browser component', () => {
 				await expect(chat.getByRole('button', { name: 'Scroll to Latest', exact: true })).toBeHidden();
 			}
 			if (session === 2) {
-				await chat.getByRole('button', { name: 'Dismiss tip', exact: true }).click();
+				await chat.getByRole('button', { name: 'Dismiss tip', exact: true }).press('Enter');
 			}
 			const sampling = page.evaluate(async () => {
 				const samples: number[][] = [];

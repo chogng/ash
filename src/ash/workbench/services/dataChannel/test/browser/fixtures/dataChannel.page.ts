@@ -1,3 +1,4 @@
+import { BrowserLayoutService, ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import '../../../../../contrib/chat/browser/chat.shared.contribution.js';
 import { ISessionSummaryHoverService, SessionSummaryHoverService } from '../../../../../contrib/chat/browser/agentSessions/sessionSummaryHoverService.js';
 import { createCodeEditorServices } from '../../../../../../editor/test/browser/testCodeEditor.js';
@@ -81,6 +82,7 @@ class ExtensionHost extends Disposable implements IExtensionHostApi {
 const resources = new DisposableStore();
 const api = resources.add(new ExtensionHost());
 const services = resources.add(new InstantiationService());
+services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: document.body })));
 services.registerInstance(IExtensionHostApi, api);
 const logger = new NullLoggerService();
 services.registerInstance(ILogService, logger);

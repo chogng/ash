@@ -2057,7 +2057,7 @@ suite('chatInput browser component', () => {
 		};
 		await expectCaretAtEnd(nearEdge + '12345');
 		const wrappedText = 'In this sample conversation, describe how the notification preferences behave for a new account. Include the default setting and what someone will see the first time they open the preferences panel, then summarize the result.';
-		const scrollbar = editor.locator('.ash-scrollbar-track-vertical');
+		const scrollbar = editor.locator('.stanza-editor .ash-smooth-scrollable > .ash-scrollbar-track-vertical');
 		await input.press('ControlOrMeta+a');
 		await page.keyboard.insertText(wrappedText);
 		await expect(composer).toHaveClass(/\bexpanded\b/u);
@@ -2079,7 +2079,7 @@ suite('chatInput browser component', () => {
 		await expect(scrollbar).toHaveCSS('width', '8px');
 		await expect(scrollbar).toHaveAttribute('aria-valuemax', /^[1-9]\d*$/u);
 		await expect.poll(() => editor.evaluate(element => {
-			const track = element.querySelector('.ash-scrollbar-track-vertical')!;
+			const track = element.querySelector('.stanza-editor .ash-smooth-scrollable > .ash-scrollbar-track-vertical')!;
 			return track.getBoundingClientRect().left - element.getBoundingClientRect().right;
 		})).toBeCloseTo(0, 0);
 		await input.press('ControlOrMeta+a');
@@ -2101,7 +2101,7 @@ suite('chatInput browser component', () => {
 			const input = page.locator('.ash-chat-input-editor').getByRole('textbox');
 			await input.focus();
 			const help = await page.evaluate(() => window.ashChatInputIntegration.inputAccessibility());
-			assert.match(help!, locale === 'zh-CN' ? /输入 @ 或 #/u : /Type @ or #/u);
+			assert.match(help!, locale === 'zh-CN' ? /输入 @ 查找/u : /Type @ to find/u);
 			await input.pressSequentially('Review #bri please');
 			await input.press('Home');
 			for (let index = 0; index < 'Review #bri'.length; index++) {

@@ -1730,6 +1730,7 @@ suite('terminal browser component', () => {
 			await page.goto(`/terminal.html?pane&profiles&browser&workbench&rejectInput&locale=${locale}`);
 			await page.waitForFunction(() => Boolean(window.ashTerminalPaneIntegration));
 			await page.evaluate(() => window.ashTerminalPaneIntegration.panel(true));
+			await page.locator('.ash-terminal-active-action[data-state="running"]').waitFor();
 			const failure = await page.evaluate(async () => {
 				try {
 					await window.ashTerminalPaneIntegration.command('workbench.action.terminal.sendSequence', { text: 'hover-input' });
@@ -1774,6 +1775,7 @@ suite('terminal browser component', () => {
 			await page.goto(`/terminal.html?pane&profiles&browser&workbench&locale=${locale}`);
 			await page.waitForFunction(() => Boolean(window.ashTerminalPaneIntegration));
 			await page.evaluate(() => window.ashTerminalPaneIntegration.panel(true));
+			await page.locator('.ash-terminal-active-action[data-state="running"]').waitFor();
 			await page.evaluate(() => window.ashTerminalPaneIntegration.command('workbench.action.terminal.new'));
 			const ids = await page.evaluate(() => window.ashTerminalPaneIntegration.ids());
 			await page.evaluate(() => window.ashTerminalPaneIntegration.environment(true));

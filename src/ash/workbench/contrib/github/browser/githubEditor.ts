@@ -32,7 +32,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { IGitHubConnectionService } from '../../../services/accounts/common/gitHubConnectionService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { readLocalRepositories } from '../common/localRepository.js';
+import { readLocalRepositories } from '../../../services/github/common/localRepository.js';
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
 import { ITextModelResourceService } from '../../../services/textmodelResolver/common/textModelResourceService.js';

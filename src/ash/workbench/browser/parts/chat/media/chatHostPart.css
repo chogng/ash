@@ -6,9 +6,3 @@
 	background: var(--ash-auxiliaryBar-background);
 	overflow: hidden;
 }
-
-.ash-workbench.modern-ui .ash-workbench-chat-content {
-	border: var(--ash-strokeThickness) solid
-		var(--ash-border, var(--ash-contrastBorder));
-	border-radius: var(--ash-cornerRadius-large);
-}

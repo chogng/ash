@@ -388,7 +388,8 @@ export class ScreenshotAnnotationEditor extends Disposable {
 					return;
 				}
 				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-				const buttons = Array.from(this.toolbar.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+				const buttons = Array.from(this.toolbar.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+					.filter(button => button.getClientRects().length !== 0);
 				const index = buttons.findIndex(button => button === event.target);
 				if (index < 0) return;
 				event.preventDefault();

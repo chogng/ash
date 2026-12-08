@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { CommandsRegistry, type ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { readLocalRepositories } from '../../common/localRepository.js';
+import { readLocalRepositories } from '../../../../services/github/common/localRepository.js';
 
 const repository = { id: 'repo', label: 'Repository', path: '/repo', root: 'file:///repo', head: { type: 'branch', name: 'feature', objectId: 'commit' }, remotes: [] };
 

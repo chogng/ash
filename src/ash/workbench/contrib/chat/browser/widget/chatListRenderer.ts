@@ -660,13 +660,16 @@ export class ChatListItemRenderer extends Disposable {
 				}, getTurnChanges && {
 					expanded: turnChangesExpansion.has(id),
 					onChange: (expanded: boolean) => {
-						if (expanded) turnChangesExpansion.add(id);
-						else turnChangesExpansion.delete(id);
+						if (turnChangesExpansion.has(id) !== expanded) {
+							if (expanded) turnChangesExpansion.add(id);
+							else turnChangesExpansion.delete(id);
+							this.updateTurnChanges?.();
+						}
 						this.options.onDidChangeHeight();
 					},
 				}));
 			}
-			const files = turnChanges && feedbackSource ? getTurnChanges?.(feedbackSource)?.fileDiffs : undefined;
+			const files = turnChanges && feedbackSource && turnChangesExpansion.has(id) ? getTurnChanges?.(feedbackSource)?.fileDiffs : undefined;
 			return part?.render(turnChanges, files ?? [], beforeLayout) === true;
 		};
 	}

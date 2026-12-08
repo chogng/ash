@@ -314,8 +314,12 @@ export class ModalEditorPart extends Disposable {
 			this.visible = true;
 			this.hostDomNode.hidden = false;
 			this.visibilityEmitter.fire(true);
-			this.active.value?.setVisible(true);
-			this.activePane?.layout(this.dimension);
+		}
+		const active = this.active.value;
+		if (active?.domNode.hidden) {
+			// A replacement starts hidden even when the modal itself is already open.
+			active.setVisible(true);
+			active.pane.layout(this.dimension);
 		}
 		if (!openOptions.preserveFocus) this.focusEditorContent();
 	}

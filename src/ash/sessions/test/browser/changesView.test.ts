@@ -40,7 +40,7 @@ import { IAgentSessionService, IAgentThreadService, IAgentTurnService } from '..
 import { IAgentModelsService } from '../../../platform/models/common/agentModels.js';
 import { IAppServerApi, IServerEventApi } from '../../../platform/agentHost/common/appServerApi.js';
 import { IAppServerHookApi, IAppServerSkillApi } from '../../../platform/agentHost/common/appServerApi.js';
-import { ITurnChangesApi } from '../../../platform/turnChanges/common/turnChangesApi.js';
+import { ITurnChangesApi, type TurnChangesUpdate } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import { ChatService } from '../../../workbench/services/chat/browser/chatService.js';
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import { IEditorService, type EditorOpenOptions } from '../../../workbench/services/editor/common/editorService.js';
@@ -85,6 +85,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		using changed = new Emitter<void>();
+		using ledgerChanged = new Emitter<TurnChangesUpdate>();
 		using config = new WorkbenchConfigurationService();
 		using contexts = new ContextKeyService();
 		using notifications = new TestNotificationService();
@@ -106,6 +107,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		};
 		const old = new DeferredPromise<{ changeSets: TurnChangesReadResult['summary'][]; }>();
 		const details = changes('current');
+		const publishChanges = () => ledgerChanged.fire({ sessionId: details.summary.sessionId, threadId: details.summary.threadId, changeSets: [details.summary] });
 		const requests: unknown[] = [];
 		const host = createDisconnectedRendererApi();
 		let truncated = false;
@@ -122,6 +124,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		services.registerInstance(IServerEventApi, host.events);
 		services.registerInstance(ITurnChangesApi, {
 			...host.turnChanges,
+			onDidChange: ledgerChanged.event,
 			list: async params => {
 				if (loadFailure) { throw new Error('Repository unavailable'); }
 				return params.sessionId === 'old' ? old.p : pendingRefresh ? pendingRefresh.p : { changeSets: [details.summary] };
@@ -164,6 +167,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		const initialPicker = view.element.querySelector<HTMLSelectElement>('select')!;
 		initialPicker.value = details.summary.changeSetId;
 		initialPicker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+		await settle();
 		assert.match(view.getAccessibleContent(), /main.ts: \+1 −1/u);
 		assert.equal(view.element.querySelector('.ash-sessions-changes-summary')!.textContent, locale === 'zh-CN' ? '1 个文件 +1 −1' : '1 file +1 −1');
 		const accessibility = AccessibleViewRegistry.getImplementations().filter(provider => provider.name.startsWith('sessionsChanges.'));
@@ -217,7 +221,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		view.element.querySelector<HTMLElement>('[role=treeitem]')!.click();
 		assert.equal(preview.disabled, false);
 		pendingRefresh = new DeferredPromise();
-		changed.fire();
+		publishChanges();
 		assert.equal(preview.disabled, true);
 		assert.equal(tree.getAttribute('aria-busy'), 'true');
 		assert.equal(view.element.querySelectorAll('[role=treeitem]').length, 1);
@@ -227,7 +231,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		assert.equal(preview.disabled, false);
 		assert.equal(tree.hasAttribute('aria-busy'), false);
 		loadFailure = true;
-		changed.fire();
+		publishChanges();
 		await settle();
 		assert.equal(preview.disabled, true);
 		assert.equal(view.element.querySelectorAll('[role=treeitem]').length, 0);
@@ -241,12 +245,12 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		assert.equal(retry.hidden, true);
 		assert.equal(view.element.querySelectorAll('[role=treeitem]').length, 1);
 		details.summary.commitState = 'conflict';
-		changed.fire();
+		publishChanges();
 		await settle();
 		assert.match(view.getAccessibleContent(), locale === 'zh-CN' ? /存在冲突/u : /Conflict/u);
 		details.summary.committedPaths = ['main.ts'];
 		details.summary.commitState = 'committed';
-		changed.fire();
+		publishChanges();
 		await settle();
 		assert.equal(preview.disabled, true);
 		assert.match(view.getAccessibleContent(), locale === 'zh-CN' ? /已提交/u : /Committed/u);
@@ -425,6 +429,7 @@ suite('Changes visibility lifecycle', () => {
 		const picker = view.element.querySelector<HTMLSelectElement>('select')!;
 		picker.value = details.summary.changeSetId;
 		picker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+		await settle();
 		const tree = view.element.querySelector<HTMLElement>('[role="tree"]')!;
 		tree.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
 		await settle();
@@ -506,7 +511,7 @@ suite('Changes visibility lifecycle', () => {
 		assert.deepEqual({ listCalls, detailReads }, { listCalls: ['a'], detailReads: [] });
 		view.setVisible(true);
 		await settle();
-		assert.deepEqual({ listCalls, detailReads }, { listCalls: ['a', 'b'], detailReads: ['b'] });
+		assert.deepEqual({ listCalls, detailReads }, { listCalls: ['a', 'b'], detailReads: [] });
 		view.setVisible(true);
 		assert.equal(listCalls.length, 2);
 		assert.match(view.getAccessibleContent(), /main.ts/u);
@@ -514,6 +519,8 @@ suite('Changes visibility lifecycle', () => {
 		const picker = view.element.querySelector<HTMLSelectElement>('select')!;
 		picker.value = 'change-b';
 		picker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+		await settle();
+		assert.deepEqual(detailReads, ['b']);
 		const tree = view.element.querySelector<HTMLElement>('[role="tree"]')!;
 		tree.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
 		await settle();

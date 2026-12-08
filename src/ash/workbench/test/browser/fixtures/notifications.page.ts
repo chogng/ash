@@ -199,6 +199,7 @@ resources.add(toDisposable(() => { void activeProgress?.finish.complete(undefine
 
 const fixture = {
 	setHostFocus(value: boolean): void { focused = value; focusChanges.fire(value); },
+	hasHostFocusListeners: () => focusChanges.hasListeners(),
 	openedLinks: () => openedLinks,
 	showAccessibleView: () => accessibleView.show(AccessibleViewType.View),
 	notifyOptions(message: string, severity: Severity = Severity.Info, priority: NotificationPriority = NotificationPriority.DEFAULT, sticky = false): number {

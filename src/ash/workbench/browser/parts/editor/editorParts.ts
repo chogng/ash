@@ -490,7 +490,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	getEditorPaneChoices(input?: IResourceEditorInput, options?: { readonly includeExplicit?: boolean; }): readonly IEditorPaneDescriptor[] {
 		return this._activePart.getEditorPaneChoices(input, options);
 	}
-	reopenActiveEditorWith(preferredEditorId: string): Promise<IEditorPane | undefined> { return this._activePart.reopenActiveEditorWith(preferredEditorId); }
+	reopenActiveEditorWith(preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined> { return this._activePart.reopenActiveEditorWith(preferredEditorId, preserveFocus); }
 	saveWorkingSet(id: string, excludedGroups?: readonly EditorGroupId[]): EditorWorkingSet { return this._activePart.saveWorkingSet(id, excludedGroups); }
 	applyWorkingSet(workingSet: EditorWorkingSetTarget, options?: ApplyEditorWorkingSetOptions): Promise<void> { return this._activePart.applyWorkingSet(workingSet, options); }
 	layout(dimension: IDimension): void { this.mainPart.layout(dimension); }

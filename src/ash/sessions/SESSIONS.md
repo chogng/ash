@@ -95,10 +95,9 @@ resolves providers through the registry, including the default provider for
 unqualified IDs. Registry registrations borrow providers. Optional
 `ISessionsProvider.automations` implements the shared Chat automation contract.
 `ProviderAutomationService` aggregates those observable catalogues and routes
-mutations by the owning provider. This type-only contract is the permitted
-`workbench/contrib/chat/common/automations/automationService.ts` dependency of
-`sessionsProvider.ts`; Sessions services do not import Workbench automation
-implementations. Disconnection never selects another execution authority.
+mutations by the owning provider. The shared contract lives in
+`workbench/services/automation/common/automationService.ts`. Disconnection
+never selects another execution authority.
 
 ### `ISessionsManagementService`
 
@@ -214,7 +213,7 @@ GitHub resolves recorded associations even without a workspace and combines them
 
 ## Provider contract
 
-`ISessionsProvider` is defined in the [Workbench Sessions contribution](../workbench/contrib/sessions/common/sessionsProvider.ts). A provider represents one compute environment. A provider may advertise multiple session types, and multiple providers may advertise the same logical type.
+`ISessionsProvider` is defined in the [shared Sessions service contract](../workbench/contrib/sessions/common/sessionsProvider.ts). A provider represents one compute environment. A provider may advertise multiple session types, and multiple providers may advertise the same logical type.
 
 ### Discovery and catalog
 

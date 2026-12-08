@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { IChatService, Thread, Turn } from '../../../workbench/services/chat/common/chatService.js';
-import type { TurnChangeDetails, TurnChangeFile, TurnChangeFileContents, TurnChangeSetSummary } from '../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeDetails, TurnChangeFile, TurnChangeFileContents, TurnChangeSetSummary } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import { readChatRequestVersions } from '../../browser/chatRequestVersions.js';
 import { createTurnResultComparisonInput } from '../../browser/turnMultiDiffSource.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';

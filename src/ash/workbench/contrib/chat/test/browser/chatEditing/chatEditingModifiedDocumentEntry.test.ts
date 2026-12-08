@@ -210,6 +210,7 @@ async function deferredSaveFixture(initial = 'original') {
 	}, () => { }));
 	return {
 		entry, model: editor.model, reference,
+		closeEditor: () => editor.dispose(),
 		get disk() { return disk; },
 		get complete() { return complete; },
 		deferSave() {
@@ -236,6 +237,18 @@ async function deferredSaveFixture(initial = 'original') {
 		dispose: () => lifetime.dispose(), [Symbol.dispose]: () => lifetime.dispose(),
 	};
 }
+
+test('accepting repeated Agent edits releases each model when its editor closes', async () => {
+	for (let iteration = 0; iteration < 5; iteration++) {
+		using current = await deferredSaveFixture();
+		await current.agent(`agent change ${iteration}`);
+		await current.entry.accept();
+		assert.equal(current.complete, 1);
+		assert.equal(current.model.isDisposed(), false, 'The open editor owns the remaining reference');
+		current.closeEditor();
+		assert.equal(current.model.isDisposed(), true);
+	}
+});
 
 for (const eol of ['\n', '\r\n']) {
 	test(`disk reload and its undo and redo preserve pending Agent edits (${JSON.stringify(eol)})`, async () => {

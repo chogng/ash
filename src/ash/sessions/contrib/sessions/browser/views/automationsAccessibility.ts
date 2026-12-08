@@ -7,8 +7,8 @@ import { Extensions, type IConfigurationRegistry } from '../../../../../platform
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
-import { IAutomationService } from '../../../../../workbench/contrib/chat/common/automations/automationService.js';
-import type { IAutomationRun } from '../../../../../workbench/contrib/chat/common/automations/automation.js';
+import { IAutomationService } from '../../../../../workbench/services/automation/common/automationService.js';
+import type { IAutomationRun } from '../../../../../workbench/services/automation/common/automation.js';
 import { getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
 import { automationRunWithLocalProgress } from './automationRunProgress.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';

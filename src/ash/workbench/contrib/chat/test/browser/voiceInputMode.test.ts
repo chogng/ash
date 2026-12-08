@@ -159,13 +159,13 @@ suite('Voice input mode browser', () => {
 	for (const locale of ['en', 'zh-CN']) test(`keyboard and touch route to the owning input (${locale})`, async () => {
 		const { page } = browser;
 		await page.goto(`/chatInput.html?inlineCode&dictation&voiceInput&locale=${locale}`);
-		await page.evaluate(() => window.ashChatInputIntegration.appendToDraft('Keep this draft'));
 		const group = page.getByRole('group', { name: locale === 'en' ? 'Voice input' : '语音输入' });
-		const power = group.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true });
+		const power = page.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true });
 		await expect(power).toBeVisible();
 		await power.focus();
 		await power.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().starts)).toBe(1);
+		await page.evaluate(() => window.ashChatInputIntegration.appendToDraft('Keep this draft'));
 		const stop = group.getByRole('button', { name: locale === 'en' ? 'Stop voice conversation' : '停止语音对话', exact: true });
 		await stop.focus();
 		await stop.press('ArrowRight');
@@ -177,23 +177,21 @@ suite('Voice input mode browser', () => {
 		const dictate = group.getByRole('button', { name: locale === 'en' ? 'Dictate message' : '听写', exact: true });
 		await dictate.tap();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().stops)).toBe(1);
-		await expect(group.getByRole('button', { name: locale === 'en' ? 'Stop dictation' : '结束听写', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: locale === 'en' ? 'Stop dictation' : '结束听写', exact: true })).toBeVisible();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.isDictationReady())).toBe(true);
 		await page.evaluate(() => window.ashChatInputIntegration.emitDictation('Draft speech', false));
 		await expect(page.locator('.ash-chat-dictation-preview')).toHaveText('Draft speech');
-		await group.getByRole('button', { name: locale === 'en' ? 'Voice conversation' : '语音对话', exact: true }).tap();
-		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState())).toEqual({ starts: 2, stops: 1, muted: false, dictationCancelled: 1 });
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState())).toEqual({ starts: 1, stops: 1, muted: true, dictationCancelled: 0 });
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Keep this draft');
 	});
 
 	test('stopping dictation waits for the final transcript without sending the draft', async () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput');
-		const group = page.getByRole('group', { name: 'Voice input' });
-		await group.getByRole('button', { name: 'Dictate message', exact: true }).click();
+		await page.getByRole('button', { name: 'Dictate message', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.isDictationReady())).toBe(true);
 		await page.evaluate(() => window.ashChatInputIntegration.emitDictation('Spoken task', false));
-		await group.getByRole('button', { name: 'Stop dictation', exact: true }).click();
+		await page.getByRole('button', { name: 'Stop dictation', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dictationState().stops)).toBe(1);
 		await page.evaluate(() => window.ashChatInputIntegration.finishDictation('Spoken task'));
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Spoken task');
@@ -204,7 +202,7 @@ suite('Voice input mode browser', () => {
 		const { page } = browser;
 		await page.goto('/chatInput.html?inlineCode&dictation&voiceInput&hideOnVoiceStop');
 		const group = page.getByRole('group', { name: 'Voice input' });
-		await group.getByRole('button', { name: 'Voice conversation', exact: true }).click();
+		await page.getByRole('button', { name: 'Voice conversation', exact: true }).click();
 		await expect(group.getByRole('button', { name: 'Stop voice conversation', exact: true })).toBeVisible();
 		await group.getByRole('button', { name: 'Dictate message', exact: true }).click();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().stops)).toBe(1);
@@ -236,7 +234,8 @@ suite('Voice input mode browser', () => {
 		const { page } = browser;
 		await page.goto(`/chatInput.html?inlineCode&dictation&voiceInput&theme=${theme}`);
 		const group = page.getByRole('group', { name: 'Voice input' });
-		const power = group.getByRole('button', { name: 'Voice conversation', exact: true });
+		await page.getByRole('button', { name: 'Voice conversation', exact: true }).click();
+		const power = group.getByRole('button', { name: 'Stop voice conversation', exact: true });
 		await power.focus();
 		await power.press('ArrowLeft');
 		await expect(group.getByRole('button', { name: 'Dictate message', exact: true })).toBeFocused();
@@ -252,10 +251,11 @@ suite('Voice input mode browser', () => {
 				selectedBackground: getComputedStyle(buttons[1]!).backgroundColor,
 			};
 		});
-		expect(geometry.count).toBe(2);
+		expect(geometry.count).toBe(3);
 		expect(geometry.contained).toBe(true);
 		expect(geometry.focus).toBe(true);
 		expect(geometry.selectedBackground).not.toBe('rgba(0, 0, 0, 0)');
+		await power.press('Enter');
 		await page.evaluate(() => window.ashChatInputIntegration.setVoiceAvailable(false));
 		await expect(group).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Dictate message', exact: true })).toBeVisible();

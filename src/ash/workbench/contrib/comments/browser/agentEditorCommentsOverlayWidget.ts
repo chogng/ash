@@ -13,9 +13,9 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { CommentThreadEditorWidget } from '../../../contrib/comments/browser/commentThreadEditorWidget.js';
-import { ReviewFloatingWidget } from '../../../contrib/comments/browser/commentThreadFloatingWidget.js';
-import { IAgentEditorCommentsBridge, type IAgentEditorComment } from '../common/agentEditorComments.js';
+import { CommentThreadEditorWidget } from './commentThreadEditorWidget.js';
+import { ReviewFloatingWidget } from './commentThreadFloatingWidget.js';
+import { IAgentEditorCommentsBridge, type IAgentEditorComment } from '../../../services/agentEditorComments/common/agentEditorComments.js';
 import './media/agentEditorCommentsOverlayWidget.css';
 
 export class AgentEditorCommentsEditorContribution extends Disposable {

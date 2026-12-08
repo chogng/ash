@@ -359,7 +359,7 @@ suite('Workbench external link trust', () => {
 			getZoomLevel: async () => 0,
 			setZoomLevel: async () => { },
 		} as unknown as INativeHostApi);
-		using window = fixture.services.createInstance(NativeWindow);
+		using window = fixture.services.createInstance(NativeWindow, globalThis.window as Window & typeof globalThis);
 		links.fire('https://desktop.test/docs');
 		assert.deepEqual(fixture.opened, []);
 		fixture.dialogs.model.dialogs[0]!.close({ button: DialogResult.Cancel });

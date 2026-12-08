@@ -152,7 +152,7 @@ suite('Shared chat Markdown rendering', () => {
 		const builder = new ChatMarkdownRichContentBuilder('');
 		const files = [
 			['report.xlsx', 'xls-green'], ['report.XLS', 'xls-green'], ['report.csv', 'csv-green'],
-			['report.doc', 'docx-blue'], ['report.docx', 'docx-blue'], ['report.pdf', 'pdf-red'], ['report.zip', 'file'],
+			['report.doc', 'docx-blue'], ['report.docx', 'docx-blue'], ['report.pdf', 'pdf-red'], ['report.zip', 'archive'],
 		] as const;
 		const links = files.map(([label]) => builder.add({ kind: 'resource', label, uri: 'fixture:/' + label, block: false, markdown: '' }));
 		const details = builder.add({ kind: 'details', label: 'Framework', markdown: '', block: false, data: 'First line\nSecond | line' });

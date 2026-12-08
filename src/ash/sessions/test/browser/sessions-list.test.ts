@@ -846,6 +846,7 @@ test('SessionsList updates passive status without changing row identity or selec
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using changes = new Emitter<void>();
+	using selectionChanges = new Emitter<void>();
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'list', flushInterval: 0 });
 	const opened: string[] = [];
 	const listModel = new SessionsListModelService(storage);
@@ -885,8 +886,9 @@ test('SessionsList updates passive status without changing row identity or selec
 	};
 	const sessionService = { pendingArchives: noPendingArchives, get sessions() { return [session]; }, untitledSessions: [], state: 'ready', onDidChange: changes.event } as unknown as ISessionsManagementService;
 	let activeSelection: SessionsViewSelection | undefined;
-	const viewService = { onDidChange: changes.event, get activeSelection() { return activeSelection; }, visibleSelections: [], openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
+	const viewService = { onDidChange: selectionChanges.event, get activeSelection() { return activeSelection; }, visibleSelections: [], openSession(id: string) { opened.push(id); } } as unknown as ISessionsService;
 	const request: IResolvedSessionPullRequest = { uri: URI.parse('https://github.com/fixture/repo/pull/7'), owner: 'fixture', repo: 'repo', number: 7, title: 'Synthetic PR', state: 'open', status: { hasFailingChecks: true }, icon: computePullRequestIcon('open', { hasFailingChecks: true }) };
+	let pullRequestReads = 0;
 	const summaries = new Map<HTMLElement, HoverContent>();
 	const summaryPlacements = new Map<HTMLElement, Pick<HoverSetupOptions, 'anchor' | 'anchorAlignment' | 'anchorAxisAlignment' | 'anchorPosition'>>();
 	const hoverService = {
@@ -901,7 +903,7 @@ test('SessionsList updates passive status without changing row identity or selec
 			});
 		},
 	} as IHoverService;
-	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService, { onDidChange: Event.None, getSessionPullRequests: () => [request], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, menuContexts), listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, hoverService);
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService, { onDidChange: Event.None, getSessionPullRequests: () => { pullRequestReads++; return [request]; }, watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, menuContexts), listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	button.focus();
 	const viewport = list.domNode.querySelector<HTMLDivElement>('.ash-sessions-list-items > .ash-scrollbar-viewport')!;
@@ -967,7 +969,11 @@ test('SessionsList updates passive status without changing row identity or selec
 	menu!.onHide?.(false);
 
 	activeSelection = { kind: 'session', active: { session: session as unknown as ISession, threadId: 'nested' } };
-	changes.fire();
+	const previousPullRequestReads = pullRequestReads;
+	selectionChanges.fire();
+	assert.equal(pullRequestReads, previousPullRequestReads);
+	assert.equal(list.domNode.querySelector('[data-item^="chat:"] .ash-sessions-list-item')?.getAttribute('aria-current'), 'page');
+	assert.equal(dom.window.document.activeElement, button);
 	button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	await menu!.getActions().find(action => action.id === 'sessions.list.togglePin')!.run();
 	menu!.onHide?.(false);

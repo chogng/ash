@@ -5,7 +5,7 @@ import { IAgentExecutionSettingsService } from '../../../platform/agentHost/comm
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { ITurnChangesApi } from '../../../platform/turnChanges/common/turnChangesApi.js';
+import { ITurnChangesApi } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
@@ -45,7 +45,7 @@ import type { MultiDiffEditorInput } from '../../../workbench/contrib/multiDiffE
 import { IMultiDiffSourceResolverService, MultiDiffSourceResolverService } from '../../../workbench/contrib/multiDiffEditor/browser/multiDiffSourceResolverService.js';
 import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
-import type { TurnChangeSetSummary } from '../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeSetSummary } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';

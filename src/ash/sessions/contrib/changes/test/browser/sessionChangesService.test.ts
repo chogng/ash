@@ -7,7 +7,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { createThreadChangeFileResource, IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
-import type { TurnChangeDetails } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeDetails } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IDecorationsService, type IDecorationsProvider } from '../../../../../workbench/services/decorations/common/decorations.js';
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../../workbench/services/editor/common/editorService.js';
 import { EditorInputSerializers } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
@@ -151,7 +151,8 @@ suite('Session Changes opening and capture contract', () => {
 		let detailReads = 0;
 		const model = {
 			sessionId: 'session', threadId: 'thread', composerGeneration: 0, changeSets: [details.summary],
-			turnChangeDetails: () => { detailReads++; return currentDetails; }, onDidChange: modelChanged.event,
+			requestTurnChangeDetails: () => { detailReads++; return currentDetails; },
+			turnChangeDetails: () => currentDetails, onDidChange: modelChanged.event,
 		};
 		services.registerInstance(ISessionChangesService, service);
 		services.registerInstance(INotificationService, {

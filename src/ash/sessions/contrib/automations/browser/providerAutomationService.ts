@@ -2,8 +2,8 @@ import type { CancellationToken } from '../../../../base/common/cancellation.js'
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { derived, observableSignalFromEvent, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
-import type { IAutomationDescriptor, IAutomationRun, IAutomationSchedule } from '../../../../workbench/contrib/chat/common/automations/automation.js';
-import type { AutomationCatalogueState, IAutomationService, IAutomationStore, ICreateAutomationOptions, IUpdateAutomationOptions } from '../../../../workbench/contrib/chat/common/automations/automationService.js';
+import type { IAutomationDescriptor, IAutomationRun, IAutomationSchedule } from '../../../../workbench/services/automation/common/automation.js';
+import type { AutomationCatalogueState, IAutomationService, IAutomationStore, ICreateAutomationOptions, IUpdateAutomationOptions } from '../../../../workbench/services/automation/common/automationService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 
 /** Aggregates borrowed provider state. No local fallback catalogue or execution path exists. */

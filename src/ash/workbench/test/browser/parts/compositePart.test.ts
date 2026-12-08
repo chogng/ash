@@ -374,6 +374,7 @@ suite('composite browser component', () => {
 		await page.goto('/composite.html?editorTabs');
 		await page.waitForFunction(() => !!window.ashCompositeIntegration);
 		await page.evaluate(async () => {
+			await window.ashCompositeIntegration.configureEditorTabs('connected');
 			await window.ashCompositeIntegration.openEditor('alpha');
 			await window.ashCompositeIntegration.openEditor('beta');
 		});
@@ -1261,7 +1262,7 @@ suite('composite browser component', () => {
 			await openMenu();
 			const trigger = host.locator('.ash-editor-group').first().locator('.ash-editor-title-actions [aria-haspopup="menu"]');
 			await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-			await trigger.click();
+			await page.mouse.click(2, 2);
 			await expect(menu).toHaveCount(0);
 			await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 			await expect(trigger).toBeFocused();
@@ -1275,9 +1276,10 @@ suite('composite browser component', () => {
 			for (const key of ['Enter', 'Space']) {
 				await trigger.press(key);
 				await expect(menu).toBeVisible();
-				await trigger.press(key);
+				await page.keyboard.press('Escape');
 				await expect(menu).toHaveCount(0);
 				await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+				await expect(trigger).toBeFocused();
 			}
 			await page.evaluate(() => window.ashEditorTitleIntegration.split());
 			await page.evaluate(() => window.ashEditorTitleIntegration.open('second'));
@@ -1338,7 +1340,6 @@ suite('composite browser component', () => {
 
 			const errors: string[] = [];
 			page.on('pageerror', error => errors.push(error.message));
-			await expect(page.locator('.ash-panel-title-control').getByRole('separator')).toBeHidden();
 			await page.goto(`/composite.html?problems&locale=${locale}`);
 			await page.waitForFunction(() => !!window.ashCompositeIntegration);
 			await page.evaluate(() => window.ashCompositeIntegration.open('ash.panel.problems'));

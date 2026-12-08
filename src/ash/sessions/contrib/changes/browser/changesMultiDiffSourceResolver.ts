@@ -9,7 +9,7 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import type { MultiDiffEditorInput } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { IMultiDiffSourceResolverService, type IMultiDiffSourceResolver, type IResolvedMultiDiffSource } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffSourceResolverService.js';
 import { IChatService as ChatServiceId, canPreviewTurnChange, type IChatService } from '../../../../workbench/services/chat/common/chatService.js';
-import type { TurnCommitSelection } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnCommitSelection } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IEditorService, type IEditorService as IEditorServiceContract } from '../../../../workbench/services/editor/common/editorService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from '../../../browser/turnMultiDiffSource.js';

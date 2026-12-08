@@ -135,7 +135,7 @@ import { BrowserWorkingCopyService } from '../../../src/ash/workbench/services/w
 import { IMultiDiffSourceResolverService, MultiDiffSourceResolverService } from '../../../src/ash/workbench/contrib/multiDiffEditor/browser/multiDiffSourceResolverService.js';
 import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { IChatService } from '../../../src/ash/workbench/services/chat/common/chatService.js';
-import type { TurnChangeSetSummary } from '../../../src/ash/platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeSetSummary } from '../../../src/ash/platform/agentHost/common/agentTurnChanges.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { CHANGESET_REVIEW_ACTION_ID, SessionChangesEditor } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesEditor.js';
 

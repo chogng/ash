@@ -116,7 +116,7 @@ export interface IEditorPart extends IEditorStateSource, IDisposable {
 	splitActiveGroupHorizontal(): Promise<void>;
 	splitActiveGroupVertical(): Promise<void>;
 	getEditorPaneChoices(input?: IResourceEditorInput, options?: { readonly includeExplicit?: boolean; }): readonly IEditorPaneDescriptor[];
-	reopenActiveEditorWith(preferredEditorId: string): Promise<IEditorPane | undefined>;
+	reopenActiveEditorWith(preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined>;
 	saveWorkingSet(id: string, excludedGroups?: readonly EditorGroupId[]): EditorWorkingSet;
 	applyWorkingSet(workingSet: EditorWorkingSetTarget, options?: ApplyEditorWorkingSetOptions): Promise<void>;
 	layout(dimension: IDimension): void;
@@ -931,12 +931,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		return input ? this.groupOptions.registry.getEditorPanesForInput(input, options) : [];
 	}
 
-	async reopenActiveEditorWith(preferredEditorId: string): Promise<IEditorPane | undefined> {
+	async reopenActiveEditorWith(preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined> {
 		const input = this.activeInput;
 		if (!input) return undefined;
 		return this.modalEditor.isVisible
-			? this.openEditor(input, { preferredEditorId, pinned: true }, 'modalGroup')
-			: this._activeGroup.reopenEditorWith(input, preferredEditorId);
+			? this.openEditor(input, { preferredEditorId, pinned: true, preserveFocus }, 'modalGroup')
+			: this._activeGroup.reopenEditorWith(input, preferredEditorId, preserveFocus);
 	}
 
 	protected getFloatingBorderWidth(): number {

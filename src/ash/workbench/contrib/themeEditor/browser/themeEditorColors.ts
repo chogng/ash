@@ -31,11 +31,11 @@ export const themeEditorColorGroups = [
 		get label() { return localize('themeEditor.group.editor', 'Editor'); },
 		pattern: /^(?:editor(?!Group)|merge\.|peekView|problems\.|searchEditor|search\.)/u,
 	},
-	{ id: 'tabs', get label() { return localize('themeEditor.group.tabs', 'Tabs'); }, pattern: /^(?:tab\.|tabList\.|editorGroup)/u },
+	{ id: 'tabs', get label() { return localize('themeEditor.group.tabs', 'Tabs'); }, pattern: /^(?:tab\.|tabList\.|modern(?:Editor)?Tab\.|editorGroup)/u },
 	{
 		id: 'sidebar',
 		get label() { return localize('themeEditor.group.sidebar', 'Sidebar and navigation'); },
-		pattern: /^(?:sideBar|activityBar|modernActivityBarItem\.|compositeBar\.|breadcrumb|navigation|files\.)/u,
+		pattern: /^(?:sideBar|modernSideBar\.|activityBar|modernActivityBarItem\.|compositeBar\.|breadcrumb|navigation|files\.)/u,
 	},
 	{
 		id: 'panel',

@@ -93,7 +93,7 @@ suite('markdown browser component', () => {
 		await page.goto('/markdown.html');
 		const result = await page.evaluate(() => window.ashMarkdownIntegration.checkDomPurify());
 		expect(result).toEqual({
-			version: '3.4.16',
+			version: '3.4.17',
 			fragment: '<a>safe</a>',
 			inPlace: '<div><img><strong>safe</strong></div>',
 			hooked: '<a>safe</a>',

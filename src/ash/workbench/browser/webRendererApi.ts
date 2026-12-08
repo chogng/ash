@@ -35,7 +35,7 @@ import { createAppServerExtensionApi } from '../../platform/extensions/browser/e
 import { createAppServerSyntaxApi } from '../../platform/syntax/browser/syntaxApi.js';
 import { mergeWorkbenchHostCapabilities, type IWorkbenchHost, type WorkbenchHostCapabilities } from './rendererApi.js';
 import { createAppServerContentSearchApi, createAppServerContentSearchConfigurationApi } from '../../platform/search/browser/searchApi.js';
-import { createAppServerAgentHostInputCompletionService, createAppServerAgentSessionService, createAppServerAgentThreadService, createAppServerAgentTurnService } from '../../platform/agentHost/browser/appServerAgentService.js';
+import { createAppServerAgentHostInputCompletionService, createAppServerAgentSessionService, createAppServerAgentThreadService, createAppServerAgentTurnService, createAppServerTurnChangesApi } from '../../platform/agentHost/browser/appServerAgentService.js';
 import { createAppServerAgentModelsService } from '../../platform/models/browser/appServerAgentModels.js';
 import { AppServerTerminalProcessService } from '../../platform/terminal/browser/appServerTerminalProcessService.js';
 import { createAppServerCollabApi } from '../../platform/collab/browser/collabApi.js';
@@ -54,7 +54,6 @@ import { createAppServerMcpServerStatusApi } from '../../platform/mcp/browser/mc
 import { AppServerMcpServerManagementService } from '../../platform/mcp/browser/appServerMcpServerManagementService.js';
 import { createAppServerTraceSettingsApi } from '../../platform/trace/browser/traceSettingsApi.js';
 import { createAppServerAccountApi } from '../../platform/accounts/browser/accountApi.js';
-import { createAppServerTurnChangesApi } from '../../platform/turnChanges/browser/turnChangesApi.js';
 import { AppServerAutomationService } from '../../platform/automations/browser/appServerAutomationService.js';
 import { createAppServerTeamApi } from '../../platform/teams/browser/teamApi.js';
 

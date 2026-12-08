@@ -1,3 +1,5 @@
+import { IChatContextService } from '../../../chat/browser/contextContrib/chatContextService.js';
+import { IImageResizeService } from '../../../../../platform/imageResize/common/imageResizeService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
@@ -190,6 +192,8 @@ function resolverServices(): InstantiationService {
 	owner.registerInstance(IWorkingCopyService, { get: () => [] } as unknown as IWorkingCopyService);
 	owner.registerInstance(IFileSearchService, {} as IFileSearchService);
 	owner.registerInstance(IWorkspaceContextService, {} as IWorkspaceContextService);
+	owner.registerInstance(IChatContextService, { contextForResource: async () => undefined } as unknown as IChatContextService);
+	owner.registerInstance(IImageResizeService, { _serviceBrand: undefined, resizeImage: async () => assert.fail('Unexpected image attachment') });
 	owner.registerSingleton(IChatAttachmentResolveService, () => owner.createInstance(ChatAttachmentResolveService));
 	return owner;
 }

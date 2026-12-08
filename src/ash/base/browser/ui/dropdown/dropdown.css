@@ -69,6 +69,15 @@
 	);
 }
 
+.ash-split-action.highlight-checked.checked {
+	background: var(
+		--ash-split-action-checked-background,
+		var(--ash-toolbar-hoverBackground)
+	);
+	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-contrastBorder, transparent);
+}
+
 .ash-split-action-primary,
 .ash-split-action-dropdown {
 	display: flex;

@@ -61,7 +61,7 @@ class ServerMenuAction extends SubmenuAction {
 			() => actions.control({ action: 'restart', dirId: folderId, serverId: status.id }));
 		const stop = menuAction('stop', localize('languageServer.stop', 'Stop Server'),
 			() => actions.control({ action: 'stop', dirId: folderId, serverId: status.id }));
-		super(`server:${folderId}:${status.id}`, status.id, [logs, restart, stop], statusIcon(status.activity));
+		super(`server:${folderId}:${status.id}`, status.id, [logs, restart, stop]);
 		this.restart = restart;
 		this.stop = stop;
 	}
@@ -91,7 +91,7 @@ class ServerMenuActionViewItem extends SubmenuMenuActionViewItem {
 	private activity: ServerStatus['activity'] | undefined;
 
 	constructor(private readonly server: ServerMenuAction, options: MenuActionViewItemOptions) {
-		super(server, options);
+		super(server, { ...options, getIcon: action => action === server ? statusIcon(server.status.activity) : options.getIcon?.(action) });
 	}
 
 	override render(container: HTMLElement): void {
@@ -120,7 +120,6 @@ class ServerMenuActionViewItem extends SubmenuMenuActionViewItem {
 	override update(): boolean {
 		const status = this.server.status;
 		if (this.activity !== status.activity) {
-			this.button.icon = statusIcon(status.activity);
 			this.button.element.classList.toggle('is-busy', status.activity === 'busy');
 			this.button.element.classList.toggle('is-ready', status.activity === 'ready');
 			this.button.element.classList.toggle('is-error', status.activity === 'error');

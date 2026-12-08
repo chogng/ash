@@ -381,6 +381,7 @@ suite('textModel browser component', () => {
 			control.setScrollPosition({ scrollLeft: 300, scrollTop: 600 });
 		});
 		await expectPosition(300, 600);
+		await expect.poll(() => viewport.evaluate(node => node.scrollWidth - node.clientWidth >= 80 && node.scrollHeight - node.clientHeight >= 200)).toBe(true);
 		await viewport.evaluate(node => { node.scrollLeft = 80; node.scrollTop = 200; });
 		await expectPosition(380, 800);
 		await page.evaluate(() => window.ashTextModelIntegration.getControl().layout({ width: 300, height: 10000 }));
@@ -488,34 +489,32 @@ suite('textModel browser component', () => {
 				editor.updateOptions({ wordWrap: 'off', padding: { top: 0, bottom: 0 }, minimap: { enabled: true, scale: 4, renderCharacters: true } });
 				editor.setValue('iiii\n\n \t \niiii');
 			}, theme);
-			// Discard the fixture's previous raster before capturing this document.
-			await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 			const canvas = page.locator('.minimap canvas');
-			const readPixels = () => canvas.evaluate(element => {
-				const canvas = element as HTMLCanvasElement;
-				return Array.from(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data);
-			});
-			await expect.poll(async () => (await readPixels()).some((value, index) => index % 4 === 3 && value > 0)).toBe(true);
-			// Glyph coverage already blends the foreground with the editor background.
-			// A second alpha reduction would wash out the same syntax colors again.
-			expect((await readPixels()).reduce((alpha, value, index) => index % 4 === 3 ? Math.max(alpha, value) : alpha, 0)).toBe(255);
-			const original = await readPixels();
-			const whitespaceIsEmpty = await canvas.evaluate(element => {
+			const readRaster = () => canvas.evaluate(element => {
 				const canvas = element as HTMLCanvasElement;
 				const rowHeight = window.ashTextModelIntegration.getControl().getLayoutInfo().minimap.minimapLineHeight;
-				const data = canvas.getContext('2d')!.getImageData(0, rowHeight, canvas.width, rowHeight * 2).data;
-				return data.every((value, index) => index % 4 !== 3 || value === 0);
+				const pixels = canvas.getContext('2d')!;
+				const firstLine = pixels.getImageData(0, 0, canvas.width, rowHeight).data;
+				const whitespace = pixels.getImageData(0, rowHeight, canvas.width, rowHeight * 2).data;
+				const lastLine = pixels.getImageData(0, rowHeight * 3, canvas.width, rowHeight).data;
+				// Use the unchanged line in the same frame so deferred token colors affect both samples equally.
+				return {
+					opaqueGlyph: firstLine.some((value, index) => index % 4 === 3 && value === 255),
+					emptyWhitespace: whitespace.every((value, index) => index % 4 !== 3 || value === 0),
+					sameGlyphs: firstLine.every((value, index) => value === lastLine[index]),
+				};
 			});
-			expect(whitespaceIsEmpty).toBe(true);
+			const original = { opaqueGlyph: true, emptyWhitespace: true, sameGlyphs: true };
+			await expect.poll(readRaster).toEqual(original);
 			await page.evaluate(() => {
 				const editor = window.ashTextModelIntegration.getControl();
 				editor.executeEdits('minimap-test', [{ range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 5 }, text: 'WWWW' }]);
 			});
-			await expect.poll(readPixels).not.toEqual(original);
+			await expect.poll(readRaster).toEqual({ ...original, sameGlyphs: false });
 			await page.locator('.stanza-editor-input').focus();
 			await page.keyboard.press('ControlOrMeta+z');
 			await expect.poll(() => page.evaluate(() => window.ashTextModelIntegration.getControl().getValue())).toBe('iiii\n\n \t \niiii');
-			await expect.poll(readPixels).toEqual(original);
+			await expect.poll(readRaster).toEqual(original);
 			await expect(page.locator('.minimap')).toHaveAttribute('aria-hidden', 'true');
 		});
 	}
@@ -584,13 +583,14 @@ suite('textModel browser component', () => {
 								editor.setScrollTop(0);
 							}, { size, horizontal, longLines });
 							const slider = page.locator('.stanza-editor-minimap-slider');
-							const thumb = page.locator('.ash-scrollbar-track-vertical .ash-scrollbar-thumb');
+							const track = page.locator('.stanza-editor .ash-smooth-scrollable > .ash-scrollbar-track-vertical');
+							const thumb = track.locator('.ash-scrollbar-thumb');
 							await expect.poll(async () => (await slider.boundingBox())!.y - (await thumb.boundingBox())!.y).toBeCloseTo(0, 1);
 							await page.evaluate(() => window.ashTextModelIntegration.getControl().setScrollTop(1_000_000));
 							await expect.poll(async () => {
 								const bar = (await thumb.boundingBox())!;
-								const track = (await page.locator('.ash-scrollbar-track-vertical').boundingBox())!;
-								return bar.y + bar.height - track.y - track.height;
+								const bounds = (await track.boundingBox())!;
+								return bar.y + bar.height - bounds.y - bounds.height;
 							}).toBeCloseTo(0, 1);
 							await expect.poll(async () => {
 								const map = (await slider.boundingBox())!;

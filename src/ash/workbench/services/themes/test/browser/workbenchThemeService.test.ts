@@ -97,13 +97,13 @@ test('window file icon theme uses built-in product icons independently of profil
 	const container = document.createElement('span');
 	const renderedIcons = [
 		['paper.PDF', 'pdf-red'], ['.pdf', 'pdf-red'], ['table.csv', 'csv-green'], ['book.xlsx', 'xls-green'],
-		['document.docx', 'docx-blue'], ['archive.zip', 'file'], ['pdf', 'file'],
+		['document.docx', 'docx-blue'], ['archive.zip', 'archive', 'file'], ['pdf', 'file'],
 	] as const;
-	for (const [name, id] of renderedIcons) {
+	for (const [name, id, themedId = id] of renderedIcons) {
 		assert.equal(getBuiltinFileIcon(name).id, id);
 		changes.themes.renderFileIcon(URI.file(`/workspace/${name}`), container);
 		assert.equal(container.children.length, 1);
-		assert.equal(container.firstElementChild?.getAttribute('data-ash-icon-id'), id);
+		assert.equal(container.firstElementChild?.getAttribute('data-ash-icon-id'), themedId);
 	}
 	assert.match(document.head.textContent!, /\.ash-themed-file-icon\.file-icon\[class~="pdf-ext-file-icon"\]::before/);
 });

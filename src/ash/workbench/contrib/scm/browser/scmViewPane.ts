@@ -16,6 +16,7 @@ import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { isRemoteResource } from '../../../../platform/remote/common/remote.js';
 import { ResourceTree, type IResourceNode } from '../../../../base/common/resourceTree.js';
+import type { URI } from '../../../../base/common/uri.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { FileKind } from '../../../../platform/files/common/files.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -63,8 +64,10 @@ export class ScmViewPane extends ViewPane {
 	private readonly actionViewItems = new Set<ScmActionViewItem>();
 	private renderedProvider: ISCMProvider | undefined;
 	private renderedGroups: readonly ISCMResourceGroup[] | undefined;
+	private renderedGroupRoot: string | undefined;
 	private readonly resourceElements = new WeakMap<ISCMResource, Extract<TreeElement, { resource: ISCMResource; }>>();
 	private readonly groupElements = new WeakMap<ISCMResourceGroup, Extract<TreeElement, { group: ISCMResourceGroup; }>>();
+	private groupRows = new WeakMap<ISCMResourceGroup, ObjectTreeElement<TreeElement>>();
 	private readonly titleToolbar = this._register(new MutableDisposable<MenuWorkbenchToolBar>());
 	private readonly titleContext: IScopedContextKeyService;
 	private readonly providerContext: IContextKey<string>;
@@ -380,6 +383,7 @@ export class ScmViewPane extends ViewPane {
 		this.viewModeContext.set(mode);
 		this.storageService.store('scm.viewMode', mode, StorageScope.WORKSPACE, StorageTarget.USER);
 		this.renderedGroups = undefined;
+		this.groupRows = new WeakMap();
 		this.render();
 	}
 
@@ -390,6 +394,7 @@ export class ScmViewPane extends ViewPane {
 		this.viewSortKeyContext.set(key);
 		this.storageService.store('scm.viewSortKey', key, StorageScope.WORKSPACE, StorageTarget.USER);
 		this.renderedGroups = undefined;
+		if (this.viewMode === 'list') { this.groupRows = new WeakMap(); }
 		this.render();
 	}
 
@@ -461,30 +466,41 @@ export class ScmViewPane extends ViewPane {
 		this.statusElement.hidden = !provider;
 		this.statusElement.textContent = provider?.input.validationMessage || provider?.statusMessage || '';
 		const groups = provider?.groups;
-		if (provider !== this.renderedProvider || groups !== this.renderedGroups) {
+		const rootUri = this.viewMode === 'tree' ? provider?.rootUri : undefined;
+		const root = rootUri?.toString();
+		const sourceChanged = provider !== this.renderedProvider || root !== this.renderedGroupRoot;
+		if (sourceChanged || groups !== this.renderedGroups) {
+			if (sourceChanged) { this.groupRows = new WeakMap(); }
 			this.renderedProvider = provider;
 			this.renderedGroups = groups;
-			// Retain the element as well as its stable ID: the tree can then preserve
-			// unchanged row DOM, listeners and focus when another resource changes.
-			this.tree.setChildren((groups ?? []).map(group => {
-				const resources = new ResourceTree<ISCMResource, ISCMResourceGroup>(group, provider!.rootUri, extUriBiasedIgnorePathCase);
-				for (const resource of group.resources) {
-					resources.add(resource.sourceUri, resource);
-				}
-				const id = JSON.stringify([active!.id, group.id]);
-				let element = this.groupElements.get(group);
-				if (element?.id !== id) {
-					element = { id, group };
-					this.groupElements.set(group, element);
-				}
-				return {
-					element,
-					children: this.viewMode === 'tree' ? this.resourceChildren(resources.root, active!.id) : this.listChildren(group, active!.id),
-				};
-			}));
+			this.renderedGroupRoot = root;
+			this.tree.setChildren(active && groups ? groups.map(group => this.groupRow(group, active.id, rootUri)) : []);
 		}
 		for (const item of this.actionViewItems) item.setBusy(provider?.isBusy === true);
 		this.viewWelcomeState.fire();
+	}
+
+	private groupRow(group: ISCMResourceGroup, repositoryId: string, rootUri: URI | undefined): ObjectTreeElement<TreeElement> {
+		const id = JSON.stringify([repositoryId, group.id]);
+		const previous = this.groupRows.get(group);
+		if (previous?.element.id === id) { return previous; }
+		let children: ObjectTreeElement<TreeElement>[];
+		if (this.viewMode === 'tree') {
+			const resources = new ResourceTree<ISCMResource, ISCMResourceGroup>(group, rootUri, extUriBiasedIgnorePathCase);
+			for (const resource of group.resources) { resources.add(resource.sourceUri, resource); }
+			children = this.resourceChildren(resources.root, repositoryId);
+		} else {
+			children = this.listChildren(group, repositoryId);
+		}
+		// An unchanged provider group keeps its projection and row identity.
+		let element = this.groupElements.get(group);
+		if (element?.id !== id) {
+			element = { id, group };
+			this.groupElements.set(group, element);
+		}
+		const row = { element, children };
+		this.groupRows.set(group, row);
+		return row;
 	}
 
 	private listChildren(group: ISCMResourceGroup, repositoryId: string): ObjectTreeElement<TreeElement>[] {

@@ -4,7 +4,7 @@ import type { IMultiDiffEditorOptions } from '../../../../editor/common/multiDif
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { EditorOpenTarget } from '../../../../workbench/services/editor/common/editorService.js';
 import type { IEditorGroup } from '../../../../workbench/services/editor/common/editorGroupsService.js';
-import type { TurnChangeSetSummary } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { ISessionChangeset, ISessionFileChange } from '../../../../workbench/services/sessions/common/session.js';
 
 export interface ISessionChangesEditorOptions extends IMultiDiffEditorOptions {

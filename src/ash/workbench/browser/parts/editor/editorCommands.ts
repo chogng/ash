@@ -93,17 +93,25 @@ registerAction2(class ReopenWithAction extends Action2 {
 		const editorIndex = typeof context === 'object' && context !== null && 'editorIndex' in context && typeof context.editorIndex === 'number' ? context.editorIndex : undefined;
 		const target = typeof context === 'object' && context !== null && 'editor' in context ? context.editor : undefined;
 		const part = accessor.get(IEditorPart);
+		const modal = groupId === undefined && editorIndex === undefined && target === undefined && part.isModalEditorVisible;
 		const group = groupId !== undefined ? part.groups.find(group => group.id === groupId) : part.activeGroup;
-		const input = target !== undefined
-			? group?.inputs.find(input => input === target)
-			: editorIndex === undefined ? group?.activeInput : group?.inputs[editorIndex];
-		if (!group || !input) return;
+		const input = modal ? part.activeInput
+			: target !== undefined ? group?.inputs.find(input => input === target)
+				: editorIndex === undefined ? group?.activeInput : group?.inputs[editorIndex];
+		if (!input) return;
 
 		const picker = accessor.get(IInstantiationService).createInstance(OpenWithEditorPicker);
 		const options = await picker.pick(input);
-		// A tab or its group may have closed while the picker was awaiting input.
-		if (!options || !part.groups.includes(group) || !group.inputs.includes(input)) return;
-		await group.reopenEditorWith(input, options.preferredEditorId, options.preserveFocus);
+		if (!options) return;
+
+		// Recheck the original owner because the picker stays open across editor changes.
+		if (modal) {
+			if (part.isModalEditorVisible && part.activeInput === input) {
+				await part.reopenActiveEditorWith(options.preferredEditorId, options.preserveFocus);
+			}
+		} else if (group && part.groups.includes(group) && group.inputs.includes(input)) {
+			await group.reopenEditorWith(input, options.preferredEditorId, options.preserveFocus);
+		}
 	}
 });
 

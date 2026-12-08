@@ -45,8 +45,14 @@ class TestFolderLocationPicker extends Disposable {
 		this.activeItems = value.slice(0, 1);
 		this.itemsEmitter.fire(value);
 	}
-	nextItems(): Promise<readonly FolderLocationItem[]> {
-		return new Promise(resolve => Event.once(this.itemsEmitter.event)(resolve));
+	nextItems(matches: (items: readonly FolderLocationItem[]) => boolean = () => true): Promise<readonly FolderLocationItem[]> {
+		return new Promise(resolve => {
+			const listener = this.itemsEmitter.event(items => {
+				if (!matches(items)) return;
+				listener.dispose();
+				resolve(items);
+			});
+		});
 	}
 	show(): void { }
 	hide(): void { this.hideEmitter.fire(); }
@@ -168,6 +174,7 @@ test('Desktop folder location command preserves a focused URI across provider up
 	services.registerInstance(IQuickInputService, { createQuickPick: () => picker } as unknown as IQuickInputService);
 	const submitted: URI[] = [];
 	services.registerInstance(IWorkspaceEditingService, { setFolderLocation: async (uri: URI) => { submitted.push(uri); } } as IWorkspaceEditingService);
+	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
 	using locations = services.createInstance(WorkspaceFolderLocationService);
 	services.registerInstance(IWorkspaceFolderLocationService, locations);
 	using registration = registerAction2(SwitchFolderLocationAction);
@@ -186,8 +193,9 @@ test('Desktop folder location command preserves a focused URI across provider up
 		resolveLocation: async () => undefined,
 	});
 
+	const beforeInitial = picker.nextItems(items => items.length > 1);
 	const command = commands.executeCommand('workbench.action.switchFolderLocation');
-	const initial = await picker.nextItems();
+	const initial = await Promise.race([beforeInitial, command.then(() => assert.fail('The picker closed before loading locations'))]);
 	picker.activeItems = [initial[2]!];
 	response = superseded.p;
 	changes.fire();

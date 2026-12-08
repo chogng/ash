@@ -48,7 +48,8 @@ suite('Side Chat', () => {
 		});
 		await expect(skillOption('$host-b-skill')).toBeVisible();
 		await expect(skillOption('$host-a-skill')).toHaveCount(0);
-		await input.press('Tab');
+		await input.press('Enter');
+		await expect(chat.locator('.ash-chat-input-editor .view-lines')).toContainText('$host-b-skill');
 		await input.press('Enter');
 
 		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([{

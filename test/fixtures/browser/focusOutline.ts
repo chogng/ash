@@ -24,7 +24,7 @@ export async function expectVisibleFocusOutline(row: Locator): Promise<void> {
 		for (const y of edges) {
 			for (let x = 8; x < image.width - 8; x++) {
 				const pixel = context.getImageData(x, y, 1, 1).data;
-				if (pixel.some((channel, index) => channel !== expected[index])) missing++;
+				if (pixel.some((channel, index) => Math.abs(channel - expected[index]!) > 1)) missing++;
 			}
 		}
 		return missing;

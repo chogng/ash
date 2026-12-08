@@ -410,19 +410,23 @@ if (new URLSearchParams(location.search).has('sentImageViewer')) {
 }
 appServices.registerInstance(IOpenerService, { open: async (uri: URI, options: unknown) => { openedAppLinks.push({ uri: uri.toString(), options }); return true; } } as unknown as IOpenerService);
 let turnFiles: readonly Omit<ChatTurnFileChange, 'review'>[] = [];
+let turnFileReads = 0;
 let messageReferences: readonly { readonly id: string; readonly label: string; readonly target: string; }[] = [];
 const listOptions = {
 	codeBlockPresentation: new URLSearchParams(location.search).has('codeCard') ? 'card' as const : undefined,
 	openTurnChanges: new URLSearchParams(location.search).has('turnChanges') ? async (source: NonNullable<IChatListItem['feedbackSource']>) => {
 		root.dataset.openedTurn = JSON.stringify(source);
 	} : undefined,
-	getTurnChanges: new URLSearchParams(location.search).has('turnChanges') ? (source: ChatTurnChangeSource) => ({
-		files: turnFiles.length, insertions: 3, deletions: 1,
-		review: () => { root.dataset.openedTurn = JSON.stringify(source); },
-		fileDiffs: turnFiles.map(file => ({
-			...file, review: () => { root.dataset.openedTurnFile = JSON.stringify({ source, id: file.id }); },
-		})),
-	}) : undefined,
+	getTurnChanges: new URLSearchParams(location.search).has('turnChanges') ? (source: ChatTurnChangeSource) => {
+		turnFileReads++;
+		return {
+			files: turnFiles.length, insertions: 3, deletions: 1,
+			review: () => { root.dataset.openedTurn = JSON.stringify(source); },
+			fileDiffs: turnFiles.map(file => ({
+				...file, review: () => { root.dataset.openedTurnFile = JSON.stringify({ source, id: file.id }); },
+			})),
+		};
+	} : undefined,
 	messagePresentation: new URLSearchParams(location.search).has('messageReferences') ? {
 		user: { name: 'You' }, assistant: { name: 'Assistant' },
 		getReferences: () => messageReferences.map(reference => ({
@@ -782,6 +786,7 @@ declare global {
 			imageReadCount(): number;
 			renderItems(items: readonly IChatListItem[]): void;
 			setTurnFiles(files: readonly Omit<ChatTurnFileChange, 'review'>[]): void;
+			turnFileReads(): number;
 			setMessageReferences(references: typeof messageReferences): void;
 			setUpvoteAnimation(value: string): Promise<void>;
 			showFind(query?: string): void;
@@ -1009,6 +1014,7 @@ window.ashChatTranscriptIntegration = {
 	},
 	renderItems: items => { rendererItems = items; list.render(items); },
 	setTurnFiles: files => { turnFiles = files; list.render(rendererItems); },
+	turnFileReads: () => turnFileReads,
 	setMessageReferences: references => { messageReferences = references; list.render(rendererItems); },
 	setUpvoteAnimation: value => services.get(IConfigurationService).updateValue('chat.upvoteAnimation', value),
 	prepareRequestEditing: (cowork, text, unanswered, hasCheckpoint) => {

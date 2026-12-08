@@ -1,9 +1,12 @@
+import { IHostService } from '../../services/host/browser/host.js';
+import { TestHostService } from '../../services/host/test/browser/testHostService.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { StandaloneCommandService } from '../../../editor/standalone/browser/standaloneServices.js';
 import { initializeTestLocalization } from '../../services/localization/test/common/localizationTestUtils.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Emitter } from '../../../base/common/event.js';
+import { toDisposable } from '../../../base/common/lifecycle.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -32,6 +35,7 @@ import { IEditorService } from '../../services/editor/common/editorService.js';
 import { IEditorGroupsService } from '../../services/editor/common/editorGroupsService.js';
 import { ElectronWindow } from '../window.js';
 import { JSDOM } from 'jsdom';
+import type { CodeWindow } from '../../../base/browser/window.js';
 import type { IWindowClientSize } from '../../../platform/window/common/window.js';
 import { validateWindowClientSize } from '../../../platform/window/common/window.js';
 import { URI } from '../../../base/common/uri.js';
@@ -66,6 +70,7 @@ test('desktop initialization reads privileges and installation proofs through in
 		subscribe: () => ({ dispose() { } }),
 	};
 	const development = new Promise<void>(resolve => { updated = resolve; });
+	services.registerInstance(IOpenerService, { open: async () => assert.fail('Unexpected URI open') } as unknown as IOpenerService);
 	using desktop = services.createInstance(ElectronWindow, ipc);
 	const restored = new DeferredPromise<void>();
 	await desktop.initialize(restored.p);
@@ -122,6 +127,7 @@ test('desktop disposal prevents pending environment reads from updating titles',
 	services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error() { } });
 	services.registerInstance(IEditorService, {} as import('../../services/editor/common/editorService.js').IEditorService);
 	services.registerInstance(IEditorGroupsService, { onDidChangeGroups: Event.None } as import('../../services/editor/common/editorGroupsService.js').IEditorGroupsService);
+	services.registerInstance(IOpenerService, { open: async () => assert.fail('Unexpected URI open') } as unknown as IOpenerService);
 	using desktop = services.createInstance(ElectronWindow, { invoke: async () => undefined, subscribe: () => ({ dispose() { } }) });
 	await desktop.initialize(Promise.resolve());
 	desktop.dispose();
@@ -131,6 +137,8 @@ test('desktop disposal prevents pending environment reads from updating titles',
 });
 
 test('desktop zoom follows the profile setting and persists a shared window zoom change', async () => {
+	const dom = new JSDOM();
+	using browser = toDisposable(() => dom.window.close());
 	using configuration = new InMemoryConfigurationService();
 	await configuration.updateValue(WINDOW_ZOOM_PER_WINDOW_SETTING, false);
 	await configuration.updateValue(WINDOW_ZOOM_LEVEL_SETTING, 2);
@@ -153,7 +161,8 @@ test('desktop zoom follows the profile setting and persists a shared window zoom
 	services.registerInstance(IOpenerService, opener);
 	services.registerInstance(INativeHostService, host);
 	services.registerInstance(IConfigurationService, configuration);
-	using window = services.createInstance(NativeWindow);
+	services.registerInstance(IHostService, new TestHostService());
+	using window = services.createInstance(NativeWindow, dom.window as unknown as CodeWindow);
 	assert.equal(await firstApplied, 2);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const persisted = new Promise<void>(resolve => {
@@ -199,7 +208,8 @@ test('desktop root uses client pixels at the current scale and rejects a stale i
 		services.registerInstance(INativeHostService, host);
 		services.registerInstance(IConfigurationService, configuration);
 		services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
-		using window = services.createInstance(NativeWindow);
+		services.registerInstance(IHostService, new TestHostService());
+		using window = services.createInstance(NativeWindow, dom.window as unknown as CodeWindow);
 		const initialized = window.initialize(root);
 		changes.fire({ width: 1500, height: 999 });
 		render();

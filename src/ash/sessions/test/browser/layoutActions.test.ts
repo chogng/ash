@@ -1,3 +1,4 @@
+import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
 import { EditorParts } from '../../browser/parts/editorParts.js';
@@ -12,7 +13,6 @@ import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { Dimension } from '../../../base/browser/dom.js';
-import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { Emitter, Event } from '../../../base/common/event.js';
@@ -237,7 +237,7 @@ for (const hidden of [false, true]) {
 		await editor.openEditor(stale, { pinned: true });
 		const destination = editor.activeGroup;
 		const document = { resource: URI.file('/fixture/notes.txt'), editorId: 'test.document' };
-		await editor.openEditor(document, { pinned: true, inactive: true }, { groupId: destination.id });
+		await editor.openEditor(document, { pinned: true, inactive: true });
 		const documentGroup = editor.groups.find(group => group.inputs.includes(document))!;
 		editor.setGroupVisible(documentGroup.id, true);
 		const otherInstance = fixture.addInstance(URI.parse('vscode-terminal:/other-session/1'));

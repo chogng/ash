@@ -51,7 +51,7 @@ import { SessionGitActionsService } from '../../../../../sessions/services/sessi
 import { SessionsWorkspaceFolderLabelService } from '../../../../../sessions/services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
 import { ISessionsService } from '../../../../../sessions/services/sessions/browser/sessionsService.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';
-import type { TurnChangeDetails } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeDetails } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { Repl } from '../../../../contrib/debug/browser/repl.js';

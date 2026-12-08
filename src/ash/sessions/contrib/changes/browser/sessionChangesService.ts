@@ -9,7 +9,7 @@ import { Range } from '../../../../editor/common/core/range.js';
 import { TextEditorSelectionSource } from '../../../../platform/editor/common/editor.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IChatService, canPreviewTurnChange, createThreadChangeFileResource } from '../../../../workbench/services/chat/common/chatService.js';
-import type { TurnCommitSelection } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnCommitSelection } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IDecorationsService } from '../../../../workbench/services/decorations/common/decorations.js';
 import { IEditorService, type EditorOpenTarget } from '../../../../workbench/services/editor/common/editorService.js';
 import { IEditorGroupsService, type IEditorGroup } from '../../../../workbench/services/editor/common/editorGroupsService.js';

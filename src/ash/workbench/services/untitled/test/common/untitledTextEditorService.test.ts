@@ -1,3 +1,4 @@
+import { IEditorService } from '../../../editor/common/editorService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { quickInputServiceTestControls } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { QuickInputType, QuickInputHideReason, type IQuickInput, type IQuickInputHideEvent, type IQuickPickDidAcceptEvent } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -181,9 +182,9 @@ test('New Untitled Text Editor opens a compatible text editor input', async () =
 	services.registerInstance(ITextModelResourceService, models);
 	using untitled = services.createInstance(UntitledTextEditorService);
 	const opened: Array<{ readonly resource: URI; readonly label?: string; readonly initialText?: string; }> = [];
-	const editorPart = { openEditor: async (input: typeof opened[number]) => { opened.push(input); } } as unknown as IEditorPartContract;
+	const editors = { openEditor: async (input: typeof opened[number]) => { opened.push(input); } } as unknown as IEditorService;
 	services.registerInstance(IUntitledTextEditorService, untitled);
-	services.registerInstance(IEditorPart, editorPart);
+	services.registerInstance(IEditorService, editors);
 	using commands = new CommandService(services);
 
 	await commands.executeCommand(NEW_UNTITLED_FILE_COMMAND_ID);

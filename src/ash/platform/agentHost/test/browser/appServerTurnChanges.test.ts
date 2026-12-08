@@ -4,8 +4,8 @@ import { Emitter } from '../../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import type { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
 import type { ServerNotification, TurnChangesReadResult } from '../../../../../../.build/protocol/typescript/index.js';
-import { createAppServerTurnChangesApi } from '../../browser/turnChangesApi.js';
-import type { TurnChangesUpdate } from '../../common/turnChangesApi.js';
+import { createAppServerTurnChangesApi } from '../../browser/appServerAgentService.js';
+import type { TurnChangesUpdate } from '../../common/agentTurnChanges.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 

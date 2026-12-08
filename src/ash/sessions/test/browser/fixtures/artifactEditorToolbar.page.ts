@@ -1,3 +1,4 @@
+import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../base/browser/ui/styles.css';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
@@ -47,6 +48,7 @@ const themes = { light: lightColorTheme, dark: darkColorTheme, hcDark: highContr
 const theme = resources.add(new TestThemeService(themes[query.get('theme') as keyof typeof themes] ?? lightColorTheme));
 resources.add(bindTestColorTheme(theme, document.body));
 const services = resources.add(new InstantiationService());
+registerTestComponentServices(services);
 services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 services.registerInstance(ICommandService, resources.add(new CommandService(services)));
 services.registerInstance(IMenuService, services.createInstance(MenuService));

@@ -1,4 +1,5 @@
 import { IScreenCaptureSetupService } from '../../../screenshotTool/electron-browser/screenCaptureSetup.js';
+import { IImageResizeService } from '../../../../../platform/imageResize/common/imageResizeService.js';
 import { ContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { ChatConfiguration } from '../../common/constants.js';
@@ -86,6 +87,10 @@ suite('App window screenshot commands', () => {
 		services.registerInstance(IStorageService, { get: () => undefined, onDidChangeValue: Event.None } as unknown as IStorageService);
 		services.registerInstance(ILogService, { error() { } } as unknown as ILogService);
 		services.registerInstance(IAppWindowScreenshotService, { hasCaptured: false, onDidChangeHasCaptured: Event.None, getPermission: async () => 'granted', requestPermission: async () => { }, capture: async options => { calls.push(options?.pick ? 'pick' : 'capture'); return { kind: 'captured', target: 'frontmost', window: { sourceId: 'window:42:0', title: 'Synthetic app' }, image: { dataUrl: 'data:image/png;base64,AQ==', width: 1, height: 1 } }; } });
+		services.registerInstance(IImageResizeService, {
+			_serviceBrand: undefined,
+			resizeImage: async bytes => { assert.ok(bytes instanceof Uint8Array); return bytes; },
+		});
 		services.registerInstance(IScreenshotToolService, { captureAndEdit: async () => { calls.push('edit'); return VSBuffer.wrap(new Uint8Array([1])); } } as unknown as IScreenshotToolService);
 		services.registerInstance(IChatContextPickService, {
 			registerChatContextItem: (source: IChatContextValueItem) => {

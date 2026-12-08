@@ -286,7 +286,7 @@ function unavailableChatService(): IChatService & ILanguageModelsService {
 		onDidBecomeReady: neverEvent<void>(),
 		onDidChangeModels: neverEvent<void>(),
 		onDidChangeQueue: neverEvent<void>(),
-		onDidUpdateTurnChanges: neverEvent<import('../../../platform/turnChanges/common/turnChangesApi.js').TurnChangesUpdate>(),
+		onDidUpdateTurnChanges: neverEvent<import('../../../platform/agentHost/common/agentTurnChanges.js').TurnChangesUpdate>(),
 		discoverProviderModels: () => pending,
 		listModels: () => pending as Promise<readonly ModelCatalogEntry[]>,
 		getDefaultNewChatModel: () => undefined,

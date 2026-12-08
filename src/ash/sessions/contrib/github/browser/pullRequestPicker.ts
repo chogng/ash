@@ -2,7 +2,7 @@ import { localize } from '../../../../nls.js';
 import { GitHubIssueState, type GitHubAccount, type GitHubRepository, type IGitHubService } from '../../../../platform/github/common/githubService.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { pickChatContextItem } from '../../../../workbench/contrib/chat/browser/actions/chatContext.js';
-import { githubRemotes, type LocalRepository } from '../../../../workbench/contrib/github/common/localRepository.js';
+import { githubRemotes, type LocalRepository } from '../../../../workbench/services/github/common/localRepository.js';
 
 interface IPullRequestRepositoryPick extends IQuickPickItem {
 	readonly root: string;

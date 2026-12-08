@@ -128,3 +128,11 @@
 		)
 	);
 }
+
+/* Keep the tab strip's lower edge clear where it meets the editor. */
+.modern-ui
+	.ash-multi-editor-tabs-control[data-scrollbar-position="auto"]
+	> .ash-tab-list
+	> .ash-scrollbar-track-horizontal {
+	inset-block: 0 auto;
+}

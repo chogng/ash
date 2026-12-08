@@ -14,7 +14,7 @@ suite('language browser component', () => {
 			const widget = page.locator('.ash-language-server-status-widget');
 			const server = widget.locator('[data-server-id="rust-analyzer"]');
 			const row = server.getByRole('menuitem');
-			const icon = server.getByRole('menuitem');
+			const icon = row.locator('.ash-menu-leading-slot');
 			const firstHover = await widget.evaluate(root => {
 				const first = root.querySelector<HTMLElement>('[data-server-id="css-language-server"] > button')!;
 				first.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 1 }));
@@ -30,7 +30,7 @@ suite('language browser component', () => {
 				return { firstAfterSwitch: first.getAttribute('aria-expanded'), secondOpened: second.getAttribute('aria-expanded') };
 			});
 			expect(hoverSwitch).toEqual({ firstAfterSwitch: 'false', secondOpened: 'true' });
-			await page.keyboard.press('Escape');
+			await widget.getByRole('menu', { name: 'rust-analyzer', exact: true }).getByRole('menuitem').first().press('Escape');
 			await expect(icon.locator('.ash-icon-circle')).toBeVisible();
 			await page.evaluate(() => window.languageIntegration.state({ type: 'starting' }));
 			const ring = icon.locator('.ash-icon-progress');
@@ -42,22 +42,22 @@ suite('language browser component', () => {
 			await page.emulateMedia({ reducedMotion: 'reduce' });
 			await expect.poll(() => ring.evaluate(node => node.getAnimations().length)).toBe(0);
 			await page.evaluate(() => window.languageIntegration.state({ type: 'ready' }));
-			await expect(icon).toHaveClass(/is-ready/);
+			await expect(row).toHaveClass(/is-ready/);
 			await expect(icon.locator('.ash-icon-circle-filled')).toBeVisible();
 			await page.evaluate(() => window.languageIntegration.progress(30));
-			await expect(icon).toHaveClass(/is-ready/);
+			await expect(row).toHaveClass(/is-ready/);
 			await expect(icon.locator('.ash-icon-progress')).toHaveCount(0);
 			await page.evaluate(() => window.languageIntegration.warning('Synthetic warning'));
-			await expect(icon).toHaveClass(/is-ready/);
+			await expect(row).toHaveClass(/is-ready/);
 			await page.evaluate(() => window.languageIntegration.error('Synthetic error'));
-			await expect(icon).toHaveClass(/is-error/);
+			await expect(row).toHaveClass(/is-error/);
 			for (const theme of [0, 1, 2, 3]) {
 				await page.evaluate(theme => window.languageIntegration.theme(theme), theme);
-				const errorColor = await icon.locator('.ash-menu-leading-slot').evaluate(node => getComputedStyle(node).color);
+				const errorColor = await icon.evaluate(node => getComputedStyle(node).color);
 				await page.evaluate(() => window.languageIntegration.state({ type: 'ready' }));
-				await expect(icon).toHaveClass(/is-ready/);
-				expect(await icon.locator('.ash-menu-leading-slot').evaluate(node => getComputedStyle(node).color)).not.toBe(errorColor);
-				expect(await icon.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+				await expect(row).toHaveClass(/is-ready/);
+				expect(await icon.evaluate(node => getComputedStyle(node).color)).not.toBe(errorColor);
+				expect(await row.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
 				await page.evaluate(() => window.languageIntegration.error('Synthetic error'));
 			}
 			await page.evaluate(() => { window.languageIntegration.theme(0); window.languageIntegration.state({ type: 'ready' }); window.languageIntegration.progress(100, true); });

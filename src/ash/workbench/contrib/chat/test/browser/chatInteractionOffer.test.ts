@@ -9,7 +9,7 @@ import type { IAgentSessionService, IAgentThreadService, IAgentTurnService } fro
 import type { AgentInteractionOffer, ThreadSubscription, ThreadUpdateEnvelope } from '../../../../../platform/agentHost/common/agent.js';
 import type { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
 import type { AppServerConnectionState, IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
-import type { ITurnChangesApi } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ITurnChangesApi } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 
 const offer: AgentInteractionOffer = { connectionGeneration: 1, sessionId: 'session', threadId: 'thread', turnId: 'turn', interaction: { requestId: 'request', request: { type: 'approval', request: { reason: 'Approve access', capabilities: [{ kind: 'network', scope: 'example.test' }] } } } };
 

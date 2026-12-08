@@ -117,7 +117,7 @@ import { IChatDebugService } from '../common/chatDebugService.js';
 import { AppServerChatDebugService } from './chatDebug/appServerChatDebugService.js';
 import { ChatResponseResourceFileSystemProvider, ChatResponseResourceWorkbenchContribution, IChatResponseResourceFileSystemProvider } from '../common/widget/chatResponseResourceFileSystemProvider.js';
 import { ChatEditingEditorOverlay } from './chatEditing/chatEditingEditorOverlay.js';
-import { AgentEditorCommentsEditorContribution } from '../../../services/agentEditorComments/browser/agentEditorCommentsOverlayWidget.js';
+import { AgentEditorCommentsEditorContribution } from '../../comments/browser/agentEditorCommentsOverlayWidget.js';
 import { AgentEditorCommentsBridge, IAgentEditorCommentsBridge } from '../../../services/agentEditorComments/common/agentEditorComments.js';
 import { PromptLanguageFeaturesProvider } from './promptSyntax/promptFileContributions.js';
 import { registerPromptActions } from './promptSyntax/promptFileActions.js';

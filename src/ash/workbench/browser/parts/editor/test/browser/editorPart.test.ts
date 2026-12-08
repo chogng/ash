@@ -4129,6 +4129,32 @@ test('EditorPart tracks MRU editors and reopens with another pane', async () => 
 	dom.window.close();
 });
 
+test('EditorPart reveals a replacement pane inside the active modal editor', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using domCleanup = toDisposable(() => dom.window.close());
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	const registry = new EditorPaneRegistry();
+	registry.registerEditorPane(descriptor('test.editor.default', '.ts', () => new TestEditorPane('test.editor.default')));
+	registry.registerEditorPane(descriptor('test.editor.alternate', '.ts', () => new TestEditorPane('test.editor.alternate')));
+	using editor = createEditorPart(dom.window.document.body, { registry });
+	const docked = input('C:/project/docked.ts');
+	const modal = input('C:/project/modal.ts');
+	await editor.openEditor(docked);
+	await editor.openEditor(modal, {}, 'modalGroup');
+	const closeButton = dom.window.document.querySelector<HTMLButtonElement>('.ash-modal-editor button')!;
+	closeButton.focus();
+
+	const replacement = await editor.reopenActiveEditorWith('test.editor.alternate', true) as TestEditorPane;
+
+	assert.equal(editor.activeInput, modal);
+	assert.equal(editor.activePane, replacement);
+	assert.equal(replacement.id, 'test.editor.alternate');
+	assert.equal(replacement.visibilities.at(-1), true);
+	assert.ok(replacement.dimension);
+	assert.equal(dom.window.document.activeElement, closeButton);
+	assert.deepEqual(editor.activeGroup.inputs, [docked]);
+});
+
 test('EditorPart does not reopen discarded untitled template content', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const registry = new EditorPaneRegistry();

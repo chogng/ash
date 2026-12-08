@@ -3,7 +3,7 @@ import type { SessionCreateParams, SessionKind } from '../../../../platform/agen
 import type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 export type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 import type { ApprovalMode, ChatAgent, ModelRef, SessionId, ThreadId } from '../../chat/common/chatService.js';
-import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';

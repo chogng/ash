@@ -13,13 +13,12 @@ export class SessionChangesEditorInput extends DockedEditorInput {
 	public readonly resource: URI;
 	constructor(selection: SessionsViewSelection | URI, public readonly changesetSelection?: ISessionChangesEditorOptions['changesetSelection']) {
 		super();
-		if (selection instanceof URI) {
-			this.resource = selection.with({ scheme: 'ash-session-changes' });
-		} else if (selection.kind === 'session') {
-			this.resource = URI.from({ scheme: 'ash-session-changes', path: `/${selection.active.session.sessionId}`, query: new URLSearchParams({ thread: selection.active.threadId }).toString() });
-		} else {
-			this.resource = URI.from({ scheme: 'ash-session-changes', path: `/draft/${selection.session.untitledSessionId}` });
-		}
+		this.resource = selection instanceof URI ? selection.with({ scheme: 'ash-session-changes' }) : SessionChangesEditorInput.resourceForSelection(selection);
+	}
+	public static resourceForSelection(selection: SessionsViewSelection): URI {
+		return selection.kind === 'session'
+			? URI.from({ scheme: 'ash-session-changes', path: `/${selection.active.session.sessionId}`, query: new URLSearchParams({ thread: selection.active.threadId }).toString() })
+			: URI.from({ scheme: 'ash-session-changes', path: `/draft/${selection.session.untitledSessionId}` });
 	}
 	public get label(): string { return localize('sessions.changes.title', 'Changes'); }
 	public getIcon(): typeof Lxicon.diff { return Lxicon.diff; }

@@ -422,7 +422,7 @@ export function registerDesktopEditorLayoutActions(
 					submenu: Menus.DetailsToggle,
 					title: localize('sessions.layout.detailsPosition', 'Details Position'),
 					icon: Lxicon.listUnordered,
-					isSplitButton: { excludePrimaryActionFromDropdown: true },
+					isSplitButton: { excludePrimaryActionFromDropdown: true, highlightChecked: true },
 					when: detailsWhen,
 					group: 'navigation',
 					order: 101,

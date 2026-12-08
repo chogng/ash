@@ -9,8 +9,7 @@ import { AppServerGitHubService } from '../../../github/browser/appServerGitHubS
 import { APP_SERVER_METHODS, APP_SERVER_SERVER_REQUESTS } from '../../../../../../.build/protocol/typescript/index.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { AppServerConnectionRecovery, AppServerProtocolClient } from '../../browser/appServerProtocolClient.js';
-import { createAppServerAgentSessionService, createAppServerAgentThreadService, createAppServerAgentTurnService } from '../../browser/appServerAgentService.js';
-import { createAppServerTurnChangesApi } from '../../../turnChanges/browser/turnChangesApi.js';
+import { createAppServerAgentSessionService, createAppServerAgentThreadService, createAppServerAgentTurnService, createAppServerTurnChangesApi } from '../../browser/appServerAgentService.js';
 import type { AgentSessionChange } from '../../common/agent.js';
 import type { LogEntry } from '../../../log/common/log.js';
 import { LogService } from '../../../log/common/logServiceImpl.js';

@@ -43,8 +43,11 @@ suite('Arkdown images', () => {
 		await body().evaluate(async (element, data) => { const blob = await (await fetch(data)).blob(); const transfer = new DataTransfer(); transfer.items.add(new File([blob], 'Dropped.png', { type: 'image/png' })); const rect = element.getBoundingClientRect(); element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: rect.left + 80, clientY: rect.top + 16 })); }, data);
 		await expect(image()).toHaveCount(1); await expect(image().locator('img')).toHaveAttribute('alt', 'Dropped');
 		await body().press('ControlOrMeta+z'); await body().locator('p').first().click();
-		await body().evaluate(element => { const data = new DataTransfer(); data.setData('text/plain', '![literal](https://example.test/x.png)'); element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })); });
-		await expect(image()).toHaveCount(0); await expect(body()).toContainText('![literal]');
+		await browser.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+		await browser.page.evaluate(() => navigator.clipboard.writeText('![literal](https://example.test/x.png)'));
+		await body().press('ControlOrMeta+v');
+		await expect(image()).toHaveCount(0);
+		await expect.poll(source).toContain(String.raw`!\[literal\](https://example.test/x.png)`);
 	});
 
 	test('image selection, resize, size presets, description and deletion share source undo', async () => {

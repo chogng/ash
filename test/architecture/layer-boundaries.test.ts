@@ -39,9 +39,13 @@ test('Base and Platform production imports preserve the layer direction', () => 
 
 test('Workbench services do not depend on contribution implementations', () => {
 	const contributionRoot = join(sourceRoot, 'workbench/contrib');
-	// Debug and Tasks own cross-feature contracts in their contribution's common layer.
-	// Admit these exact public entry points, never their browser implementations.
-	const contracts = new Set([join(contributionRoot, 'debug/common/debug.ts'), ...taskContracts]);
+	// Webview exposes a browser contract because its consumers mount an iframe. Debug and
+	// Tasks expose common contracts. Implementation modules remain outside the service layer.
+	const contracts = new Set([
+		join(contributionRoot, 'debug/common/debug.ts'),
+		join(contributionRoot, 'webview/browser/webview.ts'),
+		...taskContracts,
+	]);
 	const violations = productionTypeScriptFiles(join(sourceRoot, 'workbench/services'))
 		.flatMap(file => localImports(file)
 			.filter(target => target.startsWith(contributionRoot) && !contracts.has(target))
@@ -310,7 +314,7 @@ test('Design editor stays within its Sessions contribution and keeps document co
 	const sharedBrowserFiles = [
 		...productionTypeScriptFiles(join(designRoot, 'browser/widget')),
 		...productionTypeScriptFiles(join(designRoot, 'browser/controller')),
-		join(sourceRoot, 'sessions/contrib/design/browser/artifactCanvasView.ts'),
+		join(designRoot, 'browser/view/artifactCanvasView.ts'),
 		join(designRoot, 'browser/artifactCanvasEditorBrowser.ts'),
 	];
 	for (const file of sharedBrowserFiles) {
@@ -343,7 +347,7 @@ test('Shared canvas does not depend on Artifacts modes or Sessions composition',
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const root = join(contributions, 'artifact');
-	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'make', 'prototype'];
+	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'brand', 'sites', 'prototype'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(root)) {

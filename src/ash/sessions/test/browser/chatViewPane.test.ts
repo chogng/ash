@@ -13,6 +13,8 @@ import { ILocalGitService } from '../../../platform/git/common/localGitService.j
 import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
 import { IChatEntitlementService } from '../../../workbench/services/chat/common/chatEntitlementService.js';
 import { IAgentConnection } from '../../../platform/agentHost/common/agentService.js';
+import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { IArtifactCatalogService } from '../../services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';
 import type { IChatWidgetViewOptions } from '../../../workbench/contrib/chat/browser/chat.js';
@@ -80,8 +82,8 @@ import { IAccountService } from '../../../platform/accounts/common/accountServic
 import { AppServerAccountService } from '../../../workbench/services/accounts/browser/appServerAccountService.js';
 import { IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService, ModelPurpose, type ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
-import { ITurnChangesApi } from '../../../platform/turnChanges/common/turnChangesApi.js';
-import { createAppServerTurnChangesApi } from '../../../platform/turnChanges/browser/turnChangesApi.js';
+import { ITurnChangesApi } from '../../../platform/agentHost/common/agentTurnChanges.js';
+import { createAppServerTurnChangesApi } from '../../../platform/agentHost/browser/appServerAgentService.js';
 import { IAppServerHookApi, IAppServerSkillApi } from '../../../platform/agentHost/common/appServerApi.js';
 import { IAppServerApi, IServerEventApi, type AppServerConnectionState } from '../../../platform/agentHost/common/appServerApi.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -148,7 +150,7 @@ import { ChatService } from '../../../workbench/services/chat/browser/chatServic
 import { IHostService } from '../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../workbench/services/host/test/browser/testHostService.js';
 import { ChatHistoryAnchorError, ChatRequestQueueKind, IChatService, type AdvisorConfig, type ModelProviderCredentialStatus, type ThreadGoal, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope, type TurnError } from '../../../workbench/services/chat/common/chatService.js';
-import type { ThreadChangesSummary } from '../../../platform/turnChanges/common/turnChangesApi.js';
+import type { ThreadChangesSummary } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { ModelCatalogConfiguration } from '../../../workbench/contrib/chat/common/languageModelsConfiguration.js';
@@ -1346,6 +1348,8 @@ async function sessionsWidgetFixture(send: (text: string, signal?: AbortSignal) 
 	const fixture = await sessionsInputFixture();
 	try {
 		fixture.disposeInput();
+		fixture.services.registerSingleton(ISessionsProvidersService, () => new SessionsProvidersService());
+		fixture.services.registerSingleton(ISessionsRecentWorkspacesService, () => fixture.services.createInstance(SessionsRecentWorkspacesService));
 		fixture.services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
 		fixture.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		fixture.services.registerInstance(ISessionContext, fixture.model);
@@ -1759,6 +1763,8 @@ for (const background of [false, true]) test(background
 		const editorRoot = createCodeEditorServices(editorResources);
 		registerTestExtensionService(editorResources, editorRoot);
 		const editorServices = editorResources.add(createTestEditorServices(undefined, editorRoot, dom.window.document, composerStorage));
+		editorServices.registerSingleton(ISessionsProvidersService, () => new SessionsProvidersService());
+		editorServices.registerSingleton(ISessionsRecentWorkspacesService, () => editorServices.createInstance(SessionsRecentWorkspacesService));
 		editorServices.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!editorServices.has(IDocsService)) editorServices.registerInstance(IDocsService, createTestDocsService());
 		editorServices.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService());

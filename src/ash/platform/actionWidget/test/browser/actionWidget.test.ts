@@ -895,17 +895,15 @@ suite('actionWidget browser component', () => {
 			await trigger.click();
 			await expect(run).toBeFocused();
 			const highlight = await run.evaluate(element => getComputedStyle(element).backgroundColor);
-			const outline = await run.evaluate(element => getComputedStyle(element).outlineColor);
-			if (scheme === 'light' || scheme === 'dark') {
-				expect(outline).toBe('rgba(0, 0, 0, 0)');
-			} else {
-				expect(outline).not.toBe('rgba(0, 0, 0, 0)');
+			if (scheme === 'hcDark' || scheme === 'hcLight') {
+				await expect(run).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
 			}
 			await expect(plan).not.toHaveCSS('background-color', highlight);
 			await page.keyboard.press('ArrowDown');
 			await expect(plan).toBeFocused();
 			await expect(plan).toHaveCSS('background-color', highlight);
-			await expect(plan).toHaveCSS('outline-color', outline);
+			await expect(plan).toHaveCSS('outline-style', 'solid');
+			await expect(plan).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
 			await page.keyboard.press('Escape');
 			await expect(trigger).toBeFocused();
 		}

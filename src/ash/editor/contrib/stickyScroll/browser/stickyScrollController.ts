@@ -111,11 +111,12 @@ export class StickyScrollController extends Disposable {
 			this.editor.invokeWithinContext(accessor => CommandsRegistry.getCommand(command)!(accessor));
 		}));
 		this._register(viewport.onDidChangeLayout(() => this.render()));
-		this._register(this.candidateProvider.onDidChangeStickyScroll(() => this.render()));
-		this._register(folding.onDidChange(() => this.render()));
-		this._register(viewport.textModel.tokenization.renderedTokens.onDidChange(() => this.render()));
+		this._register(this.candidateProvider.onDidChangeStickyScroll(() => this.render(true)));
+		this._register(folding.onDidChange(() => this.render(true)));
+		this._register(viewport.textModel.tokenization.renderedTokens.onDidChange(() => this.render(true)));
 		this._register(viewport.textModel.onDidChangeOptions(() => this.render()));
 		this._register(editor.onDidChangeCursorPosition(() => this.render()));
+		this._register(viewport.textModel.onDidChangeContent(() => this.clearDefinitionLink()));
 		this._register(viewport.textModel.onDidChangeLanguage(() => this.clearDefinitionLink()));
 		this._register(languageFeatures.definitionProvider.onDidChange(() => this.clearDefinitionLink()));
 		this._register(editor.onDidChangeConfiguration(event => {
@@ -393,17 +394,19 @@ export class StickyScrollController extends Disposable {
 		this.editor.focus();
 	}
 
-	private render(): void {
+	private render(preserveDefinition = false): void {
 		if (this.changingFold) {
 			return;
 		}
-		this.clearDefinitionLink();
+		if (!preserveDefinition) this.clearDefinitionLink();
 		const state = this.findScrollWidgetState();
 		if (this.hoveredLine !== null && !state.startLineNumbers.includes(this.hoveredLine)) {
 			this.hoveredLine = null;
 			this.previewLine = null;
 		}
 		this.widget.setState(state, this.folding);
+		// Scope and token updates can repaint unrelated rows without replacing the hovered word.
+		if (this.definitionTarget && !this.widget.getDomNode().contains(this.definitionTarget.node)) this.clearDefinitionLink();
 		this.visible.set(this.widget.getCurrentLines().length > 0);
 	}
 }

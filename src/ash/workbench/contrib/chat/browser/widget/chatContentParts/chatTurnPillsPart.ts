@@ -47,7 +47,7 @@ export class ChatTurnPillsContentPart extends Disposable {
 	}
 
 	render(changes: IChatListItem['turnChanges'], fileDiffs: readonly ChatTurnFileChange[], beforeLayout?: () => void): boolean {
-		const changed = this.files?.render(changes ? fileDiffs : [], beforeLayout) === true;
+		const changed = this.files?.render(changes ? fileDiffs : [], beforeLayout, changes ? fileDiffs.length || changes.files : 0) === true;
 		if (!changes) {
 			if (this.files) this.files.domNode.open = false;
 			this.pending?.abort();

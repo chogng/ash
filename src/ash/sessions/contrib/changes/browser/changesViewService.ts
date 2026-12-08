@@ -64,7 +64,7 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 	public setChangesetId(id: string | undefined, resource?: URI): void {
 		if (this.isDisposed) { return; }
 		const selected = this.sessions.activeSelection;
-		const target = resource ?? (selected && new SessionChangesEditorInput(selected).resource);
+		const target = resource ?? (selected && SessionChangesEditorInput.resourceForSelection(selected));
 		if (!target) { return; }
 		const key = target.with({ scheme: 'ash-session-changes', fragment: '' }).toString();
 		const selections = new Map(this.changesetSelections.get());

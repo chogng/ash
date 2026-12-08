@@ -51,7 +51,7 @@ import type { IMcpServerManagementService } from '../../mcp/common/mcpServerMana
 import type { IAgentExecutionSettingsService } from './agentExecutionSettingsService.js';
 import type { ITraceSettingsService } from '../../trace/common/traceSettingsService.js';
 import type { IAccountApi } from '../../accounts/common/accountApi.js';
-import type { ITurnChangesApi } from '../../turnChanges/common/turnChangesApi.js';
+import type { ITurnChangesApi } from './agentTurnChanges.js';
 import type { IAutomationBackendService } from '../../automations/common/automation.js';
 import type { ITeamApi } from '../../teams/common/teamApi.js';
 import type { IWorkspaceConfigurationFileApi } from '../../workspace/common/workspaceIpc.js';

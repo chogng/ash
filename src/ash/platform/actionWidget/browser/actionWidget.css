@@ -115,6 +115,12 @@
 	);
 }
 
+.ash-action-widget-menu.ash-menu
+	> .ash-action-view-item.focused
+	> .ash-button:focus-visible {
+	outline-color: var(--ash-focusBorder);
+}
+
 /* Pointer opening can focus a row before the menu receives pointer input. */
 .ash-action-widget-menu.ash-menu
 	> .ash-action-view-item.focused

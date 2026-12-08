@@ -15,7 +15,7 @@ import { Emitter, Event } from '../../base/common/event.js';
 import { canceled, isCancellationError } from '../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import type { AgentInteractionDecision, ChatAgent, ChatSubmissionOptions, IChatService, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, Thread, ThreadGoal, ThreadTranscriptEntry, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope, Turn, TurnInteraction } from '../../workbench/services/chat/common/chatService.js';
-import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../platform/agentHost/common/agentTurnChanges.js';
 import { localize } from '../../nls.js';
 import type { SkillReference } from '../../platform/agentHost/common/appServerApi.js';
 import type { ResolvedChatContext } from '../../workbench/services/chat/common/chatContextService.js';
@@ -162,6 +162,7 @@ export class ChatWidgetModel extends Disposable {
 	private readonly skillSelectorsLoading = observableValue(this, false);
 	private _changeSets: readonly TurnChangeSetSummary[] = [];
 	private readonly changeDetails = new Map<string, TurnChangeDetails>();
+	private readonly pendingChangeDetails = new Map<string, { readonly revision: number; readonly result: Promise<void>; }>();
 	private changesGeneration = 0;
 	private threadChanges: ThreadChangesSummary | undefined;
 	private threadChangesError: string | undefined;
@@ -602,6 +603,13 @@ export class ChatWidgetModel extends Disposable {
 		return this.changeDetails.get(changeSetId);
 	}
 
+	requestTurnChangeDetails(changeSet: TurnChangeSetSummary): TurnChangeDetails | undefined {
+		const details = this.turnChangeDetails(changeSet.changeSetId);
+		if (details?.summary.revision === changeSet.revision) return details;
+		void this.loadChangeDetails(changeSet);
+		return undefined;
+	}
+
 	async generateChangeMessage(changeSet: TurnChangeSetSummary): Promise<void> {
 		const owner = this.requireChangeOwner();
 		const operation = this.captureOperation();
@@ -616,7 +624,8 @@ export class ChatWidgetModel extends Disposable {
 		const changes = await this.chatService.updateTurnChangeDraft(owner.sessionId, owner.threadId, changeSet.changeSetId, changeSet.revision, message);
 		this.requireCurrentOperation(operation);
 		this.acceptChangeSets(changes);
-		await this.loadChangeDetails(changeSet.changeSetId, this.changesGeneration);
+		const updated = this._changeSets.find(candidate => candidate.changeSetId === changeSet.changeSetId);
+		if (updated) await this.loadChangeDetails(updated);
 	}
 
 	async discardChanges(): Promise<void> {
@@ -1424,6 +1433,7 @@ export class ChatWidgetModel extends Disposable {
 		this.queueGeneration++;
 		this.historyRedo.reset();
 		this.changeDetails.clear();
+		this.pendingChangeDetails.clear();
 		this.changesGeneration++;
 	}
 
@@ -1493,6 +1503,8 @@ export class ChatWidgetModel extends Disposable {
 			this.threadChangesError = undefined;
 			this.changesGeneration++;
 			this._changeSets = [];
+			this.changeDetails.clear();
+			this.pendingChangeDetails.clear();
 			void this.loadTurnChanges(this.generation);
 			this._onDidChange.fire();
 		}
@@ -1581,40 +1593,62 @@ export class ChatWidgetModel extends Disposable {
 		const owner = this.activeSession;
 		if (!owner) return;
 		const changesGeneration = ++this.changesGeneration;
+		const previous = this._changeSets;
 		try {
 			const changeSets = await this.chatService.listTurnChanges(owner.session.sessionId, owner.threadId);
 			if (this.isDisposed || threadGeneration !== this.generation || changesGeneration !== this.changesGeneration) return;
-			this._changeSets = changeSets;
+			if (this._changeSets === previous) {
+				this._changeSets = changeSets;
+			} else {
+				// Preserve notifications delivered during the list request, even when the
+				// initial list was captured before those edits arrived.
+				const updates = this._changeSets;
+				this._changeSets = changeSets;
+				this.mergeChangeSets(updates);
+			}
 			if (this.isCodeConversation) this.refreshRequestVersions.schedule();
 			this._onDidChange.fire();
-			for (const changeSet of changeSets) void this.loadChangeDetails(changeSet.changeSetId, changesGeneration);
 		} catch {
 			// Changes are auxiliary to the transcript; the next notification or reconnect retries them.
 		}
 	}
 
 	private acceptChangeSets(updates: readonly TurnChangeSetSummary[]): void {
-		const byId = new Map(this._changeSets.map((changeSet) => [changeSet.changeSetId, changeSet]));
-		for (const update of updates) byId.set(update.changeSetId, update);
-		this._changeSets = [...byId.values()];
+		this.mergeChangeSets(updates);
 		this._onDidChange.fire();
-		const generation = this.changesGeneration;
-		for (const update of updates) void this.loadChangeDetails(update.changeSetId, generation);
 	}
 
-	private async loadChangeDetails(changeSetId: string, generation: number): Promise<void> {
+	private mergeChangeSets(updates: readonly TurnChangeSetSummary[]): void {
+		const byId = new Map(this._changeSets.map((changeSet) => [changeSet.changeSetId, changeSet]));
+		for (const update of updates) {
+			const previous = byId.get(update.changeSetId);
+			if (!previous || update.revision >= previous.revision) byId.set(update.changeSetId, update);
+		}
+		this._changeSets = [...byId.values()];
+	}
+
+	private loadChangeDetails(changeSet: TurnChangeSetSummary): Promise<void> | undefined {
 		const owner = this.activeSession;
-		if (!owner) return;
-		try {
-			const details = await this.chatService.readTurnChange(owner.session.sessionId, owner.threadId, changeSetId);
-			if (this.isDisposed || generation !== this.changesGeneration || details.summary.threadId !== this.threadId) return;
-			const previousRevision = this.changeDetails.get(changeSetId)?.summary.revision;
-			if (previousRevision !== undefined && details.summary.revision < previousRevision) return;
+		const { changeSetId, revision } = changeSet;
+		if (this.isDisposed || !owner || owner.session.sessionId !== changeSet.sessionId || owner.threadId !== changeSet.threadId
+			|| changeSet.captureState === 'discarded' || this.changeDetails.get(changeSetId)?.summary.revision === revision) return;
+		const pending = this.pendingChangeDetails.get(changeSetId);
+		if (pending && pending.revision >= revision) return pending.result;
+		const generation = this.generation;
+		const result = this.chatService.readTurnChange(owner.session.sessionId, owner.threadId, changeSetId).then(details => {
+			if (this.isDisposed || generation !== this.generation || this.pendingChangeDetails.get(changeSetId)?.result !== result) return;
+			const current = this._changeSets.find(candidate => candidate.changeSetId === changeSetId);
+			if (current?.captureState === 'discarded' || current?.revision !== details.summary.revision
+				|| details.summary.threadId !== owner.threadId || details.summary.sessionId !== owner.session.sessionId) return;
 			this.changeDetails.set(changeSetId, details);
 			this._onDidChange.fire();
-		} catch {
-			// Summary state remains useful while a detail read is retried by the next update.
-		}
+		}, () => {
+			// A failed file-list read leaves the summary available for the next request.
+		}).finally(() => {
+			if (this.pendingChangeDetails.get(changeSetId)?.result === result) this.pendingChangeDetails.delete(changeSetId);
+		});
+		this.pendingChangeDetails.set(changeSetId, { revision, result });
+		return result;
 	}
 
 	private acceptTranscriptUpdate(update: ThreadTranscriptUpdateEnvelope): void {

@@ -575,6 +575,7 @@ test('CodeWindow publishes close before releasing its resource scope, including 
 		else host.close();
 		host.dispose();
 		assert.deepEqual(order, ['closed', 'resources']);
+		assert.equal(host.win.listenerCount('closed'), 0);
 		assert.equal(host.win.listenerCount('focus'), 0);
 		assert.equal(host.win.listenerCount('enter-full-screen'), 0);
 	}

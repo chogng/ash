@@ -1,5 +1,5 @@
 import { localize } from '../../../../../nls.js';
-import type { AutomationCatalogueState } from '../../../../../workbench/contrib/chat/common/automations/automationService.js';
+import type { AutomationCatalogueState } from '../../../../../workbench/services/automation/common/automationService.js';
 
 /** Both catalogue presentations report the status of the same provider-owned snapshot. */
 export function getAutomationCatalogueMessage(state: AutomationCatalogueState, kind: 'chat' | 'code'): string {

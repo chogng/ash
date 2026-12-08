@@ -10,7 +10,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IProgressService, ProgressLocation } from '../../../../platform/progress/common/progress.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { readLocalRepositories } from '../../../../workbench/contrib/github/common/localRepository.js';
+import { readLocalRepositories } from '../../../../workbench/services/github/common/localRepository.js';
 import { getPullRequestContext } from '../../../../workbench/contrib/sessions/browser/github/fetchers/githubPullRequestContextFetcher.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';

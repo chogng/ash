@@ -1,3 +1,5 @@
+import { IChatContextService } from '../../../../../workbench/contrib/chat/browser/contextContrib/chatContextService.js';
+import { IImageResizeService } from '../../../../../platform/imageResize/common/imageResizeService.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
@@ -108,6 +110,8 @@ class RepositoryFixture extends Disposable {
 		this.services.registerInstance(IFileSearchService, this.services.createInstance(BrowserFileSearchService));
 		this.search = this._register(this.services.createInstance(SearchService));
 		this.services.registerInstance(ISearchService, this.search);
+		this.services.registerInstance(IChatContextService, { contextForResource: async () => undefined } as unknown as IChatContextService);
+		this.services.registerInstance(IImageResizeService, { _serviceBrand: undefined, resizeImage: async () => assert.fail('Unexpected image attachment') });
 		this.services.registerInstance(IChatAttachmentResolveService, this.services.createInstance(ChatAttachmentResolveService));
 		this.host = this._register(WorkbenchContributionsRegistry.createHost(this.services, error => { throw error; }, ['workbench.contrib.githubFileSystemProvider']));
 		this.host.advance(WorkbenchPhase.AfterRestored);

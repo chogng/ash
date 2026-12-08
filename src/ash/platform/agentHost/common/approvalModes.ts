@@ -1,4 +1,4 @@
-import { APPROVAL_MODE_DEFINITIONS } from '../../../../../.build/protocol/typescript/index.js';
+import { APPROVAL_MODE_DEFINITIONS } from '../../../../../.build/protocol/typescript/ApprovalModes.js';
 
 export type ApprovalMode = 'manual' | 'auto' | 'bypassPermissions';
 

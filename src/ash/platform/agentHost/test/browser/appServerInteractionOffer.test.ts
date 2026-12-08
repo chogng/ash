@@ -7,7 +7,8 @@ import type { AgentInteractionOffer, ThreadUpdateEnvelope } from '../../common/a
 import { createTestInitializeResult } from '../common/testAppServerProtocol.js';
 import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT, WEB_APP_SERVER_PROTOCOL_VERSION, type AppServerTransport } from '../../common/appServerTransport.js';
 
-const identity = { sessionId: 'session', threadId: 'thread', turnId: 'turn' };
+const threadTurn = { threadId: 'thread', turnId: 'turn' };
+const identity = { sessionId: 'session', ...threadTurn };
 const interaction = { requestId: 'approval', itemId: null, deadline: null, request: { type: 'approval' as const, request: { actionDigest: 'a'.repeat(64), policyRevision: 'policy', capabilities: [{ kind: 'network' as const, scope: 'example.test' }], reason: 'Approve access', sandboxDenial: null } } };
 
 for (const kind of ['approval', 'userInput'] as const) {
@@ -75,7 +76,7 @@ test('result review decodes captured content only through the owner-directed off
 			}
 		}
 	};
-	transport.frame({ method: 'session/thread/update', params: { sessionId: 'session', threadId: 'thread', durableSequence: 2, streamCursor: null, update: { type: 'committed', event: { type: 'interactionRequested', ...identity, interaction: request } } } });
+	transport.frame({ method: 'session/thread/update', params: { sessionId: 'session', threadId: 'thread', durableSequence: 2, streamCursor: null, update: { type: 'committed', event: { type: 'interactionRequested', ...threadTurn, interaction: request } } } });
 	assert.equal(offers.length, 0);
 	transport.frame({ method: 'agent/request', params: { ...identity, interaction: request } });
 	assert.equal(client.state, 'ready');
@@ -92,7 +93,7 @@ test('committed interaction history never grants delivery ownership', async () =
 	const offers: AgentInteractionOffer[] = [];
 	using listener = api.onDidOfferInteraction(offer => offers.push(offer));
 	await client.connect();
-	transport.frame({ method: 'session/thread/update', params: { sessionId: 'session', threadId: 'thread', durableSequence: 2, streamCursor: null, update: { type: 'committed', event: { type: 'interactionRequested', ...identity, interaction } } } });
+	transport.frame({ method: 'session/thread/update', params: { sessionId: 'session', threadId: 'thread', durableSequence: 2, streamCursor: null, update: { type: 'committed', event: { type: 'interactionRequested', ...threadTurn, interaction } } } });
 	assert.equal(client.state, 'ready');
 	assert.deepEqual(offers, []);
 });

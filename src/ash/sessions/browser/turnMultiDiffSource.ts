@@ -4,7 +4,7 @@ import { throwIfCancelled } from '../../base/common/cancellation.js';
 import { raceCancellationError } from '../../base/common/async.js';
 import { equals } from '../../base/common/objects.js';
 import { canPreviewTurnChange, type IChatService } from '../../workbench/services/chat/common/chatService.js';
-import type { TurnChangeFile, TurnChangeFileContents, TurnChangeSetSummary, TurnCommitPreview } from '../../platform/turnChanges/common/turnChangesApi.js';
+import type { TurnChangeFile, TurnChangeFileContents, TurnChangeSetSummary, TurnCommitPreview } from '../../platform/agentHost/common/agentTurnChanges.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { type IActiveSessionThread, type ISessionFileChange, createSessionFileChange } from '../../workbench/services/sessions/common/session.js';
 

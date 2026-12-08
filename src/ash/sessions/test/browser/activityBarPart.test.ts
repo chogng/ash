@@ -142,7 +142,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 			icon: button.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'),
 			disabled: button.disabled,
 		})), [
-			{ icon: 'add', disabled: false },
+			{ icon: 'new-chat-session', disabled: false },
 			{ icon: 'search', disabled: false },
 			{ icon: 'projects', disabled: false },
 			{ icon: 'artifacts', disabled: false },

@@ -41,7 +41,7 @@ suite('Sessions input stack browser layout', () => {
 		await page.goto('/sessions.html?artifacts');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: /^New(?:\.|$)/u }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Session', exact: true }).click();
 		const stack = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-stack');
 		await expect(stack).toBeVisible();
 		await stack.locator('[data-action-id="ash.chat.input.attach"] button').click();

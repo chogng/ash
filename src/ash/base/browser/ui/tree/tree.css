@@ -143,21 +143,21 @@
 				> .ash-context-menu-target
 		)
 	) {
+	/* Menus take hover from the row. Keep its background when that happens. */
 	background: var(
-		--ash-list-style-list-inactive-selection-background,
-		var(--ash-list-inactiveSelectionBackground)
+		--ash-list-style-list-hover-background,
+		var(--ash-list-hoverBackground)
 	);
 	outline: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	outline-offset: -1px;
+}
 
-	/* Menus take hover from the row. Keep its background when that happens. */
-	&:not(.selected) {
-		background: var(
-			--ash-list-style-list-hover-background,
-			var(--ash-list-hoverBackground)
-		);
-	}
+.ash-tree-selection-active .ash-tree-row.selected {
+	background: var(
+		--ash-list-style-list-inactive-selection-background,
+		var(--ash-list-inactiveSelectionBackground)
+	);
 }
 
 .ash-tree-selection-active:focus .ash-tree-row.selected {

@@ -1,7 +1,7 @@
 import type { CancellationToken } from '../../../../../base/common/cancellation.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../../platform/instantiation/common/instantiation.js';
-import type { IAutomationDescriptor, IAutomationRun } from './automation.js';
+import type { IAutomationDescriptor, IAutomationRun } from '../../../../services/automation/common/automation.js';
 
 export type IAutomationRunDispatch =
 	| { readonly kind: 'accepted'; }

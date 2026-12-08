@@ -41,7 +41,7 @@ import { ActiveEditorContext } from '../../../common/contextkeys.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { GitHubEditor, githubEditorId } from './githubEditor.js';
 import { GitHubReviewModel, IGitHubReviewModel } from './githubReviewModel.js';
-import { githubRemotes, isGitHubBranchProtected, type LocalRepository, readLocalRepositories } from '../common/localRepository.js';
+import { githubRemotes, isGitHubBranchProtected, type LocalRepository, readLocalRepositories } from '../../../services/github/common/localRepository.js';
 
 /** Workspace repository search is transient; the GitHub editor keeps account and review state. */
 class GitHubQuickAccessProvider extends PickerQuickAccessProvider<IPickerQuickAccessItem> {

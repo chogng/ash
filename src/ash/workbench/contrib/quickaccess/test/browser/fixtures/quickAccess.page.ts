@@ -45,7 +45,7 @@ import { UriIdentityService } from '../../../../../../platform/uriIdentity/commo
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { BrowserLayoutService, ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
-import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
@@ -64,7 +64,6 @@ import { DialogService } from '../../../../../services/dialogs/common/dialogServ
 import { CodeEditorService } from '../../../../../services/editor/browser/codeEditorService.js';
 import { productLanguagePackCatalogs } from '../../../../../services/localization/common/localizationCatalogs.js';
 import { TestQuickInputService } from '../../../../../../platform/quickinput/test/browser/testQuickInputService.js';
-import type { EditorOpenOptions } from '../../../../../services/editor/common/editorService.js';
 import type { IResourceEditorInput } from '../../../../../common/editor.js';
 import type { IEditorPart as EditorPartContract } from '../../../../../browser/parts/editor/editorPart.js';
 import { BrowserStorageService } from '../../../../../services/storage/browser/storageService.js';
@@ -120,6 +119,7 @@ await import('../../../browser/quickAccess.contribution.js');
 await import('../../../../search/browser/searchQuickAccess.contribution.js');
 await import('../../../../github/browser/github.contribution.js');
 const resources = new DisposableStore();
+const services = resources.add(new InstantiationService());
 const auxiliary = parameters.has('layoutStyle') && parameters.get('host') === 'auxiliary';
 const mainContainer = auxiliary ? document.createElement('main') : document.body;
 class QuickAccessLayoutService extends BrowserLayoutService {
@@ -127,7 +127,6 @@ class QuickAccessLayoutService extends BrowserLayoutService {
 	setLayoutStyle(): void { }
 }
 services.registerInstance(ILayoutService, resources.add(new QuickAccessLayoutService({ root: document.body })));
-const services = resources.add(new InstantiationService());
 const configuration = resources.add(new InMemoryConfigurationService());
 services.registerInstance(IConfigurationService, configuration);
 const languages = resources.add(new LanguageService());
@@ -153,6 +152,7 @@ services.registerInstance(IKeybindingService, {
 	onDidUpdateKeybindings: Event.None,
 } as unknown as IKeybindingService);
 const contexts = resources.add(new ContextKeyService());
+services.registerInstance(IContextKeyService, contexts);
 const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
@@ -271,8 +271,8 @@ if (parameters.get('reopen') === '1') {
 	const reopenInput = { resource: URI.file('/workspace/main.ts') };
 	const reopenGroup = {
 		id: 'reopen', inputs: [reopenInput], activeInput: reopenInput,
-		openEditor: async (_input: unknown, options: EditorOpenOptions) => {
-			document.querySelector('output')!.textContent = JSON.stringify(options);
+		reopenEditorWith: async (_input: IResourceEditorInput, preferredEditorId: string, preserveFocus: boolean) => {
+			document.querySelector('output')!.textContent = JSON.stringify({ preferredEditorId, preserveFocus });
 		},
 	};
 	services.registerInstance(IEditorPart, {
@@ -356,7 +356,6 @@ if (parameters.has('shortcuts')) {
 	const { KeybindingsEditor } = await import('../../../../preferences/browser/keybindingsEditor.js');
 	const { isKeybindingsEditorInput } = await import('../../../../../services/preferences/browser/keybindingsEditorInput.js');
 	const { PreferencesService } = await import('../../../../../services/preferences/browser/preferencesService.js');
-	const { IContextKeyService } = await import('../../../../../../platform/contextkey/browser/contextKeyService.js');
 	const { IKeyboardLayoutService } = await import('../../../../../../platform/keyboardLayout/common/keyboardLayout.js');
 	const { BrowserKeyboardLayoutService } = await import('../../../../../services/keybinding/browser/keyboardLayoutService.js');
 	const { WorkbenchKeybindingService } = await import('../../../../../services/keybinding/browser/keybindingService.js');

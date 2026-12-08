@@ -28,6 +28,7 @@ import { CommandService } from '../../../../services/commands/common/commandServ
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { CommandsQuickAccessProvider } from '../../browser/commandsQuickAccess.js';
+import { StandaloneCodeEditorService } from '../../../../../editor/standalone/browser/standaloneCodeEditorService.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { CodeEditorService } from '../../../../services/editor/browser/codeEditorService.js';
 import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
@@ -41,6 +42,8 @@ import { TestQuickInputService } from '../../../../../platform/quickinput/test/b
 
 test('empty-editor navigation commands open the file picker and focus file search', async () => {
 	using services = new InstantiationService();
+	using editors = new StandaloneCodeEditorService();
+	services.registerInstance(ICodeEditorService, editors);
 	const prefixes: string[] = [];
 	const views: string[] = [];
 	services.registerInstance(IQuickInputService, { quickAccess: { show: (prefix: string) => { prefixes.push(prefix); } } } as unknown as IQuickInputService);
