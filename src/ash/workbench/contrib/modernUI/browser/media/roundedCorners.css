@@ -5,7 +5,8 @@
 		.ash-workbench-panel,
 		.ash-workbench-auxiliarybar
 	) {
-	border: var(--ash-strokeThickness) solid var(--ash-border);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-sidebar-frame-border, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-large);
 }
 
@@ -39,7 +40,8 @@
 }
 
 .ash-workbench.modern-ui .ash-workbench-sidebar.sidebar-right {
-	border-left: var(--ash-strokeThickness) solid var(--ash-border);
+	border-left: var(--ash-strokeThickness) solid
+		var(--ash-sidebar-frame-border, var(--ash-border));
 	border-right: 0;
 	border-top-left-radius: var(--ash-cornerRadius-large);
 	border-bottom-left-radius: var(--ash-cornerRadius-large);
@@ -50,8 +52,8 @@
 .ash-workbench.modern-ui
 	.ash-workbench-layout.activitybar-absent
 	.ash-workbench-sidebar {
-	border-left: var(--ash-strokeThickness) solid var(--ash-border);
-	border-right: var(--ash-strokeThickness) solid var(--ash-border);
+	border-inline: var(--ash-strokeThickness) solid
+		var(--ash-sidebar-frame-border, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-large);
 }
 

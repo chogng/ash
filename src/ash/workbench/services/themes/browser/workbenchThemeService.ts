@@ -6,6 +6,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { equals } from '../../../../base/common/objects.js';
 import { appendIcon, setIconResolver } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import './media/fileIcons.css';
 import { Disposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
@@ -335,12 +336,30 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 	public renderFileIcon(resource: URI, container: HTMLElement, classes: readonly string[] = getIconClasses(undefined, this.languageService, resource, FileKind.File)): void {
 		const icon = this.fileIconTheme?.resolveFileIcon(classes, this.colorTheme.colorScheme);
 		container.classList.add(...classes);
-		if (icon?.productIcon) {
-			container.replaceChildren();
-			appendIcon(icon.productIcon, container);
+		const expanded = classes.includes('folder-icon') || classes.includes('rootfolder-icon')
+			? this.fileIconTheme?.resolveFileIcon(classes, this.colorTheme.colorScheme, true)
+			: undefined;
+		const hasFolderStates = !!expanded && expanded !== icon;
+		container.classList.toggle('ash-folder-icon-states', hasFolderStates);
+		if (hasFolderStates) {
+			this.renderFileIconLayer(container, undefined);
+			const closed = container.ownerDocument.createElement('span');
+			const open = container.ownerDocument.createElement('span');
+			closed.className = 'ash-folder-icon-closed';
+			open.className = 'ash-folder-icon-open';
+			this.renderFileIconLayer(closed, icon);
+			this.renderFileIconLayer(open, expanded);
+			container.append(closed, open);
 			return;
 		}
+		this.renderFileIconLayer(container, icon);
+	}
+
+	private renderFileIconLayer(container: HTMLElement, icon: ReturnType<IWorkbenchFileIconTheme['resolveFileIcon']>): void {
 		container.classList.toggle('ash-file-icon', icon !== undefined);
+		container.classList.toggle('ash-masked-file-icon', !!icon?.mask);
+		if (icon?.mask) container.style.setProperty('--ash-file-icon-mask', `url("${icon.mask}")`);
+		else container.style.removeProperty('--ash-file-icon-mask');
 		container.textContent = icon?.character ?? '';
 		container.style.color = icon?.color ?? '';
 		container.style.fontFamily = icon?.fontFamily ?? '';
@@ -350,6 +369,10 @@ export class WorkbenchThemeService extends Disposable implements IWorkbenchTheme
 		container.style.backgroundImage = icon?.image ? `url("${icon.image}")` : '';
 		container.style.backgroundSize = icon?.image ? 'contain' : '';
 		container.style.backgroundRepeat = icon?.image ? 'no-repeat' : '';
+		if (icon?.productIcon) {
+			container.replaceChildren();
+			appendIcon(icon.productIcon, container);
+		}
 	}
 }
 

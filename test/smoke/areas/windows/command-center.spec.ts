@@ -1112,8 +1112,9 @@ test('activity bar context menu changes size and position', async ({ application
 	await expect(activitybar).toBeHidden();
 });
 
-test('activity bar icon size follows position and compact in Flat and Modern layouts', async ({ application, workbench }) => {
+test('activity bar icon size follows position and compact in Flat and Modern layouts', async ({ application, target, workbench }) => {
 	const page = workbench.page;
+	const hasAccounts = target.kind === 'electron' || target.appServerMode === 'required';
 	const activitybar = page.locator('[data-part="activitybar"]');
 	const sidebar = page.locator('[data-part="sidebar"]');
 	const railIcons = activitybar.locator('.ash-composite-bar-destination .ash-icon, .ash-global-composite-bar .ash-button-content .ash-icon');
@@ -1142,7 +1143,7 @@ test('activity bar icon size follows position and compact in Flat and Modern lay
 		await workbench.settingsEditor.openUserSettingsUI();
 		const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 		await settings.locator('[data-settings-group-id="workbench"]').click();
-		await settings.locator('[data-settings-category-id="layout"]').click();
+		await settings.locator('[data-settings-category-id="appearance"]').click();
 		await settings.locator('[data-configuration-key="workbench.layoutStyle"]').getByRole('combobox').click();
 		await page.getByRole('option', { name: style, exact: true }).click();
 		await settings.locator('.ash-modal-editor-close').click();
@@ -1163,7 +1164,7 @@ test('activity bar icon size follows position and compact in Flat and Modern lay
 			await expect(selector).toBeVisible();
 			await expectIconSize(selector.locator('.ash-composite-bar-destination .ash-icon'), 16);
 			const titlebar = page.locator('[data-part="titlebar"]');
-			for (const name of ['Accounts', 'Manage']) {
+			for (const name of hasAccounts ? ['Accounts', 'Manage'] : ['Manage']) {
 				await expectIconSize(titlebar.getByRole('button', { name, exact: true }).locator('.ash-button-content .ash-icon'), 16);
 			}
 		}

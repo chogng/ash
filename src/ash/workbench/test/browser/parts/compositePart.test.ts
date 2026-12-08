@@ -1077,6 +1077,108 @@ suite('composite browser component', () => {
 		await expect(title).toHaveCount(0);
 	});
 
+	test('Modern sidebar overrides follow both parts and restore their theme defaults', async function () {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs&sidebarColors');
+		await page.waitForFunction(() => !!window.ashCompositeIntegration);
+		const host = page.locator('#chat-tabs-host');
+		const sidebars = [host.locator('.ash-workbench-sidebar'), host.locator('.ash-workbench-auxiliarybar')];
+		const sticky = sidebars[0]!.locator('.ash-tree-sticky-container');
+		for (const [theme, fallback] of [
+			['ash-dark', 'rgb(37, 37, 38)'],
+			['ash-light', 'rgb(248, 248, 248)'],
+			['ash-high-contrast-dark', 'rgb(0, 0, 0)'],
+			['ash-high-contrast-light', 'rgb(255, 255, 255)'],
+		] as const) {
+			await page.evaluate(theme => window.ashCompositeIntegration.setEditorTheme(theme), theme);
+			for (const part of sidebars) await expect(part).toHaveCSS('background-color', fallback);
+			await host.evaluate(element => {
+				element.style.setProperty('--ash-modern-sideBar-surface', '#203040');
+				element.style.setProperty('--ash-modernSideBar-foreground', '#ffffff');
+				element.style.setProperty('--ash-modernSideBar-border', '#7090a0');
+			});
+			for (const part of sidebars) {
+				await expect(part).toHaveCSS('background-color', 'rgb(32, 48, 64)');
+				await expect(part).toHaveCSS('color', 'rgb(255, 255, 255)');
+				await expect(part).toHaveCSS('border-right-color', 'rgb(112, 144, 160)');
+			}
+			await expect(sticky).toHaveCSS('background-color', fallback);
+			await page.evaluate(theme => window.ashCompositeIntegration.setEditorTheme(theme, {
+				'sideBarStickyScroll.background': '#456789',
+			}), theme);
+			await expect(sticky).toHaveCSS('background-color', 'rgb(69, 103, 137)');
+			await expect(sidebars[0]!).toHaveCSS('background-color', 'rgb(32, 48, 64)');
+			await host.evaluate(element => { element.classList.remove('modern-ui'); });
+			for (const part of sidebars) await expect(part).toHaveCSS('background-color', fallback);
+			await expect(sticky).toHaveCSS('background-color', 'rgb(69, 103, 137)');
+			await host.evaluate(element => {
+				element.style.removeProperty('--ash-modern-sideBar-surface');
+				element.style.removeProperty('--ash-modernSideBar-foreground');
+				element.style.removeProperty('--ash-modernSideBar-border');
+				element.classList.add('modern-ui');
+			});
+		}
+	});
+
+	test('Modern window edge forwards editor and terminal thumb drags without jumping', async function () {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs&edgeScrollbar');
+		await page.waitForFunction(() => !!window.ashEdgeScrollbarIntegration);
+		const host = page.locator('#editor-tabs-host');
+		const bounds = (await host.boundingBox())!;
+		const edge = bounds.x + bounds.width - 1;
+		const editorRail = host.locator('.stanza-editor:visible .ash-scrollbar-track-vertical');
+		const terminalRail = host.locator('.xterm-scrollbar.xterm-vertical');
+		const editorThumb = editorRail.locator('.ash-scrollbar-thumb');
+		const terminalThumb = terminalRail.locator('.xterm-slider');
+		const readEditor = async () => Number(await editorRail.getAttribute('aria-valuenow'));
+		const readTerminal = () => page.evaluate(() => window.ashEdgeScrollbarIntegration.terminalPosition());
+		for (const [rail, thumb, readPosition] of [[editorRail, editorThumb, readEditor], [terminalRail, terminalThumb, readTerminal]] as const) {
+			const thumbBounds = (await thumb.boundingBox())!;
+			const y = thumbBounds.y + thumbBounds.height / 2;
+			await page.mouse.move(edge, y);
+			await expect(rail).toHaveCSS('opacity', '1');
+			const before = await readPosition();
+			await page.mouse.down();
+			expect(await readPosition()).toBe(before);
+			await page.mouse.move(edge, y + 55, { steps: 5 });
+			await page.mouse.up();
+			await expect.poll(readPosition).toBeGreaterThan(before);
+		}
+		const arrow = terminalRail.locator('.xterm-arrow-down');
+		const arrowBounds = (await arrow.boundingBox())!;
+		const beforeArrow = await readTerminal();
+		await page.mouse.click(edge, arrowBounds.y + arrowBounds.height / 2);
+		await expect.poll(readTerminal).toBeGreaterThan(beforeArrow);
+
+		const railBounds = (await editorRail.boundingBox())!;
+		const trackY = railBounds.y + railBounds.height * 0.85;
+		const beforeTrack = await readEditor();
+		await page.mouse.click(edge, trackY);
+		await expect.poll(readEditor).toBeGreaterThan(beforeTrack);
+
+		const beforeOverlay = await readEditor();
+		await host.evaluate((element, bounds) => {
+			const overlay = document.createElement('div');
+			overlay.id = 'edge-scrollbar-test-overlay';
+			overlay.style.cssText = `position:fixed;left:${bounds.x}px;top:${bounds.y}px;width:${bounds.width}px;height:${bounds.height}px;z-index:999`;
+			element.append(overlay);
+		}, railBounds);
+		await page.mouse.click(edge, trackY - 90);
+		expect(await readEditor()).toBe(beforeOverlay);
+		await expect(host.locator('.ash-edge-scrollbar-hover')).toHaveCount(0);
+		await page.locator('#edge-scrollbar-test-overlay').evaluate(element => element.remove());
+
+		await page.evaluate(() => window.ashEdgeScrollbarIntegration.setTerminalScrollbarVisible(false));
+		const beforeHidden = await readTerminal();
+		await page.mouse.click(edge, arrowBounds.y);
+		expect(await readTerminal()).toBe(beforeHidden);
+		await expect(host.locator('.ash-edge-scrollbar-hover')).toHaveCount(0);
+		await page.evaluate(() => window.ashEdgeScrollbarIntegration.disable());
+		await page.mouse.click(edge, trackY - 90);
+		expect(await readEditor()).toBe(beforeOverlay);
+	});
+
 	test('Editor and conversation title share rounded outer corners across styles and themes', async function () {
 		const { page } = browserTests;
 		const testInfo = browserTests.info;
@@ -1405,6 +1507,91 @@ suite('composite browser component', () => {
 			}
 		}
 		await testInfo.attach('selected-tab-separator', { body: await title.screenshot(), contentType: 'image/png' });
+	});
+
+	test('Modern editor tabs honor theme-defined active colors in Connected and Pill layouts', async function () {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs');
+		await page.waitForFunction(() => !!window.ashCompositeIntegration);
+		await page.evaluate(() => window.ashCompositeIntegration.openEditor('alpha'));
+		const host = page.locator('#editor-tabs-host');
+		const active = host.locator('.ash-tab.checked');
+		const legacy = { 'tab.activeBackground': '#182838', 'tab.activeForeground': '#fff1c2' };
+		const shared = { 'modernTab.activeBackground': '#234567', 'modernTab.activeForeground': '#f1f2f3' };
+		const editor = { 'modernEditorTab.activeBackground': '#192e60', 'modernEditorTab.activeForeground': '#c1d2e3' };
+		for (const style of ['connected', 'pill'] as const) {
+			await page.evaluate(style => window.ashCompositeIntegration.configureEditorTabs(style), style);
+			for (const [palette, background, foreground] of [
+				[legacy, 'rgb(24, 40, 56)', 'rgb(255, 241, 194)'],
+				[{ ...legacy, ...shared }, 'rgb(35, 69, 103)', 'rgb(241, 242, 243)'],
+				[{ ...legacy, ...shared, ...editor }, 'rgb(25, 46, 96)', 'rgb(193, 210, 227)'],
+			] as const) {
+				await page.evaluate(palette => window.ashCompositeIntegration.setEditorTheme('ash-high-contrast-dark', palette), palette);
+				await expect(active).toHaveCSS('background-color', background);
+				await expect(active.getByRole('tab')).toHaveCSS('color', foreground);
+				await page.keyboard.press('Tab');
+				await active.getByRole('tab').focus();
+				await expect(active).toHaveCSS('outline-style', 'solid');
+			}
+		}
+		await host.evaluate(async element => {
+			await window.ashCompositeIntegration.setEditorConfiguration('workbench.layoutStyle', 'flat');
+			element.classList.remove('modern-ui');
+		});
+		await expect(active).toHaveCSS('background-color', 'rgb(24, 40, 56)');
+		await expect(active.getByRole('tab')).toHaveCSS('color', 'rgb(255, 241, 194)');
+	});
+
+	test('Modern editor tab hover and action colors apply in Connected and Pill layouts', async function () {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs');
+		await page.waitForFunction(() => !!window.ashCompositeIntegration);
+		await page.evaluate(async () => {
+			await window.ashCompositeIntegration.openEditor('alpha');
+			await window.ashCompositeIntegration.openEditor('beta');
+			window.ashCompositeIntegration.setEditorTheme('ash-high-contrast-dark', {
+				'modernTab.hoverBackground': '#234567',
+				'modernEditorTab.hoverBackground': '#345678',
+				'modernEditorTab.activeHoverBackground': '#345679',
+				'modernEditorTab.hoverForeground': '#f5f6f7',
+				'modernEditorTab.activeActionBackground': '#123456',
+				'modernEditorTab.activeHoverActionBackground': '#456789',
+				'modernEditorTab.hoverActionBackground': '#567890',
+			});
+		});
+		const host = page.locator('#editor-tabs-host');
+		const active = host.locator('.ash-tab.checked');
+		const inactive = host.locator('.ash-tab:not(.checked)').first();
+		for (const style of ['connected', 'pill'] as const) {
+			await page.evaluate(style => window.ashCompositeIntegration.configureEditorTabs(style), style);
+			await page.mouse.move(0, 0);
+			await expect(active.locator('.ash-tab-actions .ash-button').first()).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+			await active.getByRole('tab').hover();
+			await expect(active).toHaveCSS('background-color', 'rgb(52, 86, 121)');
+			await expect(active.getByRole('tab')).toHaveCSS('color', 'rgb(245, 246, 247)');
+			await expect(active.locator('.ash-tab-actions .ash-button').first()).toHaveCSS('background-color', 'rgb(69, 103, 137)');
+			await inactive.getByRole('tab').hover();
+			await expect(inactive).toHaveCSS('background-color', 'rgb(52, 86, 120)');
+			await expect(inactive.locator('.ash-tab-actions .ash-button').first()).toHaveCSS('background-color', 'rgb(86, 120, 144)');
+		}
+	});
+
+	test('Modern connected panel tabs use a custom outline independent of the pane frame', async function () {
+		const { page } = browserTests;
+		await page.goto('/composite.html?editorTabs');
+		await page.waitForFunction(() => !!window.ashCompositeIntegration);
+		await page.evaluate(() => {
+			document.body.classList.add('ash-workbench', 'modern-ui', 'ash-connected-pane-tabs');
+			window.ashCompositeIntegration.setEditorTheme('ash-high-contrast-dark', { 'panelTitle.connectedTabsBorder': '#567890' });
+		});
+		const panel = page.locator('.ash-workbench-panel');
+		const checked = panel.locator('.ash-composite-bar-item.checked');
+		await expect(checked).toHaveCSS('box-shadow', /rgb\(86, 120, 144\)/u);
+		await expect(panel.locator('.ash-panel-title-control')).toHaveCSS('border-bottom-color', 'rgb(86, 120, 144)');
+		const frameColor = await panel.evaluate(element => getComputedStyle(element).borderTopColor);
+		expect(frameColor).not.toBe('rgb(86, 120, 144)');
+		await page.evaluate(() => { document.body.classList.remove('ash-connected-pane-tabs'); });
+		await expect(checked).toHaveCSS('box-shadow', 'none');
 	});
 
 	test('editor tabs distinguish active, inactive and pinned surfaces across themes', async function () {

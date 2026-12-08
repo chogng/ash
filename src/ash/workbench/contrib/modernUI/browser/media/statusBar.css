@@ -20,3 +20,36 @@
 	border-top-right-radius: 0;
 	border-bottom-right-radius: 0;
 }
+
+.ash-workbench.modern-ui.ash-mac-statusbar-corners .ash-workbench-statusbar {
+	border-bottom-left-radius: var(--ash-cornerRadius-xLarge);
+	border-bottom-right-radius: var(--ash-cornerRadius-xLarge);
+}
+
+.ash-workbench.modern-ui.ash-mac-statusbar-corners
+	.ash-statusbar-items-left
+	> :first-child
+	> .ash-statusbar-item-label,
+.ash-workbench.modern-ui.ash-mac-statusbar-corners
+	.ash-statusbar-items-left
+	> .ash-statusbar-compact-group:first-child
+	> :first-child
+	> .ash-statusbar-item-label {
+	border-bottom-left-radius: calc(
+		var(--ash-cornerRadius-xLarge) - var(--ash-spacing-size40)
+	);
+}
+
+.ash-workbench.modern-ui.ash-mac-statusbar-corners
+	.ash-statusbar-items-right
+	> :first-child
+	> .ash-statusbar-item-label,
+.ash-workbench.modern-ui.ash-mac-statusbar-corners
+	.ash-statusbar-items-right
+	> .ash-statusbar-compact-group:first-child
+	> :first-child
+	> .ash-statusbar-item-label {
+	border-bottom-right-radius: calc(
+		var(--ash-cornerRadius-xLarge) - var(--ash-spacing-size40)
+	);
+}

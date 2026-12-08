@@ -1,6 +1,7 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../../../base/browser/ui/styles.css';
 import '../../../../../browser/media/style.css';
+import '../../../../../contrib/modernUI/browser/media/statusBar.css';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';

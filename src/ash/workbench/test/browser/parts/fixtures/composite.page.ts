@@ -122,7 +122,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { WorkbenchConfiguration, type ModernUIEditorTabStyle } from '../../../../common/configuration.js';
 import { EditorTabSizingConfiguration, type EditorTabSizing } from '../../../../services/editor/common/editorConfiguration.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
-import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
+import { createColorTheme, darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
 
 interface CompositeState {
 	readonly id: string;
@@ -143,6 +143,11 @@ declare global {
 			select(id: string): void;
 			clipboard(): readonly string[];
 			dispose(): void;
+		};
+		ashEdgeScrollbarIntegration: {
+			terminalPosition(): number;
+			setTerminalScrollbarVisible(visible: boolean): void;
+			disable(): void;
 		};
 		ashPartWidthIntegration: {
 			setMinimum(width: number): void;
@@ -187,7 +192,7 @@ declare global {
 			configureEditorTabs(style: ModernUIEditorTabStyle, sizing?: EditorTabSizing, breadcrumbs?: boolean): Promise<void>;
 			setEditorConfiguration(key: string, value: unknown): Promise<void>;
 			setActiveEditorSticky(sticky: boolean): void;
-			setEditorTheme(id: string): void;
+			setEditorTheme(id: string, colorOverrides?: Readonly<Record<string, string>>): void;
 			closeEditor(name: string): Promise<void>;
 			openFileAliases(target?: 'modalGroup'): Promise<{ tabs: number; models: number; retained: boolean; text: string; }>;
 			openModalEditor(name: string, size?: { width: number; height: number; }): Promise<void>;
@@ -476,6 +481,8 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 	// Use the same title-slot mounting as the product Auxiliary Bar.
 	class ChatTabsPart extends AuxiliaryBarPart {
 		setChatTitle(title: PartTitleProjection): void {
+	await import('../../../../contrib/modernUI/browser/media/connectedPaneTabs.css');
+	await import('../../../../contrib/modernUI/browser/media/tabs.css');
 			this.setTitleProjection(title);
 		}
 	}
@@ -488,6 +495,7 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 
 	let chats = [
 		{ id: 'chat-alpha', label: 'Chat alpha', panelId: 'chat-alpha-panel' },
+	resources.add(bindTestColorTheme(editorServices.get(IThemeService), chatHost));
 		{ id: 'chat-beta', label: 'Chat beta', panelId: 'chat-beta-panel' },
 	];
 	let activeChat = chats[0]!.id;
@@ -520,6 +528,21 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 	chatPart.domNode.style.cssText = 'box-sizing:border-box;width:100%;height:100%';
 	const chat = resources.add(editorServices.createInstance(ChatViewTitleControl, chatPart.domNode, 'chat', () => {
 		const pick = editorServices.get(IQuickInputService).createQuickPick<{ label: string; id: string; }>();
+	if (new URLSearchParams(location.search).has('sidebarColors')) {
+		await import('../../../../contrib/modernUI/browser/media/sidebarColors.css');
+		await import('../../../../contrib/files/browser/media/explorerviewlet.css');
+		const { SidebarPart } = await import('../../../../browser/parts/sidebar/sidebarPart.js');
+		const sidebar = resources.add(services.createInstance(SidebarPart, chatHost, {
+			openComposite: () => Promise.resolve(null),
+			viewDescriptorService: services.get(IViewDescriptorService),
+			compositeBarVisible: false,
+		}));
+		const explorer = h(document, 'div', { className: 'ash-explorer-view-pane' });
+		const tree = h(document, 'div', { className: 'ash-tree' });
+		tree.append(h(document, 'div', { className: 'ash-tree-sticky-container' }, 'Workspace'));
+		explorer.append(tree);
+		sidebar.domNode.append(explorer);
+	}
 		const lifetime = new DisposableStore();
 		lifetime.add(pick);
 		pick.items = chats;
@@ -538,6 +561,7 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 	chatPart.setChatTitle(chat.partTitleProjection);
 	window.ashChatTitleIntegration = {
 		select: id => { activeChat = id; chat.update(chats.find(entry => entry.id === id)!.label); },
+	chatPart.layout({ width: 800, height: 120 });
 		clipboard: () => [...copiedLinks],
 		dispose: () => chat.dispose(),
 	};
@@ -632,7 +656,39 @@ if (editorMenu) {
 		},
 	};
 }
-editor.layout({ width: 800, height: 260 });
+if (new URLSearchParams(location.search).has('edgeScrollbar')) {
+	const { registerEdgeScrollbar } = await import('../../../../contrib/modernUI/browser/edgeScrollbar.js');
+	const { Terminal } = await import('@xterm/xterm');
+	await import('@xterm/xterm/css/xterm.css');
+	editorHost.style.cssText = 'position:fixed;top:0;right:0;width:800px;height:500px;display:flex;flex-direction:column;z-index:100';
+	const editorView = new WorkbenchPartView('editor', editor);
+	editorView.setFrameInsets({ left: 0, right: 4, top: 0, bottom: 0 });
+	editorView.element.style.flex = '0 0 260px';
+	editorHost.append(editorView.element);
+	editorView.layout({ top: 0, left: 0, width: 800, height: 260 });
+	await editor.openEditor({
+		resource: URI.file('/composite/edge.ts'),
+		initialText: Array.from({ length: 500 }, (_, index) => `// Line ${index + 1}`).join('\n'),
+	}, { pinned: true });
+	const terminal = new Terminal({ cols: 75, rows: 10, scrollbar: { showArrows: true } });
+	resources.add(toDisposable(() => terminal.dispose()));
+	const terminalFrame = h(document, 'div', { className: 'ash-workbench-part-frame' });
+	terminalFrame.style.cssText = 'padding-right:4px;flex:1;min-height:0';
+	const terminalPart = h(document, 'section', { className: 'ash-workbench-part ash-workbench-panel' });
+	terminalFrame.append(terminalPart);
+	editorHost.append(terminalFrame);
+	terminal.open(terminalPart);
+	await new Promise<void>(resolve => terminal.write(Array.from({ length: 180 }, (_, index) => `Line ${index + 1}\r\n`).join(''), resolve));
+	terminal.scrollToTop();
+	const edgeScrollbar = resources.add(registerEdgeScrollbar(editorHost));
+	window.ashEdgeScrollbarIntegration = {
+		terminalPosition: () => terminal.buffer.active.viewportY,
+		setTerminalScrollbarVisible: visible => { terminal.options.scrollbar = { showArrows: true, showScrollbar: visible }; },
+		disable: () => { edgeScrollbar.dispose(); editorHost.classList.remove('modern-ui'); },
+	};
+} else {
+	editor.layout({ width: 800, height: 260 });
+}
 const editorPanes = new Map<string, { pane: IEditorPane; control: unknown; }>();
 const editorEvents: string[] = [];
 const editorInput = (name: string) => ({ resource: URI.file(`/composite/${name}.ts`), label: `${name}.ts`, initialText: `const ${name} = 1;` });
@@ -721,9 +777,10 @@ window.ashCompositeIntegration = {
 		await configuration.updateValue(EditorTabSizingConfiguration, sizing);
 		if (breadcrumbs !== undefined) await configuration.updateValue('breadcrumbs.enabled', breadcrumbs);
 	},
-	setEditorTheme: id => {
-		const theme = [darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme].find(theme => theme.id === id);
-		if (!theme) throw new Error(`Unknown editor test theme: ${id}`);
+	setEditorTheme: (id, colorOverrides) => {
+		const baseTheme = [darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme].find(theme => theme.id === id);
+		if (!baseTheme) throw new Error(`Unknown editor test theme: ${id}`);
+		const theme = colorOverrides ? createColorTheme({ id, label: baseTheme.label, colorScheme: baseTheme.colorScheme, baseTheme, colorOverrides }) : baseTheme;
 		(services.get(IThemeService) as TestThemeService).setColorTheme(theme);
 		(editorServices.get(IThemeService) as TestThemeService).setColorTheme(theme);
 	},

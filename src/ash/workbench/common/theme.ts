@@ -6,6 +6,7 @@ import { accentBackground, border, contrastBorder, descriptionForeground, foregr
 import type { IColorTheme } from '../../platform/theme/common/themeService.js';
 
 const colorOwner = 'workbench.shell';
+const optionalColor = { dark: null, light: null, hcDark: null, hcLight: null };
 const color = (id: string, dark: string, light: string, hcDark: string, hcLight: string, description: string): string =>
 	registerColor(id, { dark, light, hcDark, hcLight }, { description, owner: colorOwner });
 const alias = (id: string, value: string, description: string): string =>
@@ -24,6 +25,40 @@ registerColor('editorGroup.border', {
 }, { description: 'Border between editor groups.', owner: colorOwner });
 color('editor.tabBackground', '#252526', '#EEEEEE', '#000000', '#ffffff', 'Background for inactive Editor tabs.');
 color('editorGroupHeader.tabsBackground', '#252526', '#F3F3F3', '#000000', '#ffffff', 'Background of the Editor tab strip.');
+registerColor('tab.activeBackground', optionalColor, {
+	description: localize('tab.activeBackground', 'Background of the active editor tab.'), owner: colorOwner,
+});
+registerColor('tab.activeForeground', optionalColor, {
+	description: localize('tab.activeForeground', 'Foreground of the active editor tab.'), owner: colorOwner,
+});
+registerColor('modernTab.activeBackground', optionalColor, {
+	description: localize('modernTab.activeBackground', 'Background of active tabs in the Modern layout.'), owner: colorOwner,
+});
+registerColor('modernTab.activeForeground', optionalColor, {
+	description: localize('modernTab.activeForeground', 'Foreground of active tabs in the Modern layout.'), owner: colorOwner,
+});
+registerColor('modernEditorTab.activeBackground', optionalColor, {
+	description: localize('modernEditorTab.activeBackground', 'Background of the active editor tab in the Modern layout.'), owner: colorOwner,
+});
+registerColor('modernEditorTab.activeForeground', optionalColor, {
+	description: localize('modernEditorTab.activeForeground', 'Foreground of the active editor tab in the Modern layout.'), owner: colorOwner,
+});
+for (const [id, description] of [
+	['tab.hoverBackground', localize('tab.hoverBackground', 'Background of an editor tab when hovered.')],
+	['tab.hoverForeground', localize('tab.hoverForeground', 'Foreground of an editor tab when hovered.')],
+	['modernTab.hoverBackground', localize('modernTab.hoverBackground', 'Background of hovered tabs in the Modern layout.')],
+	['modernTab.hoverForeground', localize('modernTab.hoverForeground', 'Foreground of hovered tabs in the Modern layout.')],
+	['modernEditorTab.inactiveBackground', localize('modernEditorTab.inactiveBackground', 'Background of inactive editor tabs in the Modern layout.')],
+	['modernEditorTab.hoverBackground', localize('modernEditorTab.hoverBackground', 'Background of hovered editor tabs in the Modern layout.')],
+	['modernEditorTab.hoverForeground', localize('modernEditorTab.hoverForeground', 'Foreground of hovered editor tabs in the Modern layout.')],
+	['modernEditorTab.activeHoverBackground', localize('modernEditorTab.activeHoverBackground', 'Background of the active editor tab when hovered in the Modern layout.')],
+	['modernEditorTab.activeActionBackground', localize('modernEditorTab.activeActionBackground', 'Background of actions on the active editor tab in the Modern layout.')],
+	['modernEditorTab.activeHoverActionBackground', localize('modernEditorTab.activeHoverActionBackground', 'Background of actions on the hovered active editor tab in the Modern layout.')],
+	['modernEditorTab.hoverActionBackground', localize('modernEditorTab.hoverActionBackground', 'Background of actions on a hovered editor tab in the Modern layout.')],
+	['modernEditorTab.selectedActionBackground', localize('modernEditorTab.selectedActionBackground', 'Background of actions on selected editor tabs in the Modern layout.')],
+	['panelTitle.connectedTabsBorder', localize('panelTitle.connectedTabsBorder', 'Outline of connected tabs in the panel.')],
+	['sideBarTitle.connectedTabsBorder', localize('sideBarTitle.connectedTabsBorder', 'Outline of connected tabs in the side bars.')],
+] as const) registerColor(id, optionalColor, { description, owner: colorOwner });
 
 export const titleBarBackground = color('titleBar.background', workbenchBackground, '#FFFFFF', '#000000', '#ffffff', 'Title bar background.');
 color('modernActivityBarItem.activeBackground', '#373737', '#e6e6e6', '#000000', '#ffffff', 'Selected Activity Bar item background.');
@@ -39,12 +74,22 @@ registerColor('commandCenter.hoverBackground', { dark: '#333333', light: '#ebebe
 registerColor('commandCenter.activeBorder', { dark: '#888888', light: '#888888', hcDark: contrastBorder, hcLight: contrastBorder }, { description: 'Active Command Center search border.', owner: colorOwner });
 
 const sideBarBackground = color('sideBar.background', '#252526', '#F8F8F8', '#000000', '#ffffff', 'Primary side bar background.');
+alias('sideBarStickyScroll.background', sideBarBackground, localize('sideBarStickyScroll.background', 'Background of sticky scroll in the side bar.'));
 registerColor('sideBar.border', {
 	dark: null,
 	light: null,
 	hcDark: contrastBorder,
 	hcLight: contrastBorder,
 }, { description: 'Border separating side bars from the main content.', owner: colorOwner });
+registerColor('modernSideBar.background', optionalColor, {
+	description: localize('modernSideBar.background', 'Background of both side bars in the Modern layout.'), owner: colorOwner,
+});
+registerColor('modernSideBar.foreground', optionalColor, {
+	description: localize('modernSideBar.foreground', 'Foreground of both side bars in the Modern layout.'), owner: colorOwner,
+});
+registerColor('modernSideBar.border', optionalColor, {
+	description: localize('modernSideBar.border', 'Border of both side bars in the Modern layout.'), owner: colorOwner,
+});
 alias('activityBar.background', sideBarBackground, 'Activity Bar background.');
 color('activityBarBadge.background', accentBackground, accentBackground, '#000000', '#ffffff', 'Background color of Activity Bar notification badges.');
 color('activityBarBadge.foreground', '#ffffff', '#ffffff', foreground, foreground, 'Text color of Activity Bar notification badges.');

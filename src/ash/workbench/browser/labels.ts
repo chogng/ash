@@ -361,14 +361,13 @@ class ResourceLabelWidget extends Disposable {
 		const options = this.currentOptions ?? {};
 		const resource = resourceOf(current);
 		const fileKind = options.fileKind;
+		const isFolder = fileKind === FileKind.Directory;
+		const workspaceFolder = resource && isFolder ? this.services.workspaceContextService.getWorkspaceFolder(resource) : undefined;
+		const isWorkspaceRoot = !!resource && !!workspaceFolder && extUri.isEqual(workspaceFolder.uri, resource);
 		const fileOptions = options as IFileLabelOptions;
 		let displayName = current.name;
 		let displayDescription = current.description;
 		if (this.fromFileLabel && resource) {
-			const workspaceFolder = fileKind === FileKind.Directory
-				? this.services.workspaceContextService.getWorkspaceFolder(resource)
-				: undefined;
-			const isWorkspaceRoot = workspaceFolder && extUri.isEqual(workspaceFolder.uri, resource);
 			const fileName = fileOptions.hideLabel
 				? undefined
 				: isWorkspaceRoot
@@ -398,15 +397,16 @@ class ResourceLabelWidget extends Disposable {
 		}
 		if (decoration?.tooltip) title = title ? `${title} • ${decoration.tooltip}` : decoration.tooltip;
 		const hideIcon = !this.iconsVisible || options.hideIcon === true;
-		const hasFileIcons = this.services.resourceIconRenderer.getFileIconTheme().hasFileIcons;
+		const iconTheme = this.services.resourceIconRenderer.getFileIconTheme();
+		const hasResourceIcons = isFolder ? iconTheme.hasFolderIcons : iconTheme.hasFileIcons;
 		const iconClasses = resource && this.services.fileModels && this.services.languageService
-			? getIconClasses(this.services.fileModels, this.services.languageService, resource, FileKind.File)
-			: undefined;
+			? getIconClasses(this.services.fileModels, this.services.languageService, resource, isWorkspaceRoot ? 'rootFolder' : fileKind)
+			: isFolder ? [isWorkspaceRoot ? 'rootfolder-icon' : 'folder-icon'] : undefined;
 		const customIcon = options.icon instanceof URI ? undefined : options.icon;
 		const customIconColor = customIcon?.color;
 		const renderIcon = customIcon && customIconColor
 			? (container: HTMLSpanElement) => { appendIcon(customIcon, container).style.color = `var(${colorCssVariable(customIconColor.id)})`; }
-			: options.renderIcon ?? (resource && !hideIcon && !options.icon && hasFileIcons && fileKind !== FileKind.Directory
+			: options.renderIcon ?? (resource && !hideIcon && !options.icon && hasResourceIcons
 				? (container: HTMLSpanElement) => this.services.resourceIconRenderer.renderFileIcon(resource, container, iconClasses)
 				: undefined);
 		const iconOptions: IconLabelValueOptions = {
@@ -419,7 +419,7 @@ class ResourceLabelWidget extends Disposable {
 			icon: !hideIcon && !customIconColor ? customIcon : undefined,
 			iconPath: !hideIcon && options.icon instanceof URI ? options.icon : undefined,
 			renderIcon,
-			reserveIconSpace: !hideIcon && (options.reserveIconSpace ?? (options.icon !== undefined || resource !== undefined && hasFileIcons && fileKind !== FileKind.Directory)),
+			reserveIconSpace: !hideIcon && (options.reserveIconSpace ?? (options.icon !== undefined || resource !== undefined && hasResourceIcons)),
 			suffix: this.currentSuffix,
 			suffixIcon: options.fileDecorations?.badges && decoration?.icon ? decoration.icon : options.suffixIcon,
 			supportIcons: options.supportIcons ?? this.supportIcons,

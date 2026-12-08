@@ -13,6 +13,13 @@
 	font-weight: var(--ash-fontWeight-regular);
 }
 
+.ash-workbench-tabs-control.ash-multi-editor-tabs-control {
+	--ash-tabList-activeBackground: var(
+		--ash-tab-activeBackground,
+		var(--ash-editor-background)
+	);
+}
+
 .ash-flush-editor-tabs {
 	--ash-tab-height: var(--ash-pane-titleHeight);
 	--ash-actionBar-gap: 0px;
@@ -31,6 +38,10 @@
 .ash-flush-editor-tabs .ash-tab.checked,
 .ash-flush-editor-tabs .ash-tab:hover {
 	color: var(--ash-foreground);
+}
+
+.ash-workbench-tabs-control.ash-multi-editor-tabs-control .ash-tab.checked {
+	color: var(--ash-tab-activeForeground, var(--ash-foreground));
 }
 
 .ash-flush-editor-tabs .ash-tab-label {

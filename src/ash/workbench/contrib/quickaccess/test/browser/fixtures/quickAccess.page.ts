@@ -1,7 +1,9 @@
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ModernUIContribution } from '../../../../modernUI/browser/modernUI.contribution.js';
-import { IWorkbenchLayoutService } from '../../../../../services/layout/browser/layoutService.js';
 import { IAuxiliaryWindowService, type IAuxiliaryWindow } from '../../../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
+import { BrowserLifecycleService } from '../../../../../services/lifecycle/browser/lifecycleService.js';
+import { ILifecycleService } from '../../../../../services/lifecycle/common/lifecycle.js';
+import { NullLoggerService } from '../../../../../../platform/log/common/log.js';
 import { ILanguageFeaturesService } from '../../../../../../editor/common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../../../../editor/common/services/languageFeaturesService.js';
 import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
@@ -42,6 +44,7 @@ import { IUriIdentityService } from '../../../../../../platform/uriIdentity/comm
 import { UriIdentityService } from '../../../../../../platform/uriIdentity/common/uriIdentityService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
+import { BrowserLayoutService, ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
@@ -53,6 +56,7 @@ import type { AnythingQuickAccessProviderRunOptions } from '../../../../../../pl
 import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
+import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
 import { IEditorPartsService } from '../../../../../browser/parts/editor/editorParts.js';
 import { CommandService } from '../../../../../services/commands/common/commandService.js';
@@ -116,24 +120,16 @@ await import('../../../browser/quickAccess.contribution.js');
 await import('../../../../search/browser/searchQuickAccess.contribution.js');
 await import('../../../../github/browser/github.contribution.js');
 const resources = new DisposableStore();
+const auxiliary = parameters.has('layoutStyle') && parameters.get('host') === 'auxiliary';
+const mainContainer = auxiliary ? document.createElement('main') : document.body;
+class QuickAccessLayoutService extends BrowserLayoutService {
+	override get mainContainer(): HTMLElement { return mainContainer; }
+	setLayoutStyle(): void { }
+}
+services.registerInstance(ILayoutService, resources.add(new QuickAccessLayoutService({ root: document.body })));
 const services = resources.add(new InstantiationService());
 const configuration = resources.add(new InMemoryConfigurationService());
 services.registerInstance(IConfigurationService, configuration);
-if (parameters.has('layoutStyle')) {
-	const auxiliary = parameters.get('host') === 'auxiliary';
-	document.body.classList.add(auxiliary ? 'ash-auxiliary-window-container' : 'ash-workbench');
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, parameters.get('layoutStyle'));
-	const openedWindows = resources.add(new Emitter<IAuxiliaryWindow>());
-	services.registerInstance(IWorkbenchLayoutService, {
-		mainContainer: auxiliary ? document.createElement('main') : document.body,
-		setLayoutStyle() { },
-	} as unknown as IWorkbenchLayoutService);
-	services.registerInstance(IAuxiliaryWindowService, { onDidOpenWindow: openedWindows.event } as IAuxiliaryWindowService);
-	resources.add(services.createInstance(ModernUIContribution));
-	if (auxiliary) {
-		openedWindows.fire({ id: 1, container: document.body, onDidClose: Event.None } as unknown as IAuxiliaryWindow);
-	}
-}
 const languages = resources.add(new LanguageService());
 resources.add(languages.registerLanguage({ id: 'typescript', extensions: ['.ts'] }));
 resources.add(languages.registerLanguage({ id: 'markdown', extensions: ['.md'] }));
@@ -306,8 +302,25 @@ if (parameters.has('fileIcons')) {
 	services.registerInstance(ITelemetryService, NullTelemetryService);
 	const themes = resources.add(services.createInstance(WorkbenchThemeService, document.body));
 	themes.initialize();
+	services.registerInstance(IThemeService, themes);
 } else {
-	resources.add(bindTestColorTheme(resources.add(new TestThemeService(theme)), document.body));
+	const themes = resources.add(new TestThemeService(theme));
+	services.registerInstance(IThemeService, themes);
+	resources.add(bindTestColorTheme(themes, document.body));
+}
+if (parameters.has('layoutStyle')) {
+	document.body.classList.add(auxiliary ? 'ash-auxiliary-window-container' : 'ash-workbench');
+	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, parameters.get('layoutStyle'));
+	const openedWindows = resources.add(new Emitter<IAuxiliaryWindow>());
+	services.registerInstance(IAuxiliaryWindowService, { onDidOpenWindow: openedWindows.event } as IAuxiliaryWindowService);
+	services.registerInstance(ILifecycleService, resources.add(new BrowserLifecycleService({
+		ownerWindow: window,
+		onError: error => { throw error; },
+	}, new NullLoggerService(), services.get(IStorageService))));
+	resources.add(services.createInstance(ModernUIContribution));
+	if (auxiliary) {
+		openedWindows.fire({ id: 1, container: document.body, onDidClose: Event.None } as unknown as IAuxiliaryWindow);
+	}
 }
 if (parameters.has('shortcuts')) {
 	await import('../../../../../browser/parts/editor/editor.contribution.js');

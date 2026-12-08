@@ -452,6 +452,28 @@ test('right status entries navigate in their visual left-to-right order', () => 
 
 suite('statusbar browser component', () => {
 	const browserTests = useBrowserTests();
+	test('Modern status bar rounds its outer perimeter and edge entries on a macOS window', async function () {
+		const { page } = browserTests;
+		await page.goto('/statusbar.html');
+		const bar = page.locator('[data-part="statusbar"]');
+		await bar.evaluate(element => { element.closest('.ash-workbench')!.classList.add('modern-ui', 'ash-mac-statusbar-corners'); });
+		const cornerRadii = () => bar.evaluate(element => {
+			const left = element.querySelector('.ash-statusbar-items-left .ash-statusbar-item-label')!;
+			const right = element.querySelector('.ash-statusbar-items-right .ash-statusbar-item-label')!;
+			return [
+				parseFloat(getComputedStyle(element).borderBottomLeftRadius),
+				parseFloat(getComputedStyle(left).borderBottomLeftRadius),
+				parseFloat(getComputedStyle(right).borderBottomRightRadius),
+			];
+		});
+		const [perimeter, left, right] = await cornerRadii();
+		assert.ok(perimeter! > left!);
+		assert.ok(left! > 0);
+		assert.equal(left, right);
+		await bar.evaluate(element => { element.closest('.ash-workbench')!.classList.remove('ash-mac-statusbar-corners'); });
+		assert.equal((await cornerRadii())[0], 0);
+	});
+
 	test('status bar entries center their hover area inside the desktop or browser footer', async function () {
 		const { page } = browserTests;
 		await page.goto('/statusbar.html');

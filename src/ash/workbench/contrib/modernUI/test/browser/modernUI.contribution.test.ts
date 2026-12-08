@@ -14,14 +14,24 @@ const { Emitter, Event } = await import('../../../../../base/common/event.js');
 const { Disposable } = await import('../../../../../base/common/lifecycle.js');
 const { IConfigurationService } = await import('../../../../../platform/configuration/common/configuration.js');
 const { InstantiationService } = await import('../../../../../platform/instantiation/common/instantiationService.js');
+const { NullLoggerService } = await import('../../../../../platform/log/common/log.js');
+const { createColorTheme, darkColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
+const { IThemeService } = await import('../../../../../platform/theme/common/themeService.js');
+const { TestThemeService } = await import('../../../../../platform/theme/test/common/testThemeService.js');
 const { WorkbenchConfiguration } = await import('../../../../common/configuration.js');
+await import('../../../../common/theme.js');
 const { WorkbenchContributionsRegistry, WorkbenchPhase } = await import('../../../../common/contributions.js');
 const { IAuxiliaryWindowService } = await import('../../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { TestConfigurationService: WorkbenchConfigurationService } = await import('../../../../services/configuration/test/common/testServices.js');
 const { IWorkbenchLayoutService, Position } = await import('../../../../services/layout/browser/layoutService.js');
+const { ILifecycleService } = await import('../../../../services/lifecycle/common/lifecycle.js');
+const { AbstractLifecycleService } = await import('../../../../services/lifecycle/common/lifecycleService.js');
+const { BrowserStorageService } = await import('../../../../services/storage/browser/storageService.js');
 const { BrowserLayoutService } = await import('../../../../../platform/layout/browser/layoutService.js');
-const { ScrollableElement } = await import('../../../../../base/browser/ui/scrollbar/scrollableElement.js');
+const { DEFAULT_SCROLLBAR_SIZE, ScrollableElement, setGlobalDefaultScrollbarSize } = await import('../../../../../base/browser/ui/scrollbar/scrollableElement.js');
 await import('../../browser/modernUI.contribution.js');
+
+class TestLifecycleService extends AbstractLifecycleService { }
 
 class TestWorkbenchLayoutService extends BrowserLayoutService implements IWorkbenchLayoutServiceContract {
 	public readonly styles: WorkbenchLayoutStyle[] = [];
@@ -70,18 +80,27 @@ class TestAuxiliaryWindowService extends Disposable implements IAuxiliaryWindowS
 	}
 }
 
-test('Modern UI contribution starts at restore and owns live window layout style', async () => {
-	const dom = new JSDOM('<!doctype html><body><aside></aside></body>');
+test('Modern UI contribution starts at restore and owns live window layout style', () => exerciseLayoutStyle('open'));
+test('Modern UI leaves window styles alone during shutdown', () => exerciseLayoutStyle('close'));
+test('Modern UI applies settings received while a failed shutdown was pending', () => exerciseLayoutStyle('recover'));
+
+async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Promise<void> {
+	const dom = new JSDOM('<!doctype html><body><aside></aside></body>', { url: 'https://ash.test/' });
 	const auxiliaryContainer = dom.window.document.querySelector('aside');
 	assert.ok(auxiliaryContainer);
 	using configuration = new WorkbenchConfigurationService();
 	using auxiliaryWindows = new TestAuxiliaryWindowService();
 	using layout = new TestWorkbenchLayoutService(h(dom.window.document, 'main'));
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'modern-ui', flushInterval: 0 });
+	using lifecycle = new TestLifecycleService(undefined, new NullLoggerService(), storage);
+	using themes = new TestThemeService(darkColorTheme);
 	dom.window.document.body.append(layout.mainContainer);
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IWorkbenchLayoutService, layout);
 	services.registerInstance(IAuxiliaryWindowService, auxiliaryWindows);
+	services.registerInstance(ILifecycleService, lifecycle);
+	services.registerInstance(IThemeService, themes);
 	using closeEmitter = new Emitter<void>();
 	const auxiliaryWindow = {
 		id: 1,
@@ -110,6 +129,13 @@ test('Modern UI contribution starts at restore and owns live window layout style
 	using auxiliaryScrollable = new ScrollableElement(auxiliaryContainer, { direction: 'vertical' });
 	using explicit = new ScrollableElement(auxiliaryContainer, { direction: 'vertical', scrollbarSize: 14 });
 	assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '8px');
+	const sidebarColor = () => layout.mainContainer.style.getPropertyValue('--ash-modern-sideBar-surface');
+	assert.equal(sidebarColor(), '');
+	themes.setColorTheme(createColorTheme({
+		id: 'sidebar-customization', label: 'Sidebar customization', colorScheme: darkColorTheme.colorScheme,
+		colorOverrides: { 'sideBar.background': '#000000', 'modernSideBar.background': '#ffffff80' },
+	}));
+	assert.equal(sidebarColor(), '#808080');
 
 	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
 	assert.deepEqual(layout.styles, ['modern', 'flat']);
@@ -117,18 +143,44 @@ test('Modern UI contribution starts at restore and owns live window layout style
 	assert.equal(layout.mainContainer.classList.contains('modern-ui'), false);
 	assert.equal(auxiliaryContainer.dataset.layoutStyle, 'flat');
 	assert.equal(auxiliaryContainer.classList.contains('modern-ui'), false);
+	assert.equal(sidebarColor(), '');
 	assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '10px');
 	assert.equal(auxiliaryScrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '10px');
 	assert.equal(explicit.element.style.getPropertyValue('--ash-scrollbar-size'), '14px');
 	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'modern');
+	assert.equal(sidebarColor(), '#808080');
 	assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '8px');
 	assert.equal(auxiliaryScrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '8px');
 
-	host.dispose();
-	assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '10px');
-	assert.equal(layout.mainContainer.hasAttribute('data-layout-style'), false);
-	assert.equal(layout.mainContainer.classList.contains('modern-ui'), false);
-	assert.equal(auxiliaryContainer.hasAttribute('data-layout-style'), false);
-	assert.equal(auxiliaryContainer.classList.contains('modern-ui'), false);
-	dom.window.close();
-});
+	try {
+		if (lifetime === 'recover') {
+			using listener = lifecycle.onWillShutdown(event => event.join(async () => {
+				await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+				assert.equal(layout.mainContainer.dataset.layoutStyle, 'modern');
+				throw new Error('Test shutdown failure');
+			}, 'Test shutdown participant'));
+			await assert.rejects(lifecycle.shutdown('windowClose'));
+			assert.deepEqual(layout.styles, ['modern', 'flat', 'modern', 'flat']);
+			assert.equal(layout.mainContainer.dataset.layoutStyle, 'flat');
+			assert.equal(auxiliaryContainer.dataset.layoutStyle, 'flat');
+			assert.equal(sidebarColor(), '');
+		}
+		const shuttingDown = lifetime === 'close';
+		if (shuttingDown) {
+			await lifecycle.shutdown('windowClose');
+			await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+			themes.setColorTheme(darkColorTheme);
+			assert.deepEqual(layout.styles, ['modern', 'flat', 'modern']);
+		}
+		host.dispose();
+		assert.equal(sidebarColor(), shuttingDown ? '#808080' : '');
+		assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), shuttingDown ? '8px' : '10px');
+		for (const container of [layout.mainContainer, auxiliaryContainer]) {
+			assert.equal(container.dataset.layoutStyle, shuttingDown ? 'modern' : undefined);
+			assert.equal(container.classList.contains('modern-ui'), shuttingDown);
+		}
+	} finally {
+		setGlobalDefaultScrollbarSize(DEFAULT_SCROLLBAR_SIZE);
+		dom.window.close();
+	}
+}

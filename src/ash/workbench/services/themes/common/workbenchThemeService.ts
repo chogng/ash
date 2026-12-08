@@ -14,13 +14,14 @@ export interface FileIconDefinition {
 	readonly fontWeight: string;
 	readonly fontStyle: string;
 	readonly image: string;
+	readonly mask?: string;
 }
 
 export interface IWorkbenchFileIconTheme extends IFileIconTheme {
 	readonly id: string;
 	readonly label: string;
 	readonly styleSheetContent: string;
-	resolveFileIcon(classes: readonly string[], colorScheme: ColorScheme): FileIconDefinition | undefined;
+	resolveFileIcon(classes: readonly string[], colorScheme: ColorScheme, expanded?: boolean): FileIconDefinition | undefined;
 }
 
 /** Font or dedicated-artwork replacements for registered product icon IDs. Unspecified IDs retain their built-in definitions. */

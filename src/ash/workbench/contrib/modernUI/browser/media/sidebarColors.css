@@ -1,0 +1,25 @@
+.ash-workbench.modern-ui {
+	--ash-sidebar-base-background: var(--ash-sideBar-background);
+	--ash-auxiliary-sidebar-base-background: var(--ash-auxiliaryBar-background);
+}
+
+.ash-workbench.modern-ui
+	:is(.ash-workbench-sidebar, .ash-workbench-auxiliarybar) {
+	--ash-sideBar-background: var(
+		--ash-modern-sideBar-surface,
+		var(--ash-sidebar-base-background)
+	);
+	--ash-auxiliaryBar-background: var(
+		--ash-modern-sideBar-surface,
+		var(--ash-auxiliary-sidebar-base-background)
+	);
+	--ash-sidebar-frame-border: var(
+		--ash-modernSideBar-border,
+		var(--ash-border)
+	);
+	color: var(--ash-modernSideBar-foreground, var(--ash-foreground));
+}
+
+.ash-workbench :is(.ash-workbench-sidebar, .ash-workbench-auxiliarybar) {
+	--ash-tree-sticky-background: var(--ash-sideBarStickyScroll-background);
+}

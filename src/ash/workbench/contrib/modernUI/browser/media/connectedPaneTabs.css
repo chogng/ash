@@ -1,0 +1,64 @@
+.ash-workbench.ash-connected-pane-tabs .ash-workbench-panel {
+	--ash-connected-pane-outline: var(
+		--ash-panelTitle-connectedTabsBorder,
+		var(--ash-contrastBorder, var(--ash-border))
+	);
+	--ash-connected-pane-background: var(--ash-panel-background);
+}
+
+.ash-workbench.ash-connected-pane-tabs
+	:is(.ash-workbench-sidebar, .ash-workbench-auxiliarybar) {
+	--ash-connected-pane-outline: var(
+		--ash-sideBarTitle-connectedTabsBorder,
+		var(--ash-sidebar-frame-border, var(--ash-border))
+	);
+	--ash-connected-pane-background: var(--ash-sideBar-background);
+}
+
+.ash-workbench.ash-connected-pane-tabs .ash-workbench-auxiliarybar {
+	--ash-connected-pane-background: var(--ash-auxiliaryBar-background);
+}
+
+.ash-workbench.ash-connected-pane-tabs
+	.ash-workbench-panel
+	.ash-panel-title-control {
+	border-bottom-color: var(--ash-connected-pane-outline);
+}
+
+.ash-workbench.ash-connected-pane-tabs
+	:is(
+		.ash-workbench-panel,
+		.ash-workbench-sidebar,
+		.ash-workbench-auxiliarybar
+	)
+	.ash-composite-bar-horizontal
+	> .ash-action-bar
+	> .ash-composite-bar-item.checked {
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+	background: var(--ash-connected-pane-background);
+	box-shadow:
+		inset var(--ash-strokeThickness) 0
+			var(--ash-connected-pane-outline, transparent),
+		inset calc(-1 * var(--ash-strokeThickness)) 0
+			var(--ash-connected-pane-outline, transparent),
+		inset 0 var(--ash-strokeThickness)
+			var(--ash-connected-pane-outline, transparent);
+}
+
+.ash-workbench.ash-connected-pane-tabs
+	.ash-sidebar-composite-bar-bottom
+	.ash-composite-bar-horizontal
+	> .ash-action-bar
+	> .ash-composite-bar-item.checked {
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
+	border-end-start-radius: var(--ash-cornerRadius-small);
+	border-end-end-radius: var(--ash-cornerRadius-small);
+	box-shadow:
+		inset var(--ash-strokeThickness) 0 var(--ash-connected-pane-outline),
+		inset calc(-1 * var(--ash-strokeThickness)) 0
+			var(--ash-connected-pane-outline),
+		inset 0 calc(-1 * var(--ash-strokeThickness))
+			var(--ash-connected-pane-outline);
+}

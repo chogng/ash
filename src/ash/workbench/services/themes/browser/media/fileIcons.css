@@ -1,0 +1,27 @@
+.ash-masked-file-icon {
+	position: relative;
+}
+
+.ash-masked-file-icon::after {
+	position: absolute;
+	inset: 0;
+	background: currentColor;
+	mask: var(--ash-file-icon-mask) center / contain no-repeat;
+	content: "";
+	pointer-events: none;
+}
+
+.ash-folder-icon-states > :is(.ash-folder-icon-closed, .ash-folder-icon-open) {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.ash-folder-icon-states > .ash-folder-icon-open,
+.ash-tree-row.expanded .ash-folder-icon-states > .ash-folder-icon-closed {
+	display: none;
+}
+
+.ash-tree-row.expanded .ash-folder-icon-states > .ash-folder-icon-open {
+	display: block;
+}

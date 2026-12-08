@@ -234,6 +234,46 @@ test('folder completion classes resolve folder theme associations', async () => 
 	assert.match(theme.styleSheetContent, /ash-themed-file-icon\.folder-icon\[class~="src-name-folder-icon"\]/);
 });
 
+test('Modern icon themes resolve foreground masks and expanded folders independently', async () => {
+	const assets = {
+		iconDefinitions: {
+			file: { iconPath: 'file.svg', iconMaskPath: 'file-mask.svg' },
+			folder: { iconPath: 'folder.svg' },
+			open: { iconMaskPath: 'open.svg' },
+			src: { iconPath: 'src.svg' },
+			openSrc: { iconPath: 'open-src.svg' },
+		},
+		file: 'file',
+		folder: 'folder', folderExpanded: 'open', rootFolderExpanded: 'openSrc',
+		folderNames: { src: 'src' }, folderNamesExpanded: { src: 'openSrc' },
+	};
+	const reads: string[] = [];
+	const read = async (path: string) => {
+		reads.push(path);
+		return new TextEncoder().encode(path);
+	};
+	const decode = (value: string | undefined) => value && Buffer.from(value.split(',')[1]!, 'base64').toString('utf8');
+	const color = await FileIconThemeData.load('modern-color', 'Modern Color', assets, read);
+	const file = color.resolveFileIcon(['file-icon'], ColorScheme.Dark);
+	assert.equal(decode(file?.image), 'file.svg');
+	assert.equal(decode(file?.mask), 'file-mask.svg');
+	assert.match(color.styleSheetContent, /background:currentColor;mask:url/);
+	const folder = ['folder-icon'];
+	const namedFolder = [...folder, 'src-name-folder-icon'];
+	assert.equal(decode(color.resolveFileIcon(folder, ColorScheme.Dark)?.image), 'folder.svg');
+	assert.equal(decode(color.resolveFileIcon(folder, ColorScheme.Dark, true)?.mask), 'open.svg');
+	assert.equal(decode(color.resolveFileIcon(namedFolder, ColorScheme.Dark)?.image), 'src.svg');
+	assert.equal(decode(color.resolveFileIcon(namedFolder, ColorScheme.Dark, true)?.image), 'open-src.svg');
+	assert.equal(decode(color.resolveFileIcon(['rootfolder-icon'], ColorScheme.Dark, true)?.image), 'open-src.svg');
+
+	reads.length = 0;
+	const monochrome = await FileIconThemeData.load('modern-mono', 'Modern Monochrome', { ...assets, usesCurrentColor: true }, read);
+	const glyph = monochrome.resolveFileIcon(['file-icon'], ColorScheme.HighContrastLight);
+	assert.equal(glyph?.image, '');
+	assert.equal(decode(glyph?.mask), 'file.svg');
+	assert.equal(reads.includes('file-mask.svg'), false);
+});
+
 test('high contrast file associations and font descriptors reach resource and suggestion renderers', async () => {
 	const theme = await FileIconThemeData.load('contrast-font', 'Contrast font', {
 		fonts: [{ id: 'icons', weight: '700', style: 'italic', src: [{ path: 'icons.woff', format: 'woff' }] }],

@@ -1,0 +1,10 @@
+:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
+	.ash-edge-scrollbar-hover
+	> :is(
+		.ash-scrollbar-track-vertical:not(.disabled),
+		.ash-scrollbar-arrow-vertical,
+		.xterm-scrollbar.xterm-vertical
+	) {
+	opacity: 1;
+	pointer-events: auto;
+}

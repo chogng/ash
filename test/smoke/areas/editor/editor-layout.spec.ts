@@ -155,6 +155,48 @@ test('editor group lifecycle preserves cursor and scrolling through split and ta
 	await expect.poll(async () => (await readEditorScrollPosition(remaining.editor.element)).top).toBeCloseTo(movedScrollTop, 0);
 });
 
+test('Modern editor scrollbar can be dragged from the outer window gutter', { tag: ['@browser-ui', '@electron-ui'] }, async ({ workbench }) => {
+	const page = workbench.page;
+	await expect(workbench.element).toHaveAttribute('data-layout-style', 'modern');
+	if (await page.locator('[data-part="chat"]').isVisible()) await workbench.quickaccess.runCommand('workbench.action.toggleChat');
+	if (await page.locator('[data-part="auxiliarybar"]').isVisible()) await workbench.quickaccess.runCommand('workbench.action.toggleAuxiliaryBar');
+	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
+	await page.keyboard.press('ControlOrMeta+N');
+	const editor = workbench.editors.groupAt(0).editor;
+	await editor.waitForEditorFocus();
+	await page.keyboard.insertText(Array.from({ length: 450 }, (_, index) => `// Line ${index + 1}`).join('\n'));
+	await page.keyboard.press('ControlOrMeta+Home');
+	const rail = editor.element.locator('.ash-scrollbar-track-vertical');
+	const thumb = rail.locator('.ash-scrollbar-thumb');
+	await expect.poll(async () => Number(await rail.getAttribute('aria-valuemax'))).toBeGreaterThan(0);
+	const thumbBounds = (await thumb.boundingBox())!;
+	const windowBounds = (await workbench.element.boundingBox())!;
+	const x = windowBounds.x + windowBounds.width - 1;
+	const y = thumbBounds.y + thumbBounds.height / 2;
+	expect(x).toBeGreaterThan(thumbBounds.x + thumbBounds.width);
+	const before = (await readEditorScrollPosition(editor.element)).top;
+	await page.mouse.move(x, y);
+	await expect(rail.locator('..')).toHaveClass(/ash-edge-scrollbar-hover/u);
+	await expect(rail).toHaveCSS('opacity', '1');
+	await page.mouse.down();
+	expect((await readEditorScrollPosition(editor.element)).top).toBe(before);
+	await page.mouse.move(x, y + 80, { steps: 5 });
+	await page.mouse.up();
+	await expect.poll(async () => (await readEditorScrollPosition(editor.element)).top).toBeGreaterThan(before);
+});
+
+test('macOS Modern status bar corners follow the Activity Bar position', { tag: ['@electron-ui'] }, async ({ workbench }) => {
+	test.skip(process.platform !== 'darwin', 'Native macOS window corners');
+	await expect(workbench.element).toHaveAttribute('data-layout-style', 'modern');
+	const statusBar = workbench.page.locator('[data-part="statusbar"]');
+	for (const position of ['top', 'bottom', 'default'] as const) {
+		await workbench.quickaccess.runCommand(`workbench.action.activityBarLocation.${position}`);
+		const radius = position === 'default' ? '0px' : /^[1-9]\d*(?:\.\d+)?px$/u;
+		await expect(statusBar).toHaveCSS('border-bottom-left-radius', radius);
+		await expect(statusBar).toHaveCSS('border-bottom-right-radius', radius);
+	}
+});
+
 test('Activity Bar relocation preserves scrolled editor text and line number alignment', async ({ workbench }) => {
 	const page = workbench.page;
 	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');

@@ -8,8 +8,11 @@ import { builtinFileIcons } from '../../../common/fileIcons.js';
 interface Associations {
 	readonly file?: string;
 	readonly folder?: string;
+	readonly folderExpanded?: string;
 	readonly rootFolder?: string;
+	readonly rootFolderExpanded?: string;
 	readonly selectors: ReadonlyMap<string, string>;
+	readonly expandedFolders: ReadonlyMap<string, string>;
 }
 
 /** Validates extension icon documents and resolves their package-relative resources. */
@@ -27,7 +30,7 @@ export class FileIconThemeData implements IWorkbenchFileIconTheme {
 		public readonly hidesExplorerArrows: boolean,
 	) {
 		this.hasFileIcons = [normal, light, highContrast].some(associations => associations.file !== undefined || [...associations.selectors.keys()].some(selector => selector.endsWith('-file-icon')));
-		this.hasFolderIcons = [normal, light, highContrast].some(associations => associations.folder !== undefined || associations.rootFolder !== undefined || [...associations.selectors.keys()].some(selector => selector.endsWith('-folder-icon')));
+		this.hasFolderIcons = [normal, light, highContrast].some(associations => associations.folder !== undefined || associations.folderExpanded !== undefined || associations.rootFolder !== undefined || associations.rootFolderExpanded !== undefined || associations.expandedFolders.size > 0 || [...associations.selectors.keys()].some(selector => selector.endsWith('-folder-icon')));
 	}
 
 	public static createBuiltin(): FileIconThemeData {
@@ -43,14 +46,16 @@ export class FileIconThemeData implements IWorkbenchFileIconTheme {
 		const normal: Associations = {
 			file: Lxicon.file.id,
 			selectors: new Map(Array.from(builtinFileIcons, ([extension, icon]) => [`${fileIconSelectorEscape(extension)}-ext-file-icon`, icon.id])),
+			expandedFolders: new Map(),
 		};
-		const empty: Associations = { selectors: new Map() };
+		const empty: Associations = { selectors: new Map(), expandedFolders: new Map() };
 		return new FileIconThemeData('ash', 'Ash', suggestionStyles(icons, normal, empty, empty).join('\n'), icons, normal, empty, empty, false);
 	}
 
 	public static async load(id: string, label: string, value: unknown, readResource: (path: string) => Promise<Uint8Array>): Promise<FileIconThemeData> {
 		const document = record(value);
 		if (document.hidesExplorerArrows !== undefined && typeof document.hidesExplorerArrows !== 'boolean') { throw new Error('hidesExplorerArrows must be a boolean'); }
+		if (document.usesCurrentColor !== undefined && typeof document.usesCurrentColor !== 'boolean') { throw new Error('usesCurrentColor must be a boolean'); }
 		const fonts = new Map<string, { family: string; size: string; weight: string; style: string; }>();
 		const styles: string[] = [];
 		if (document.fonts !== undefined && !Array.isArray(document.fonts)) { throw new Error('Icon fonts must be an array'); }
@@ -79,23 +84,20 @@ export class FileIconThemeData implements IWorkbenchFileIconTheme {
 		for (const [key, candidate] of Object.entries(record(document.iconDefinitions))) {
 			const definition = record(candidate);
 			const font = definition.fontId === undefined ? fonts.values().next().value : fonts.get(text(definition.fontId));
-			let image = '';
-			if (definition.iconPath !== undefined) {
-				const path = assetPath(definition.iconPath);
-				const extension = path.split('.').at(-1)?.toLowerCase();
-				const mime = extension === 'svg' ? 'image/svg+xml' : extension === 'png' ? 'image/png' : undefined;
-				if (!mime) { throw new Error('Unsupported icon image format'); }
-				image = dataUrl(await readResource(path), mime);
-			}
+			const source = definition.iconPath === undefined ? '' : await readIconImage(definition.iconPath, readResource);
+			const mask = document.usesCurrentColor === true && source
+				? source
+				: definition.iconMaskPath === undefined ? undefined : await readIconImage(definition.iconMaskPath, readResource);
+			const image = document.usesCurrentColor === true ? '' : source;
 			const character = definition.fontCharacter === undefined ? '' : text(definition.fontCharacter);
-			if (!image && character && !font) { throw new Error('Unknown icon font'); }
+			if (!image && !mask && character && !font) { throw new Error('Unknown icon font'); }
 			const color = definition.fontColor === undefined ? '' : text(definition.fontColor);
 			if (color && !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) { throw new Error('Invalid icon color'); }
 			const escape = /^\\([0-9a-f]{1,6})$/i.exec(character);
 			icons.set(key, Object.freeze({
 				character: escape ? String.fromCodePoint(parseInt(escape[1]!, 16)) : character,
 				fontWeight: font?.weight ?? 'normal', fontStyle: font?.style ?? 'normal',
-				color, fontFamily: font?.family ?? '', fontSize: definition.fontSize === undefined ? font?.size ?? '100%' : fontSize(definition.fontSize), image,
+				color, fontFamily: font?.family ?? '', fontSize: definition.fontSize === undefined ? font?.size ?? '100%' : fontSize(definition.fontSize), image, mask,
 			}));
 		}
 		const normal = associations(document, icons);
@@ -105,10 +107,11 @@ export class FileIconThemeData implements IWorkbenchFileIconTheme {
 		return new FileIconThemeData(id, label, styles.join('\n'), icons, normal, light, highContrast, document.hidesExplorerArrows === true);
 	}
 
-	public resolveFileIcon(classes: readonly string[], colorScheme: ColorScheme): FileIconDefinition | undefined {
+	public resolveFileIcon(classes: readonly string[], colorScheme: ColorScheme, expanded = false): FileIconDefinition | undefined {
 		const fallback = (associations: Associations): string | undefined =>
-			classes.includes('rootfolder-icon') ? associations.rootFolder ?? associations.folder :
-				classes.includes('folder-icon') ? associations.folder : associations.file;
+			classes.includes('rootfolder-icon')
+				? (expanded ? associations.rootFolderExpanded : undefined) ?? associations.rootFolder ?? (expanded ? associations.folderExpanded : undefined) ?? associations.folder
+				: classes.includes('folder-icon') ? (expanded ? associations.folderExpanded : undefined) ?? associations.folder : associations.file;
 		const dark = isDarkColorScheme(colorScheme);
 		const contrast = colorScheme === ColorScheme.HighContrastDark || colorScheme === ColorScheme.HighContrastLight;
 		const variants: Associations[] = [];
@@ -119,7 +122,7 @@ export class FileIconThemeData implements IWorkbenchFileIconTheme {
 		// Match filename/compound extension precision before applying color-scheme overrides.
 		for (const className of classes) {
 			for (const variant of variants) {
-				const match = variant.selectors.get(className);
+				const match = (expanded ? variant.expandedFolders.get(className) : undefined) ?? variant.selectors.get(className);
 				if (match) matches.push(this.icons.get(match)!);
 			}
 		}
@@ -153,6 +156,13 @@ function assetPath(value: unknown): string {
 	if (path.split('/').some(part => !part || part === '.' || part === '..') || /[\\:%?#\x00-\x1f]/.test(path)) { throw new Error('Icon asset must stay inside its theme directory'); }
 	return path;
 }
+async function readIconImage(value: unknown, readResource: (path: string) => Promise<Uint8Array>): Promise<string> {
+	const path = assetPath(value);
+	const extension = path.split('.').at(-1)?.toLowerCase();
+	const mime = extension === 'svg' ? 'image/svg+xml' : extension === 'png' ? 'image/png' : undefined;
+	if (!mime) throw new Error('Unsupported icon image format');
+	return dataUrl(await readResource(path), mime);
+}
 function dataUrl(bytes: Uint8Array, mime: string): string {
 	let binary = '';
 	for (let index = 0; index < bytes.length; index += 32768) { binary += String.fromCharCode(...bytes.subarray(index, index + 32768)); }
@@ -166,28 +176,34 @@ function associations(value: unknown, icons: ReadonlyMap<string, FileIconDefinit
 		return id;
 	};
 	const selectors = new Map<string, string>();
-	const add = (value: unknown, suffix: string): void => {
+	const add = (value: unknown, suffix: string, target = selectors): void => {
 		for (const [name, icon] of Object.entries(record(value ?? {}))) {
-			selectors.set(`${fileIconSelectorEscape(name.toLowerCase())}-${suffix}`, checked(icon));
+			target.set(`${fileIconSelectorEscape(name.toLowerCase())}-${suffix}`, checked(icon));
 		}
 	};
+	const expandedFolders = new Map<string, string>();
 	add(input.fileNames, 'name-file-icon');
 	add(input.fileExtensions, 'ext-file-icon');
 	add(input.folderNames, 'name-folder-icon');
 	add(input.rootFolderNames, 'root-name-folder-icon');
+	add(input.folderNamesExpanded, 'name-folder-icon', expandedFolders);
+	add(input.rootFolderNamesExpanded, 'root-name-folder-icon', expandedFolders);
 	for (const [name, icon] of Object.entries(record(input.languageIds ?? {}))) {
 		selectors.set(getIconClassesForLanguageId(name.toLowerCase())[1]!, checked(icon));
 	}
 	return {
 		...(input.file === undefined ? {} : { file: checked(input.file) }),
 		...(input.folder === undefined ? {} : { folder: checked(input.folder) }),
+		...(input.folderExpanded === undefined ? {} : { folderExpanded: checked(input.folderExpanded) }),
 		...(input.rootFolder === undefined ? {} : { rootFolder: checked(input.rootFolder) }),
-		selectors,
+		...(input.rootFolderExpanded === undefined ? {} : { rootFolderExpanded: checked(input.rootFolderExpanded) }),
+		selectors, expandedFolders,
 	};
 }
 
 function suggestionStyles(icons: ReadonlyMap<string, FileIconDefinition>, normal: Associations, light: Associations, highContrast: Associations): string[] {
 	const styles: string[] = [];
+	const hasMasks = Array.from(icons.values()).some(icon => !!icon.mask);
 	const add = (selector: string, iconId: string | undefined): void => {
 		if (!iconId) return;
 		const icon = icons.get(iconId)!;
@@ -200,6 +216,11 @@ function suggestionStyles(icons: ReadonlyMap<string, FileIconDefinition>, normal
 		styles.push(icon.image
 			? `${selector}::before{${common}content:"";background:url(${cssString(icon.image)}) center/contain no-repeat;}`
 			: `${selector}::before{${common}content:${cssString(icon.character)};${icon.color ? `color:${icon.color};` : ''}${glyphFont}}`);
+		if (icon.mask) {
+			styles.push(`${selector}{position:relative;} ${selector}::after{position:absolute;inset:0;content:"";background:currentColor;mask:url(${cssString(icon.mask)}) center/contain no-repeat;}`);
+		} else if (hasMasks) {
+			styles.push(`${selector}::after{content:none;}`);
+		}
 	};
 	const base = ':where(.ash-workbench) .ash-themed-file-icon';
 	const lightBase = ':where(.ash-workbench[data-color-scheme="light"],.ash-workbench[data-color-scheme="hcLight"]) .ash-themed-file-icon';
