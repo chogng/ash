@@ -28,7 +28,7 @@ import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { ISessionsEntryService, type ISessionsEntry, type ISessionsEntryOpenOptions, type ISessionsSidebarFile, type ISessionsSidebarFileOpenOptions } from '../../../services/layout/common/sessionsEntryService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, NewSessionDraftVisibleContext, SessionsEntryDetailsContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, NewSessionDraftVisibleContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { BaseLayoutController } from './baseSessionLayoutController.js';
 import { DesktopLayoutController, type IDesktopLayoutContext } from './desktopLayoutController.js';
 import { registerDesktopEditorLayoutActions } from '../../../browser/layoutActions.js';
@@ -317,16 +317,21 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		this.controller.start();
 		const codeEditor = SessionsCodeEditorContext.bindTo(this.contextKeys);
 		const chatConversation = ChatConversationPageContext.bindTo(this.contextKeys);
+		const editorPageHasConversation = SessionsEditorPageHasConversationContext.bindTo(this.contextKeys);
 		this._register(toDisposable(() => {
 			codeEditor.reset();
 			chatConversation.reset();
+			editorPageHasConversation.reset();
 		}));
 		this._register(autorun(reader => {
 			const code = this.documentContent.read(reader);
 			const chat = this.chatConversation.read(reader);
+			const entry = this.activeEntry.read(reader);
+			const customView = this.customViews.activeCustomView.read(reader);
 			this.contextKeys.bufferChangeEvents(() => {
 				codeEditor.set(code);
 				chatConversation.set(chat);
+				editorPageHasConversation.set(!customView && entry?.content === 'editor' && entry.conversation !== undefined);
 			});
 		}));
 		this._register((editor as EditorParts).bindWindowEditorReturn(async () => {

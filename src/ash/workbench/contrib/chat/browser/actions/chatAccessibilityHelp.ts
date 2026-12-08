@@ -107,6 +107,7 @@ export function getChatInputAccessibilityHelp(screenshotHelp: string, secondaryT
 		localize('chat.response.fileLinksHelp', 'Use Tab to reach a file link in a reply and Enter to open the file at the referenced line.'),
 		localize('chat.response.resourcePillHelp', 'Expand a response resource, then Tab to its file name and press Enter or Space to open it read-only.'),
 		localize('chat.response.publishedFilesHelp', 'Use Tab to reach published files below the reply. Press Enter or Space to open a single file or show the file list. Use the arrow keys to select a file and Enter to open it.'),
+		canEditCode && localize('chat.sessionArtifacts.help', 'When the conversation has artifacts, use Tab to reach Artifacts above the input. Press Enter or Down Arrow to open the list, use the arrow keys to select an artifact, and press Enter to open it. Escape closes the list and returns focus to Artifacts.'),
 		localize('chat.message.actionsHelp', 'Use Tab to reach Response actions below a reply. Press Left or Right to move between actions, then Enter or Space to activate the focused action.'),
 		getChatMermaidAccessibilityHelp(),
 		getChatRequestAccessibilityHelp(),

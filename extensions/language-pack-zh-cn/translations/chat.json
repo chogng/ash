@@ -1,5 +1,9 @@
 {
   "ash": {
+    "chat.sessionArtifacts.label": "会话产物",
+    "chat.sessionArtifacts.count": "产物（{0}）",
+    "chat.sessionArtifacts.openFailed": "无法打开 {0}。",
+    "chat.sessionArtifacts.help": "当前对话有产物时，按 Tab 聚焦输入框上方的「产物」。按 Enter 或下方向键打开列表，用方向键选择产物，按 Enter 打开。按 Escape 关闭列表并返回「产物」。",
     "chat.permission.choose": "权限",
     "chat.permission.usage": "使用 /permission manual|auto|bypassPermissions。",
     "chat.compact.waitForTurn": "请等待当前回合结束后再压缩上下文。",

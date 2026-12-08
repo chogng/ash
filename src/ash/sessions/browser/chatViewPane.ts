@@ -50,6 +50,7 @@ import { CHAT_VIEW_CONTAINER_ID } from '../../workbench/contrib/chat/common/chat
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { createTurnMultiDiffEditorInput } from './turnMultiDiffSource.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from './chatPresentation.js';
+import { SessionArtifacts } from '../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
 
 let chatPaneInstanceId = 0;
 const chatHistoryVirtualizeFrom = constObservable(CHAT_HISTORY_VIRTUALIZE_FROM);
@@ -428,6 +429,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 			? resources.add(this.providerScopes.createScope(undefined, providerId))
 			: this.instantiationService;
 		let model: ChatWidgetModel | undefined;
+		let pane: ChatWidget<ChatWidgetModel> | undefined;
 		try {
 			model = services.createInstance(ChatWidgetModel, this.chatService, { selection }, this.sessionService);
 			const conversation = model;
@@ -438,7 +440,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				const input = await createTurnMultiDiffEditorInput(this.chatService, { session: { sessionId }, threadId }, { turnId }, undefined, signal);
 				if (!signal.aborted) await editor.openEditor(input, { pinned: true });
 			});
-			const pane = services.createInstance<ChatWidget<ChatWidgetModel>>(ChatWidget,
+			pane = services.createInstance<ChatWidget<ChatWidgetModel>>(ChatWidget,
 				this.paneHost,
 				`ash-chat-pane-${++chatPaneInstanceId}`,
 				model,
@@ -459,12 +461,14 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				},
 			},
 			);
+			resources.add(services.createInstance(SessionArtifacts, pane, model));
 			this.paneScopes.set(pane, resources);
 			return pane;
 		} catch (error) {
 			// Widget construction may fail before it can return an owner for the model.
 			try {
-				model?.dispose();
+				if (pane) pane.dispose();
+				else model?.dispose();
 			} finally {
 				resources.dispose();
 			}

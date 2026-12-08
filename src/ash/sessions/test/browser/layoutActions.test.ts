@@ -32,7 +32,7 @@ import { registerSessionsTerminalContribution } from '../../contrib/terminal/bro
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { IsNewSessionContext, SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { IsNewSessionContext, SessionsEditorPageHasConversationContext, SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
 import { PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
@@ -181,8 +181,13 @@ test('Sessions layout commands update menu state from their owners and release w
 		layout.setPartAvailable('sessions', false);
 		using partMenu = new MenuService(commands, contextKeys).createMenu(Menus.EditorPartLayout);
 		const partActions = () => partMenu.getActions().flatMap(([, actions]) => actions);
+		SessionsCodeEditorContext.bindTo(contextKeys).set(false);
+		assert.deepEqual(partActions().map(action => action.id), ['sessions.closeEditorPart']);
+		await commands.executeCommand('sessions.toggleSessionPart');
+		assert.equal(layout.isPartAvailable('sessions'), false);
+		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(true);
 		assert.deepEqual(partActions().map(action => [action.id, action.label, action.tooltip, action.icon]), [
-			['sessions.toggleSessionPart', 'Show Chat', 'Exit Full Screen', Lxicon.minimize],
+			['sessions.toggleSessionPart', 'Restore split view', 'Restore split view', Lxicon.minimize],
 			['sessions.closeEditorPart', 'Close editor', 'Close', Lxicon.layoutSidebarRightOff],
 		]);
 		await partActions()[1]!.run();
@@ -190,8 +195,8 @@ test('Sessions layout commands update menu state from their owners and release w
 		assert.equal(layout.isPartVisible('sessions'), true);
 		assert.equal(group.activeInput, input);
 		assert.deepEqual(group.inputs, [input], 'Hiding the Part retains its product page');
-		assert.equal(partActions()[0]!.label, 'Maximize');
-		assert.equal(partActions()[0]!.tooltip, 'Maximize');
+		assert.equal(partActions()[0]!.label, 'Maximize editor');
+		assert.equal(partActions()[0]!.tooltip, 'Maximize editor');
 		layout.showPart('editor');
 		assert.equal(group.activeInput, input);
 
@@ -199,7 +204,7 @@ test('Sessions layout commands update menu state from their owners and release w
 		const browserInput = { resource: URI.parse('ash-browser:/retained-reference'), editorId: 'test.retainedLayout' };
 		const browserGroup = hosts.editor.createRetainedGroup('browser');
 		await hosts.editor.openEditor(browserInput, { pinned: true }, { groupId: browserGroup.id });
-		SessionsCodeEditorContext.bindTo(contextKeys).set(false);
+		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(false);
 		assert.deepEqual(fileTools(), []);
 		await commands.executeCommand('ash.sessions.openSideChat');
 		using toolMenu = new MenuService(commands, contextKeys).createMenu(Menus.SessionsEditorHeaderLayout);

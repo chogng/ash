@@ -26,6 +26,7 @@ import { BackgroundSendAvailableContext, ComposerSessionControls } from './share
 import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedChatInputComposer.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';
+import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
 import { NewSessionPickersAvailableContext } from './newChatPickerKeybinding.js';
 import { SessionsChatResponseFileChangesProvider } from './sessionTurnChanges.js';
 import { refreshChatInputStack } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputStack.js';
@@ -150,6 +151,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		parent.insertBefore(toolbar.element, inputContainer);
 		const activities = this._register(instantiationService.createInstance(SessionBackgroundActivitiesControl, parent, model));
 		parent.insertBefore(activities.element, inputContainer);
+		this._register(instantiationService.createInstance(SessionArtifacts, this, model));
 		const tipAnchor = h(parent.ownerDocument, 'div', { className: 'ash-sessions-chat-tip-anchor' });
 		const tipContainer = h(parent.ownerDocument, 'div', { className: 'ash-sessions-chat-tip-slot' });
 		tipAnchor.append(tipContainer);

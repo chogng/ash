@@ -9,6 +9,8 @@ export const ArtifactKindContext = new RawContextKey<ChatCreationKind | undefine
 export const SessionsWorkspaceModeContext = new RawContextKey<'chat' | 'code'>('sessions.workspaceMode', 'chat');
 
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
+/** The active product editor entry supports a conversation beside it. */
+export const SessionsEditorPageHasConversationContext = new RawContextKey<boolean>('sessions.editorPageHasConversation', false);
 
 export const BotsPageContext = new RawContextKey<boolean>('sessions.activity.botsSelected', false);
 /** The Code conversation page is active. Other pages can share its workspace mode. */

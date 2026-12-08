@@ -2,6 +2,10 @@
 
 Artifacts 是 Sessions 的创作主页。七项新建入口打开 Chat 草稿，并在输入框下方显示对应的作品类型。Chat 生成的 Markdown 卡片返回来源对话，文件可从该对话用 Ash Docs 打开。其他已有作品卡片打开对应编辑器。Artifacts 侧栏按作品类型筛选首页，作品编辑器中的类型入口也可返回首页。侧栏和首页的类型菜单共用筛选状态。作品页面隐藏编辑器标签栏。作品列表从生成文件目录、已有文档编辑器、画布文档和表格草稿派生，不持久化第二份目录。
 
+## 会话产物
+
+IDE Chat 和 Agent Window Code 在输入框上方使用共享的 [`SessionArtifacts`](../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.ts)。列表按当前 Thread 读取提供方登记的产物，选择条目会打开原资源。Agent Window Chat 的活动栏打开创作主页。作品目录可以收录同一个生成文件，卡片链接到来源对话。
+
 ## 作品页的承载关系
 
 作品是文件，canvas 是文件编辑器的承载区域，不表示 workspace。七种文件类型可复用编辑器和内部组件，文件内容及保存状态由对应模型持有。Artifacts 负责作品目录和打开入口。

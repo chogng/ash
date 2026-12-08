@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { clickCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
@@ -20,6 +20,72 @@ import { connectProfile } from './sessionProfileFixture.js';
 
 test.describe('Artifacts conversation ownership', () => {
 	test.use({ gitRepository: true, electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('IDE and Code open a session artifact while Chat keeps its creation page', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
+		if (!('evaluate' in application)) throw new Error('Expected a Desktop profile');
+		const ide = workbench.page;
+		await workbench.quickaccess.runCommand('workbench.action.chat.open');
+		const profile = await application.evaluate(() => process.env.ASH_HOME!);
+		const clientIdPath = join(profile, 'artifact-catalog', 'client-id');
+		const proof = join(testWorkspace.directory, 'artifact-proof.md');
+		await writeFile(proof, 'Synthetic session artifact\n');
+		const title = '会话产物验证';
+		const connection = await connectProfile(application, undefined, testWorkspace.directory, ide);
+		try {
+			const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: 'session-artifacts-fixture', title, kind: 'code', agent: { type: 'default' },
+				executionTarget: { type: 'local', root: testWorkspace.directory },
+			});
+			if (!await ide.locator('.ash-chat-sessions-sidebar').isVisible()) {
+				await workbench.quickaccess.runCommand('agentSessions.toggleAgentSessionsSidebar');
+			}
+			await ide.locator('.ash-chat-sessions-sidebar .ash-agent-session-row').filter({ hasText: title }).click();
+			await expect.poll(() => readFile(clientIdPath, 'utf8').catch(() => '')).toMatch(/^[a-f\d-]{36}$/u);
+			const clientId = await readFile(clientIdPath, 'utf8');
+			await connection.client.request(APP_SERVER_METHODS['artifactCatalog/register'], {
+				clientId,
+				file: {
+					id: createHash('sha256').update(proof).digest('hex'),
+					resource: URI.file(proof).toString(),
+					title: '验证文件',
+					contentType: 'text/markdown',
+					source: {
+						providerId: 'local-agent-host', accountId: null, sessionId: session.sessionId,
+						threadId: session.threads[0]!.threadId, itemId: 'fixture-output', partId: 'markdown',
+					},
+				},
+			});
+		} finally {
+			await connection.close();
+		}
+
+		const artifacts = (page: Page) => page.locator('.ash-session-artifacts:visible').getByRole('button', { name: '产物（1）', exact: true });
+		await artifacts(ide).press('Enter');
+		await ide.getByRole('menuitem', { name: '验证文件', exact: true }).press('Enter');
+		await workbench.editors.groupAt(0).editor.waitForEditorContents(text => text.replace(/\s+/gu, ' ').trim() === 'Synthetic session artifact');
+
+		const agents = await workbench.openAgentsWindow(target.kind);
+		const mode = agents.locator('.ash-window-mode-control');
+		await mode.getByRole('button', { name: '代码', exact: true }).click();
+		const creationPage = agents.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+		await expect(creationPage).toHaveCount(0);
+		await agents.locator('.ash-sessions-list-item').filter({ hasText: title }).click();
+		const entry = artifacts(agents);
+		await entry.press('ArrowDown');
+		const file = agents.getByRole('menuitem', { name: '验证文件', exact: true });
+		await expect(file).toBeFocused();
+		await agents.screenshot({ path: testInfo.outputPath('code-session-artifacts.png') });
+		await file.press('Escape');
+		await expect(entry).toBeFocused();
+		await entry.press('Enter');
+		await file.press('Enter');
+		await new Editor(agents.locator('[data-part="editor"]')).waitForEditorContents(text => text.replace(/\s+/gu, ' ').trim() === 'Synthetic session artifact');
+
+		await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
+		await expect(agents.locator('.ash-session-artifacts:visible')).toHaveCount(0);
+		await creationPage.click();
+		await expect(agents.locator('.ash-artifacts-home')).toBeVisible();
+	});
 
 	test('Artifacts reuses the ordinary Chat composer without bringing the Code workspace', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);

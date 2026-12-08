@@ -27,7 +27,7 @@ import type { ISessionsService } from '../services/sessions/browser/sessionsServ
 import type { IAgentWorkbenchLayoutService } from './workbench.js';
 import { EditorHasMultipleToolsContext, Menus, SessionActivityBarVisibleContext } from './menus.js';
 import { CanGoBackContext, CanGoForwardContext } from '../../workbench/contrib/sessions/common/contextkeys.js';
-import { BotsPageContext, ChatConversationPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../common/contextkeys.js';
+import { BotsPageContext, ChatConversationPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorPageHasConversationContext, SessionsEditorToolContext } from '../common/contextkeys.js';
 
 const sessionsPartHidden = new RawContextKey<boolean>('sessions.sessionPartHidden', false);
 const conversationCovered = new RawContextKey<boolean>('sessions.conversationCovered', false);
@@ -50,6 +50,8 @@ export function registerLayoutActions(
 	const covered = conversationCovered.bindTo(contextKeys);
 	const sessionsHidden = sessionsPartHidden.bindTo(contextKeys);
 	const sidePanePage = ContextKeyExpr.or(ChatConversationPageContext.isEqualTo(true), SessionsCodeEditorContext.isEqualTo(true));
+	const editorPageWithConversation = SessionsEditorPageHasConversationContext.isEqualTo(true);
+	const conversationTogglePage = ContextKeyExpr.or(editorPageWithConversation, sidePanePage);
 	const isNewSession = IsNewSessionContext.bindTo(contextKeys);
 	const hasUsableWorkspace = NewSessionHasUsableWorkspaceContext.bindTo(contextKeys);
 	const updateContext = (): void =>
@@ -118,22 +120,23 @@ export function registerLayoutActions(
 	}));
 	disposables.add(registerAction2(class ToggleSessionPartAction extends Action2 {
 		constructor() {
+			const restoreSplitView = localize2('sessions.layout.restoreSplitView', 'Restore split view');
 			super({
 				id: 'sessions.toggleSessionPart',
-				title: localize2('sessions.layout.maximize', 'Maximize'),
+				title: localize2('sessions.layout.maximizeEditor', 'Maximize editor'),
 				icon: Lxicon.maximize,
 				toggled: {
 					condition: sessionsPartHidden.isEqualTo(true),
-					title: localize2('sessions.layout.showChat', 'Show Chat'),
-					tooltip: localize2('sessions.layout.exitFullScreen', 'Exit Full Screen'),
+					title: restoreSplitView,
+					tooltip: restoreSplitView,
 					icon: Lxicon.minimize,
 				},
-				menu: { id: Menus.EditorPartLayout, group: 'navigation', order: 1 },
+				menu: { id: Menus.EditorPartLayout, when: editorPageWithConversation, group: 'navigation', order: 1 },
 			});
 		}
 
 		override run(accessor: ServicesAccessor): Promise<void> | undefined {
-			if (!layout.isPartVisible('editor') || (!editor.area.hasProductPage && !contextKeys.contextMatchesRules(sidePanePage))) return;
+			if (!layout.isPartVisible('editor') || !contextKeys.contextMatchesRules(conversationTogglePage)) return;
 			return accessor.get(ISessionsEntryService).setConversationVisible(!layout.isPartAvailable('sessions'), { preserveFocus: true });
 		}
 	}));

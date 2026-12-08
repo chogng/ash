@@ -343,12 +343,12 @@ const unavailableAccessibleViewService = { getOpenAriaHint: () => undefined } as
 const notifications = new TestNotificationService();
 
 class SessionsManagementService extends BaseSessionsManagementService {
-	constructor(api: IWorkbenchHost) {
+	constructor(api: IWorkbenchHost, artifactCatalog = createTestArtifactCatalogService()) {
 		const services = inputResources.add(new InstantiationService());
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAgentConnection, api);
-		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
+		services.registerInstance(IArtifactCatalogService, artifactCatalog);
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
 		services.registerInstance(IAppServerApi, api.appServer);
 		services.registerInstance(IAgentSessionService, api.session);
@@ -1880,7 +1880,10 @@ for (const background of [false, true]) test(background
 		// Shared notice and status hosts remain mounted between the leading tip and Session controls.
 		assert.equal(input?.firstElementChild, tipAnchor);
 		assert.equal(references.nextElementSibling, backgroundActivities);
-		assert.equal(backgroundActivities.nextElementSibling, input?.querySelector('.ash-chat-input-container'));
+		const artifacts = input?.querySelector<HTMLElement>(':scope > .ash-session-artifacts');
+		assert.ok(artifacts?.hidden);
+		assert.equal(backgroundActivities.nextElementSibling, artifacts);
+		assert.equal(artifacts.nextElementSibling, input?.querySelector('.ash-chat-input-container'));
 		assert.equal(input?.lastElementChild, input?.querySelector('.ash-sessions-chat-input-footer'));
 		assert.deepEqual([input?.getAttribute('aria-busy'), input?.querySelector('.ash-chat-status, .ash-chat-status-summary')?.textContent], ['true', '']);
 		await widgetModel.initialize();
@@ -2324,7 +2327,13 @@ test('one Session retains one Chat pane while its selected Thread changes', asyn
 		],
 	};
 	const api = fakeApi({ sessions: [multiThreadSession] }).api;
-	using sessions = new SessionsManagementService(api);
+	using sessions = new SessionsManagementService(api, {
+		...createTestArtifactCatalogService(),
+		observeSessionFiles: () => constObservable([{
+			id: 'root-report', resource: URI.file('/workspace/report.md'), title: 'Main thread report', contentType: 'text/markdown', createdAt: 1,
+			source: { providerId: 'local-agent-host', accountId: null, sessionId: 'session-1', threadId: 'thread-1', itemId: 'report', partId: 'markdown' },
+		}]),
+	});
 	using contextKeys = new ContextKeyService();
 	using viewDescriptors = new TestViewDescriptorService({
 		registry: new WorkbenchViewRegistry(),
@@ -2367,6 +2376,10 @@ test('one Session retains one Chat pane while its selected Thread changes', asyn
 	assert.ok(chatPane);
 	assert.equal(chatPane.dataset.sessionId, 'session-1');
 	assert.equal(chatPane.dataset.threadId, 'thread-1');
+	const artifacts = chatPane.querySelector<HTMLElement>('.ash-session-artifacts');
+	assert.ok(artifacts);
+	assert.equal(artifacts.hidden, false);
+	assert.equal(artifacts.querySelector('button')?.getAttribute('aria-label'), 'Artifacts (1)');
 	const input = chatPane.querySelector<HTMLTextAreaElement>('.ash-chat-textarea-input');
 	assert.ok(input);
 	input.focus();
@@ -2381,6 +2394,7 @@ test('one Session retains one Chat pane while its selected Thread changes', asyn
 	);
 	assert.equal(chatTitleContent(pane).querySelectorAll('.ash-chat-view-title-label').length, 1);
 	assert.equal(chatPane.dataset.threadId, 'thread-2');
+	assert.equal(artifacts.hidden, true);
 	assert.strictEqual(dom.window.document.activeElement, input);
 	dom.window.close();
 });
@@ -4451,6 +4465,7 @@ for (const locale of ['en', 'zh-CN']) test(`Chat accessibility help follows Code
 		const codeInput = document.activeElement;
 		using codeHelp = focusedChatHelp(fixture.services);
 		assert.equal(codeHelp.provideContent().match(locale === 'en' ? /Chat: Configure Tools/g : /聊天：配置工具/g)?.length, 1);
+		assert.match(codeHelp.provideContent(), locale === 'en' ? /Artifacts above the input/u : /输入框上方的「产物」/u);
 		codeHelp.dispose();
 		assert.equal(document.activeElement, codeInput);
 		using inputOwner = new DisposableStore();

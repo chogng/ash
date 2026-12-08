@@ -44,7 +44,7 @@ import { ISessionsService } from '../../../../services/sessions/browser/sessions
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/views/sessionsView.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
-import { NewSessionDraftVisibleContext } from '../../../../common/contextkeys.js';
+import { NewSessionDraftVisibleContext, SessionsEditorPageHasConversationContext } from '../../../../common/contextkeys.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionsEntryService, documentEntry } from '../../browser/sessionsEntryService.js';
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
@@ -453,6 +453,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 			assert.deepEqual(fixture.conversationKinds, source === 'restore' ? [] : ['code']);
 			assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'chat');
 			assert.equal(fixture.contextKeys.getValue(artifact.activityContext), true);
+			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), true);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), true);
 			assert.equal(fixture.opened.at(-1)?.id, artifact.sidebarContainerId);
 			assert.equal(fixture.focused, 'editor');
@@ -461,6 +462,8 @@ suite('SessionsEntryService lifecycle and focus', () => {
 			await fixture.service.openEntry(artifact);
 			assert.equal(resolves, 1, 'Opening from Chat keeps its source');
 			assert.equal(fixture.chatSource.at(-1), chat.chatSource);
+			await fixture.service.openEntry({ ...artifact, id: 'artifacts.home', conversation: undefined });
+			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), false);
 			await fixture.service.openEntry(documentEntry);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), false);
 		}

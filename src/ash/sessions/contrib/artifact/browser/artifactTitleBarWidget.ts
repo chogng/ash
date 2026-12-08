@@ -81,9 +81,7 @@ export class ArtifactTitleBarWidget extends Disposable {
 			ariaLabel: localize('sessions.layout.editorActions', 'Editor layout'),
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
-			actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, {
-				...options, iconOnly: action.id !== 'sessions.toggleSessionPart' || !action.checked,
-			}),
+			actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, { ...options, iconOnly: true }),
 		} satisfies IMenuWorkbenchToolBarOptions));
 	}
 
