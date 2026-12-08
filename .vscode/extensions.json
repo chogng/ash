@@ -1,3 +1,3 @@
 {
-	"recommendations": ["wdomitrz.simple-lsp-client"]
+	"recommendations": ["wdomitrz.simple-lsp-client", "vadimcn.vscode-lldb"]
 }
