@@ -73,7 +73,7 @@ import { AICustomizationManagementEditorInput } from '../../../../workbench/cont
 import { SessionsAgentsContent } from './sessionsAgentsContent.js';
 import { SessionsStorageContent, storageSettingsTitle } from './sessionsStorageContent.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import type { TeamRun } from '../../../services/teams/common/team.js';
+import type { TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({

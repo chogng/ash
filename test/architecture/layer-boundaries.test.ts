@@ -128,23 +128,36 @@ test('Workbench production imports do not depend on Sessions', () => {
 	assert.deepEqual(violations, []);
 });
 
-test('Sessions owns canonical Session management independently from Workbench contributions', () => {
+test('Both window hosts use one Workbench Sessions management chain', () => {
 	const sessionsServicesRoot = join(sourceRoot, 'sessions/services');
 	const contributionRoot = join(sourceRoot, 'workbench/contrib');
-	// Provider capabilities share the Chat automation contract, never its Workbench implementation.
-	const providerContract = join(sessionsServicesRoot, 'sessions/common/sessionsProvider.ts');
-	const automationContract = join(contributionRoot, 'chat/common/automations/automationService.ts');
+	const sessionContribution = join(contributionRoot, 'sessions');
+	const publicSessionModules = new Set([
+		'common/agentBot.ts',
+		'common/agentHostSessionsProvider.ts',
+		'common/newChatDraftState.ts',
+		'common/sessionsManagement.ts',
+	].map(entry => join(sessionContribution, entry)));
+	const registration = join(sessionsServicesRoot, 'sessions/browser/sessionsCoreServices.registration.ts');
+	const registeredModules = new Set([
+		'browser/sessionsProvidersService.ts',
+		'browser/sessionsRecentWorkspacesService.ts',
+	].map(entry => join(sessionContribution, entry)));
 	const appToolsContract = join(sessionsServicesRoot, 'appTools/browser/appTools.ts');
 	const taskModels = join(contributionRoot, 'tasks/common/tasks.ts');
 	const violations = productionTypeScriptFiles(sessionsServicesRoot).flatMap(file => localImportEdges(file)
 		.filter(({ target, typeOnly }) => target.startsWith(contributionRoot)
-			&& !(file === providerContract && target === automationContract)
+			&& !publicSessionModules.has(target)
+			&& !(file === registration && registeredModules.has(target))
 			// App Tools shares task descriptions and output types without loading the task runtime.
 			&& !(file === appToolsContract && target === taskModels && typeOnly))
 		.map(({ target }) => `${sourceName(file)} -> ${sourceName(target)}`));
-	assert.equal(existsSync(join(sessionsServicesRoot, 'sessions/common/session.ts')), true);
-	assert.equal(existsSync(join(sessionsServicesRoot, 'sessions/common/sessionsManagement.ts')), true);
-	assert.equal(existsSync(join(sessionsServicesRoot, 'sessions/browser/sessionsManagementService.ts')), true);
+	assert.equal(existsSync(join(sourceRoot, 'workbench/services/sessions/common/session.ts')), true);
+	assert.equal(existsSync(join(sessionsServicesRoot, 'sessions/common/session.ts')), false);
+	for (const entry of ['common/sessionsManagement.ts', 'browser/sessionsManagementService.ts', 'browser/sessionsProvidersService.ts', 'browser/sessionsRecentWorkspacesService.ts']) {
+		assert.equal(existsSync(join(sessionContribution, entry)), true, entry);
+		assert.equal(existsSync(join(sessionsServicesRoot, 'sessions', entry)), false, entry);
+	}
 	assert.equal(existsSync(join(sourceRoot, 'workbench/services/sessions/common/sessionService.ts')), false);
 	assert.equal(existsSync(join(sourceRoot, 'workbench/browser/defaultWorkbenchSession.ts')), false);
 	assert.equal(existsSync(join(sourceRoot, 'workbench/browser/defaultWorkbenchProfile.ts')), false);
@@ -161,6 +174,7 @@ test('Frontend common service contracts do not import browser implementations', 
 		...productionTypeScriptFiles(join(workbenchRoot, 'services')),
 	].filter(file => /services[/\\][^/\\]+[/\\]common[/\\]/u.test(file));
 	candidates.push(join(workbenchRoot, 'contrib/debug/common/debug.ts'));
+	candidates.push(...productionTypeScriptFiles(join(workbenchRoot, 'contrib/sessions/common')));
 	candidates.push(...taskContracts);
 	const violations = candidates.flatMap(file => localImports(file).filter(target => (target.startsWith(sessionsRoot) || target.startsWith(workbenchRoot) || target.startsWith(platformRoot)) && target.includes(`${sep}browser${sep}`)).map(target => `${sourceName(file)} -> ${sourceName(target)}`));
 	assert.deepEqual(violations, []);
@@ -177,6 +191,7 @@ test('Workbench contributions consume frontend services rather than Host aggrega
 
 test('Frontend common service contracts own their domain types', () => {
 	const candidates = [
+		...productionTypeScriptFiles(join(sourceRoot, 'workbench/contrib/sessions/common')),
 		...productionTypeScriptFiles(join(sourceRoot, 'sessions/services')).filter(file => /services[/\\][^/\\]+[/\\]common[/\\]/u.test(file)),
 		...productionTypeScriptFiles(join(sourceRoot, 'workbench/services')).filter(file => /services[/\\][^/\\]+[/\\]common[/\\]/u.test(file)),
 		...productionTypeScriptFiles(join(sourceRoot, 'platform')).filter(file => /common[/\\][^/\\]*Service\.ts$/u.test(file)),

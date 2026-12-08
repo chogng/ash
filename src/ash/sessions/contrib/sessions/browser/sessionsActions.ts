@@ -9,7 +9,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';

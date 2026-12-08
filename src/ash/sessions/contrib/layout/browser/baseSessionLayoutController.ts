@@ -30,7 +30,7 @@ import type { EditorWorkingSet } from '../../../../workbench/services/editor/com
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionEditorWorkingSetService } from '../common/sessionEditorWorkingSet.js';
 
 const layoutStateKey = 'sessions.singlePane.layoutState';

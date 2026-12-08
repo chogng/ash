@@ -111,9 +111,7 @@ The model-orchestration service:
 - exposes provider-neutral lookup and recency APIs;
 - emits lifecycle notifications for operations initiated through the service.
 
-In the shared Workbench, management also maintains the Chat pane's selection.
-In the Agents window, management prepares threads without selecting them and
-receives the committed selection for consumers shared with the Workbench.
+Both window hosts use the [Workbench Sessions management service](../workbench/contrib/sessions/browser/sessionsManagementService.ts) and a window-scoped provider registry. In the regular Workbench, management also maintains the Chat pane's selection. In the Agents Window, the window service commits selection after management prepares the thread.
 
 ### `ISessionsService`
 

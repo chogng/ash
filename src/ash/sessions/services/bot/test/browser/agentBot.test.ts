@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { agentDelegationContext, resolveAgentBotMention } from '../../browser/agentBotRequest.js';
-import { BotAgentRole, chatAgentForRole, getBotRoleMetadata, isReservedAgentBotHandle, qualifiedAgentBotHandle, type RoleBot } from '../../common/agentBot.js';
+import { BotAgentRole, chatAgentForRole, getBotRoleMetadata, isReservedAgentBotHandle, qualifiedAgentBotHandle, type RoleBot } from '../../../../../workbench/contrib/sessions/common/agentBot.js';
 
 const reviewer: RoleBot = { kind: 'role', role: BotAgentRole.Reviewer, description: 'Review changes' };
 const user: RoleBot = { kind: 'role', role: { type: 'exact', name: 'lint', source: { type: 'user' } }, description: 'Lint changes' };

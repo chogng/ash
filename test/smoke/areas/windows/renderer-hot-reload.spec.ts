@@ -113,7 +113,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const ChatWidget = chatSurface === 'code' ? chatModule.ChatWidget : chatModule.NativeChatWidget;
 				const { SessionsViewRegistry } = await import(moduleUrl('sessions/common/views.ts'));
 				const { registerSessionsNavigation, SESSIONS_NAVIGATION_CONTAINER_ID } = await import(moduleUrl('sessions/contrib/sessions/browser/views/sessionsView.ts')) as typeof import('../../../../src/ash/sessions/contrib/sessions/browser/views/sessionsView.js');
-				const { ISessionsManagementService } = await import(moduleUrl('sessions/services/sessions/common/sessionsManagement.ts'));
+				const { ISessionsManagementService } = await import(moduleUrl('workbench/contrib/sessions/common/sessionsManagement.ts'));
 				const { ISessionsService } = await import(moduleUrl('sessions/services/sessions/browser/sessionsService.ts'));
 				const { IGitHubService } = await import(moduleUrl('sessions/contrib/github/browser/githubService.ts'));
 				const { ISessionGroupsService } = await import(moduleUrl('sessions/services/sessions/browser/sessionGroupsService.ts'));

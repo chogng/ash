@@ -14,7 +14,7 @@ import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLinks.js';
 import type { SessionRecencyEntry } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { IGitHubService } from '../../github/browser/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../github/common/types.js';

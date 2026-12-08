@@ -14,7 +14,7 @@ import { sessionWorkspaceUri, type ISession } from '../../../../workbench/servic
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
 import { SessionsMenuActiveConversationContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
 const detailsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.details.editorTitle' }, 'Session Details');

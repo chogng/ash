@@ -21,10 +21,10 @@ import { BrowserViewWorkbenchService } from '../../../../../workbench/contrib/br
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import type { EditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorState.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
-import { ISessionsProvidersService } from '../../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
 import type { AgentTreeNode, ISession, IUntitledChatSession, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService, type SessionsManagementState } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService, type SessionsManagementState } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionBrowserNetworkContribution } from '../../browser/sessionBrowserNetwork.js';
 import { IAgentHostConnectionsService } from '../../../../../platform/agentHost/common/agentHostConnectionsService.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';

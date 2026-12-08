@@ -1,6 +1,6 @@
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { SessionsManagementService } from '../../browser/sessionsManagementService.js';
-import { SessionsProvidersService } from '../../browser/sessionsProvidersService.js';
+import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
+import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 
 /** Keeps single-provider fixtures explicit while production consumes the live registry. */
 export class TestSessionsManagementService extends SessionsManagementService {

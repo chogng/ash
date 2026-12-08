@@ -38,7 +38,7 @@ import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
 import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
 import { getSelectedChatListEntry, IChatListCatalog, type ChatListEntry } from '../../chat/browser/chatListModel.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';

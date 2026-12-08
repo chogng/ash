@@ -5,7 +5,8 @@ import { IArtifactCatalogService } from '../../../src/ash/sessions/services/arti
 import { createTestArtifactCatalogService } from '../../../src/ash/sessions/test/common/testArtifactCatalogService.js';
 import { IUserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/common/userDataProfile.js';
 import { UserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/browser/userDataProfileService.js';
-import { ISessionsProvidersService, SessionsProvidersService } from '../../../src/ash/sessions/services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService, SessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import './chatFixtureLocalization.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/sessions/services/sessions/browser/sessionsListModelService.js';
 import { IChatEntitlementService } from '../../../src/ash/workbench/services/chat/common/chatEntitlementService.js';
@@ -186,9 +187,9 @@ import { SessionsChatCopyActionRendering } from '../../../src/ash/sessions/contr
 import { AppServerSessionsProvider } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/appServerSessionsProvider.js';
 import { AppServerTeamsProvider } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/appServerTeamsProvider.js';
 import { TeamsManagementService } from '../../../src/ash/sessions/services/teams/browser/teamsManagementService.js';
-import { ITeamsManagementService } from '../../../src/ash/sessions/services/teams/common/teamsManagement.js';
-import { SessionsManagementService } from '../../../src/ash/sessions/services/sessions/browser/sessionsManagementService.js';
-import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
+import { ITeamsManagementService } from '../../../src/ash/workbench/services/teams/common/teamsManagement.js';
+import { SessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsManagementService.js';
+import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
 
 if (new URLSearchParams(location.search).has('workbench')) {
@@ -1649,6 +1650,7 @@ window.ashChatTranscriptIntegration = {
 		lifecycleServices.registerSingleton(IDevContainerAgentHostService, () => lifecycleServices.createInstance(DevContainerAgentHostService));
 		const providers = resources.add(new SessionsProvidersService());
 		lifecycleServices.registerInstance(ISessionsProvidersService, providers);
+		lifecycleServices.registerInstance(ISessionsRecentWorkspacesService, lifecycleServices.createInstance(SessionsRecentWorkspacesService));
 		const provider = resources.add(lifecycleServices.createInstance(AppServerSessionsProvider, {
 			workspace: () => ({ type: 'current' }),
 			selectWorkspace: async () => undefined,

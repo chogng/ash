@@ -1,6 +1,6 @@
 import { trackChatInputPickerFocus } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
-import { SessionsRecentWorkspacesService } from '../../../services/sessions/browser/sessionsRecentWorkspacesService.js';
+import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from './sessionWorkspaceFallback.js';
 import { projectFolders, projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -39,8 +39,8 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '.
 import { buildAgentHostSessionWorkspace, selectionFromResource, selectionFromWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { sessionWorkspaceUri, type IUntitledChatSession, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
-import { ISessionsProvidersService } from '../../../services/sessions/browser/sessionsProvidersService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionFolderTrustRetryService } from '../../../services/workspace/browser/sessionFolderTrustRetryService.js';
 
@@ -100,7 +100,6 @@ export class SessionWorkspacePicker extends Disposable {
 	private readonly picker: WorkspacePicker;
 	private readonly host: HTMLElement;
 	private readonly workspaceFallback: SessionWorkspaceFallback;
-	private readonly recentWorkspaces: SessionsRecentWorkspacesService;
 	private readonly presentationChanged = this._register(new Emitter<void>());
 	private label = '';
 	private tooltip = '';
@@ -136,11 +135,11 @@ export class SessionWorkspacePicker extends Disposable {
 		@IProjectService private readonly projects: IProjectService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionFolderTrustRetryService private readonly folderTrustRetry: ISessionFolderTrustRetryService,
+		@ISessionsRecentWorkspacesService private readonly recentWorkspaces: ISessionsRecentWorkspacesService,
 	) {
 		super();
 		const owner = this;
 		this.workspaceFallback = instantiation.createInstance(SessionWorkspaceFallback);
-		this.recentWorkspaces = instantiation.createInstance(SessionsRecentWorkspacesService);
 		this.picker = this._register(instantiation.createInstance(WorkspacePicker, {
 			trigger: {
 				actionWidget,

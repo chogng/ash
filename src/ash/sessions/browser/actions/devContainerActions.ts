@@ -12,7 +12,7 @@ import { localize, localize2 } from '../../../nls.js';
 import { IDevContainerAgentHostService } from '../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
 import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
 import { SessionsCategories } from '../../../workbench/contrib/sessions/common/categories.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { selectionFromWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { WorkspacePicker } from '../../contrib/chat/browser/sessionWorkspacePicker.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';

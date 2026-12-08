@@ -61,9 +61,9 @@ import { IAutomationRunner } from '../../../../../../workbench/contrib/chat/comm
 import { ViewsRegistry } from '../../../../../../workbench/common/views.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../../workbench/common/contributions.js';
 import { ISessionsService, SessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../../workbench/services/sessions/common/session.js';
-import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
 import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';

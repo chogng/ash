@@ -22,8 +22,8 @@ import { productLanguagePackCatalogs } from '../../../../../workbench/services/l
 import { IAppServerRemoteAgentService } from '../../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { SessionsAgentsContent } from '../../browser/sessionsAgentsContent.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
-import type { Team } from '../../../../services/teams/common/team.js';
-import { ITeamsManagementService } from '../../../../services/teams/common/teamsManagement.js';
+import type { Team } from '../../../../../workbench/services/teams/common/team.js';
+import { ITeamsManagementService } from '../../../../../workbench/services/teams/common/teamsManagement.js';
 
 function definition(source: AgentRoleDefinition['source']): AgentRoleDefinition {
 	return {

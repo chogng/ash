@@ -11,7 +11,7 @@ import { IMultiDiffSourceResolverService, type IMultiDiffSourceResolver, type IR
 import { IChatService as ChatServiceId, canPreviewTurnChange, type IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import type { TurnCommitSelection } from '../../../../platform/turnChanges/common/turnChangesApi.js';
 import { IEditorService, type IEditorService as IEditorServiceContract } from '../../../../workbench/services/editor/common/editorService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from '../../../browser/turnMultiDiffSource.js';
 
 export class ChangesMultiDiffSourceResolver implements IMultiDiffSourceResolver {

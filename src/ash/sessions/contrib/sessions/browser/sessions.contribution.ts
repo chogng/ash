@@ -36,7 +36,7 @@ import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSelectedChatListEntry, IChatListCatalog } from '../../chat/browser/chatListModel.js';

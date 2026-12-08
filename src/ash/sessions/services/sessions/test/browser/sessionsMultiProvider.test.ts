@@ -8,10 +8,10 @@ import { JSDOM } from 'jsdom';
 import { resolve } from 'node:path';
 import { URI } from '../../../../../base/common/uri.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { SessionsRecentWorkspacesService } from '../../browser/sessionsRecentWorkspacesService.js';
-import { SessionsManagementService } from '../../browser/sessionsManagementService.js';
-import { SessionsProvidersService } from '../../browser/sessionsProvidersService.js';
-import { sessionIdentity, parseSessionIdentity } from '../../common/sessionIdentity.js';
+import { SessionsRecentWorkspacesService } from '../../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
+import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
+import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { sessionIdentity, parseSessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import type { ISession, IActiveSessionThread, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
@@ -20,7 +20,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { ARCHIVE_PROJECT_COMMAND } from '../../../../contrib/projects/browser/projectsActions.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 class Provider extends Disposable implements ISessionsProvider {
@@ -290,7 +290,7 @@ test('new drafts restore only a selection from their own host', () => {
 	const remoteFolder = { type: 'ssh', host: 'remote', root: '/remote-folder' } as const;
 	recent.setSelected(primary.id, localFolder);
 	recent.setSelected(remote.id, remoteFolder);
-	using management = new SessionsManagementService(primary.id, registry, storage);
+	using management = new SessionsManagementService(primary.id, registry, storage, undefined, undefined, undefined, undefined, recent);
 	assert.deepEqual(management.createUntitledSession().workspace, localFolder);
 	assert.deepEqual(management.createUntitledSession(undefined, undefined, remote.id).workspace, remoteFolder);
 	assert.deepEqual(management.createUntitledSession(undefined, undefined, primary.id, false).workspace, primary.currentWorkspace());

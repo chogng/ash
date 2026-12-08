@@ -9,7 +9,7 @@ import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/
 import type { SettingsSectionField, SettingsSectionModel } from '../../../../workbench/services/preferences/common/preferences.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 export const codeConversationDefaultsTitle = () => localize('sessions.code.defaults.title', 'Code conversation defaults');
 

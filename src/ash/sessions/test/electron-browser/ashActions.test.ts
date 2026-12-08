@@ -21,7 +21,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID, sshAgentHostProviderId } from '../../../w
 import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
 import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
 import type { ISession, ISessionWorkspace } from '../../../workbench/services/sessions/common/session.js';
-import { sessionProviderAuthority } from '../../services/sessions/common/sessionIdentity.js';
+import { sessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 const command = 'agents.openSessionInAsh';
 const sshHost = { kind: 'ssh', authority: 'ssh+first-host', host: 'first-host', generation: 1 } as const;

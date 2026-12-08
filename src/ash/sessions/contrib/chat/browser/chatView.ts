@@ -11,7 +11,7 @@ import { ISessionProviderScopeService } from '../../../browser/agentHost/session
 import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
 import { SessionInfoRail } from '../../../browser/parts/sessionInfoRail.js';
 import type { ISessionChatView, ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionContext } from '../../../services/sessions/browser/sessionContext.js';
 import { NewChatInSessionWidget } from './newChatInSessionWidget.js';
 import { NewChatWidget } from './newChatWidget.js';

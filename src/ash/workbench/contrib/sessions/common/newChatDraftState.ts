@@ -2,6 +2,7 @@ import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
 import { validateOpenAgentsWindow, type IOpenAgentsWindowOptions } from '../../../../platform/native/common/nativeHost.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
+import { isChatCreationKind, type ChatCreationKind, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
 import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from './chatInputStatePersistence.js';
 
 type ChatDraft = NonNullable<IOpenAgentsWindowOptions['draft']>;
@@ -66,4 +67,18 @@ export function writeNewChatDraftState(storage: IStorageService, draft: ChatDraf
 		throw error;
 	}
 	if (previous?.attachments && previous.attachments !== attachments) storage.remove(attachmentsKey(draftId, previous.attachments), StorageScope.WORKSPACE);
+}
+
+function pendingCreationKindKey(active: IActiveSessionThread): string {
+	return `sessions.chat.pendingArtifactKind.${JSON.stringify([active.session.sessionId, active.threadId])}`;
+}
+
+/** A promoted draft keeps its creation choice until the first Turn is accepted. */
+export function readPendingCreationKind(storage: IStorageService, active: IActiveSessionThread): ChatCreationKind | undefined {
+	const kind = storage.get(pendingCreationKindKey(active), StorageScope.WORKSPACE);
+	return isChatCreationKind(kind) ? kind : undefined;
+}
+
+export function writePendingCreationKind(storage: IStorageService, active: IActiveSessionThread, kind: ChatCreationKind | undefined): void {
+	storage.store(pendingCreationKindKey(active), kind, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }

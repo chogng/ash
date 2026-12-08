@@ -9,7 +9,7 @@ import { InstantiationService } from '../../../../../../platform/instantiation/c
 import type { AgentHostInputCompletionRequest, AgentHostInputCompletionItem } from '../../../../../../platform/agentHost/common/agent.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
-import { ISessionsProvidersService } from '../../../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { SessionsSearchService } from '../../browser/sessionsSearchService.js';
 
 test('completion routing captures provider identities and directories and cancels when that host retires', async () => {

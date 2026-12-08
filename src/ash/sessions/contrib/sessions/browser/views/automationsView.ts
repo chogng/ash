@@ -4,7 +4,7 @@ import { automationRunWithLocalProgress } from './automationRunProgress.js';
 import { ISessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
 import { ISessionsListModelService } from '../../../../services/sessions/browser/sessionsListModelService.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
@@ -13,7 +13,7 @@ import { SyncDescriptor } from '../../../../../platform/instantiation/common/des
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../browser/menus.js';
 import { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
-import { ISessionsProvidersService } from '../../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID, belongsToAutomationView } from '../automationsConstants.js';
 import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
 import { automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';

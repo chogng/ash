@@ -32,7 +32,7 @@ import { LanguageCompletionItemKind } from '../../../../editor/common/languages.
 import { Range } from '../../../../editor/common/core/range.js';
 import { CHAT_INPUT_LANGUAGE_ID } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletions.js';
 import { computeCompletionRanges, getCompletionRangeWord } from '../../../../workbench/contrib/chat/browser/widget/input/editor/chatInputCompletionUtils.js';
-import { agentBotHandle, qualifiedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
+import { agentBotHandle, qualifiedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
 export type SessionChatInputOptions = Pick<ChatInputPartOptions, 'inputLabel' | 'replyOnly' | 'layout'> & Pick<NonNullable<ChatInputPartOptions['attachMenuHost']>, 'additionalActions'> & {
 	readonly draftScope?: string;

@@ -156,7 +156,7 @@ import { TestConfigurationService as WorkbenchConfigurationService } from '../..
 import { TestSessionsManagementService as BaseSessionsManagementService } from '../../services/sessions/test/browser/testSessionsManagementService.js';
 import { AppServerSessionsProvider } from '../../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IDevContainerAgentHostService } from '../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
 import { DevContainerAgentHostService } from '../../contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';

@@ -115,7 +115,7 @@ import { ViewsService } from '../../../src/ash/workbench/services/views/browser/
 import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { ISessionsSearchService } from '../../../src/ash/sessions/contrib/search/browser/searchService.js';
-import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService, type SessionsSelection } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
 import { ISessionSectionOrderService } from '../../../src/ash/sessions/services/sessions/browser/sessionSectionOrderService.js';
 import { IGitHubService } from '../../../src/ash/sessions/contrib/github/browser/githubService.js';

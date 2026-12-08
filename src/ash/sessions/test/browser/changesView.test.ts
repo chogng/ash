@@ -6,7 +6,7 @@ import { ChangesViewService } from '../../contrib/changes/browser/changesViewSer
 import { ISessionChangesService } from '../../contrib/changes/common/sessionChangesService.js';
 import { SessionChangesService } from '../../contrib/changes/browser/sessionChangesService.js';
 import { SessionChangesEditorInput } from '../../contrib/changes/browser/sessionChangesEditorInput.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorGroupsService } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { IDecorationsService } from '../../../workbench/services/decorations/common/decorations.js';
 import { DecorationsService } from '../../../workbench/services/decorations/browser/decorationsService.js';

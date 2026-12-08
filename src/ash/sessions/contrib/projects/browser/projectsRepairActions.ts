@@ -11,7 +11,7 @@ import { IProjectService, type Project } from '../../../../platform/projects/com
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
 
 registerAction2(class RepairArchivedProjects extends Action2 {

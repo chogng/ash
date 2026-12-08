@@ -6,7 +6,7 @@ import { ProgressLocation, type IProgressService } from '../../../../platform/pr
 import type { IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { IPullRequestContext } from '../../../../workbench/contrib/sessions/browser/github/fetchers/githubPullRequestContextFetcher.js';
 import type { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import type { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 
 interface IPullRequestSessionOptions {

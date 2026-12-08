@@ -14,7 +14,7 @@ import type { ThreadChangesSummary } from '../../../../platform/turnChanges/comm
 import type { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, type IChat, type ISession, type ISessionGitBranch, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
-import type { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionsCatalogProject, SessionsCatalogRow } from './views/sessionsCatalogList.js';
 
 interface ConversationPreview {

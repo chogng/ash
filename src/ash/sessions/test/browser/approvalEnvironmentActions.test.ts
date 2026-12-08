@@ -16,7 +16,7 @@ import { IQuickInputService, type IQuickInputService as QuickInput, type IQuickP
 import { IApprovalEnvironmentService, type IApprovalEnvironmentService as EnvironmentService, type ReviewEnvironmentScanOptions, type ReviewEnvironmentInput } from '../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { formatNlsMessage, setNlsResolver, resetNlsResolver } from '../../../nls.js';

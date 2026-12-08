@@ -13,7 +13,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { readChatRequestVersions, type ChatRequestVersionPair } from '../../../browser/chatRequestVersions.js';
 import { createTurnResultComparisonInput } from '../../../browser/turnMultiDiffSource.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const code = ChatContextKeys.messageActionSurface.isEqualTo('code');
 

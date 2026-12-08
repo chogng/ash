@@ -3,7 +3,7 @@ import { registerAddTabActions } from '../contrib/editor/browser/addTabActions.j
 import { isRecord } from '../../base/common/types.js';
 import { ISessionsEntryService } from '../services/layout/common/sessionsEntryService.js';
 import { SessionSideChatEditorInput } from '../contrib/chat/browser/sessionSideChatEditorInput.js';
-import { ISessionsManagementService, hasSelectedCodeWorkspace } from '../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService, hasSelectedCodeWorkspace } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { EditorParts } from './parts/editorParts.js';
 import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import type { IConfigurationService } from '../../platform/configuration/common/configuration.js';

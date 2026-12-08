@@ -1,4 +1,4 @@
-import { parseSessionEnvironment } from '../../../services/sessions/common/sessionEnvironment.js';
+import { parseSessionEnvironment } from '../../../../workbench/contrib/sessions/common/sessionEnvironment.js';
 import './media/newEnvironmentDialog.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';

@@ -9,7 +9,7 @@ import { IStorageService, StorageScope, type IStorageValueChangeEvent } from '..
 import { URI } from '../../../base/common/uri.js';
 import { ChatHistoryModel } from '../../browser/chatHistoryModel.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionGroupsService, type SessionGroup } from '../../services/sessions/browser/sessionGroupsService.js';
 
 function fixture() {

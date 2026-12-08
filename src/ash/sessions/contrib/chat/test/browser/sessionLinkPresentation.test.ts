@@ -27,8 +27,8 @@ import { productLanguagePackCatalogs } from '../../../../../workbench/services/l
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../browser/agentHost/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
-import { sessionIdentity, sessionProviderAuthority } from '../../../../services/sessions/common/sessionIdentity.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { sessionIdentity, sessionProviderAuthority } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IGitHubService } from '../../../github/browser/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../github/common/types.js';
 import '../../browser/chat.contribution.js';

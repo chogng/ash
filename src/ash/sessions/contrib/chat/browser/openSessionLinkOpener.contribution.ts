@@ -12,8 +12,8 @@ import { ISessionSummaryHoverService } from '../../../../workbench/contrib/chat/
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
-import { parseSessionProviderAuthority, sessionIdentity } from '../../../services/sessions/common/sessionIdentity.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { parseSessionProviderAuthority, sessionIdentity } from '../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../sessions/browser/sessionHoverContent.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';

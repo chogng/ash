@@ -71,7 +71,7 @@ import { IAccessibleViewService } from '../../../platform/accessibility/browser/
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import { IChatService, type ThreadUpdateEnvelope } from '../../../workbench/services/chat/common/chatService.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { IChatWindowService } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';

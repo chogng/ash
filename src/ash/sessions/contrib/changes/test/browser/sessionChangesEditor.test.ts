@@ -17,7 +17,7 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import { createThreadChangeFileResource, IChatService, type ThreadUpdateEnvelope } from '../../../../../workbench/services/chat/common/chatService.js';
 import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../platform/turnChanges/common/turnChangesApi.js';
 
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { SessionsConfiguration } from '../../../../common/configuration.js';
 import { ISessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';

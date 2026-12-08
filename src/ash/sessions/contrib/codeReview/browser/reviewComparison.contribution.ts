@@ -1,7 +1,7 @@
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import type { IChatWidgetRequest } from '../../../browser/chatWidgetModel.js';
 import type { Thread } from '../../../../workbench/services/chat/common/chatService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isHTMLElement } from '../../../../base/browser/dom.js';
 import { localize, localize2 } from '../../../../nls.js';

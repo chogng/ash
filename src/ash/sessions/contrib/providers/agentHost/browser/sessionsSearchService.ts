@@ -12,7 +12,7 @@ import type { IWorkspace } from '../../../../../platform/workspace/common/worksp
 import { sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
 import { buildAgentHostSessionWorkspace } from '../../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { ISessionsProvidersService } from '../../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 
 /** Host discovery captures the exact provider, independent of later navigation and equal backend IDs. */
 export class SessionsSearchService implements IFileSearchService, IContentSearchService, IAgentHostInputCompletionService {

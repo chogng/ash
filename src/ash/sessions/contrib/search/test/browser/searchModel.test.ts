@@ -4,7 +4,7 @@ import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { Event } from '../../../../../base/common/event.js';
 import { observableValue } from '../../../../../base/common/observable.js';
-import type { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { IAutomationService, AutomationCatalogueState } from '../../../../../workbench/contrib/chat/common/automations/automationService.js';
 import type { IAutomationDescriptor } from '../../../../../workbench/contrib/chat/common/automations/automation.js';

@@ -17,8 +17,8 @@ import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/
 import { IPromptsService, type IAgentSkill } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ISessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
 import { ISessionComparisonService } from '../../../src/ash/sessions/services/sessions/browser/sessionComparisonService.js';
-import { ISessionsProvidersService } from '../../../src/ash/sessions/services/sessions/browser/sessionsProvidersService.js';
-import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
+import { ISessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
 import type { ISessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/sessionsProvider.js';
 import type { AgentTreeNode, ISession, ISessionGitBranch, SessionGitBranch, SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/session.js';
@@ -26,7 +26,7 @@ import { saveSessionGridState } from '../../../src/ash/sessions/services/session
 import { referenceForSelection } from '../../../src/ash/sessions/services/sessions/browser/visibleSessions.js';
 import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
 import { buildOpenSessionLinkUri } from '../../../src/ash/platform/agentHost/common/openSessionLink.js';
-import { sessionIdentity, sessionProviderAuthority, threadIdentity } from '../../../src/ash/sessions/services/sessions/common/sessionIdentity.js';
+import { sessionIdentity, sessionProviderAuthority, threadIdentity } from '../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
 import type { InstantiationService } from '../../../src/ash/platform/instantiation/common/instantiationService.js';
 
 const replacementAgent = { name: 'Agent B', sourceId: 'fixture', description: 'An alternative Agent' };

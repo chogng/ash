@@ -25,10 +25,10 @@ import { OPEN_CHAT_CREATION_COMMAND_ID } from '../../../common/sessionCommands.j
 
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { parseSessionIdentity } from '../../../services/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity } from '../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsProvidersService } from '../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { IChatTipService } from '../../../../workbench/contrib/chat/browser/chatTipService.js';
 

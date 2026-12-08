@@ -7,7 +7,7 @@ import type { IAgentSession, IAgentSessionsModel } from '../../workbench/contrib
 import { getInProgressSessionDescription } from '../../workbench/contrib/chat/browser/chatSessions/chatSessionDescription.js';
 import { ChatEditorInput } from '../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { ISessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsManagementService } from '../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { sessionManagementLabel } from './sessionManagementLabels.js';
 
 /** Opaque catalog identity; opening always returns to the host's captured Session/Thread target. */

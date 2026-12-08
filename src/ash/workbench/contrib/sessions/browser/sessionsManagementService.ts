@@ -1,13 +1,13 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { SessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
+import { ISessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
 import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { ISecretStorageService } from '../../../../platform/secrets/common/secrets.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
-import { ITeamsManagementService } from '../../teams/common/teamsManagement.js';
-import { agentBotRole, agentRoleKey, chatAgentForRole, type AgentBot, type ProjectMemberBot, type RoleBot } from '../../bot/common/agentBot.js';
-import type { TeamMember } from '../../teams/common/team.js';
+import { ITeamsManagementService } from '../../../services/teams/common/teamsManagement.js';
+import { agentBotRole, agentRoleKey, chatAgentForRole, type AgentBot, type ProjectMemberBot, type RoleBot } from '../common/agentBot.js';
+import type { TeamMember } from '../../../services/teams/common/team.js';
 import { parseSessionEnvironment } from '../common/sessionEnvironment.js';
 import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
@@ -16,14 +16,14 @@ import { canceled, isCancellationError } from '../../../../base/common/errors.js
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { observableValue } from '../../../../base/common/observable.js';
-import { type IActiveSessionThread, type IUntitledChatSession, type ISession, type SessionManagementInfo, type ModelRef, type SessionId, type SessionWorkspaceSelection, type SessionExecutionTarget, type ThreadId, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
+import { type IActiveSessionThread, type IUntitledChatSession, type ISession, type SessionManagementInfo, type ModelRef, type SessionId, type SessionWorkspaceSelection, type SessionExecutionTarget, type ThreadId, sessionWorkspaceUri } from '../../../services/sessions/common/session.js';
 import type { ISessionsManagementService, IThreadRequestHandler, SessionsManagementState } from '../common/sessionsManagement.js';
-import type { ISessionCreateOptions, ISessionsProvider } from '../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import type { ChatAgent, Thread } from '../../../../workbench/services/chat/common/chatService.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import type { ISessionCreateOptions, ISessionsProvider } from '../common/sessionsProvider.js';
+import type { ChatAgent, Thread } from '../../../services/chat/common/chatService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvider.js';
 import { localize } from '../../../../nls.js';
-import { selectionFromResource } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { writePendingCreationKind } from './sessionGridState.js';
+import { selectionFromResource } from '../common/agentHostSessionWorkspace.js';
+import { writePendingCreationKind } from '../common/newChatDraftState.js';
 import { ISessionsProvidersService } from './sessionsProvidersService.js';
 import { backendSession, parseSessionIdentity, projectSession, sessionIdentity, threadIdentity } from '../common/sessionIdentity.js';
 
@@ -61,8 +61,6 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	private readonly providerListeners = new Map<ISessionsProvider, DisposableStore>();
 
-	private readonly recentWorkspaces: SessionsRecentWorkspacesService | undefined;
-
 	constructor(
 		private readonly defaultProviderId: string,
 		@ISessionsProvidersService private readonly providers: ISessionsProvidersService,
@@ -71,9 +69,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		@ISecretStorageService private readonly windowSecrets?: ISecretStorageService,
 		@IProjectService private readonly projects?: IProjectService,
 		@ITeamsManagementService private readonly teams?: ITeamsManagementService,
+		@ISessionsRecentWorkspacesService private readonly recentWorkspaces?: ISessionsRecentWorkspacesService,
 	) {
 		super();
-		this.recentWorkspaces = storage && new SessionsRecentWorkspacesService(storage);
 		this._register(toDisposable(() => {
 			for (const entry of this.materializations.values()) entry.cancellation.dispose(true);
 			this.materializations.clear();

@@ -10,7 +10,7 @@ import type { IAgentVoiceService } from '../../../../../platform/agentHost/commo
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import type { ISessionProviderScope, SessionProviderServices } from '../../../../browser/agentHost/sessionProviderScopeService.js';
 import { createSessionVoiceService } from '../../../../browser/agentHost/sessionScopedVoiceService.js';
-import { parseSessionIdentity, sessionIdentity } from '../../common/sessionIdentity.js';
+import { parseSessionIdentity, sessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 

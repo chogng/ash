@@ -12,7 +12,7 @@ import type { ChatContextAttachment } from '../../../workbench/services/chat/com
 import './media/sessionsPart.css';
 import { addDisposableListener, Dimension, h } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { Part } from '../../../workbench/browser/part.js';
 import type { SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
 import type { SessionRecencyEntry } from '../../services/sessions/browser/sessionsRecencyHistory.js';

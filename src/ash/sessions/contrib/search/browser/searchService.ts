@@ -7,7 +7,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IAutomationService } from '../../../../workbench/contrib/chat/common/automations/automationService.js';
 import { IAutomationDialogService } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { SessionsSearchPicker } from './searchPicker.js';
 import type { SearchResult, SearchTarget } from './searchModel.js';

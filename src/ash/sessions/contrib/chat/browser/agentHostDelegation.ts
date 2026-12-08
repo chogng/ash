@@ -21,7 +21,7 @@ import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/brows
 import { IChatService, type DirectoryChatAgent, type ThreadRead, type Turn } from '../../../../workbench/services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { parseSessionIdentity } from '../../../services/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity } from '../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { selectionFromResource } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { Menus } from '../../../browser/menus.js';
 import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
@@ -30,9 +30,9 @@ import { sessionWorkspaceUri, type ISession } from '../../../../workbench/servic
 import { comparisonAttemptTurn, comparisonTurn, ISessionComparisonService, parseComparisonVerdict, type SessionComparisonService } from '../../../services/sessions/browser/sessionComparisonService.js';
 import type { ComparisonAttempt, ComparisonParticipantSettings, ComparisonThread, SessionComparison } from '../../../services/sessions/common/sessionComparison.js';
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsProvidersService } from '../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const canCompareAgents = ContextKeyExpr.and(SessionsWorkspaceModeContext.isEqualTo('code'), ContextKeyExpr.not(`config.${ChatAIDisabledSettingId}`));
 

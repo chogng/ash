@@ -10,7 +10,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { isReservedAgentBotHandle } from '../../../services/bot/common/agentBot.js';
+import { isReservedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
 import { changeAvatarLabel, pickBotAvatar, renderBotAvatar } from './botAvatar.js';
 

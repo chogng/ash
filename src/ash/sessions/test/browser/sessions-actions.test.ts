@@ -24,7 +24,7 @@ import { IChatSessionNavigationService } from '../../../workbench/services/chat/
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { ISessionsService } from '../../../sessions/services/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../sessions/services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import type { ApprovalReviewModelSelection } from '../../../platform/models/common/agentModels.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
@@ -33,7 +33,7 @@ import { approvalModeDefinitions, type ApprovalMode } from '../../../platform/ag
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import type { IChatWidgetModel } from '../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionsProvidersService, SessionsProvidersService } from '../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import { ISessionsEntryService } from '../../services/layout/common/sessionsEntryService.js';

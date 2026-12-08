@@ -16,9 +16,9 @@ import type { IDialogService } from '../../../../platform/dialogs/common/dialogs
 import type { IProjectService, Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { getBotRoleMetadata } from '../../../services/bot/common/agentBot.js';
-import type { Team, TeamRole } from '../../../services/teams/common/team.js';
-import type { ITeamsManagementService } from '../../../services/teams/common/teamsManagement.js';
+import { getBotRoleMetadata } from '../../../../workbench/contrib/sessions/common/agentBot.js';
+import type { Team, TeamRole } from '../../../../workbench/services/teams/common/team.js';
+import type { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import './media/projectBotsDialog.css';
 
 export async function showProjectBotsDialog(container: HTMLElement, store: DisposableStore, projectId: string,

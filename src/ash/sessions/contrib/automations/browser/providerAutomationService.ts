@@ -4,7 +4,7 @@ import { derived, observableSignalFromEvent, type IReader } from '../../../../ba
 import { localize } from '../../../../nls.js';
 import type { IAutomationDescriptor, IAutomationRun, IAutomationSchedule } from '../../../../workbench/contrib/chat/common/automations/automation.js';
 import type { AutomationCatalogueState, IAutomationService, IAutomationStore, ICreateAutomationOptions, IUpdateAutomationOptions } from '../../../../workbench/contrib/chat/common/automations/automationService.js';
-import { ISessionsProvidersService } from '../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 
 /** Aggregates borrowed provider state. No local fallback catalogue or execution path exists. */
 export class ProviderAutomationService extends Disposable implements IAutomationService {

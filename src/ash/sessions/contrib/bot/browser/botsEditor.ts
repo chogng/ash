@@ -19,7 +19,7 @@ import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPan
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { NewChatView } from '../../chat/browser/chatView.js';
 import { renderBotAvatar } from './botAvatar.js';
 import type { IBotItemAction } from './botActions.js';

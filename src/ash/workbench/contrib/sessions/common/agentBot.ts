@@ -1,7 +1,7 @@
 import { localize } from '../../../../nls.js';
 import type { AgentRoleSelection } from '../../../../platform/agentHost/common/agent.js';
-import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
-import type { TeamMember } from '../../teams/common/team.js';
+import type { ChatAgent } from '../../../services/chat/common/chatService.js';
+import type { TeamMember } from '../../../services/teams/common/team.js';
 
 export interface ProjectMemberBot {
 	readonly kind: 'member';

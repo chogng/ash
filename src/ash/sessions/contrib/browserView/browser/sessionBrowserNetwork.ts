@@ -17,9 +17,9 @@ import type { BrowserEditorInput } from '../../../../workbench/contrib/browserVi
 import { IBrowserViewWorkbenchService, type IBrowserViewNetworkResolver, type IBrowserViewNetworkStatus } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { ISession, SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { ISessionsProvidersService } from '../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { resolveBrowserOwnerSession } from './sessionBrowserView.js';
 
 interface BrowserNetworkContext {

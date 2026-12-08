@@ -16,7 +16,9 @@ import { NEW_FILE_TAB_COMMAND_ID } from '../../../workbench/contrib/sessions/com
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAgentSessionActionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionActionsService } from '../../browser/sessionActionsService.js';
-import { ISessionsProvidersService, SessionsProvidersService } from '../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 
 import { quickInputServiceTestControls } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
@@ -52,7 +54,7 @@ import { TestWorkspaceService } from '../../../workbench/services/configuration/
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { createTurnMultiDiffEditorInput } from '../../browser/turnMultiDiffSource.js';
 import { createThreadMultiDiffEditorInput, registerChatChangesActions } from '../../../workbench/contrib/chat/browser/chatEditing/chatEditingActions.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IArtifactCatalogService } from '../../services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../common/testArtifactCatalogService.js';
 import { AppServerSessionsProvider } from '../../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
@@ -147,10 +149,14 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 		model: { async readModel() { return null; } },
 	} as unknown as IWorkbenchHost;
 	const registrations = getSingletonServiceDescriptors().filter(([id]) =>
-		[ISessionsManagementService, IChatSessionNavigationService, IDevContainerAgentHostService, ISessionProviderScopeService, ISessionPrimaryProviderServices, IChatService].some(service => service === id));
+		[ISessionsManagementService, ISessionsProvidersService, ISessionsRecentWorkspacesService, IChatSessionNavigationService,
+			IDevContainerAgentHostService, ISessionProviderScopeService, ISessionPrimaryProviderServices, IChatService].some(service => service === id));
 	using services = new InstantiationService(new ServiceCollection(...registrations));
-	using providers = new SessionsProvidersService();
-	services.registerInstance(ISessionsProvidersService, providers);
+	using storage = new BrowserStorageService({
+		ownerWindow: browserEnvironment.window as unknown as Window,
+		workspaceId: 'workbench-sessions-registration',
+	});
+	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	services.registerInstance(IAgentConnection, api);
 	services.registerInstance(IAgentSessionService, api.session);
@@ -181,6 +187,9 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 	using contributions = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.workbenchStartup']);
 	contributions.advance(WorkbenchPhase.BlockRestore);
 	await sessions.initialize();
+	const providers = services.get(ISessionsProvidersService);
+	assert.deepEqual(providers.getProviders().map(provider => provider.id), [LOCAL_AGENT_HOST_PROVIDER_ID]);
+	assert.equal(services.get(ISessionsRecentWorkspacesService).getSelected(LOCAL_AGENT_HOST_PROVIDER_ID, { type: 'current' }), undefined);
 	assert.equal(subscriptions, 2); // The provider and the ambient Chat backend each consume Session changes.
 	assert.equal(catalogLoads, 1);
 	using scope = services.get(ISessionProviderScopeService).createScope();
@@ -189,6 +198,8 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 	const request = { text: '$', offset: 1, directories: [] };
 	await completions.complete(request, new AbortController().signal);
 	assert.deepEqual(completionRequests, [request]);
+	contributions.dispose();
+	assert.deepEqual(providers.getProviders(), []);
 });
 
 test('Open in Agents uses the visible untitled chat instead of an older active session', () => {

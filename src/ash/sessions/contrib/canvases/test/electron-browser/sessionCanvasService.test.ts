@@ -19,7 +19,7 @@ import { SessionCanvasContextService } from '../../electron-browser/sessionCanva
 import { IAgentHostCanvasCollection } from '../../../../../workbench/contrib/canvases/common/agentHostCanvas.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { constObservable } from '../../../../../base/common/observable.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 import { IPinnedCanvasService } from '../../browser/pinnedCanvases.js';
 

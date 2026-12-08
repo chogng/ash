@@ -34,7 +34,7 @@ import { ILifecycleService, LifecyclePhase } from '../../../../../workbench/serv
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
 import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ISessionsService, SessionsService } from '../../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import type { IActiveSessionThread, ISession, IUntitledChatSession, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
 import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';

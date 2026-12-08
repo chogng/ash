@@ -5,7 +5,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { CONFIGURE_ADVISOR_COMMAND_ID } from '../../../../workbench/contrib/advisor/browser/advisor.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { registerBotItemAction } from '../../bot/browser/botActions.js';
 import { activeCodeThread } from '../../bot/browser/botsViewState.js';

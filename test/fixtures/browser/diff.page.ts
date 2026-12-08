@@ -136,7 +136,7 @@ import { IMultiDiffSourceResolverService, MultiDiffSourceResolverService } from 
 import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { IChatService } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import type { TurnChangeSetSummary } from '../../../src/ash/platform/turnChanges/common/turnChangesApi.js';
-import { ISessionsManagementService } from '../../../src/ash/sessions/services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { CHANGESET_REVIEW_ACTION_ID, SessionChangesEditor } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesEditor.js';
 
 // Display language is fixed before constructing widgets, as it is at product startup.

@@ -27,13 +27,13 @@ interface RepositoryCommandsFixture {
 	onDidChangeRepositoryStatus: Event<GitStatus>;
 }
 import type { ISessionsService, SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
-import type { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { GitHubService } from '../../browser/githubService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../workbench/browser/rendererApi.js';
 import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { parseSessionIdentity, sessionIdentity } from '../../../../services/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity, sessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 
 const session: ISession = { sessionId: 'session', kind: 'code' as const, title: 'PR work', status: 'active', workspace: { authorityId: 'local', root: '/work' }, nextApprovalMode: 'manual', chats: [{ threadId: 'thread', origin: { type: 'root' }, status: 'active' }] };

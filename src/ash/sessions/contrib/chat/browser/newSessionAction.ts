@@ -8,7 +8,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 
 // Shared Chat actions reach this window's creation policy through its navigation service.

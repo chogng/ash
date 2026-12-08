@@ -1,11 +1,19 @@
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { buildAgentHostSessionWorkspace, selectionFromResource } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { sessionWorkspaceUri, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace, selectionFromResource } from '../common/agentHostSessionWorkspace.js';
+import { sessionWorkspaceUri, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../services/sessions/common/session.js';
 
-/** Stores the last folder selected in Agents per provider. */
-export class SessionsRecentWorkspacesService {
+/** The last folder selected for each provider, scoped to the current profile. */
+export interface ISessionsRecentWorkspacesService {
+	getSelected(providerId: string, current: SessionWorkspaceSelection): SessionExecutionTarget | undefined;
+	setSelected(providerId: string, target: SessionExecutionTarget): void;
+}
+
+export const ISessionsRecentWorkspacesService = createServiceIdentifier<ISessionsRecentWorkspacesService>('sessionsRecentWorkspacesService');
+
+export class SessionsRecentWorkspacesService implements ISessionsRecentWorkspacesService {
 	constructor(@IStorageService private readonly storage: IStorageService) { }
 
 	public getSelected(providerId: string, current: SessionWorkspaceSelection): SessionExecutionTarget | undefined {

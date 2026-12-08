@@ -51,7 +51,7 @@ import type { IProjectService } from '../../../../../../platform/projects/common
 import type { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 
 import { ISessionsService, type SessionsViewSelection } from '../../../../../services/sessions/browser/sessionsService.js';
-import type { ISessionsManagementService } from '../../../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { GitHubService } from '../../../browser/githubService.js';
 import { attachSessionGitHubReference, SessionChatInputToolbar } from '../../../../chat/browser/sessionChatInputToolbar.js';

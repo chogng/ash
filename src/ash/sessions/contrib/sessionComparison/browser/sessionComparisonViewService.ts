@@ -4,7 +4,7 @@ import { ISessionComparisonService, type SessionComparisonService } from '../../
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { ComparisonThread } from '../../../services/sessions/common/sessionComparison.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 export const ISessionComparisonViewService = createServiceIdentifier<ISessionComparisonViewService>('sessionComparisonViewService');
 

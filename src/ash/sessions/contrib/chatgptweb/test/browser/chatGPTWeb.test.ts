@@ -35,7 +35,7 @@ import { ISessionsService, SessionsService } from '../../../../services/sessions
 import { loadChatSelection } from '../../../../services/sessions/browser/sessionGridState.js';
 import type { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
 import type { ISession, IUntitledChatSession, ModelRef, ChatCreationKind } from '../../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { ChatGPTWebContribution, chatGPTViewSource, experimentalChatGPTViewSource, chatGPTScrollOptimization, SESSIONS_CHATGPT_DEFAULT_BACKEND } from '../../electron-browser/chatGPTWeb.js';
 import { IChatGPTNativeTransport, IChatGPTTransport } from '../../common/chatGPTTransport.js';

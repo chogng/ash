@@ -16,7 +16,7 @@ import { IAgentSessionService } from '../../../../platform/agentHost/common/agen
 import { SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
 import type { SettingsSectionReference, SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { AgentRolesWidget } from '../../../../workbench/contrib/preferences/browser/agentRolesWidget.js';
-import type { TeamRun, TeamRole } from '../../../services/teams/common/team.js';
+import type { TeamRun, TeamRole } from '../../../../workbench/services/teams/common/team.js';
 import { TeamsPanel } from './teamsPanel.js';
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({

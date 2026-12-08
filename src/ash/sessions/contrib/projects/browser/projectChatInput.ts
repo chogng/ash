@@ -15,7 +15,7 @@ import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/brows
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ReplyChatInputFactory } from '../../chat/browser/replyChatInput.js';
 import type { ChatListProject } from '../../chat/browser/chatListModel.js';
 import { ProjectChatModel } from './projectChatModel.js';

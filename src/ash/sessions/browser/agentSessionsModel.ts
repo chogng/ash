@@ -5,7 +5,7 @@ import { Lxicon } from '../../base/common/lxicons.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import type { SessionsViewSelection } from '../services/sessions/browser/sessionsService.js';
-import type { ISessionsManagementService } from '../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { localize } from '../../nls.js';
 import { MenusRegistry, type MenuId } from '../../platform/actions/common/actions.js';
 import { Menus } from './menus.js';

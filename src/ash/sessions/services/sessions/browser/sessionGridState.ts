@@ -4,7 +4,7 @@ import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.
 import { isRecord } from '../../../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isModelReasoningEffort, type ModelRef, type ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
-import { type IActiveSessionThread, type IUntitledChatSession, type SessionEnvironmentSelection, type SessionWorkspaceSelection, isChatCreationKind, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { type IUntitledChatSession, type SessionEnvironmentSelection, type SessionWorkspaceSelection, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { visibilityKey, type SessionsViewReference } from './visibleSessions.js';
 
 const storageKey = 'sessions.viewState';
@@ -40,20 +40,6 @@ export function loadChatSelection(storage: IStorageService): StoredChatSelection
 
 export function saveChatSelection(storage: IStorageService, selection: StoredChatSelection): void {
 	storage.store(chatSelectionKey, JSON.stringify(selection), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-}
-
-function pendingCreationKindKey(active: IActiveSessionThread): string {
-	return `sessions.chat.pendingArtifactKind.${JSON.stringify([active.session.sessionId, active.threadId])}`;
-}
-
-/** A promoted draft keeps its creation choice until the first Turn is accepted. */
-export function readPendingCreationKind(storage: IStorageService, active: IActiveSessionThread): ChatCreationKind | undefined {
-	const kind = storage.get(pendingCreationKindKey(active), StorageScope.WORKSPACE);
-	return isChatCreationKind(kind) ? kind : undefined;
-}
-
-export function writePendingCreationKind(storage: IStorageService, active: IActiveSessionThread, kind: ChatCreationKind | undefined): void {
-	storage.store(pendingCreationKindKey(active), kind, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
 export function loadSessionGridState(storage: IStorageService): ISessionGridState | undefined {

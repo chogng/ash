@@ -11,9 +11,9 @@ import { sessionWorkspaceUri, type ISession } from '../../../../workbench/servic
 import type { IModelEvaluationTools, ModelEvaluationCaller, ModelEvaluationOperation, ModelEvaluationSelection } from '../../../services/appTools/browser/appTools.js';
 import { comparisonAttemptTurn, ISessionComparisonService, type SessionComparisonService } from '../../../services/sessions/browser/sessionComparisonService.js';
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsProvidersService } from '../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING, type SessionComparison } from '../../../services/sessions/common/sessionComparison.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { readComparisonEvidence, startSessionComparison } from '../../chat/browser/agentHostDelegation.js';
 
 /** Executes model evaluation against the initiating App Tools connection's Sessions scope. */

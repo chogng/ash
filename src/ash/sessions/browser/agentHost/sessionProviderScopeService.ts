@@ -15,13 +15,13 @@ import { IAgentExecutionSettingsService } from '../../../platform/agentHost/comm
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
-import { ISessionsProvidersService } from '../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { ISessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import type { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { SessionScopedPromptsService } from './sessionScopedPromptsService.js';
-import { parseSessionIdentity, sessionIdentity } from '../../services/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity, sessionIdentity } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 /** Captured at host-scope composition, before the window installs its routing facades. */
 export class SessionProviderServices extends Disposable {

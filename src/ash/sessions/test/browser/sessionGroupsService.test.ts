@@ -1,5 +1,5 @@
 import { Emitter, Event } from '../../../base/common/event.js';
-import type { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';

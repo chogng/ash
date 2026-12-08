@@ -13,7 +13,7 @@ import { ISessionProviderScopeService } from '../../../browser/agentHost/session
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { sessionWorkspaceUri, type ISessionWorkspace, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
-import { hasSelectedCodeWorkspace } from '../../../services/sessions/common/sessionsManagement.js';
+import { hasSelectedCodeWorkspace } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { createGitComparisonEditorInput } from '../../changes/browser/gitComparisonEditorInput.js';
 
 /** The environment card presents the uncommitted files in this draft's selected checkout. */

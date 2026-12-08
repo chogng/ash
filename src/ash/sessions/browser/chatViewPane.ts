@@ -25,7 +25,7 @@ import type { IViewPaneOptions } from '../../workbench/browser/parts/views/viewP
 import { IWorkbenchLayoutService } from '../../workbench/services/layout/browser/layoutService.js';
 import { IChatService } from '../../workbench/services/chat/common/chatService.js';
 import { canOpenThreadInCode, type IActiveSessionThread, type IChat, type ISession, type IUntitledChatSession, type ThreadId } from '../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChatWidget, resolveMarkdownWorkspaceResource } from '../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { h } from '../../base/browser/dom.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';

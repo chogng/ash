@@ -31,16 +31,16 @@ import type { ITurnChangesApi } from '../../../platform/turnChanges/common/turnC
 import type { IAgentSkill, IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import type { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import type { INativeChatModelPreferencesService } from '../../contrib/chat/browser/nativeChatModelPreferencesService.js';
-import type { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type ISession, type IUntitledChatSession, chatCreationKinds, isChatCreationKind, type ChatCreationKind } from '../../../workbench/services/sessions/common/session.js';
 import { resolveChatContextAttachment, type ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import { URI } from '../../../base/common/uri.js';
 import { SessionArtifactType, type ISessionArtifact } from '../../../platform/agentHost/common/sessionArtifacts.js';
 import { agentHostResponseArtifactId } from '../../../platform/agentHost/common/sessionArtifacts.js';
-import { readPendingCreationKind, writePendingCreationKind } from '../../services/sessions/browser/sessionGridState.js';
+import { readPendingCreationKind, writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getChatCreationContext } from '../../common/chatCreation.js';
-import { BotAgentRole, type RoleBot } from '../../services/bot/common/agentBot.js';
+import { BotAgentRole, type RoleBot } from '../../../workbench/contrib/sessions/common/agentBot.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 

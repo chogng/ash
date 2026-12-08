@@ -1,6 +1,6 @@
 import { localize } from '../../../../nls.js';
 import type { ResolvedChatContext } from '../../../../workbench/services/chat/common/chatContextService.js';
-import { agentBotHandle, agentBotRole, qualifiedAgentBotHandle, type AgentBot } from '../common/agentBot.js';
+import { agentBotHandle, agentBotRole, qualifiedAgentBotHandle, type AgentBot } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
 export function resolveAgentBotMention(
 	text: string, hasContext: boolean, listBots: () => Promise<readonly AgentBot[]>,

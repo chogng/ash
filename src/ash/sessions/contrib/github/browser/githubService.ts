@@ -22,7 +22,7 @@ import type { GitRepositoryContext } from '../../../../platform/git/common/local
 type RepositoryIdentity = NonNullable<GitRepositoryContext['remotes'][number]['identity']>;
 import { getPullRequestResourceStatus } from '../../../../workbench/contrib/github/browser/githubResourceHover.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../browser/agentHost/sessionProviderScopeService.js';
 import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLinks.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';

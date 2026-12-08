@@ -1,8 +1,8 @@
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { createUuid } from '../../../../base/common/uuid.js';
-import type { Team, TeamMember, TeamMessage, TeamRole, TeamRun } from '../common/team.js';
+import type { Team, TeamMember, TeamMessage, TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import type { ITeamsProvider } from '../common/teamsProvider.js';
-import type { ITeamsManagementService } from '../common/teamsManagement.js';
+import type { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 
 /** Owns Team catalog state and user commands in the Agents window. */
 export class TeamsManagementService implements ITeamsManagementService {

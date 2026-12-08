@@ -22,7 +22,7 @@ import { IChatService } from '../../../../workbench/services/chat/common/chatSer
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { createTurnMultiDiffEditorInput } from '../../../browser/turnMultiDiffSource.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ICodeReviewService, type CodeReviewComment, type CodeReviewTarget, type CodeReviewService } from './codeReviewService.js';
 import { readReviewComparisonTarget, reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';
 import { createReviewSnapshot, ReviewComparisonWidget, type ReviewComparison } from './reviewComparisonWidget.js';

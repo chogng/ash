@@ -5,7 +5,7 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { registerBotItemAction } from './botActions.js';
 import type { IBotEntry } from './bot.js';
 import { IBotsViewState } from './botsViewState.js';

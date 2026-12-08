@@ -15,7 +15,7 @@ import { IChatSessionNavigationService } from '../../../../../workbench/services
 import { IHostService } from '../../../../../workbench/services/host/browser/host.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import type { ISession, SessionManagementInfo } from '../../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionsWindowNotifier } from '../../browser/sessionsWindowNotifier.js';
 
 function session(status: SessionManagementInfo['status'], time: number): ISession {

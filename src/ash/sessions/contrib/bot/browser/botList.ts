@@ -19,7 +19,7 @@ import { IChatService, type ThreadRead, type ThreadSnapshotHistory } from '../..
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { showBotItemMenu, type IBotItemAction } from './botActions.js';
 import { renderBotAvatar } from './botAvatar.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { botsTitle, type IBotEntry } from './bot.js';
 import { IBotsViewState, type BotsViewState, roleConversation } from './botsViewState.js';
 

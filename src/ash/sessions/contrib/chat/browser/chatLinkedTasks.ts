@@ -1,7 +1,7 @@
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { NativeChatPaneFactory } from './nativeChatPaneFactory.js';
 

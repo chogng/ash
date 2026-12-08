@@ -15,7 +15,7 @@ import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Severity, type INotificationService } from '../../../../platform/notification/common/notification.js';
-import type { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 export const storageSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.storage.title' }, 'Storage');
 

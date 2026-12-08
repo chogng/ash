@@ -40,13 +40,13 @@ import { IChatService, type ThreadRead } from '../../../../../workbench/services
 import { ILanguageModelsService } from '../../../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
-import { SessionsProvidersService } from '../../browser/sessionsProvidersService.js';
+import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionProviderScopeService, SessionProviderServices, SessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
 import { SessionsChatService } from '../../../../browser/agentHost/sessionsChatService.js';
 import { SessionsSearchService } from '../../../../contrib/providers/agentHost/browser/sessionsSearchService.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { sessionIdentity } from '../../common/sessionIdentity.js';
+import { sessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import type { IWorkspace } from '../../../../../platform/workspace/common/workspace.js';
 import type { ThreadGoalUpdate } from '../../../../../platform/agentHost/common/agent.js';
 import { SessionsAgentThreadService } from '../../../../browser/agentHost/sessionsAgentThreadService.js';

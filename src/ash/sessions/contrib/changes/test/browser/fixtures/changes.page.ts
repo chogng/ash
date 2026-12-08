@@ -34,7 +34,7 @@ import { ILogService, NullLoggerService } from '../../../../../../platform/log/c
 import { ChangesViewService } from '../../../browser/changesViewService.js';
 import { ISessionChangesService } from '../../../common/sessionChangesService.js';
 import { SessionChangesService } from '../../../browser/sessionChangesService.js';
-import { ISessionsManagementService } from '../../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorGroupsService } from '../../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { IEditorPart } from '../../../../../../workbench/browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, SessionsCodeEditorContext } from '../../../../../../workbench/common/contextkeys.js';

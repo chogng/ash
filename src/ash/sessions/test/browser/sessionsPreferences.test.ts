@@ -9,7 +9,7 @@ import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../platform/models/common/agentModels.js';
-import { ITeamsManagementService } from '../../services/teams/common/teamsManagement.js';
+import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
@@ -71,7 +71,7 @@ import { TestWorkspaceService } from '../../../workbench/services/configuration/
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { IFileService } from '../../../platform/files/common/files.js';
 import { IProfileStorageService, type ProfileStorageOverview } from '../../../platform/storage/common/profileStorageService.js';

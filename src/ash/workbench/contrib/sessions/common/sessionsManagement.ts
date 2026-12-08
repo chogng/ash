@@ -1,12 +1,12 @@
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId, SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/session.js';
-import type { ChatAgent, StartTurnOptions, Thread } from '../../../../workbench/services/chat/common/chatService.js';
-import type { ISessionCreateOptions } from '../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import type { AgentBot } from '../../bot/common/agentBot.js';
+import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId, SessionWorkspaceSelection } from '../../../services/sessions/common/session.js';
+import type { ChatAgent, StartTurnOptions, Thread } from '../../../services/chat/common/chatService.js';
+import type { ISessionCreateOptions } from './sessionsProvider.js';
+import type { AgentBot } from './agentBot.js';
 
 /** A feature may own replies to its durable workflow threads. */
 export interface IThreadRequestHandler {

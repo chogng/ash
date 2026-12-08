@@ -36,7 +36,7 @@ import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { TitlebarPart } from '../../browser/parts/titlebarPart.js';
 import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
-import type { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
 import type { IGitHubService } from '../../contrib/github/browser/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../contrib/github/common/types.js';

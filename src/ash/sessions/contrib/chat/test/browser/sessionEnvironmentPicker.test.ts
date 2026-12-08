@@ -26,11 +26,11 @@ import { ILayoutService } from '../../../../../platform/layout/browser/layoutSer
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IWorkspacesService } from '../../../../../platform/workspaces/common/workspaces.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { ISessionsProvidersService } from '../../../../services/sessions/browser/sessionsProvidersService.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionEnvironmentPicker } from '../../browser/sessionEnvironmentPicker.js';
-import { SessionsManagementService } from '../../../../services/sessions/browser/sessionsManagementService.js';
-import { SessionsProvidersService } from '../../../../services/sessions/browser/sessionsProvidersService.js';
+import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
+import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { URI } from '../../../../../base/common/uri.js';
 import type { SessionEnvironmentSelection, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';

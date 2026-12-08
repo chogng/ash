@@ -11,7 +11,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { IChatService, type ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
 import { findAgentNode, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import type { IChatWidgetRequest } from '../../../browser/chatWidgetModel.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { registerBotItemAction } from './botActions.js';
 import { botDraftSelection, type BotSessionTarget, type IBotEntry, type IBotHost } from './bot.js';
 import { IBotsViewState, type BotsViewState, roleConversation, roleConversationKey } from './botsViewState.js';

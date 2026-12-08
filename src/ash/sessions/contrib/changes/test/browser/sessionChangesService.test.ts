@@ -12,7 +12,7 @@ import { IDecorationsService, type IDecorationsProvider } from '../../../../../w
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../../workbench/services/editor/common/editorService.js';
 import { EditorInputSerializers } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
-import { ISessionsManagementService } from '../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionsChatResponseFileChangesProvider } from '../../../chat/browser/sessionTurnChanges.js';
 import type { IChatResponseFileChangesProvider } from '../../../../../workbench/contrib/chat/browser/chatResponseFileChangesService.js';
 import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';

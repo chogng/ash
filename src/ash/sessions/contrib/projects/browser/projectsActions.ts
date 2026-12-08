@@ -12,7 +12,7 @@ import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListMode
 import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
 import type { ChatProjectEdit } from './projectDialogService.js';
 import { IProjectsService, type ProjectSortOrder } from './projectsService.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';

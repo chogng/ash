@@ -4,7 +4,7 @@ import { SavedSSHConversationHost } from './agentHost/savedSSHConversationHost.j
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import type { OpenSessionLink } from '../../platform/agentHost/common/openSessionLink.js';
 import { SessionConversationLinks } from './agentHost/sessionConversationLinks.js';
-import { parseSessionIdentity, sessionIdentity } from '../services/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity, sessionIdentity } from '../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { IAgentSessionActionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionActionsService } from './sessionActionsService.js';
 import { ChatViewPane } from '../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js';
@@ -24,7 +24,7 @@ import { ViewContainerLocation, type WorkbenchViewRegistry, ViewsRegistry } from
 import { CHAT_VIEW_CONTAINER_ID, CHAT_VIEW_ID } from '../../workbench/contrib/chat/common/chat.js';
 import { IChatSessionNavigationService, type IChatSessionNavigationService as IChatSessionNavigationServiceContract, type IPreparedChatConversation } from '../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IViewsService } from '../../workbench/services/views/common/viewsService.js';
-import { ISessionsManagementService } from '../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionChatViewPane } from './chatViewPane.js';
 import { IAgentSessionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { ChatHistoryModel } from './chatHistoryModel.js';

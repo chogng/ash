@@ -8,8 +8,8 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { IActiveSessionThread, ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { agentRoleKey, chatAgentForRole, getBotRoleMetadata, type RoleBot, userBotConversationKey } from '../../../services/bot/common/agentBot.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { agentRoleKey, chatAgentForRole, getBotRoleMetadata, type RoleBot, userBotConversationKey } from '../../../../workbench/contrib/sessions/common/agentBot.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { botDraftId, type BotSessionTarget, type IBotEntry } from './bot.js';
 import { readBotAvatar } from './botAvatar.js';
 

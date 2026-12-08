@@ -5,7 +5,7 @@ import type { IChatSessionConnection, IPreparedChatConversation } from '../../..
 import type { OpenSessionLink } from '../../../platform/agentHost/common/openSessionLink.js';
 import { ISessionProviderScopeService } from './sessionProviderScopeService.js';
 import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
-import { sessionIdentity, sessionProviderAuthority, parseSessionProviderAuthority } from '../../services/sessions/common/sessionIdentity.js';
+import { sessionIdentity, sessionProviderAuthority, parseSessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 /** Backend coordinates stay short and host-owned; window identities never enter copied links. */
 export class SessionConversationLinks {

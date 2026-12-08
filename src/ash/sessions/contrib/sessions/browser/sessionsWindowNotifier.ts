@@ -9,7 +9,7 @@ import { ChatConfiguration, ChatNotificationMode } from '../../../../workbench/c
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import type { IChat, ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 type NotificationKind = 'needsInput' | 'completed' | 'failed';
 type Occurrence = { readonly kind: NotificationKind; readonly id: string; };

@@ -13,12 +13,12 @@ import { IAgentConnection } from '../../../../../../platform/agentHost/common/ag
 import type { FileInvalidation } from '../../../../../../platform/files/common/fileApi.js';
 import { SessionFileSystemContribution } from '../../../agentHost/browser/sessionFileSystemContribution.js';
 import { ISessionProviderScopeService } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
-import { projectSession } from '../../../../../services/sessions/common/sessionIdentity.js';
+import { projectSession } from '../../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { WSLAgentHostContribution } from '../../browser/wslAgentHost.contribution.js';
 import { TunnelAgentHostContribution } from '../../browser/tunnelAgentHost.contribution.js';
 import { RemoteAgentHostContribution } from '../../browser/remoteAgentHostContribution.js';
-import { ISessionsManagementService } from '../../../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { browserEnvironment } from '../../../../../../editor/test/browser/testEditorDom.js';
@@ -57,7 +57,7 @@ import { createDisconnectedRendererApi } from '../../../../../../workbench/brows
 import { CommandService } from '../../../../../../workbench/services/commands/common/commandService.js';
 import { productLanguagePackCatalogs } from '../../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { TestNotificationService } from '../../../../../../workbench/services/notification/test/common/testNotificationService.js';
-import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../services/sessions/browser/sessionsProvidersService.js';
+import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ProviderAutomationService } from '../../../../automations/browser/providerAutomationService.js';
 import { SSHAgentHostContribution } from '../../browser/sshAgentHost.contribution.js';
 import { IArtifactCatalogService } from '../../../../../services/artifactCatalog/common/artifactCatalogService.js';

@@ -75,7 +75,7 @@ import { IExtensionService } from '../../../../../../workbench/services/extensio
 import { IViewsService } from '../../../../../../workbench/services/views/common/viewsService.js';
 import { IChatSessionNavigationService } from '../../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
-import type { ISessionsManagementService } from '../../../../../services/sessions/common/sessionsManagement.js';
+import type { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
 import { setNlsMessages } from '../../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../../workbench/services/localization/common/localizationCatalogs.js';

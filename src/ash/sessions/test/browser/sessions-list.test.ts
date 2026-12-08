@@ -1,6 +1,6 @@
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsService } from '../../contrib/projects/browser/projectsService.js';
-import { sessionIdentity } from '../../services/sessions/common/sessionIdentity.js';
+import { sessionIdentity } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import type { ISession, SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
@@ -37,7 +37,7 @@ import { JSDOM } from 'jsdom';
 import { SubmenuAction, type IAction } from '../../../base/common/actions.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { ISessionsManagementService } from '../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
 import { Menus } from '../../browser/menus.js';
 import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';

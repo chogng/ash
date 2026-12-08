@@ -7,7 +7,7 @@ import type { BrowserEditorInput } from '../../../../workbench/contrib/browserVi
 import { IBrowserViewWorkbenchService, type IBrowserViewFilterContext } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
 import type { AgentTreeNode, ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';

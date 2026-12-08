@@ -1,4 +1,4 @@
-import type { Team, TeamCommand, TeamMessage, TeamRun } from './team.js';
+import type { Team, TeamCommand, TeamMessage, TeamRun } from '../../../../workbench/services/teams/common/team.js';
 
 export interface ITeamsProvider {
 	list(): Promise<readonly Team[]>;

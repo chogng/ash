@@ -10,7 +10,7 @@ import { ILanguageModelsService } from '../../../../workbench/contrib/chat/commo
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { modelRefIdentity } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../../browser/chatWidgetModel.js';
-import { ISessionsManagementService } from '../../../services/sessions/common/sessionsManagement.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { INativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 

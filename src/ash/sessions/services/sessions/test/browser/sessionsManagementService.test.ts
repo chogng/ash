@@ -30,7 +30,7 @@ import { createSshRemoteWorkspaceUri } from '../../../../../platform/remote/comm
 import { IArtifactCatalogService } from '../../../artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../../../../test/common/testArtifactCatalogService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { BotAgentRole } from '../../../bot/common/agentBot.js';
+import { BotAgentRole } from '../../../../../workbench/contrib/sessions/common/agentBot.js';
 
 type SessionDto = Omit<BackendSession, 'executionTarget'> & Pick<import('../../../../../platform/agentHost/common/agent.js').AgentSession, 'executionTarget'>;
 
