@@ -10,10 +10,8 @@
 
 .ash-sessions-window .ash-workbench-sidebar {
 	background: var(--ash-sideBar-background);
-	border-right-color: var(
-		--ash-sideBar-border,
-		var(--ash-contrastBorder, var(--ash-border))
-	);
+	/* Keep the sidebar's layout inset. The content frame draws the visible boundary. */
+	border-right-color: transparent;
 }
 
 .ash-sessions-window

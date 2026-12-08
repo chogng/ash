@@ -710,7 +710,7 @@ test('Sessions layout owns a fixed Sessions-first Part topology', () => {
 	dom.window.close();
 });
 
-test('Sessions layout styles share edge-to-edge Part geometry and have an independent preference', async () => {
+test('Sessions layout styles share inset Part geometry and have an independent preference', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const container = h(dom.window.document, 'main');
 	dom.window.document.body.append(container);
@@ -722,7 +722,7 @@ test('Sessions layout styles share edge-to-edge Part geometry and have an indepe
 	try {
 		layout.layout(new Dimension(1_200, 800));
 		assert.equal(container.dataset.layoutStyle, 'flat');
-		assert.deepEqual(sessions.layouts.at(-1), layout.getPartSize('sessions'));
+		assert.deepEqual(sessions.layouts.at(-1), new Dimension(layout.getPartSize('sessions').width - 6, 800 - WorkbenchWindowBarHeight - 6));
 		assert.equal(container.classList.contains('modern-ui'), false);
 		assert.equal(configuration.getValue(WorkbenchConfiguration.layoutStyle), 'modern');
 		assert.equal(layout.isPartVisible('auxiliarybar'), true);
@@ -730,9 +730,14 @@ test('Sessions layout styles share edge-to-edge Part geometry and have an indepe
 		await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
 		assert.equal(container.dataset.layoutStyle, 'modern');
 		assert.equal(container.classList.contains('modern-ui'), true);
+		layout.showPart('editor');
+		const editorFrame = parts.get('editor')!.domNode.parentElement!;
+		assert.equal(editorFrame.classList.contains('joins-details'), true);
+		assert.equal(editorFrame.style.paddingRight, '0px');
 		layout.hidePart('auxiliarybar');
-		assert.deepEqual(sessions.layouts.at(-1), layout.getPartSize('sessions'));
-		assert.equal(sessions.layouts.at(-1)?.height, 800 - WorkbenchWindowBarHeight);
+		assert.equal(editorFrame.classList.contains('joins-details'), false);
+		assert.equal(editorFrame.style.paddingRight, '5px');
+		assert.deepEqual(sessions.layouts.at(-1), new Dimension(layout.getPartSize('sessions').width - 6, 800 - WorkbenchWindowBarHeight - 6));
 	} finally {
 		appearance.dispose();
 		layout.dispose();
@@ -866,7 +871,7 @@ test('Sessions compound composition changes lay out Parts once at the completed 
 		assert.deepEqual(sessions.layouts, []);
 		assert.deepEqual(completed, []);
 	});
-	assert.deepEqual(sessions.layouts, [new Dimension(1_200, 800 - WorkbenchWindowBarHeight)]);
+	assert.deepEqual(sessions.layouts, [new Dimension(1_200 - 10, 800 - WorkbenchWindowBarHeight - 6)]);
 	assert.deepEqual(completed, [new Dimension(1_200, 800)]);
 	for (const part of parts.values()) part.dispose();
 	dom.window.close();
@@ -1106,7 +1111,7 @@ test('Design replaces Sessions with a flexible page and preserves both side pane
 	assert.equal(layout.getPartSize('sidebar').width, sidebarWidth);
 	assert.equal(layout.getPartSize('auxiliarybar').width, auxiliaryWidth);
 	layout.hidePart('sidebar');
-	assert.equal(parts.get('editor')!.domNode.classList.contains('ash-sessions-frame-start'), true);
+	assert.equal(parts.get('editor')!.domNode.parentElement!.style.paddingLeft, '5px');
 	layout.showPart('sidebar');
 	layout.updateParts(() => {
 		layout.setPrimaryPart('sessions');

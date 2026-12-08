@@ -14,21 +14,6 @@
 	border-right: 0;
 }
 
-/* A restored session can have an identity before its transcript is available. */
-.ash-workbench-sessions:not(.desktop-chat-source)
-	.ash-sessions-chat-slot[data-conversation-kind="chat"]:has(
-		> .ash-sessions-chat-content
-			> .ash-chat:not([hidden]):is(.has-conversation, [data-session-id])
-	)::before {
-	position: absolute;
-	inset: 0 0 auto;
-	z-index: 1;
-	border-block-start: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-	content: "";
-	pointer-events: none;
-}
-
 .ash-sessions-chat-slot > :is(.ash-chat, .ash-native-chat) {
 	min-width: 0;
 	min-height: 0;

@@ -29,45 +29,22 @@
 	visibility: hidden;
 }
 
-.ash-sessions-workbench-layout .ash-primary-sidebar-sash {
-	/* The sidebar paints its border inside the trailing edge. */
-	--ash-sash-feedback-cross-offset: calc(var(--ash-strokeThickness) / -2);
+.ash-sessions-content-frame {
+	overflow: clip;
+	background: var(--ash-sideBar-background);
 }
 
-.ash-sessions-window.ash-sessions-chat-surface-visible .ash-workbench-sidebar {
-	border-right-color: transparent;
-}
-
-.ash-sessions-chat-surface-visible .ash-sessions-titlebar::after {
-	content: none;
-}
-
-.ash-sessions-conversation-frame-divider,
-.ash-sessions-titlebar-frame-divider {
+.ash-sessions-content-frame > .ash-workbench-part {
 	position: relative;
+	overflow: clip;
+	border-radius: var(--ash-cornerRadius-large);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
 }
 
-.ash-sessions-conversation-frame-divider::after,
-.ash-sessions-titlebar-frame-divider::after {
-	position: absolute;
-	z-index: 4;
-	border-left: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-	content: "";
-	pointer-events: none;
-}
-
-.ash-sessions-conversation-frame-divider::after {
-	/* Paint inside Chat: native browser pages composite above Workbench borders. */
-	inset: 0 0 0 auto;
-}
-
-.ash-sessions-titlebar-frame-divider::after {
-	inset: 0 auto 0
-		calc(
-			var(--ash-sessions-editor-divider-offset) -
-				var(--ash-strokeThickness)
-		);
+.ash-sessions-content-frame.joins-details > .ash-desktop-editor-area {
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
 }
 
 .ash-sessions-auxiliarybar-frame {

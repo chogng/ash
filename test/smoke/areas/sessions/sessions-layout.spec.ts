@@ -4,32 +4,34 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 
-test('Sessions content reaches the window edge with a sidebar divider', async ({ target, workbench }) => {
+test('Sessions content has one inset frame and shares window chrome with the sidebar', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const layout = page.locator('.ash-sessions-workbench-layout');
 	const sidebar = layout.locator('[data-part="sidebar"]');
+	const activityBar = layout.locator('[data-part="window-edge-activitybar"]');
 	const content = layout.locator(':is([data-part="editor"], [data-part="sessions"]):visible');
 	const titlebar = layout.locator('[data-part="titlebar"]');
 	await expect(sidebar).toBeVisible();
 	await expect(content).toBeVisible();
-	await expect(layout.locator('.ash-sessions-content-frame, .ash-sessions-content-card')).toHaveCount(0);
-	await expect(sidebar).toHaveCSS('border-right-style', 'solid');
-	await expect(sidebar).not.toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
-	await expect(content).toHaveCSS('border-right-width', '0px');
+	await expect(sidebar).toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
+	await expect(titlebar).toHaveCSS('background-color', await sidebar.evaluate(element => getComputedStyle(element).backgroundColor));
+	await expect(titlebar).toHaveCSS('background-image', 'none');
+	await expect(content).toHaveCSS('outline-style', 'solid');
+	await expect(content).toHaveCSS('outline-width', '1px');
 
 	const expectEdges = async (sidebarVisible: boolean): Promise<void> => {
 		await expect.poll(async () => {
-			const [windowBounds, contentBounds, titleBounds, sidebarBounds] = await Promise.all([
-				layout.boundingBox(), content.boundingBox(), titlebar.boundingBox(), sidebar.boundingBox(),
+			const [windowBounds, contentBounds, titleBounds, leadingBounds] = await Promise.all([
+				layout.boundingBox(), content.boundingBox(), titlebar.boundingBox(), (sidebarVisible ? sidebar : activityBar).boundingBox(),
 			]);
-			const left = sidebarVisible ? sidebarBounds!.x + sidebarBounds!.width : windowBounds!.x;
+			const left = leadingBounds ? leadingBounds.x + leadingBounds.width : windowBounds!.x;
 			return [
 				contentBounds!.x - left,
 				contentBounds!.y - (titleBounds!.y + titleBounds!.height),
 				windowBounds!.x + windowBounds!.width - (contentBounds!.x + contentBounds!.width),
 				windowBounds!.y + windowBounds!.height - (contentBounds!.y + contentBounds!.height),
 			].map(Math.round);
-		}).toEqual([0, 0, 0, 0]);
+		}).toEqual([sidebarVisible ? 1 : 5, 1, 5, 5]);
 	};
 	await expectEdges(true);
 	await titlebar.getByRole('button', { name: 'Hide sidebar', exact: true }).click();

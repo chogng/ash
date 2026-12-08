@@ -97,14 +97,9 @@
 	inset: 0;
 }
 
-.ash-desktop-editor-area.has-hosted-tabs::before {
-	content: "";
-	position: absolute;
-	inset: 0 0 auto;
-	z-index: 1;
-	block-size: var(--ash-strokeThickness);
-	background: var(--ash-contrastBorder, var(--ash-editorGroup-border));
-	pointer-events: none;
+/* The native webpage composites above CSS clips. Keep its rectangle inside the frame's curved corners. */
+.ash-desktop-editor-area .ash-browser-viewport {
+	margin: 0 var(--ash-spacing-size40) var(--ash-spacing-size40);
 }
 
 .ash-desktop-editor-area .ash-tool-editor-workspace {

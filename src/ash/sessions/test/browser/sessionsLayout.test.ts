@@ -546,6 +546,8 @@ suite('sessions browser component', () => {
 		const navigation = page.locator('.ash-sessions-activity-content');
 		const editorArea = page.locator('.ash-desktop-editor-area');
 		const modes = page.locator('.ash-window-mode-control');
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const sidebar = page.locator('[data-part="sidebar"]');
 		const assertSurface = async (selector: string, theme: string) => {
 			const pageSurface = editorArea.locator(selector);
 			await expect(pageSurface).toBeVisible();
@@ -569,12 +571,9 @@ suite('sessions browser component', () => {
 			await modes.getByRole('button', { name: 'Code', exact: true }).click();
 			await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
 			await assertSurface('.ash-bots-page', theme);
-			if (theme === 'ash-light') {
-				const titlebar = await page.locator('.ash-sessions-titlebar').evaluate(element =>
-					getComputedStyle(element).getPropertyValue('--ash-sessions-titlebar-background').trim());
-				await expect(editorArea).toHaveCSS('background-color', Color.Format.CSS.formatRGB(Color.fromHex(titlebar)));
-			}
-			await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
+			await expect(titlebar).toHaveCSS('background-color', await sidebar.evaluate(element => getComputedStyle(element).backgroundColor));
+			await expect(titlebar).toHaveCSS('background-image', 'none');
+			await titlebar.getByRole('button', { name: 'Back', exact: true }).click();
 			await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 		}
 	});
@@ -1606,11 +1605,8 @@ suite('sessions browser component', () => {
 		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 		await expect(files).toHaveAttribute('aria-selected', 'true');
 		await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
-		await expect(editor).toHaveClass(/\bhas-hosted-tabs\b/u);
-		expect(await editor.evaluate(element => {
-			const separator = getComputedStyle(element, '::before');
-			return { height: separator.height, top: separator.top, left: separator.left, right: separator.right };
-		})).toEqual({ height: '1px', top: '0px', left: '0px', right: '0px' });
+		await expect(editor).toHaveCSS('outline-width', '1px');
+		await expect(editor).toHaveCSS('border-radius', '8px');
 		const emptyFileEditor = editor.locator('.ash-empty-file-editor');
 		await expect(emptyFileEditor.getByRole('button', { name: 'Search Session Files', exact: true })).toBeVisible();
 		await expect(emptyFileEditor.getByRole('button', { name: 'New File', exact: true })).toBeVisible();
@@ -1715,6 +1711,11 @@ suite('sessions browser component', () => {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			for (const style of ['flat', 'modern', 'flat']) {
 				await page.evaluate(style => window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', style), style);
+				for (const part of [page.locator('[data-part="sessions"]'), editor]) {
+					await expect(part).toBeVisible();
+					await expect(part).toHaveCSS('border-radius', '8px');
+					await expect(part).toHaveCSS('overflow', 'clip');
+				}
 				const inset = style === 'modern' ? 6 : 0;
 				for (const tool of ['files']) {
 					const workspace = editor.locator(`[data-editor-tool="${tool}"]`);
@@ -1749,7 +1750,7 @@ suite('sessions browser component', () => {
 		}
 	});
 
-	test('Sessions background color updates the light conversation, editor tools, session information and titlebar', async function () {
+	test('Sessions background color updates the light content surfaces', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1779,7 +1780,8 @@ suite('sessions browser component', () => {
 			await expect(files).toHaveCSS('background-color', rgb);
 			await expect(info).toHaveCSS('background-color', rgb);
 			await expect(auxiliary).toHaveCSS('background-color', rgb);
-			await expect.poll(() => titlebar.evaluate(element => element.style.getPropertyValue('--ash-sessions-titlebar-background'))).toBe(color);
+			const sidebarBackground = await page.locator('[data-part="sidebar"]').evaluate(element => getComputedStyle(element).backgroundColor);
+			await expect(titlebar).toHaveCSS('background-color', sidebarBackground);
 		};
 		const expectCheckedTools = async (background: string) => {
 			for (const id of ['toggleInfo']) {
@@ -1804,7 +1806,7 @@ suite('sessions browser component', () => {
 				changes: getComputedStyle(document.querySelector('[data-editor-tool="files"] [data-part="tool-editor"]')!).backgroundColor,
 				files: getComputedStyle(document.querySelector('.ash-sessions-files-view')!).backgroundColor,
 				info: getComputedStyle(document.querySelector('.ash-session-info')!).backgroundColor,
-				titlebar: getComputedStyle(document.querySelector('.ash-sessions-titlebar')!).backgroundImage,
+				titlebar: getComputedStyle(document.querySelector('.ash-sessions-titlebar')!).backgroundColor,
 			}));
 			const coolColors = await readColors();
 			await setBackground('warm');
@@ -1887,46 +1889,41 @@ suite('sessions browser component', () => {
 		expect((await slider()).translate).toBe('-100%');
 	});
 
-	for (const locale of ['en', 'zh-CN']) test(`Sidebar boundaries follow the theme without changing resize or hide behavior (${locale})`, async function () {
+	for (const locale of ['en', 'zh-CN']) test(`Framed content separates the sidebar and preserves resize and hide behavior (${locale})`, async function () {
 		const { page } = browserTests;
 		await page.goto(`/sessions.html?locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.projects"]').click();
 		await expect(page.locator('.ash-projects')).toBeVisible();
 		const sidebar = page.locator('[data-part="sidebar"]');
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const editor = page.locator('[data-part="editor"]');
 		const auxiliaryFrame = page.locator('.ash-sessions-auxiliarybar-frame');
 		const auxiliaryBorderColor = () => auxiliaryFrame.evaluate(element => getComputedStyle(element, '::after').borderLeftColor);
 		const initialWidth = (await sidebar.boundingBox())!.width;
-		const expectSharedBoundary = async (): Promise<void> => {
+		const expectContentBoundary = async (): Promise<void> => {
 			const boundary = await page.evaluate(() => {
 				const titlebar = document.querySelector<HTMLElement>('[data-part="titlebar"]')!;
 				const sidebar = document.querySelector<HTMLElement>('[data-part="sidebar"]')!;
 				const divider = getComputedStyle(titlebar, '::after');
-				const border = getComputedStyle(sidebar);
+				const editor = document.querySelector<HTMLElement>('[data-part="editor"]')!;
+				const editorStyle = getComputedStyle(editor);
 				const sash = document.querySelector<HTMLElement>('.ash-primary-sidebar-sash')!;
 				const feedback = getComputedStyle(sash, '::after');
 				const transform = new DOMMatrix(feedback.transform);
 				return {
 					content: divider.content,
-					color: divider.borderRightColor,
-					borderColor: border.borderRightColor,
-					dividerRight: titlebar.getBoundingClientRect().left + parseFloat(divider.left) + parseFloat(divider.width),
-					sidebarRight: sidebar.getBoundingClientRect().right,
-					borderCenter: sidebar.getBoundingClientRect().right - parseFloat(border.borderRightWidth) / 2,
-					feedbackCenter: sash.getBoundingClientRect().left + parseFloat(feedback.left) + transform.m41 + parseFloat(feedback.width) / 2,
-					width: divider.width,
-					borderWidth: border.borderRightWidth,
+					frameGap: editor.getBoundingClientRect().left - parseFloat(editorStyle.outlineWidth) - sidebar.getBoundingClientRect().right,
+					feedbackOffset: sash.getBoundingClientRect().left + parseFloat(feedback.left) + transform.m41 + parseFloat(feedback.width) / 2 - sidebar.getBoundingClientRect().right,
 					leadingSeparators: [...document.querySelectorAll('[data-part="editor"] .ash-split-view-separator-border')].map(split => {
 						const first = [...split.children].find(child => child.classList.contains('ash-split-view-pane') && !(child as HTMLElement).hidden);
 						return first ? getComputedStyle(first, '::before').content : 'none';
 					}),
 				};
 			});
-			expect(boundary.content).toBe('""');
-			expect(boundary.color).toBe(boundary.borderColor);
-			expect(boundary.width).toBe(boundary.borderWidth);
-			expect(boundary.dividerRight).toBeCloseTo(boundary.sidebarRight, 3);
-			expect(boundary.feedbackCenter).toBeCloseTo(boundary.borderCenter, 3);
+			expect(boundary.content).toBe('none');
+			expect(boundary.frameGap).toBe(0);
+			expect(boundary.feedbackOffset).toBeCloseTo(0, 3);
 			expect(boundary.leadingSeparators.every(content => content === 'none')).toBe(true);
 		};
 		for (const [theme, color] of [
@@ -1936,25 +1933,28 @@ suite('sessions browser component', () => {
 			['ash-high-contrast-light', 'rgb(0, 0, 0)'],
 		] as const) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			await expect(sidebar).toHaveCSS('border-right-color', color);
+			await expect(sidebar).toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
+			await expect(titlebar).toHaveCSS('background-color', await sidebar.evaluate(element => getComputedStyle(element).backgroundColor));
 			await expect.poll(auxiliaryBorderColor).toBe(color);
+			await expect(editor).toHaveCSS('outline-style', 'solid');
+			if (theme.includes('high-contrast')) await expect(editor).toHaveCSS('outline-color', color);
 			expect((await sidebar.boundingBox())!.width).toBe(initialWidth);
-			await expectSharedBoundary();
+			await expectContentBoundary();
 		}
 		await page.evaluate(async () => {
 			await window.ashSessionsIntegration.setTheme('ash-light');
-			await window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', { 'sideBar.border': '#123456' });
+			await window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', { 'sideBar.background': '#ebeff4', 'sideBar.border': '#123456' });
 		});
-		await expect(sidebar).toHaveCSS('border-right-color', 'rgb(18, 52, 86)');
+		await expect(sidebar).toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
+		await expect(titlebar).toHaveCSS('background-color', 'rgb(235, 239, 244)');
 		await expect.poll(auxiliaryBorderColor).toBe('rgb(18, 52, 86)');
-		await expectSharedBoundary();
+		await expectContentBoundary();
 		const sash = page.locator('.ash-primary-sidebar-sash');
 		await expect(page.locator('.ash-sessions-window')).toHaveClass(/ash-sash-handle-scope/);
 		await sash.focus();
 		await sash.press('ArrowRight');
 		await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(initialWidth);
-		await expect(sidebar).toHaveCSS('border-right-color', 'rgb(18, 52, 86)');
-		await expectSharedBoundary();
+		await expectContentBoundary();
 		const bounds = (await sash.boundingBox())!;
 		const x = bounds.x + bounds.width / 2;
 		const y = bounds.y + bounds.height / 2;
@@ -1965,7 +1965,7 @@ suite('sessions browser component', () => {
 			for (const delta of [12, 48, 24, 72]) {
 				await page.mouse.move(x + delta, y);
 				expect((await sidebar.boundingBox())!.width).toBeCloseTo(dragWidth + delta, 1);
-				await expectSharedBoundary();
+				await expectContentBoundary();
 			}
 		} finally {
 			await page.mouse.up();
@@ -1973,13 +1973,10 @@ suite('sessions browser component', () => {
 		const toggle = page.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
 		await toggle.click();
 		await expect(sidebar).toBeHidden();
-		await expect.poll(async () => (await page.locator('[data-part="editor"]').boundingBox())!.x).toBe(0);
+		await expect.poll(async () => (await page.locator('[data-part="editor"]').boundingBox())!.x).toBe(5);
 		await toggle.click();
 		await expect(sidebar).toBeVisible();
-		await expectSharedBoundary();
-		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', {}));
-		await expect(sidebar).toHaveCSS('border-right-color', 'rgb(229, 229, 229)');
-		await expectSharedBoundary();
+		await expectContentBoundary();
 	});
 
 	for (const locale of ['en', 'zh-CN']) test(`Sessions collapsed sidebar hides all navigation and gives its width to the conversation (${locale})`, async function () {

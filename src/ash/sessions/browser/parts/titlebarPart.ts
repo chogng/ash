@@ -1,14 +1,11 @@
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
-import { IThemeService, type IColorTheme } from '../../../platform/theme/common/themeService.js';
-import { ColorScheme, isDarkColorScheme } from '../../../platform/theme/common/theme.js';
+import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import './media/titlebarpart.css';
 import './titlebar/media/menubarControl.css';
-import { sessionsConversationBackground } from '../../common/theme.js';
 import { addDisposableListener, h, isEditableElement, isElement, type IDimension } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
-import { Color } from '../../../base/common/color.js';
 import { environment } from '../../../base/common/platform.js';
 import { localize } from '../../../nls.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../platform/actions/browser/toolbar.js';
@@ -23,7 +20,6 @@ import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
 import { autorun, observableFromEvent } from '../../../base/common/observable.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
-import { titleBarBackground } from '../../../workbench/common/theme.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../common/chatWorkspace.js';
 import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
@@ -54,9 +50,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private hostedTabWidth = 0;
 	private readonly editorRegionSpaceChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeEditorRegionSpace = this.editorRegionSpaceChanged.event;
-	private readonly backgroundSurfaceChanged = this._register(new Emitter<void>());
-	public readonly onDidChangeBackgroundSurface = this.backgroundSurfaceChanged.event;
-	private chatSurfaceVisible = false;
 	private readonly relayoutActions: AnimationFrameScheduler;
 
 	/** Intrinsic left controls, their gaps and the sidebar-aligned outer insets. */
@@ -79,7 +72,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		const ownerWindow = container.ownerDocument.defaultView!;
 		const pixels = (value: string): number => Number.parseFloat(value) || 0;
 		this.domNode.classList.add('ash-sessions-titlebar');
-		this.updateStyles();
 		const showContextMenu = (event: MouseEvent | KeyboardEvent): void => {
 			if (event.defaultPrevented || !isElement(event.target) || isEditableElement(event.target)) return;
 			const anchor = event.type === 'contextmenu'
@@ -275,34 +267,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			this.hostedTabWidth = hostedTabWidth;
 			this.relayoutActions.schedule();
 		}
-	}
-
-	public setChatSurfaceVisible(visible: boolean): void {
-		if (this.chatSurfaceVisible === visible) return;
-		this.chatSurfaceVisible = visible;
-		this.updateStyles();
-		this.backgroundSurfaceChanged.fire();
-	}
-
-	/** The titlebar surface to the right of the sidebar also backs the window controls. */
-	public getBackgroundColor(theme: IColorTheme): string | undefined {
-		const shell = theme.getColor(titleBarBackground);
-		let background = shell;
-		if (this.chatSurfaceVisible) {
-			background = theme.getColor('sideBar.background') ?? shell;
-		} else if (theme.colorScheme === ColorScheme.Light) {
-			background = theme.getColor(sessionsConversationBackground) ?? shell;
-		}
-		if (!background) return undefined;
-		if (background.isOpaque()) return Color.Format.CSS.formatHex(background);
-
-		// Composite translucent custom colors over the Sessions shell for Electron.
-		const workbench = theme.getColor('workbench.background') ?? (isDarkColorScheme(theme.colorScheme) ? Color.black : Color.white);
-		return Color.Format.CSS.formatHex(background.flatten(shell ?? workbench, workbench));
-	}
-
-	public override updateStyles(): void {
-		this.domNode.style.setProperty('--ash-sessions-titlebar-background', this.getBackgroundColor(this.theme) ?? '');
 	}
 
 	private updateRightControlsVisibility(): void {

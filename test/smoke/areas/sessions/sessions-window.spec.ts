@@ -1919,6 +1919,8 @@ focusTest(
 	'Sessions input card keeps a visible border without shadow or focus outline in high contrast',
 	{ tag: ['@browser-app-server', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
+		const settings = await readUserSettings(workbench.page);
+		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'left' }), settings.revision);
 		for (const theme of ['Ash High Contrast Dark', 'Ash High Contrast Light']) {
 			await workbench.quickaccess.runCommand('workbench.action.selectTheme');
 			const picker = workbench.page.locator('.ash-quick-pick');
@@ -1930,15 +1932,11 @@ focusTest(
 				'data-color-scheme',
 				theme.endsWith('Dark') ? 'hcDark' : 'hcLight',
 			);
-			const sidebar = page.locator('[data-part="sidebar"]');
-			await expect(sidebar).toBeVisible();
-			expect(
-				await sidebar.evaluate(element => Math.round(parseFloat(getComputedStyle(element).borderRightWidth))),
-			).toBe(1);
-			await expect(sidebar).toHaveCSS('border-right-style', 'solid');
-			await expect(sidebar).not.toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
 			for (const presentation of ['Collab', 'Code'] as const) {
 				const chat = await openSessionsComposer(page, presentation);
+				const frame = page.locator('[data-part="sessions"]');
+				await expect(frame).toHaveCSS('outline-width', '1px');
+				await expect(frame).toHaveCSS('outline-color', theme.endsWith('Dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
 				const card = chat.locator('.ash-chat-input-container');
 				expect(
 					await card.evaluate(element => Math.round(parseFloat(getComputedStyle(element).borderRightWidth))),
@@ -2938,7 +2936,7 @@ emptyWorkspaceTest(
 				sessionsRadius: getComputedStyle(sessions).borderTopLeftRadius,
 			};
 		});
-		expect(divider).toEqual({ gap: 0, sidebarRadius: '0px', sessionsRadius: '0px' });
+		expect(divider).toEqual({ gap: 1, sidebarRadius: '0px', sessionsRadius: '8px' });
 		await sidebarToggle.click();
 		await expect(sessionsPage.locator("[data-part='sidebar']")).toBeHidden();
 		const showSidebar = titlebar.getByRole('button', { name: 'Show sidebar' });

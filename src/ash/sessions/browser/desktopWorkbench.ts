@@ -305,6 +305,8 @@ export interface SessionsWorkbenchLayoutOptions {
 
 /** Adapts retained Workbench Parts to the window Grid. */
 const conversationSlotMinimumWidth = 100;
+const contentFrameGap = 4;
+const contentFrameStroke = 1;
 
 class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	private conversationCanOverflow = false;
@@ -318,11 +320,23 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	) {
 		super(partId, part, { snap: partId === 'sidebar' });
 	}
+
+	public setContentFrame(first: boolean, joinsDetails: boolean): void {
+		this.frame.classList.add('ash-sessions-content-frame');
+		this.frame.classList.toggle('joins-details', joinsDetails);
+		// The frame reserves the outline outside the Part. At a shared edge the details Part paints the separator.
+		this.setFrameInsets({
+			top: contentFrameStroke,
+			right: joinsDetails ? 0 : contentFrameGap + contentFrameStroke,
+			bottom: contentFrameGap + contentFrameStroke,
+			left: (first ? contentFrameGap : 0) + contentFrameStroke,
+		});
+	}
+
 	public override get minimumWidth(): number {
 		if (this.partId === 'sidebar') return Math.max(super.minimumWidth, this.titlebar.minimumSidebarWidth ?? 0);
-		if (this.conversationCanOverflow) {
-			return super.minimumWidth - this.part.minimumWidth + conversationSlotMinimumWidth;
-		}
+		// The conversation minimum describes its entire slot; its inner view can clip at the readable width.
+		if (this.partId === 'sessions') return this.conversationCanOverflow ? conversationSlotMinimumWidth : this.part.minimumWidth;
 		if (this.partId !== 'editor') {
 			return super.minimumWidth;
 		}
@@ -592,7 +606,6 @@ export class DesktopWorkbenchLayout
 			if (hostedGroup && hostedGroup !== group && hostedGroup.domNode.isConnected) hostedGroup.setTabStripHost(undefined);
 			hostedGroup = group;
 			group?.setTabStripHost(host);
-			editor.domNode.classList.toggle('has-hosted-tabs', !!host);
 		};
 		const update = this._register(new AnimationFrameScheduler(this.domNode.ownerDocument.defaultView!, () => {
 			const editorVisible = this.isPartVisible('editor');
@@ -826,19 +839,21 @@ export class DesktopWorkbenchLayout
 			? overflow ? conversationSlotMinimumWidth : conversationView.part.minimumWidth
 			: 0;
 		const wasCompact = this.compactTools;
-		const availableHeight = dimension.height - this.titlebarHeight;
-		this.compactTools = eligible && (workspaceWidth < sidebar + details + conversation + area.expandedMinimumWidth
+		const frameSize = contentFrameGap + 2 * contentFrameStroke;
+		const availableHeight = dimension.height - this.titlebarHeight - frameSize;
+		const editorRowWidth = workspaceWidth - frameSize;
+		this.compactTools = eligible && (editorRowWidth < sidebar + details + conversation + area.expandedMinimumWidth + (sidebar ? 0 : contentFrameGap)
 			|| availableHeight < area.expandedMinimumHeight);
 		const stack = this.compactTools && area.stackedMinimumHeight <= availableHeight
-			&& workspaceWidth >= conversation + area.stackedMinimumWidth;
-		const pairWidth = conversation + (stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
-		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth;
+			&& editorRowWidth - contentFrameGap >= conversation + area.stackedMinimumWidth;
+		const pairWidth = frameSize + conversation + (stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
+		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth + contentFrameGap;
 		if (!single) this.narrowConversation = false;
 		area.setCompact(this.compactTools ? (stack ? 'stack' : 'single') : undefined);
 		if (this.customViewVisible) {
 			this.applyCustomViewVisibility();
 		} else if (this.compactTools || wasCompact) {
-			let centerWidth = single ? (this.narrowConversation ? conversation : area.currentMinimumWidth) : pairWidth;
+			let centerWidth = single ? (this.narrowConversation ? conversation : frameSize + area.currentMinimumWidth) : pairWidth;
 			if (single && !this.narrowConversation && this.auxiliaryBarDocked && wanted('auxiliarybar')) {
 				// In the single-editor layout, make room for requested details before navigation.
 				const dockedWidth = centerWidth + DockedAuxiliaryBarController.MIN_WIDTH;
@@ -1154,7 +1169,7 @@ export class DesktopWorkbenchLayout
 	private updateContentCorners(auxiliarybarVisible = this.isPartVisible('auxiliarybar')): void {
 		const sidebarVisible = this.grid ? this.isPartVisible('sidebar') : this.isPartRequested('sidebar');
 		const editorVisible = this.grid ? this.isPartVisible('editor') : this.isPartRequested('editor');
-		const sessionsVisible = !this.customViewVisible && (this.compactTools ? this.isPartVisible('sessions') : !this.unavailableParts.has('sessions'));
+		const sessionsVisible = this.grid ? this.isPartVisible('sessions') : this.desiredVisibility.sessions;
 		const mainPart: SessionsPartId = this.customViewVisible
 			? 'customview'
 			: sessionsVisible
@@ -1172,11 +1187,16 @@ export class DesktopWorkbenchLayout
 			'auxiliarybar',
 			...(this.views.has('customview') ? ['customview' as const] : []),
 		] as const) {
-			this.view(partId).part.domNode.classList.toggle(
+			const view = this.view(partId);
+			if (partId === 'sessions' || partId === 'editor' || partId === 'customview') {
+				view.setContentFrame(partId === firstPart, partId === 'editor' && auxiliarybarVisible && !this.auxiliaryBarDocked);
+				continue;
+			}
+			view.part.domNode.classList.toggle(
 				'ash-sessions-frame-start',
 				partId === firstPart,
 			);
-			this.view(partId).part.domNode.classList.toggle(
+			view.part.domNode.classList.toggle(
 				'ash-sessions-frame-end',
 				partId === lastPart,
 			);
@@ -1190,16 +1210,6 @@ export class DesktopWorkbenchLayout
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
 		this.mainContainer.style.setProperty('--ash-sessions-leading-region-width', `${leadingWidth}px`);
 		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${this.auxiliaryBarDocked ? 0 : visibleWidth('auxiliarybar')}px`);
-
-		// The desktop Grid places the editor immediately after the conversation when both are visible.
-		const split = this.isPartVisible('sessions') && this.isPartVisible('editor');
-		this.view('sessions').frame.classList.toggle('ash-sessions-conversation-frame-divider', split);
-		const titlebarFrame = this.view('titlebar').frame;
-		titlebarFrame.classList.toggle('ash-sessions-titlebar-frame-divider', split);
-		titlebarFrame.style.setProperty(
-			'--ash-sessions-editor-divider-offset',
-			split ? `${leadingWidth + this.getViewSize(this.view('sessions')).width}px` : '',
-		);
 	}
 
 	private publishPartVisibility(): void {

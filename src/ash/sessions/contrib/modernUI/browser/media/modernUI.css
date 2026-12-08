@@ -1,10 +1,5 @@
 .ash-sessions-window.modern-ui
-	:is(
-		.ash-workbench-sidebar,
-		.ash-workbench-sessions,
-		.ash-workbench-editor,
-		.ash-workbench-auxiliarybar
-	) {
+	:is(.ash-workbench-sidebar, .ash-workbench-auxiliarybar) {
 	overflow: hidden;
 }
 

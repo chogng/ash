@@ -97,25 +97,16 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
 		const toolbar = header.getByRole('toolbar', { name: locale === 'en' ? 'Docs actions' : 'Docs 操作' });
 		await expect(toolbar).toBeVisible();
-		const editorFrame = page.locator('.ash-workbench-part-frame.ash-sessions-editor-frame-divider');
-		const titlebarFrame = page.locator('.ash-workbench-part-frame.ash-sessions-titlebar-frame-divider');
-		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
-		await expect(editorFrame).toBeVisible();
-		await expect.poll(() => editorFrame.evaluate(frame => {
-			const edge = getComputedStyle(frame, '::after');
-			return { width: edge.borderLeftWidth, style: edge.borderLeftStyle, pointerEvents: edge.pointerEvents };
-		})).toEqual({ width: '1px', style: 'solid', pointerEvents: 'none' });
-		await expect(titlebarFrame).toBeVisible();
-		const editorBounds = (await editorFrame.boundingBox())!;
-		await expect.poll(() => titlebarFrame.evaluate(frame => {
-			const bounds = frame.getBoundingClientRect();
-			const edge = getComputedStyle(frame, '::after');
-			return { x: bounds.left + parseFloat(edge.left), bottom: bounds.bottom - parseFloat(edge.bottom), width: edge.borderLeftWidth };
-		})).toEqual({ x: editorBounds.x, bottom: editorBounds.y, width: '1px' });
+		const editor = page.locator('[data-part="editor"]');
+		const sessions = page.locator('[data-part="sessions"]');
+		await expect(sessions).toBeVisible();
+		await expect(sessions).toHaveCSS('border-radius', '8px');
+		await expect(editor).toHaveCSS('border-radius', '8px');
+		const editorBounds = (await editor.boundingBox())!;
 		await expect(header.getByRole('heading')).toHaveText(locale === 'en' ? 'Untitled.md' : '未命名.md');
 		await expect.poll(async () => (await header.boundingBox())!.x).toBeCloseTo(editorBounds.x, 0);
 		await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
-		await expect(docs.locator(':scope > :first-child')).toHaveClass('ash-docs-workspace-body');
+		await expect(docs.locator(':scope > .ash-docs-workspace-main > .ash-docs-workspace-body')).toBeVisible();
 		await page.screenshot({ path: testInfo.outputPath(`docs-editor-${locale}.png`) });
 		await expect(docs.getByRole('textbox', { name: locale === 'en' ? 'Document body' : '文档正文', exact: true })).toHaveAttribute('data-arkdown-engine', 'wasm');
 		const viewport = page.viewportSize();
@@ -129,8 +120,8 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).press('Enter');
 		await expect(page.locator('.ash-artifacts-home')).toBeVisible();
-		await expect(editorFrame).toHaveCount(0);
-		await expect(titlebarFrame).toHaveCount(0);
+		await expect(sessions).toBeHidden();
+		await expect(editor).toBeVisible();
 		const chooseEditor = () => quick.runCommand('sessions.docs.chooseEditor');
 		await chooseEditor();
 		await expect(quick.items).toHaveCount(3);

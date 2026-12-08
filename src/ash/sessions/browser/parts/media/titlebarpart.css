@@ -6,29 +6,7 @@
 				var(--ash-titlebar-trailing-region-width, 0px)
 		)
 		0 var(--ash-titlebar-controls-leftInset, 0px);
-	background: linear-gradient(
-		to right,
-		var(--ash-sideBar-background) 0
-			var(--ash-sessions-leading-region-width, 0px),
-		var(--ash-sessions-titlebar-background, var(--ash-titleBar-background))
-			var(--ash-sessions-leading-region-width, 0px)
-	);
-}
-
-.ash-sessions-titlebar::after {
-	/* Continue the sidebar's border paint at the same Grid edge. */
-	content: "";
-	position: absolute;
-	top: 0;
-	bottom: 0;
-	left: calc(
-		var(--ash-sessions-leading-region-width, 0px) -
-			var(--ash-strokeThickness)
-	);
-	width: var(--ash-strokeThickness);
-	border-right: var(--ash-strokeThickness) solid
-		var(--ash-sideBar-border, var(--ash-contrastBorder, var(--ash-border)));
-	pointer-events: none;
+	background: var(--ash-sideBar-background);
 }
 
 .ash-sessions-titlebar > .ash-workbench-part-content {
