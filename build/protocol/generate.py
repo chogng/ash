@@ -136,6 +136,16 @@ def generate_protocol(
             and REQUIRED_ARTIFACTS.issubset(artifacts)
             and cache.get("artifacts") == artifacts
         ):
+            # The validated cache also owns the published source manifest.
+            # Rebuild it only if its contents are missing or have changed.
+            try:
+                manifest_hash = hashlib.sha256(sources_path.read_bytes()).hexdigest()
+            except OSError:
+                manifest_hash = None
+            if manifest_hash is not None and manifest_hash == cache.get(
+                "sourceManifest"
+            ):
+                return
             sources = portable_sources(root, directories)
             if (
                 graph_digest(root, cargo, directories) != graph
@@ -144,7 +154,10 @@ def generate_protocol(
                 raise RuntimeError(
                     "Protocol sources changed during preparation; retry preparation"
                 )
-            write_source_manifest(sources_path, sources, artifacts)
+            cache["sourceManifest"] = write_source_manifest(
+                sources_path, sources, artifacts
+            )
+            cache_path.write_text(json.dumps(cache, sort_keys=True))
             return
         package_contract = None
         for package in protocol_packages(root, package_root):
@@ -233,7 +246,7 @@ def generate_protocol(
                 os.replace(staging / name, destination)
             for name in artifacts.keys() - generated.keys():
                 (output / name).unlink()
-            write_source_manifest(sources_path, sources, generated)
+            manifest_hash = write_source_manifest(sources_path, sources, generated)
             cache_path.write_text(
                 json.dumps(
                     {
@@ -241,19 +254,20 @@ def generate_protocol(
                         "directories": directories,
                         "inputs": inputs,
                         "artifacts": generated,
+                        "sourceManifest": manifest_hash,
                     },
                     sort_keys=True,
                 )
             )
 
 
-def write_source_manifest(path: Path, sources: dict, artifacts: dict[str, str]) -> None:
-    contents = json.dumps({**sources, "artifacts": artifacts}, sort_keys=True)
-    if path.is_file() and path.read_text() == contents:
-        return
-    temporary = path.with_suffix(".partial")
-    temporary.write_text(contents)
-    temporary.replace(path)
+def write_source_manifest(path: Path, sources: dict, artifacts: dict[str, str]) -> str:
+    contents = json.dumps({**sources, "artifacts": artifacts}, sort_keys=True).encode()
+    if not path.is_file() or path.read_bytes() != contents:
+        temporary = path.with_suffix(".partial")
+        temporary.write_bytes(contents)
+        temporary.replace(path)
+    return hashlib.sha256(contents).hexdigest()
 
 
 def main() -> None:

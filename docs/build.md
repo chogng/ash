@@ -578,6 +578,20 @@ python -B scripts/check_blob_size.py --head HEAD
 
 ### 历史测量与适用范围
 
+#### 2026-12-08 App Server 独立构建关键路径
+
+在 Apple M2 Max、macOS arm64、Rust 1.99.1 和 12 个 jobs 下，用 `just bench-build ash-app-server --profile dev-small --jobs 12` 测量默认功能集。三轮各使用空 Cargo 输出目录，复用锁定依赖下载和已准备的原生输入。基线冷构建为 144.70／143.38／143.24 秒，无改动重跑中位数为 2.01 秒，触碰宿主源码为 3.50 秒。测量范围是 App Server 单程序，排除完整 Desktop 打包和窗口启动。
+
+Cargo timings 中，`aws-lc-sys` 原生构建中位数 61.85 秒，位于 `rustls`、`reqwest` 和 App Server runtime 的依赖链。尾部 `ash-app-server-runtime` 用时 39.36 秒。`ash-state` 为 32.41 秒，`ash-app-server-protocol` 为 30.37 秒，均与其他单元并行。三个冷缓存样本各执行 871 个 Cargo 单元。
+
+真实 Rust 编辑用独立的预热阶段，依次改变请求队列上限、diff 行号转换和薄宿主错误输出，每类三次。基线中位数分别为 7.05、3.65、3.44 秒。diff 和薄宿主样本的可执行文件编译与链接约 2.11 秒。另一次改变协议错误消息实现耗时 43.52 秒，触发协议、daemon、diff、runtime 和宿主编译，其中正常 Cargo 构建占 23.80 秒，其余时间包含协议生成及入口准备。
+
+共享 JSONL 请求循环的类型擦除试验减少了约 70 KiB 产物，请求队列编辑中位数为 7.05 → 6.97 秒，冷构建中位数为 143.38 → 147.16 秒，试验改动已撤回。两批构建间 HEAD 增加了标题栏和前端测试提交，Rust 锁文件保持一致，冷构建差值仅为观察结果。协议准备在输入和产物摘要匹配时验证并复用已发布的源码清单。十组交替热缓存测量中，该阶段中位数从 218.95 降至 108.00 毫秒。源码清单丢失或内容损坏时从已验证的输入恢复。该收益仅覆盖协议准备缓存命中。
+
+Zed 将开发构建与宿主编译参数对齐以共享单元，Ash 的对应单位图从 871 降至 867，四个差额均为构建脚本执行。Codex 在 CI 使用 sccache，Ash 的 Rust CI 已使用同类缓存。当前 Xcode 27.2 SDK 的 TAPI 文件包含 Rust 随附的 Mach-O LLD 无法解析的目标标记；本轮使用 Apple 系统链接器。参考 [Zed 开发 profile](https://github.com/zed-industries/zed/blob/971f1868e3/Cargo.toml) 和 [Codex Rust CI](https://github.com/openai/codex/blob/0192da5b9b/.github/workflows/rust-ci-full.yml)。
+
+Python 构建脚本、协议准备回归和 TypeScript 协议检查通过。重建后的 App Server 通过真实 stdio 初始化、diff RPC 和 EOF 退出，协议哈希一致。报告和采样脚本位于 `.build/build-health/app-server-bottlenecks-20261208/`。冷编译的逐轮 Cargo timings 保存在 `.build/build-health/ash-app-server-dev-small-t05914bi/` 和 `.build/build-health/ash-app-server-dev-small-ahhn89_4/`。
+
 #### 2026-12-08 Code TUI 调试构建
 
 CodeLLDB 的 F5 准备任务向 `ci-test` 的 Cargo 构建请求 `ash-cli --bin ash`。此前调整已移除第二套服务二进制的构建请求。现在 F5 编译完成后直接选择协议匹配的已发布 `dev-small` 运行时，缺少兼容包时才准备后端。修改后端实现后，可用 `pnpm prepare:backend:web` 发布供下次调试使用的运行时。

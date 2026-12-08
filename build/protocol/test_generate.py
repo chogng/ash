@@ -154,10 +154,28 @@ class ProtocolPreparationTests(unittest.TestCase):
         self.exporter.reset_mock()
         output = self.root / ".build/protocol/typescript/index.ts"
         modified = output.stat().st_mtime_ns
-        generate_protocol(root=self.root, allow_build=False)
+        with patch("build.protocol.generate.portable_sources") as describe_sources:
+            generate_protocol(root=self.root, allow_build=False)
+        describe_sources.assert_not_called()
         self.discovery.assert_not_called()
         self.exporter.assert_not_called()
         self.assertEqual(modified, output.stat().st_mtime_ns)
+
+    def test_frontend_repairs_the_source_manifest_without_cargo(self):
+        from build.protocol.generate import generate_protocol
+
+        self.prepare()
+        manifest = self.root / ".build/protocol-sources.json"
+        original = manifest.read_bytes()
+        self.discovery.reset_mock()
+        self.exporter.reset_mock()
+        for invalidate in (lambda: manifest.write_text("{}"), manifest.unlink):
+            with self.subTest(invalidate=invalidate):
+                invalidate()
+                generate_protocol(root=self.root, allow_build=False)
+                self.assertEqual(manifest.read_bytes(), original)
+        self.discovery.assert_not_called()
+        self.exporter.assert_not_called()
 
     def test_frontend_rejects_stale_and_incomplete_contracts_without_rebuilding(self):
         from build.protocol.generate import generate_protocol
