@@ -16,6 +16,7 @@ from build.lib.file_lock import exclusive_lock, shared_lock
 MAX_INCREMENTAL_BYTES = 32 * 1024**3
 MAX_ARTIFACT_BYTES = 64 * 1024**3
 PROFILE_IDLE_SECONDS = 60
+LOW_DISK_FREE_BYTES = 32 * 1024**3
 CACHE_CHECK_INTERVAL_SECONDS = 60 * 60
 CARGO_LOCKS = {".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"}
 
@@ -198,15 +199,16 @@ def trim_incremental_cache(
 def leased_cache(
     repository: Path, *, profile: str = "debug", target_triple: str | None = None
 ):
-    """Apply periodic budgets, then protect compilation and execution with a lease."""
+    """Protect compilation and execution while periodic maintenance runs."""
     # Maintenance and leases must follow Cargo's selected output directory,
     # including host-specific caches used by WSL against a Windows checkout.
     target = resolve_cargo_target_directory(repository)
-    maintain_cache(target)
     directory = target / target_triple / profile if target_triple else target / profile
     directory.mkdir(parents=True, exist_ok=True)
     with shared_lock(directory / ".cache-lease", create=True):
         (directory / ".cache-used").touch()
+        # The build about to use this profile must not evict its own artifacts.
+        maintain_cache(target)
         try:
             yield
         finally:
@@ -229,7 +231,10 @@ def maintain_cache(target: Path) -> None:
         ):
             return
         removed = trim_incremental_cache(target, MAX_INCREMENTAL_BYTES)
-        removed += trim_artifact_cache(target, MAX_ARTIFACT_BYTES)
+        # Preserve Cargo's dependency artifacts on normal builds. Whole-profile
+        # eviction is reserved for disk pressure or an explicit prune.
+        if shutil.disk_usage(target).free < LOW_DISK_FREE_BYTES:
+            removed += trim_artifact_cache(target, MAX_ARTIFACT_BYTES)
         marker.touch()
         if removed:
             print(

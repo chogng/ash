@@ -5,8 +5,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from build.lib.cargo_cache import (
     leased_cache,
@@ -35,7 +36,6 @@ class CargoCacheTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}),
                 patch("build.lib.cargo_cache.MAX_INCREMENTAL_BYTES", 0),
-                patch("build.lib.cargo_cache.MAX_ARTIFACT_BYTES", 0),
             ):
                 with leased_cache(repository, profile="ci-test"):
                     self.assertFalse(idle.exists())
@@ -65,7 +65,7 @@ class CargoCacheTests(unittest.TestCase):
                         )
             self.assertEqual((session / "state.bin").read_bytes(), b"12345678")
 
-    def test_periodic_budget_preserves_running_tests_and_reclaims_idle_outputs(self):
+    def test_periodic_incremental_budget_preserves_running_tests(self):
         with tempfile.TemporaryDirectory() as temporary:
             repository = Path(temporary)
             target = repository / ".build/cargo"
@@ -74,12 +74,46 @@ class CargoCacheTests(unittest.TestCase):
             with (
                 shared_lock(target / "ci-test/.cache-lease", create=True),
                 patch("build.lib.cargo_cache.MAX_INCREMENTAL_BYTES", 0),
-                patch("build.lib.cargo_cache.MAX_ARTIFACT_BYTES", 0),
             ):
                 with leased_cache(repository, profile="dev-small"):
                     self.assertTrue(active.exists())
                     self.assertFalse(idle.exists())
             self.assertTrue((target / ".cache-checked").exists())
+
+    def test_periodic_artifact_budget_only_evicts_profiles_under_disk_pressure(self):
+        for free_gib in (31, 32):
+            with (
+                self.subTest(free_gib=free_gib),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                repository = Path(temporary)
+                target = repository / ".build/cargo"
+                outputs = {}
+                for profile in ("ci-test", "release", "dev-small"):
+                    directory = target / profile
+                    directory.mkdir(parents=True)
+                    (directory / ".cargo-lock").touch()
+                    output = directory / "library.rlib"
+                    output.write_bytes(b"artifact")
+                    os.utime(output, (1, 1))
+                    outputs[profile] = output
+
+                with (
+                    patch(
+                        "build.lib.cargo_cache.shutil.disk_usage",
+                        return_value=SimpleNamespace(free=free_gib * 1024**3),
+                    ),
+                    patch("build.lib.cargo_cache.MAX_ARTIFACT_BYTES", 0),
+                    leased_cache(repository, profile="ci-test"),
+                ):
+                    self.assertEqual(
+                        {
+                            profile
+                            for profile, output in outputs.items()
+                            if output.is_file()
+                        },
+                        set(outputs) if free_gib == 32 else {"ci-test"},
+                    )
 
     def test_concurrent_maintenance_does_not_block_builds_or_collect_outputs(self):
         with tempfile.TemporaryDirectory() as temporary:

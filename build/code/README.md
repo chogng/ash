@@ -7,6 +7,8 @@
 `build.py` 一次编译开发所需的 CLI、App Server、独立 daemon、语音设备辅助程序和平台程序，读取 Cargo 报告的可执行文件路径。开发入口直接运行独立 daemon 的 `ensure-selected`，再启动 CLI。
 `build/code/run.py` 调用共享开发发布器，将可执行文件放入 `.build/code/dev/generations/<digest>/bin/` 后启动 CLI；独立运行 `build.py` 只编译。启动器在发布锁内取得版本租约，持续持有至 CLI 退出；CLI、App Server、Code Mode 和语音辅助程序也各自持有进程租约。每次发布只保留当前版本和仍持有租约的历史版本，未变化的程序通过 `objects/` 中的硬链接共享，最后一个版本释放后回收对应对象。
 
+CodeLLDB 的 `Ash Code (TUI)` 启动项编译带调试符号的 `ash`，复用协议匹配的独立 Node 运行时包。缺少可用包时，F5 会准备后端。调试后端实现改动时，先运行 `pnpm prepare:backend:web` 发布新包。
+
 正式发布按顺序组装，已有输出目录不会被覆盖：
 
 1. 用 `build/app_server.py` 生成不含 CLI 的共享运行时包，JavaScript 运行时选择 `packaged-node`，并将 `ASH_UPDATE_PUBLIC_KEY` 写入后台组件的包元数据。
