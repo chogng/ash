@@ -34,7 +34,7 @@
     "prepare:output": "node build/desktop/build.ts prepare",
     "prepare:backend": "node build/python.ts -B build/desktop/develop.py --prepare",
     "prepare:backend:web": "node build/python.ts -B build/prepare.py --javascript-runtime packaged-node",
-    "prepare:desktop": "concurrently --kill-others-on-fail --success all -n electron,addons,generated \"pnpm run prepare:electron\" \"pnpm run prepare:desktop-addons\" \"pnpm run prepare:generated --build-protocol\"",
+    "prepare:desktop": "concurrently --kill-others-on-fail --success all -n electron,generated \"pnpm run prepare:electron && pnpm run prepare:desktop-addons\" \"pnpm run prepare:generated --build-protocol\"",
     "prebuild": "pnpm run prepare:electron && pnpm run prepare:desktop-addons",
     "prebuild:host": "pnpm run prepare:electron && pnpm run prepare:desktop-addons",
     "predev": "pnpm run prepare:desktop",

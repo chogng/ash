@@ -181,7 +181,7 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 		const operations = (await readFile(join(directory, 'operations.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
 		assert.deepEqual(operations, expected, command);
 	}
-	for (const failure of ['', 'protocol-export']) {
+	for (const failure of ['', 'protocol-export', 'electron-runtime']) {
 		await writeFile(join(directory, 'operations.jsonl'), '');
 		const result = spawnSync(executable, [...prefix, 'run', 'dev:dictation-test'], {
 			cwd: directory, env: { ...process.env, FAIL_OPERATION: failure }, encoding: 'utf8', windowsHide: true, timeout: 30_000,
@@ -190,12 +190,18 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 		assert.equal(result.status, failure ? 1 : 0, result.stdout + result.stderr);
 		const operations = (await readFile(join(directory, 'operations.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
 		const electron = ['electron-runtime', 'electron-dependencies'];
+		const electronOperations = operations.filter(operation => electron.includes(operation));
+		if (failure === 'electron-runtime') {
+			assert.deepEqual(electronOperations, ['electron-runtime']);
+			assert.ok(!operations.includes('dictation-launch'));
+			continue;
+		}
 		assert.deepEqual(operations.filter(operation => !electron.includes(operation)), failure
 			? ['protocol-export']
 			: ['protocol-export', 'localization', 'common', 'extensions', 'icons', 'dictation-launch']);
 		if (!failure) {
 			assert.equal(operations.at(-1), 'dictation-launch');
-			assert.deepEqual(operations.filter(operation => electron.includes(operation)).sort(), electron.sort());
+			assert.deepEqual(electronOperations, electron);
 		}
 	}
 
