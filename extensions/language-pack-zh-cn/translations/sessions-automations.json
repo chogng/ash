@@ -23,6 +23,7 @@
     "scheduled.description": "为 Ash Chat 安排任务，并打开每次运行的对话。",
     "scheduled.emptyTitle": "创建第一个定时任务",
     "scheduled.emptyDescription": "为 Chat 填写任务指令和运行时间。每次运行都会开启新对话。",
+    "automations.sidebarHelp": "使用 Tab 和 Shift+Tab 在任务列表与运行历史之间移动。按 Enter 或空格键跳到对应区域。",
     "scheduled.helpHint": "按 Alt+F1 查看定时任务键盘帮助。",
     "scheduled.help": "从 Chat 活动栏打开定时任务。使用 Tab 和 Shift+Tab 在新建定时任务、搜索、筛选、任务和运行历史之间移动。选择任务可打开详情。立即运行会开启独立的 Ash Chat 对话。暂停会停止后续的定时运行。从运行历史选择打开对话可进入 Ash Chat。返回可回到任务列表。加载失败时可选择“重试”。使用 <keybinding:editor.action.accessibleView> 阅读任务和运行历史。",
     "scheduled.planSummary": "{0} · {1} · {2}",

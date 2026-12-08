@@ -51,7 +51,7 @@ Brand 的重点是模板约束下的团队生产，单张画图或复制尺寸�
 | Sites      | 网页、图层与 CMS 等任务导航        | 网页设计、断点、CMS 编辑与预览 | 布局、样式与交互               | 讨论网站内容与代码             |
 | Prototype  | Design 的图层与流程列表            | 交互连接与原型播放             | 触发、目标、条件与动画         | 复用 Design 的对话与内容上下文 |
 
-完整 Agent 对话只由 `SessionsPart` 承载。页面导航保留窗口会话列表，表中的侧栏工具视图由用户显式打开，遵循 [Sessions 布局契约](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。图片生成提示词、文案调整等单项 AI 控件可以随对应编辑内容出现；需要持续对话时打开同一个 `SessionsPart`，不在侧栏或编辑器内再创建一套聊天状态。
+完整 Agent 对话只由 `SessionsPart` 承载。页面显示 Artifacts 的作品类型导航，表中的 Layers 等工具视图由用户显式打开，遵循 [Sessions 布局契约](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。图片生成提示词、文案调整等单项 AI 控件可以随对应编辑内容出现；需要持续对话时打开同一个 `SessionsPart`，不在侧栏或编辑器内再创建一套聊天状态。
 
 各详情页从左到右使用 `SidebarPart` 导航、`SessionsPart` 对话和 `EditorPart` 编辑或预览。详情视图由工作区注册，在 `EditorPart` 右侧停靠的 `AuxiliaryBarPart` 中按需显示。
 

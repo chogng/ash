@@ -436,7 +436,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		const chat: ISessionsEntry = { ...chatEntry, chatSource: 'desktop-chat' };
 		const artifact: ISessionsEntry = {
 			id: 'creator.slides', activityContext: 'sessions.activity.artifactsSelected', workspaceMode: 'chat', content: 'editor',
-			conversation: 'visible', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
+			conversation: 'visible', sidebarContainerId: 'sessions.artifacts.navigation', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
 		};
 		for (const source of ['navigation', 'restore'] as const) {
 			using fixture = new EntryFixture();
@@ -454,7 +454,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 			assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'chat');
 			assert.equal(fixture.contextKeys.getValue(artifact.activityContext), true);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), true);
-			assert.equal(fixture.opened.at(-1)?.id, chat.sidebarContainerId);
+			assert.equal(fixture.opened.at(-1)?.id, artifact.sidebarContainerId);
 			assert.equal(fixture.focused, 'editor');
 			assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), artifact.restoreCommand);
 			await fixture.service.openEntry(chat);
@@ -908,11 +908,49 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	test('product pages retain the current workspace conversation sidebar', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
-		for (const id of ['projects', 'artifacts.home']) {
+		for (const id of ['website', 'other-page']) {
 			await fixture.service.openEntry({ id, content: 'editor', activityContext: `sessions.activity.${id}Selected`, restoreCommand: `sessions.show.${id}`, focus: 'editor' });
 			assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		}
 		assert.deepEqual(fixture.opened, [{ id: chatEntry.sidebarContainerId, focus: false }]);
+	});
+
+	test('Artifacts opens its own sidebar after Collab and leaves the Chat sidebar available', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry(chatEntry);
+		await fixture.service.openEntry({
+			id: 'collaboration', workspaceMode: 'current', content: 'conversation', conversationKind: 'chat',
+			sidebarContainerId: 'ash.collaboration', activityContext: 'sessions.activity.collaborationSelected',
+			restoreCommand: 'sessions.open.collaboration', focus: 'sidebar',
+		});
+		assert.equal(fixture.opened.at(-1)?.id, 'ash.collaboration');
+		await fixture.service.openEntry({
+			id: 'artifacts.home', workspaceMode: 'chat', content: 'editor', sidebarContainerId: 'sessions.artifacts.navigation',
+			activityContext: 'sessions.activity.artifactsSelected', restoreCommand: 'sessions.show.artifacts', focus: 'editor',
+		});
+		assert.equal(fixture.opened.at(-1)?.id, 'sessions.artifacts.navigation');
+		assert.equal(fixture.contextKeys.getValue('sessions.activity.artifactsSelected'), true);
+		await fixture.service.openEntry({ id: 'website', content: 'editor', activityContext: 'website', restoreCommand: 'sessions.show.website', focus: 'editor' });
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
+	});
+
+	test('a Custom View sidebar gives way to the underlying entry when dismissed', async () => {
+		using fixture = new EntryFixture();
+		const sidebarId = 'scheduled.navigation';
+		using view = fixture.customViews.registerCustomView({ id: 'scheduled', ctor: new SyncDescriptor(TestCustomView), sidebarContainerId: sidebarId });
+		await fixture.service.openEntry(chatEntry);
+		fixture.customViews.showCustomView('scheduled');
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.opened.at(-1)?.id, sidebarId);
+		fixture.visible.set('sidebar', false);
+		fixture.customViews.hideCustomView();
+		await fixture.service.runOperation(async () => { });
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
+		assert.equal(fixture.visible.get('sidebar'), false);
+		fixture.customViews.showCustomView('scheduled');
+		await fixture.service.openEntry(projectsEntry);
+		assert.equal(fixture.opened.at(-1)?.id, projectsEntry.sidebarContainerId);
+		assert.equal(fixture.customViews.activeCustomView.get(), undefined);
 	});
 
 	test('an editor sidebar override retains the workspace mode and gives way to workspace navigation', async () => {

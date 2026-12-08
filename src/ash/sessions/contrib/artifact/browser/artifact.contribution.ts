@@ -11,10 +11,11 @@ import { URI } from '../../../../base/common/uri.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import { openArtifactCommands, openLinkedArtifactCommand, type ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
+import { artifactNavigationContainerId, openArtifactCommands, openLinkedArtifactCommand, type ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -25,14 +26,23 @@ import { Extensions, type IConfigurationRegistry } from '../../../../platform/co
 import { Menus } from '../../../browser/menus.js';
 import { ArtifactEditorView, ArtifactEditorPane } from './artifactEditor.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
+import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { SessionsViewRegistry } from '../../../common/views.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { openArtifacts } from './artifactWorkspaceOpener.js';
 import { ArtifactPins, IArtifactPins } from './artifactPins.js';
+import { ArtifactNavigationView } from './artifactNavigationView.js';
 import './artifactCanvasWorkspaces.js';
 
 registerSingleton(IArtifactPins, ArtifactPins, InstantiationType.Eager);
+
+const artifactTitle = localize('sessions.artifacts.title', 'Artifacts');
+SessionsViewRegistry.registerViewContainer({ id: artifactNavigationContainerId, title: artifactTitle, location: ViewContainerLocation.Sidebar, order: 9 });
+SessionsViewRegistry.registerViews(artifactNavigationContainerId, [{
+	id: `${artifactNavigationContainerId}.view`, title: artifactTitle, ctorDescriptor: new SyncDescriptor(ArtifactNavigationView), canToggleVisibility: false,
+}]);
 
 CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => {
 	const link = typeof value === 'string' ? parseArtifactLink(URI.parse(value)) : undefined;
@@ -94,9 +104,12 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		type,
 		priority: 90,
 		name: `sessionsArtifacts${type}`,
-		when: ContextKeyExpr.has('sessionsArtifactsFocused'),
+		when: type === AccessibleViewType.Help ? ContextKeyExpr.or(ContextKeyExpr.has('sessionsArtifactsFocused'), ContextKeyExpr.has('sessionsArtifactNavigationFocused')) : ContextKeyExpr.has('sessionsArtifactsFocused'),
 		getProvider: accessor => {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
+			if (type === AccessibleViewType.Help && focused.closest('.ash-sessions-sidebar-links')) {
+				return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => localize('sessions.artifacts.sidebarHelp', 'Use Tab and Shift+Tab to move between artifact types. Press Enter or Space to show that type in the gallery.'), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
+			}
 			const page = ArtifactEditorView.getFocused(focused);
 			if (!page) { return undefined; }
 			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Artifacts\nUse Tab and Shift+Tab to reach filters, search, view options, creation cards and your existing work. Press Enter on a creation card to open a new chat with that artifact type shown below the input. When the title is a button, press Enter to open the available artifact actions. Use Up and Down to move through the menu and Escape to return to the title. If Rename is available, choose it or double-click the title to edit it in place. Press Enter to save or Escape to cancel. In the window title bar, use Left and Right to reach Export, Maximize artifact, Restore artifact size, or Close artifact. Close artifact returns to the conversation. Show Secondary Side Bar opens canvas properties when available. Press Enter on a generated artifact to return to the conversation that created it. Open its file from that conversation. Other saved work opens in its editor. Use Left and Right to move between All, Yours and Shared with you. Press Enter or Space to apply the focused filter. Search filters titles. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner and Type filters combine with search. Reset filters restores the defaults. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Layout grid switches your work between grid and list views. The Artifacts navigation item returns home and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In the Command Palette, Choose Docs editor sets the editor preference and can open a blank document. New Docs use Markdown with formatted document or source editing according to the Docs editor preference. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);

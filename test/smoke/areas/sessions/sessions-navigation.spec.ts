@@ -541,18 +541,25 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 	await expect(table('data').getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue('Edited Pilot cohort');
 });
 
-test('Artifacts home keeps the conversation sidebar and offers seven creation types', async ({ target, workbench }, testInfo) => {
+test('Artifacts home shows its own type navigation and offers seven creation types', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.setViewportSize({ width: 1280, height: 860 });
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const sidebar = page.locator('[data-part="sidebar"]');
-	const originalList = await sidebar.locator('[data-view-container-id]:visible').elementHandle();
+	const conversations = sidebar.locator('.ash-sessions-navigation-view');
+	await expect(conversations).toBeVisible();
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const home = page.locator('.ash-artifacts-home');
 	await expect(home).toBeVisible();
 	await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page h1')).toHaveText('Artifacts');
-	await expect(sidebar.locator('[data-view-container-id="sessions.artifacts.navigation"]')).toHaveCount(0);
-	expect(await sidebar.locator('[data-view-container-id]:visible').evaluate((element, retained) => element === retained, originalList)).toBe(true);
+	const types = sidebar.getByRole('navigation', { name: 'Type', exact: true });
+	await expect(types).toBeVisible();
+	await expect(conversations).toBeHidden();
+	await types.getByRole('button', { name: 'Slides', exact: true }).press('Enter');
+	await expect(types.getByRole('button', { name: 'Slides', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(types.getByRole('button', { name: 'Slides', exact: true })).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await types.getByRole('button', { name: 'All', exact: true }).click();
+	await expect(types.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	const tiles = home.locator('.ash-new-artifact-button');
 	await expect(tiles).toHaveText(['Docs', 'Slides', 'Design', 'Sheet', 'Whiteboard', 'Data', 'Motion']);
 	if (process.env.ASH_PLAYWRIGHT_SERVER === 'development') {

@@ -143,6 +143,31 @@
 	border-top: var(--ash-strokeThickness) solid var(--ash-border);
 }
 
+.ash-sessions-sidebar-links {
+	box-sizing: border-box;
+	height: 100%;
+	overflow: auto;
+	padding: var(--ash-spacing-size120) var(--ash-sessions-sidebar-row-inset);
+}
+
+.ash-sessions-sidebar-links .ash-button {
+	width: 100%;
+	min-height: var(--ash-sessions-sidebar-row-height);
+	justify-content: flex-start;
+	padding-inline: var(--ash-sessions-sidebar-item-inset);
+}
+
+.ash-sessions-sidebar-links .ash-button[aria-pressed="true"] {
+	background: var(--ash-tabList-activeBackground);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}
+
+.ash-sessions-sidebar-links .ash-button[aria-pressed="true"]:focus-visible {
+	outline-color: var(--ash-focusBorder);
+}
+
 .ash-sessions-sidebar-footer .ash-sessions-activity-bottom.labeled {
 	flex: 1;
 	min-width: 0;

@@ -46,6 +46,9 @@ export function registerAutomationsAccessibility(): IDisposable {
 			const focused = getActiveElement(container.ownerDocument) as HTMLElement | undefined;
 			const kind = focused?.closest('[data-automation-kind="chat"]') ? 'chat' : 'code';
 			const chatStore = kind === 'chat' ? accessor.get(ISessionsProvidersService).getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations : undefined;
+			if (type === AccessibleViewType.Help && focused?.closest('.ash-sessions-sidebar-links')) {
+				return new AccessibleContentProvider(AccessibleViewProviderId.Automations, { type }, () => localize('automations.sidebarHelp', 'Use Tab and Shift+Tab to move between the task list and run history. Press Enter or Space to move to that section.'), () => focused.focus(), AccessibilityVerbositySettingId.Automations);
+			}
 			return new AccessibleContentProvider(AccessibleViewProviderId.Automations, { type }, () => type === AccessibleViewType.Help
 				? kind === 'chat'
 					? localize('scheduled.help', 'Open Scheduled from the Chat Activity Bar. Tab and Shift+Tab move between New scheduled task, search, filters, tasks, and run history. Each task opens its details. Run now starts a separate Ash Chat conversation. Pause stops future scheduled runs. Open conversation in run history takes you to Ash Chat. Back returns to the task list. If loading fails, use Retry. <keybinding:editor.action.accessibleView> reads tasks and run history.')

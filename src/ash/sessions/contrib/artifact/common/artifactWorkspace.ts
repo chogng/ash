@@ -4,6 +4,7 @@ import type { ISessionsEntry } from '../../../services/layout/common/sessionsEnt
 export const handoffArtifactToCodeCommand = 'sessions.artifacts.handoffToCode';
 export const openLinkedArtifactCommand = 'sessions.artifacts.openLinked';
 export const openArtifactCommands = { canvas: 'sessions.artifacts.openCanvasArtifact', table: 'sessions.artifacts.openTable' } as const;
+export const artifactNavigationContainerId = 'sessions.artifacts.navigation';
 export const artifactNameMaxLength = 200;
 
 export function isArtifactName(value: unknown): value is string {
@@ -14,6 +15,7 @@ export const artifactDetailEntry = {
 	workspaceMode: 'chat',
 	activityContext: 'sessions.activity.artifactsSelected',
 	content: 'editor',
+	sidebarContainerId: artifactNavigationContainerId,
 	conversation: 'visible',
 	showEditorTabs: false,
 	showDetailsByDefault: false,
