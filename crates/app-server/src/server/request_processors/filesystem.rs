@@ -2,9 +2,11 @@ use super::ConnectionState;
 use super::RpcError;
 use super::connection_state;
 use super::decode;
+use super::environment_runtime::FileSystemTarget;
 use super::resources_processor::resource_rpc_error;
 use super::result;
 use crate::resource_store::ResourceError;
+use ash_app_server_protocol::protocol::environment::SessionDirSelector;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::fs::FsCancelBinaryReadParams;
 use ash_app_server_protocol::protocol::fs::FsCancelElevatedWriteParams;
@@ -52,11 +54,11 @@ use ash_file_system::FileDeleteMode;
 use ash_file_system::FileDeleteOutcome;
 use ash_file_system::FileImportError;
 use ash_file_system::FileMetadata;
+use ash_file_system::FileSystem;
 use ash_file_system::FileSystemError;
 use ash_file_system::FileType;
 use ash_file_system::FileWriteCondition;
 use ash_file_system::FileWriteMode;
-use ash_file_system::LocalFileSystem;
 use ash_file_system::MAX_FILE_IMPORT_CHUNK_BYTES;
 use ash_file_system::MAX_FILE_TRANSFER_BYTES;
 use ash_file_system::MissingTargetBehavior;
@@ -70,6 +72,8 @@ use ash_file_system::file_revision;
 use base64::Engine;
 use serde_json::Value;
 use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_EDITOR_FILE_BYTES: usize = 50 * 1024 * 1024;
@@ -128,21 +132,32 @@ pub(super) trait FileSystemRequestProcessorContext: Send + Sync {
         maximum_bytes: usize,
     ) -> Result<ash_file_system::FileContent, ash_file_system::FileSystemError>;
     fn resolve_file_path(&self, path: &std::path::Path) -> Result<FsResolvePathResult, RpcError>;
-    fn file_system_service_for(
+    fn file_system_for_target(
         &self,
-        dir_id: Option<&str>,
-    ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError>;
-    fn file_system_service_for_session_directory(
+        target: FileSystemTarget<'_>,
+        permission: Permission,
+    ) -> Result<Arc<dyn FileSystem>, RpcError>;
+    fn copy_files(
         &self,
-        selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
-        permission: ash_file_access::Permission,
-    ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError>;
-    fn session_dir_authorization(
+        source: FileSystemTarget<'_>,
+        source_path: &Path,
+        target: FileSystemTarget<'_>,
+        target_path: &Path,
+    ) -> Result<(), RpcError>;
+    fn paste_system_files(
         &self,
-        session_id: &ash_protocol::SessionId,
-        root: &std::path::Path,
-        permission: ash_file_access::Permission,
-    ) -> Result<ash_file_access::Authorization, super::RpcError>;
+        target: FileSystemTarget<'_>,
+        path: &Path,
+        operation: SystemFileTransferOperation,
+    ) -> Result<bool, RpcError>;
+    fn write_file_elevated(
+        &self,
+        target: FileSystemTarget<'_>,
+        path: &Path,
+        content: &[u8],
+        expected_revision: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<FileMetadata, RpcError>;
 }
 
 pub(super) struct FileSystemRequestProcessor<'ctx, C: FileSystemRequestProcessorContext + ?Sized> {
@@ -183,7 +198,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::BrowseFiles,
             )?
             .read_path_case_sensitivity(&params.path)
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&FsReadPathCaseSensitivityResult {
             scopes: scopes
                 .into_iter()
@@ -214,7 +229,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::BrowseFiles,
             )?
             .get_metadata(&params.path)
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&metadata_result(metadata))
     }
 
@@ -234,7 +249,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::BrowseFiles,
             )?
             .read_directory(&params.path)
-            .map_err(file_system_error)?
+            .map_err(RpcError::from)?
             .into_iter()
             .map(|entry| FsReadDirectoryEntry {
                 name: entry.name,
@@ -258,7 +273,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             }
             self.context
                 .read_document_content(owner, access, &params.path, MAX_DOCUMENT_FILE_BYTES)
-                .map_err(file_system_error)?
+                .map_err(RpcError::from)?
         } else {
             self.file_system_for_request(
                 params.dir_id.as_deref(),
@@ -266,7 +281,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::ReadFiles,
             )?
             .read_file_with_revision(&params.path, MAX_EDITOR_FILE_BYTES)
-            .map_err(file_system_error)?
+            .map_err(RpcError::from)?
         };
         let (text, encoding) = if let Some(encoding) = params.encoding {
             let decoded = if let Some(auto_guess_encoding) = params.auto_guess_encoding {
@@ -293,7 +308,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         } else {
             (
                 String::from_utf8(content.bytes).map_err(|_| {
-                    file_system_error(FileSystemError::Io("file is not valid UTF-8".into()))
+                    RpcError::from(FileSystemError::Io("file is not valid UTF-8".into()))
                 })?,
                 None,
             )
@@ -341,7 +356,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                     return Err(resource_rpc_error(ResourceError::TooLarge));
                 }
                 Err(FileSystemError::ReadLimitExceeded { .. }) => None,
-                Err(error) => return Err(file_system_error(error)),
+                Err(error) => return Err(RpcError::from(error)),
             }
         };
         let owner = connection.connection_id;
@@ -364,7 +379,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             // A connection-owned snapshot survives external writes without pinning the
             // entire binary file in the long-lived App Server heap.
             let mut snapshot = tempfile::tempfile()
-                .map_err(|error| file_system_error(FileSystemError::Io(error.to_string())))?;
+                .map_err(|error| RpcError::from(FileSystemError::Io(error.to_string())))?;
             let (size, revision) = files
                 .copy_file_with_revision(
                     &params.path,
@@ -375,18 +390,16 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                     },
                 )
                 .map_err(|error| match error {
-                    _ if cancellation.is_cancelled() => {
-                        file_system_error(FileSystemError::Cancelled)
-                    }
+                    _ if cancellation.is_cancelled() => RpcError::from(FileSystemError::Cancelled),
                     FileSystemError::ReadLimitExceeded { .. }
                         if params.max_bytes.is_some() || transfer =>
                     {
                         resource_rpc_error(ResourceError::TooLarge)
                     }
-                    error => file_system_error(error),
+                    error => RpcError::from(error),
                 })?;
             if cancellation.is_cancelled() {
-                return Err(file_system_error(FileSystemError::Cancelled));
+                return Err(RpcError::from(FileSystemError::Cancelled));
             }
             let metadata = self
                 .resources
@@ -453,7 +466,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::WriteFiles,
             )?
             .write_file_with_condition(&params.path, &bytes, MAX_EDITOR_FILE_BYTES, &condition)
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&FsWriteFileResult {
             metadata: metadata_result(metadata),
             revision: file_revision(&bytes),
@@ -490,23 +503,15 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         } else {
             bytes
         };
-        let files = self.file_system_for_request(
-            params.dir_id.as_deref(),
-            params.session_directory.as_ref(),
-            Permission::WriteFiles,
+        let target =
+            file_system_target(params.dir_id.as_deref(), params.session_directory.as_ref())?;
+        let metadata = self.context.write_file_elevated(
+            target,
+            &params.path,
+            &bytes,
+            params.expected_revision.as_deref(),
+            cancellation,
         )?;
-        let files = files
-            .as_any()
-            .downcast_ref::<LocalFileSystem>()
-            .ok_or_else(|| file_system_error(FileSystemError::ElevationUnavailable))?;
-        let metadata = files
-            .write_file_elevated(
-                &params.path,
-                &bytes,
-                params.expected_revision.as_deref(),
-                cancellation,
-            )
-            .map_err(file_system_error)?;
         result(&FsWriteFileResult {
             metadata: metadata_result(metadata),
             revision: file_revision(&bytes),
@@ -563,7 +568,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 MAX_BINARY_EDITOR_FILE_BYTES,
                 &condition,
             )
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&FsWriteFileResult {
             metadata: metadata_result(metadata),
             revision: file_revision(&bytes),
@@ -583,7 +588,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         )?;
         let mut state = connection_state(connection);
         if state.closed {
-            return Err(file_system_error(FileSystemError::Cancelled));
+            return Err(RpcError::from(FileSystemError::Cancelled));
         }
         state
             .file_uploads
@@ -642,9 +647,9 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 .publish(files.as_ref(), cancellation)
                 .map_err(|error| match error {
                     FileSystemError::AlreadyExists(path) => {
-                        file_system_error(FileSystemError::RevisionConflict(path))
+                        RpcError::from(FileSystemError::RevisionConflict(path))
                     }
-                    other => file_system_error(other),
+                    other => RpcError::from(other),
                 })?;
         result(&metadata_result(metadata))
     }
@@ -674,7 +679,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::WriteFiles,
             )?
             .create_file(&params.path, existing_behavior(params.existing))
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&metadata_result(metadata))
     }
 
@@ -687,7 +692,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 Permission::WriteFiles,
             )?
             .create_directory(&params.path)
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&metadata_result(metadata))
     }
 
@@ -703,54 +708,29 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             &params.target,
             existing_behavior(params.existing),
         )
-        .map_err(file_system_error)?;
+        .map_err(RpcError::from)?;
         result(&())
     }
 
     pub(super) fn fs_copy(&self, params: &Value) -> Result<Value, RpcError> {
         let params: FsCopyParams = decode(params)?;
-        if params.session_directory.is_none()
-            && (params.source_dir_id.is_none() || params.target_dir_id.is_none())
-        {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        if params.session_directory.is_some()
-            && (params.source_dir_id.is_some() || params.target_dir_id.is_some())
-        {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        let source: std::sync::Arc<dyn ash_file_system::FileSystem> =
-            if let Some(selector) = &params.session_directory {
-                std::sync::Arc::new(
-                    ash_file_system::LocalFileSystem::from_authorizations(
-                        self.context.session_dir_authorization(
-                            &selector.session_id,
-                            &selector.path,
-                            Permission::ReadFiles,
-                        )?,
-                        [self.context.session_dir_authorization(
-                            &selector.session_id,
-                            &selector.path,
-                            Permission::BrowseFiles,
-                        )?],
-                    )
-                    .map_err(file_system_error)?,
-                )
-            } else {
-                self.file_system_for_request(
-                    params.source_dir_id.as_deref(),
-                    None,
-                    Permission::ReadFiles,
-                )?
-            };
-        let target = self.file_system_for_request(
+        let (source, target) = match (
+            params.source_dir_id.as_deref(),
             params.target_dir_id.as_deref(),
             params.session_directory.as_ref(),
-            Permission::WriteFiles,
-        )?;
-        source
-            .copy_to(&params.source, target.as_ref(), &params.target)
-            .map_err(file_system_error)?;
+        ) {
+            (Some(source), Some(target), None) => (
+                FileSystemTarget::Environment(Some(source)),
+                FileSystemTarget::Environment(Some(target)),
+            ),
+            (None, None, Some(selector)) => {
+                let directory = session_file_system_target(selector);
+                (directory, directory)
+            }
+            _ => return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
+        };
+        self.context
+            .copy_files(source, &params.source, target, &params.target)?;
         result(&())
     }
 
@@ -759,22 +739,17 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
         if params.dir_id.is_none() && params.session_directory.is_none() {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
-        let files = self.file_system_for_request(
-            params.dir_id.as_deref(),
-            params.session_directory.as_ref(),
-            Permission::WriteFiles,
-        )?;
+        let target =
+            file_system_target(params.dir_id.as_deref(), params.session_directory.as_ref())?;
+        let operation = if params.move_requested {
+            SystemFileTransferOperation::Move
+        } else {
+            SystemFileTransferOperation::Copy
+        };
         result(
-            &files
-                .paste_system_files(
-                    &params.path,
-                    if params.move_requested {
-                        SystemFileTransferOperation::Move
-                    } else {
-                        SystemFileTransferOperation::Copy
-                    },
-                )
-                .map_err(file_system_error)?,
+            &self
+                .context
+                .paste_system_files(target, &params.path, operation)?,
         )
     }
 
@@ -794,7 +769,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
             Permission::WriteFiles,
         )?
         .delete(&params.path, missing, mode)
-        .map_err(file_system_error)?;
+        .map_err(RpcError::from)?;
         result(&())
     }
 
@@ -819,7 +794,7 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
                 &params.expected_revision,
                 MAX_BINARY_EDITOR_FILE_BYTES,
             )
-            .map_err(file_system_error)?;
+            .map_err(RpcError::from)?;
         result(&match outcome {
             FileDeleteOutcome::Deleted => FsDeleteFileIfUnchangedResult::Deleted,
             FileDeleteOutcome::RecoveryRequired { path } => {
@@ -831,24 +806,29 @@ impl<'ctx, C: FileSystemRequestProcessorContext + ?Sized> FileSystemRequestProce
     fn file_system_for_request(
         &self,
         dir_id: Option<&str>,
-        session_directory: Option<
-            &ash_app_server_protocol::protocol::environment::SessionDirSelector,
-        >,
+        session_directory: Option<&SessionDirSelector>,
         permission: Permission,
-    ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, RpcError> {
-        match (dir_id, session_directory) {
-            (Some(_), Some(_)) => Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
-            (_, Some(selector)) => self
-                .context
-                .file_system_service_for_session_directory(selector, permission),
-            (_, None) => {
-                let files = self.context.file_system_service_for(dir_id)?;
-                files
-                    .ensure_permission(permission)
-                    .map_err(file_system_error)?;
-                Ok(files)
-            }
-        }
+    ) -> Result<Arc<dyn FileSystem>, RpcError> {
+        self.context
+            .file_system_for_target(file_system_target(dir_id, session_directory)?, permission)
+    }
+}
+
+fn file_system_target<'a>(
+    dir_id: Option<&'a str>,
+    session_directory: Option<&'a SessionDirSelector>,
+) -> Result<FileSystemTarget<'a>, RpcError> {
+    match (dir_id, session_directory) {
+        (Some(_), Some(_)) => Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
+        (None, Some(selector)) => Ok(session_file_system_target(selector)),
+        (_, None) => Ok(FileSystemTarget::Environment(dir_id)),
+    }
+}
+
+fn session_file_system_target(selector: &SessionDirSelector) -> FileSystemTarget<'_> {
+    FileSystemTarget::Session {
+        session_id: &selector.session_id,
+        root: &selector.path,
     }
 }
 
@@ -861,7 +841,7 @@ fn file_import_error(error: FileImportError) -> RpcError {
         FileImportError::InvalidChunkSize => resource_rpc_error(ResourceError::InvalidChunkSize),
         FileImportError::InvalidOffset => resource_rpc_error(ResourceError::InvalidOffset),
         FileImportError::NotFound => resource_rpc_error(ResourceError::NotFound),
-        FileImportError::Io(error) => file_system_error(FileSystemError::Io(error.to_string())),
+        FileImportError::Io(error) => RpcError::from(FileSystemError::Io(error.to_string())),
     }
 }
 
@@ -888,40 +868,6 @@ fn file_type(file_type: FileType) -> FsFileType {
         FileType::File => FsFileType::File,
         FileType::SymbolicLink => FsFileType::SymbolicLink,
         FileType::Other => FsFileType::Other,
-    }
-}
-
-pub(super) fn file_system_error(error: FileSystemError) -> RpcError {
-    match error {
-        FileSystemError::NotFound(_) => {
-            RpcError::new(-32043, AppServerErrorName::FileSystemNotFound)
-        }
-        FileSystemError::RevisionConflict(_) => {
-            RpcError::new(-32042, AppServerErrorName::FileSystemRevisionConflict)
-        }
-        FileSystemError::ReadOnly(_) => {
-            RpcError::new(-32050, AppServerErrorName::FileSystemWriteLocked)
-        }
-        FileSystemError::OsPermissionDenied(_) => {
-            RpcError::new(-32044, AppServerErrorName::FileSystemPermissionDenied)
-        }
-        FileSystemError::ElevationDenied => {
-            RpcError::new(-32045, AppServerErrorName::FileSystemElevationDenied)
-        }
-        FileSystemError::ElevationUnavailable => {
-            RpcError::new(-32046, AppServerErrorName::FileSystemElevationUnavailable)
-        }
-        FileSystemError::ElevationTimedOut => {
-            RpcError::new(-32048, AppServerErrorName::FileSystemElevationTimedOut)
-        }
-        FileSystemError::ElevationFailed => {
-            RpcError::new(-32049, AppServerErrorName::FileSystemElevationFailed)
-        }
-        FileSystemError::WriteOutcomeUnknown => {
-            RpcError::new(-32047, AppServerErrorName::FileSystemWriteOutcomeUnknown)
-        }
-        FileSystemError::Cancelled => RpcError::new(-32800, AppServerErrorName::RequestCancelled),
-        _ => RpcError::new(-32041, AppServerErrorName::FileSystemOperationFailed),
     }
 }
 

@@ -9,6 +9,7 @@ mod local;
 mod path_case_sensitivity;
 mod removal;
 mod service;
+mod system_clipboard;
 mod text_document;
 mod text_encoding;
 mod text_file;
@@ -26,10 +27,10 @@ pub use imports::MAX_FILE_TRANSFER_BYTES;
 pub use imports::StagedFileImport;
 pub use local::FileReadSnapshot;
 pub use local::LocalFileSystem;
+pub use local::SystemFileTransferOperation;
 pub use local::commit_file_mutations;
 pub use service::FileDeleteOutcome;
 pub use service::FileSystem;
-pub use service::SystemFileTransferOperation;
 pub use text_document::{
     AuthorizedTextDocuments, FileTextDocuments, TextDocumentChange, TextDocumentContent,
     TextDocumentEditor, TextDocumentError, TextDocumentSnapshot,

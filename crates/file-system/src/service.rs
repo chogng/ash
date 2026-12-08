@@ -7,16 +7,8 @@ use crate::FileSystemError;
 use crate::FileWriteCondition;
 use crate::MissingTargetBehavior;
 use crate::PathCaseSensitivityScope;
-use std::any::Any;
 use std::path::Path;
 use std::path::PathBuf;
-
-/// File operation requested by a paste action or recorded on the system clipboard.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SystemFileTransferOperation {
-    Copy,
-    Move,
-}
 
 /// Outcome of a revision-checked deletion.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,22 +25,6 @@ pub enum FileDeleteOutcome {
 /// Implementations must resolve every relative input beneath their configured authority root and
 /// must reject absolute paths, parent traversal, and symlink escapes before performing I/O.
 pub trait FileSystem: Send + Sync {
-    fn as_any(&self) -> &dyn Any;
-
-    /// Copies a file or directory between granted roots without loading its contents into a protocol message.
-    fn copy_to(
-        &self,
-        source: &Path,
-        destination: &dyn FileSystem,
-        target: &Path,
-    ) -> Result<(), FileSystemError>;
-    /// Copies or moves files named by the system clipboard into a granted directory.
-    /// Finder uses the requested operation; Linux and Windows read it from the clipboard.
-    fn paste_system_files(
-        &self,
-        directory: &Path,
-        requested_operation: SystemFileTransferOperation,
-    ) -> Result<bool, FileSystemError>;
     /// Checks the requested action against this service's subject and directory grant.
     /// Every I/O entry must also validate its exact permission under the revocation lease.
     fn ensure_permission(

@@ -30,7 +30,6 @@ use ash_core::TurnExecutor;
 use ash_extension_api::ExtensionRegistry;
 use ash_external_ext::packages::ExtensionPackages;
 use ash_external_ext::packages::ExtensionRoot;
-use ash_file_system::FileSystem;
 use ash_model_provider::ProviderCredentialService;
 use ash_protocol::InteractionCancelReason;
 use ash_protocol::SessionId;
@@ -2672,7 +2671,11 @@ impl AppServer {
         Ok(self)
     }
 
-    pub fn with_file_system(mut self, file_system: Arc<dyn FileSystem>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_file_system(
+        mut self,
+        file_system: Arc<ash_file_system::LocalFileSystem>,
+    ) -> Self {
         self.environment_runtime_mut().selected_file_system = Some(file_system);
         self
     }
@@ -5405,6 +5408,44 @@ impl From<ash_config::ConfigCommandError> for RpcError {
                 Self::new(-32031, AppServerErrorName::ConfigRevisionConflict)
             }
             ConfigCommandError::Config(error) => error.into(),
+        }
+    }
+}
+
+impl From<ash_file_system::FileSystemError> for RpcError {
+    fn from(error: ash_file_system::FileSystemError) -> Self {
+        use ash_file_system::FileSystemError;
+
+        match error {
+            FileSystemError::NotFound(_) => {
+                Self::new(-32043, AppServerErrorName::FileSystemNotFound)
+            }
+            FileSystemError::RevisionConflict(_) => {
+                Self::new(-32042, AppServerErrorName::FileSystemRevisionConflict)
+            }
+            FileSystemError::ReadOnly(_) => {
+                Self::new(-32050, AppServerErrorName::FileSystemWriteLocked)
+            }
+            FileSystemError::OsPermissionDenied(_) => {
+                Self::new(-32044, AppServerErrorName::FileSystemPermissionDenied)
+            }
+            FileSystemError::ElevationDenied => {
+                Self::new(-32045, AppServerErrorName::FileSystemElevationDenied)
+            }
+            FileSystemError::ElevationUnavailable => {
+                Self::new(-32046, AppServerErrorName::FileSystemElevationUnavailable)
+            }
+            FileSystemError::ElevationTimedOut => {
+                Self::new(-32048, AppServerErrorName::FileSystemElevationTimedOut)
+            }
+            FileSystemError::ElevationFailed => {
+                Self::new(-32049, AppServerErrorName::FileSystemElevationFailed)
+            }
+            FileSystemError::WriteOutcomeUnknown => {
+                Self::new(-32047, AppServerErrorName::FileSystemWriteOutcomeUnknown)
+            }
+            FileSystemError::Cancelled => Self::new(-32800, AppServerErrorName::RequestCancelled),
+            _ => Self::new(-32041, AppServerErrorName::FileSystemOperationFailed),
         }
     }
 }

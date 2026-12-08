@@ -1,5 +1,15 @@
 use super::AppServer;
 use super::RpcError;
+use super::environment_runtime::FileSystemRoute;
+use super::environment_runtime::FileSystemTarget;
+use ash_async_utils::CancellationToken;
+use ash_file_access::Permission;
+use ash_file_system::FileMetadata;
+use ash_file_system::FileSystem;
+use ash_file_system::FileSystemError;
+use ash_file_system::SystemFileTransferOperation;
+use std::path::Path;
+use std::sync::Arc;
 
 impl super::attachment_operations::AttachmentRequestProcessorContext for AppServer {
     fn read_session_thread(
@@ -309,26 +319,55 @@ impl super::fs_operations::FileSystemRequestProcessorContext for AppServer {
     ) -> Result<ash_app_server_protocol::protocol::fs::FsResolvePathResult, super::RpcError> {
         AppServer::resolve_file_path(self, path)
     }
-    fn file_system_service_for(
+    fn file_system_for_target(
         &self,
-        dir_id: Option<&str>,
-    ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError> {
-        AppServer::file_system_service_for(self, dir_id)
+        target: FileSystemTarget<'_>,
+        permission: Permission,
+    ) -> Result<Arc<dyn FileSystem>, RpcError> {
+        self.authorized_file_system_route(target, permission)
+            .map(FileSystemRoute::into_files)
     }
-    fn file_system_service_for_session_directory(
+
+    fn copy_files(
         &self,
-        selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
-        permission: ash_file_access::Permission,
-    ) -> Result<std::sync::Arc<dyn ash_file_system::FileSystem>, super::RpcError> {
-        AppServer::file_system_service_for_session_directory(self, selector, permission)
+        source: FileSystemTarget<'_>,
+        source_path: &Path,
+        target: FileSystemTarget<'_>,
+        target_path: &Path,
+    ) -> Result<(), RpcError> {
+        self.copy_directory_entry(source, source_path, target, target_path)
     }
-    fn session_dir_authorization(
+
+    fn paste_system_files(
         &self,
-        session_id: &ash_protocol::SessionId,
-        root: &std::path::Path,
-        permission: ash_file_access::Permission,
-    ) -> Result<ash_file_access::Authorization, super::RpcError> {
-        AppServer::session_dir_authorization(self, session_id, root, permission)
+        target: FileSystemTarget<'_>,
+        path: &Path,
+        operation: SystemFileTransferOperation,
+    ) -> Result<bool, RpcError> {
+        self.authorized_file_system_route(target, Permission::WriteFiles)?
+            .into_directory()
+            .ok_or_else(|| {
+                RpcError::from(FileSystemError::PermissionDenied(
+                    "system file paste requires a directory grant".into(),
+                ))
+            })?
+            .paste_system_files(path, operation)
+            .map_err(RpcError::from)
+    }
+
+    fn write_file_elevated(
+        &self,
+        target: FileSystemTarget<'_>,
+        path: &Path,
+        content: &[u8],
+        expected_revision: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<FileMetadata, RpcError> {
+        self.authorized_file_system_route(target, Permission::WriteFiles)?
+            .into_directory()
+            .ok_or_else(|| RpcError::from(FileSystemError::ElevationUnavailable))?
+            .write_file_elevated(path, content, expected_revision, cancellation)
+            .map_err(RpcError::from)
     }
 }
 

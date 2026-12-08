@@ -10,11 +10,9 @@ use crate::FileWriteCondition;
 use crate::LocalFileSystem;
 use crate::MissingTargetBehavior;
 use crate::PathCaseSensitivityScope;
-use crate::SystemFileTransferOperation;
 use ash_file_access::Grant;
 use ash_file_access::PathAccessPolicy;
 use ash_file_access::Permission;
-use std::any::Any;
 use std::path::Path;
 
 /// A revocable exact-file proof with read and atomic publication only.
@@ -58,9 +56,6 @@ impl ExactFileSystem {
 }
 
 impl FileSystem for ExactFileSystem {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
     fn ensure_permission(&self, permission: Permission) -> Result<(), FileSystemError> {
         self.inner.ensure_permission(permission)
     }
@@ -147,16 +142,6 @@ impl FileSystem for ExactFileSystem {
         _: MissingTargetBehavior,
         _: FileDeleteMode,
     ) -> Result<(), FileSystemError> {
-        Self::denied()
-    }
-    fn copy_to(&self, _: &Path, _: &dyn FileSystem, _: &Path) -> Result<(), FileSystemError> {
-        Self::denied()
-    }
-    fn paste_system_files(
-        &self,
-        _: &Path,
-        _: SystemFileTransferOperation,
-    ) -> Result<bool, FileSystemError> {
         Self::denied()
     }
 }

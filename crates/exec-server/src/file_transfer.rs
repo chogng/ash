@@ -18,7 +18,11 @@ use exec_server_protocol::Response;
 use exec_server_protocol::WriteCondition;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::MutexGuard;
+use std::sync::PoisonError;
+use std::sync::TryLockError;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -29,9 +33,63 @@ const RESULT_LIFETIME: Duration = Duration::from_secs(60 * 60);
 const MAX_READ_BYTES: usize = 64 * 1024 * 1024;
 const READ_LIFETIME: Duration = Duration::from_secs(60);
 
-struct ReadSnapshot {
-    file: FileReadSnapshot,
+type ReadKey = (String, String);
+
+struct CachedRead {
+    snapshot: Arc<ReservedSnapshot>,
     updated: Instant,
+}
+
+struct ReservedSnapshot {
+    file: FileReadSnapshot,
+    _reservation: ReadReservation,
+}
+
+enum ReadAdmission {
+    Cached(Arc<ReservedSnapshot>),
+    Cold(ReadReservation),
+}
+
+#[derive(Default)]
+struct ReadBudget {
+    bytes: usize,
+    records: usize,
+}
+
+/// Charges a cold read at its maximum size until its actual size is known. A cached
+/// snapshot keeps this charge even if its cache entry is removed during validation.
+struct ReadReservation {
+    budget: Arc<Mutex<ReadBudget>>,
+    bytes: usize,
+}
+
+impl ReadReservation {
+    fn reserve(budget: &Arc<Mutex<ReadBudget>>) -> Result<Self, ExecError> {
+        let mut usage = budget.lock().map_err(|_| ExecError::Busy)?;
+        if usage.records >= MAX_RECORDS || usage.bytes + MAX_FILE_BYTES > MAX_READ_BYTES {
+            return Err(ExecError::Busy);
+        }
+        usage.bytes += MAX_FILE_BYTES;
+        usage.records += 1;
+        Ok(Self {
+            budget: Arc::clone(budget),
+            bytes: MAX_FILE_BYTES,
+        })
+    }
+
+    fn shrink_to(&mut self, bytes: usize) {
+        let mut usage = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
+        usage.bytes -= self.bytes - bytes;
+        self.bytes = bytes;
+    }
+}
+
+impl Drop for ReadReservation {
+    fn drop(&mut self) {
+        let mut usage = self.budget.lock().unwrap_or_else(PoisonError::into_inner);
+        usage.bytes -= self.bytes;
+        usage.records -= 1;
+    }
 }
 
 struct Upload {
@@ -40,15 +98,71 @@ struct Upload {
     total_bytes: usize,
     condition: WriteCondition,
     content_revision: String,
-    bytes: Vec<u8>,
-    state: FileWriteState,
+    progress: Mutex<UploadProgress>,
+}
+
+struct UploadProgress {
+    state: UploadState,
     updated: Instant,
+}
+
+enum UploadState {
+    Receiving(Vec<u8>),
+    Committed,
+    Aborted,
+    Rejected(ExecError),
+    OutcomeUnknown,
+}
+
+impl Upload {
+    fn lock_progress(&self) -> MutexGuard<'_, UploadProgress> {
+        self.progress
+            .lock()
+            .unwrap_or_else(|error| self.recover_progress(error))
+    }
+
+    fn observation(&self, state: &UploadState) -> FileWriteState {
+        match state {
+            UploadState::Receiving(bytes) => FileWriteState::Uploading {
+                next_offset: bytes.len() as u64,
+            },
+            UploadState::Committed => FileWriteState::Committed {
+                revision: self.content_revision.clone(),
+            },
+            UploadState::Aborted => FileWriteState::Aborted,
+            UploadState::Rejected(error) => FileWriteState::Rejected {
+                error: error.clone(),
+            },
+            UploadState::OutcomeUnknown => FileWriteState::OutcomeUnknown,
+        }
+    }
+
+    fn recover_progress<'a>(
+        &self,
+        poisoned: PoisonError<MutexGuard<'a, UploadProgress>>,
+    ) -> MutexGuard<'a, UploadProgress> {
+        let mut progress = poisoned.into_inner();
+        if matches!(progress.state, UploadState::Receiving(_)) {
+            // A panic during commit cannot prove that the filesystem was unchanged.
+            progress.finish(UploadState::OutcomeUnknown, Instant::now());
+        }
+        self.progress.clear_poison();
+        progress
+    }
+}
+
+impl UploadProgress {
+    fn finish(&mut self, state: UploadState, now: Instant) {
+        self.state = state;
+        self.updated = now;
+    }
 }
 
 #[derive(Default)]
 pub(super) struct FileTransfers {
-    uploads: Mutex<BTreeMap<String, Upload>>,
-    reads: Mutex<BTreeMap<(String, String), ReadSnapshot>>,
+    uploads: Mutex<BTreeMap<String, Arc<Upload>>>,
+    reads: Mutex<BTreeMap<ReadKey, CachedRead>>,
+    read_budget: Arc<Mutex<ReadBudget>>,
 }
 
 impl FileTransfers {
@@ -69,55 +183,110 @@ impl FileTransfers {
         offset: u64,
         expected_revision: Option<&str>,
     ) -> Result<FileChunk, ExecError> {
+        self.read_chunk(
+            path,
+            offset,
+            expected_revision,
+            || {
+                files
+                    .read_file_snapshot(Path::new(path), MAX_FILE_BYTES)
+                    .map_err(file_error)
+            },
+            |snapshot| {
+                files
+                    .validate_file_snapshot(Path::new(path), snapshot)
+                    .map_err(file_error)
+            },
+        )
+    }
+
+    fn read_chunk(
+        &self,
+        path: &str,
+        offset: u64,
+        expected_revision: Option<&str>,
+        load_snapshot: impl FnOnce() -> Result<FileReadSnapshot, ExecError>,
+        validate_snapshot: impl FnOnce(&FileReadSnapshot) -> Result<(), ExecError>,
+    ) -> Result<FileChunk, ExecError> {
         exec_server_protocol::validate_path(path)?;
         if offset > MAX_FILE_BYTES as u64 || (offset != 0 && expected_revision.is_none()) {
             return Err(ExecError::InvalidInput);
         }
-        let mut reads = self.reads.lock().map_err(|_| ExecError::Busy)?;
-        expire_reads(&mut reads, Instant::now());
-        let key = expected_revision.map(|revision| (path.to_owned(), revision.to_owned()));
-        let cached = key.as_ref().and_then(|key| reads.remove(key));
-        let mut snapshot = if let Some(snapshot) = cached {
-            // Validation holds the same ReadFiles lease and confinement checks as an uncached read.
-            files
-                .validate_file_snapshot(Path::new(path), &snapshot.file)
-                .map_err(file_error)?;
-            snapshot
-        } else {
-            let retained = reads
-                .values()
-                .map(|read| read.file.content().bytes.len())
-                .sum::<usize>();
-            if reads.len() >= MAX_RECORDS || retained + MAX_FILE_BYTES > MAX_READ_BYTES {
-                return Err(ExecError::Busy);
-            }
-            ReadSnapshot {
-                file: files
-                    .read_file_snapshot(Path::new(path), MAX_FILE_BYTES)
-                    .map_err(file_error)?,
-                updated: Instant::now(),
+        let admission = {
+            let mut reads = self.reads.lock().map_err(|_| ExecError::Busy)?;
+            expire_reads(&mut reads, Instant::now());
+            let cached = expected_revision
+                .and_then(|revision| reads.get(&(path.to_owned(), revision.to_owned())));
+            match cached {
+                Some(cached) => ReadAdmission::Cached(Arc::clone(&cached.snapshot)),
+                None => ReadAdmission::Cold(ReadReservation::reserve(&self.read_budget)?),
             }
         };
+
+        let (snapshot, cached) = match admission {
+            ReadAdmission::Cached(snapshot) => (snapshot, true),
+            ReadAdmission::Cold(mut reservation) => {
+                let file = load_snapshot()?;
+                reservation.shrink_to(file.content().bytes.len());
+                (
+                    Arc::new(ReservedSnapshot {
+                        file,
+                        _reservation: reservation,
+                    }),
+                    false,
+                )
+            }
+        };
+
         let content = snapshot.file.content();
-        if expected_revision.is_some_and(|revision| revision != content.revision) {
-            return Err(ExecError::Conflict);
+        let chunk = (|| {
+            if cached {
+                // A cached range still needs a live lease and the same file identity.
+                validate_snapshot(&snapshot.file)?;
+            }
+            if expected_revision.is_some_and(|revision| revision != content.revision) {
+                return Err(ExecError::Conflict);
+            }
+            let offset = offset as usize;
+            if offset > content.bytes.len() {
+                return Err(ExecError::InvalidInput);
+            }
+            let end = (offset + MAX_FILE_CHUNK_BYTES).min(content.bytes.len());
+            Ok(FileChunk {
+                bytes: content.bytes[offset..end].to_vec(),
+                revision: content.revision.clone(),
+                offset: offset as u64,
+                total_bytes: content.bytes.len() as u64,
+            })
+        })();
+        let retain = chunk
+            .as_ref()
+            .is_ok_and(|chunk| chunk.offset + (chunk.bytes.len() as u64) < chunk.total_bytes);
+        if cached || retain {
+            let mut reads = self.reads.lock().map_err(|_| ExecError::Busy)?;
+            let key = (path.to_owned(), content.revision.clone());
+            if cached {
+                // Never revive a released entry or evict a newer snapshot for the same key.
+                if let Some(entry) = reads.get_mut(&key)
+                    && Arc::ptr_eq(&entry.snapshot, &snapshot)
+                {
+                    if retain {
+                        entry.updated = Instant::now();
+                    } else {
+                        reads.remove(&key);
+                    }
+                }
+            } else {
+                reads.insert(
+                    key,
+                    CachedRead {
+                        snapshot,
+                        updated: Instant::now(),
+                    },
+                );
+            }
         }
-        let offset = offset as usize;
-        if offset > content.bytes.len() {
-            return Err(ExecError::InvalidInput);
-        }
-        let end = (offset + MAX_FILE_CHUNK_BYTES).min(content.bytes.len());
-        let chunk = FileChunk {
-            bytes: content.bytes[offset..end].to_vec(),
-            revision: content.revision.clone(),
-            offset: offset as u64,
-            total_bytes: content.bytes.len() as u64,
-        };
-        if end < content.bytes.len() {
-            snapshot.updated = Instant::now();
-            reads.insert((path.to_owned(), chunk.revision.clone()), snapshot);
-        }
-        Ok(chunk)
+        chunk
     }
 
     pub(super) fn release_read(&self, path: &str, revision: &str) -> Result<(), ExecError> {
@@ -160,8 +329,6 @@ impl FileTransfers {
             }
         };
         exec_server_protocol::validate_id(operation_id)?;
-        let mut uploads = self.uploads.lock().map_err(|_| ExecError::Busy)?;
-        expire(&mut uploads, Instant::now());
         if let Request::FileWriteBegin {
             operation_id,
             path,
@@ -180,6 +347,8 @@ impl FileTransfers {
             files
                 .ensure_permission(Permission::WriteFiles)
                 .map_err(file_error)?;
+            let mut uploads = self.uploads.lock().map_err(|_| ExecError::Busy)?;
+            let reserved = expire_uploads(&mut uploads, Instant::now());
             if let Some(upload) = uploads.get(&operation_id) {
                 if upload.scope_identity != scope_identity
                     || upload.path != path
@@ -189,56 +358,62 @@ impl FileTransfers {
                 {
                     return Err(ExecError::Conflict);
                 }
-                return Ok(upload.state.clone());
+                let upload = Arc::clone(upload);
+                drop(uploads);
+                let progress = upload.lock_progress();
+                return Ok(upload.observation(&progress.state));
             }
-            let reserved: usize = uploads
-                .values()
-                .filter(|upload| matches!(upload.state, FileWriteState::Uploading { .. }))
-                .map(|upload| upload.total_bytes)
-                .sum();
             if uploads.len() >= MAX_RECORDS || reserved + total_bytes as usize > MAX_UPLOAD_BYTES {
                 return Err(ExecError::Busy);
             }
-            let state = FileWriteState::Uploading { next_offset: 0 };
             uploads.insert(
                 operation_id,
-                Upload {
+                Arc::new(Upload {
                     scope_identity: scope_identity.into(),
                     path,
                     total_bytes: total_bytes as usize,
                     condition,
                     content_revision,
-                    bytes: Vec::with_capacity(total_bytes as usize),
-                    state: state.clone(),
-                    updated: Instant::now(),
-                },
+                    progress: Mutex::new(UploadProgress {
+                        state: UploadState::Receiving(Vec::with_capacity(total_bytes as usize)),
+                        updated: Instant::now(),
+                    }),
+                }),
             );
-            return Ok(state);
+            return Ok(FileWriteState::Uploading { next_offset: 0 });
         }
-        let upload = uploads.get_mut(operation_id).ok_or(ExecError::NotFound)?;
+        let upload = {
+            let mut uploads = self.uploads.lock().map_err(|_| ExecError::Busy)?;
+            expire_uploads(&mut uploads, Instant::now());
+            uploads
+                .get(operation_id)
+                .cloned()
+                .ok_or(ExecError::NotFound)?
+        };
         if upload.scope_identity != scope_identity {
             return Err(ExecError::Conflict);
         }
+        // Serialize publication and observation for this operation without holding the table.
+        let mut progress = upload.lock_progress();
         match request {
             Request::FileWriteChunk { offset, bytes, .. } => {
                 if bytes.is_empty() || bytes.len() > MAX_FILE_CHUNK_BYTES {
                     return Err(ExecError::InvalidInput);
                 }
-                if !matches!(upload.state, FileWriteState::Uploading { .. })
-                    || offset != upload.bytes.len() as u64
-                    || bytes.len() > upload.total_bytes - upload.bytes.len()
+                let UploadState::Receiving(pending) = &mut progress.state else {
+                    return Err(ExecError::Conflict);
+                };
+                if offset != pending.len() as u64
+                    || bytes.len() > upload.total_bytes - pending.len()
                 {
                     return Err(ExecError::Conflict);
                 }
-                upload.bytes.extend_from_slice(&bytes);
-                upload.state = FileWriteState::Uploading {
-                    next_offset: upload.bytes.len() as u64,
-                };
-                upload.updated = Instant::now();
+                pending.extend_from_slice(&bytes);
+                progress.updated = Instant::now();
             }
             Request::FileWriteCommit { .. } => {
-                if matches!(upload.state, FileWriteState::Uploading { .. }) {
-                    if upload.bytes.len() != upload.total_bytes {
+                if let UploadState::Receiving(bytes) = &progress.state {
+                    if bytes.len() != upload.total_bytes {
                         return Err(ExecError::Conflict);
                     }
                     let condition = match &upload.condition {
@@ -249,42 +424,32 @@ impl FileTransfers {
                     };
                     // The revision check and publication share the filesystem owner's write lock.
                     // Keep the terminal receipt so a lost response can be observed without publishing again.
-                    upload.state = if ash_file_system::file_revision(&upload.bytes)
-                        != upload.content_revision
+                    let result = if ash_file_system::file_revision(bytes) != upload.content_revision
                     {
-                        FileWriteState::Rejected {
-                            error: ExecError::Conflict,
-                        }
+                        UploadState::Rejected(ExecError::Conflict)
                     } else {
                         match files.write_file_with_condition(
                             Path::new(&upload.path),
-                            &upload.bytes,
+                            bytes,
                             MAX_FILE_BYTES,
                             &condition,
                         ) {
-                            Ok(_) => FileWriteState::Committed {
-                                revision: upload.content_revision.clone(),
-                            },
+                            Ok(_) => UploadState::Committed,
                             // The filesystem contract can fail while reading metadata after
                             // publication. An IO error therefore cannot prove the file was unchanged.
                             Err(
                                 ash_file_system::FileSystemError::Io(_)
                                 | ash_file_system::FileSystemError::WriteOutcomeUnknown,
-                            ) => FileWriteState::OutcomeUnknown,
-                            Err(error) => FileWriteState::Rejected {
-                                error: file_error(error),
-                            },
+                            ) => UploadState::OutcomeUnknown,
+                            Err(error) => UploadState::Rejected(file_error(error)),
                         }
                     };
-                    upload.bytes = Vec::new();
-                    upload.updated = Instant::now();
+                    progress.finish(result, Instant::now());
                 }
             }
             Request::FileWriteAbort { .. } => {
-                if matches!(upload.state, FileWriteState::Uploading { .. }) {
-                    upload.bytes = Vec::new();
-                    upload.state = FileWriteState::Aborted;
-                    upload.updated = Instant::now();
+                if matches!(progress.state, UploadState::Receiving(_)) {
+                    progress.finish(UploadState::Aborted, Instant::now());
                 }
             }
             Request::FileWriteStatus { .. } => {}
@@ -305,25 +470,38 @@ impl FileTransfers {
                 unreachable!("begin is handled before looking up an upload")
             }
         }
-        Ok(upload.state.clone())
+        Ok(upload.observation(&progress.state))
     }
 }
 
-fn expire(uploads: &mut BTreeMap<String, Upload>, now: Instant) {
-    for upload in uploads.values_mut() {
-        if matches!(upload.state, FileWriteState::Uploading { .. })
-            && now.duration_since(upload.updated) >= UPLOAD_LIFETIME
-        {
-            upload.bytes = Vec::new();
-            upload.state = FileWriteState::Aborted;
-            upload.updated = now;
+fn expire_uploads(uploads: &mut BTreeMap<String, Arc<Upload>>, now: Instant) -> usize {
+    let mut reserved = 0;
+    uploads.retain(|_, upload| {
+        let mut progress = match upload.progress.try_lock() {
+            Ok(progress) => progress,
+            Err(TryLockError::Poisoned(error)) => upload.recover_progress(error),
+            Err(TryLockError::WouldBlock) => {
+                // Do not wait with the table locked, and do not free in-flight bytes.
+                reserved += upload.total_bytes;
+                return true;
+            }
+        };
+        if matches!(progress.state, UploadState::Receiving(_)) {
+            if now.duration_since(progress.updated) < UPLOAD_LIFETIME {
+                reserved += upload.total_bytes;
+            } else {
+                progress.finish(UploadState::Aborted, now);
+            }
         }
-    }
-    uploads.retain(|_, upload| now.duration_since(upload.updated) < RESULT_LIFETIME);
+        now.duration_since(progress.updated) < RESULT_LIFETIME
+    });
+    reserved
 }
 
-fn expire_reads(reads: &mut BTreeMap<(String, String), ReadSnapshot>, now: Instant) {
-    reads.retain(|_, read| now.duration_since(read.updated) < READ_LIFETIME);
+fn expire_reads(reads: &mut BTreeMap<ReadKey, CachedRead>, now: Instant) {
+    reads.retain(|_, read| {
+        Arc::strong_count(&read.snapshot) > 1 || now.duration_since(read.updated) < READ_LIFETIME
+    });
 }
 
 pub(super) fn read_file(

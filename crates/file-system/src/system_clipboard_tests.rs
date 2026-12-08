@@ -1,7 +1,11 @@
-use super::FileSystem;
 use super::SystemFileTransferOperation;
-use super::TestDir;
+use super::parse_file_uri_list;
+use super::parse_gnome_copied_files;
+use super::paste;
 use super::read_x11_clipboard_format;
+use crate::FileSystemError;
+use crate::local::tests::TestDir;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -19,6 +23,22 @@ use x11rb::protocol::xproto::Property;
 use x11rb::protocol::xproto::SelectionNotifyEvent;
 use x11rb::protocol::xproto::WindowClass;
 use x11rb::wrapper::ConnectionExt as _;
+
+#[test]
+fn gnome_clipboard_marker_preserves_cut_and_copy() {
+    let (copy, operation) = parse_gnome_copied_files(b"copy\nfile:///tmp/a%20b\n").unwrap();
+    assert_eq!(copy, vec![PathBuf::from("/tmp/a b")]);
+    assert_eq!(operation, SystemFileTransferOperation::Copy);
+    let (cut, operation) = parse_gnome_copied_files(b"cut\nfile:///tmp/a%20b\n").unwrap();
+    assert_eq!(cut, copy);
+    assert_eq!(operation, SystemFileTransferOperation::Move);
+    assert!(parse_gnome_copied_files(b"cut\nhttps://example.com/file\n").is_err());
+    assert_eq!(
+        parse_file_uri_list(b"# copied files\r\nfile:///tmp/first\r\nfile:///tmp/a%20b\r\n")
+            .unwrap(),
+        vec![PathBuf::from("/tmp/first"), PathBuf::from("/tmp/a b")],
+    );
+}
 
 #[test]
 #[ignore = "requires an isolated X11 display; run with --ignored --test-threads=1"]
@@ -53,6 +73,25 @@ fn incremental_file_lists_reassemble_chunks_and_enforce_the_total_size_limit() {
         "{error}"
     );
     drop(clipboard);
+}
+
+#[test]
+#[ignore = "requires an isolated X11 display; run with --ignored --test-threads=1"]
+fn rejected_cut_leaves_the_clipboard_offer_intact() {
+    let format = "x-special/gnome-copied-files";
+    let offer = b"cut\nfile:///tmp/source\n";
+    let _clipboard = IncrementalClipboard::new(format, vec![offer.to_vec()]);
+    let denied = FileSystemError::PermissionDenied("destination is not authorized".into());
+    let result = paste(SystemFileTransferOperation::Copy, |files, operation| {
+        assert_eq!(files, [PathBuf::from("/tmp/source")]);
+        assert_eq!(operation, SystemFileTransferOperation::Move);
+        Err(denied.clone())
+    });
+    assert_eq!(result, Err(denied));
+    assert_eq!(
+        read_x11_clipboard_format(format).unwrap(),
+        Some(offer.to_vec())
+    );
 }
 
 #[test]

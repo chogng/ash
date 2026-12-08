@@ -80,3 +80,10 @@ impl fmt::Display for FileSystemError {
 }
 
 impl std::error::Error for FileSystemError {}
+
+pub(super) fn io_error(error: std::io::Error) -> FileSystemError {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        return FileSystemError::OsPermissionDenied(error.to_string());
+    }
+    FileSystemError::Io(error.to_string())
+}

@@ -2974,6 +2974,55 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
 }
 
 #[test]
+fn filesystem_copy_requires_source_browse_and_destination_write_across_roots() {
+    let source = TestDir::new("copy-source", "original.txt");
+    let destination = TestDir::new("copy-destination", "original.txt");
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let grant = |dir: &TestDir, permissions| {
+        Grant::for_environment(
+            dir.root(),
+            GrantSource::HostConfiguration,
+            Permissions::new(permissions),
+        )
+    };
+    server
+        .activate_local_dirs(vec![
+            (
+                "source".into(),
+                grant(&source, [Permission::ReadFiles, Permission::BrowseFiles]),
+            ),
+            (
+                "destination".into(),
+                grant(
+                    &destination,
+                    [Permission::ReadFiles, Permission::WriteFiles],
+                ),
+            ),
+        ])
+        .unwrap();
+    let copy = |from, to, name| {
+        server.fs_processor().fs_copy(&serde_json::json!({
+            "sourceDirId": from, "targetDirId": to, "source": "original.txt", "target": name,
+        }))
+    };
+    copy("source", "destination", "copied.txt").unwrap();
+    assert_eq!(
+        std::fs::read(destination.path.join("copied.txt")).unwrap(),
+        b"copy-source",
+    );
+    for dir_id in ["source", "destination"] {
+        assert_eq!(
+            copy(dir_id, dir_id, "denied.txt").unwrap_err().message,
+            AppServerErrorName::FileSystemOperationFailed,
+        );
+    }
+    assert!(!source.path.join("denied.txt").exists());
+    assert!(!destination.path.join("denied.txt").exists());
+}
+
+#[test]
 fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets() {
     let primary = TestDir::new("session-file-copy", "original.txt");
     let server = server()
@@ -5286,6 +5335,39 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
     );
     assert!(files.read_directory(Path::new(".")).is_err());
     assert!(files.read_file(Path::new("secret.txt"), 1024).is_err());
+    let second_id = second.root().id().to_string();
+    let processor = server.fs_processor();
+    for params in [
+        serde_json::json!({"sourceDirId":dir_id,"targetDirId":second_id,"source":"current.ash-workspace","target":"copied.txt"}),
+        serde_json::json!({"sourceDirId":second_id,"targetDirId":dir_id,"source":"other.txt","target":"copied.txt"}),
+    ] {
+        assert_eq!(
+            processor.fs_copy(&params).unwrap_err().message,
+            AppServerErrorName::FileSystemOperationFailed,
+        );
+    }
+    assert!(!first.path.join("copied.txt").exists());
+    assert!(!second.path.join("copied.txt").exists());
+    assert_eq!(
+        processor
+            .fs_paste_system_files(
+                &serde_json::json!({"dirId":dir_id,"path":".","moveRequested":false})
+            )
+            .unwrap_err()
+            .message,
+        AppServerErrorName::FileSystemOperationFailed,
+    );
+    assert_eq!(
+        processor
+            .fs_write_file_elevated(
+                &server.product_host_connection(),
+                &serde_json::json!({"dirId":dir_id,"path":"current.ash-workspace","operationId":"save","dataBase64":"ZWRpdA=="}),
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .unwrap_err()
+            .message,
+        AppServerErrorName::FileSystemElevationUnavailable,
+    );
     files
         .write_file(Path::new("current.ash-workspace"), b"updated", 1024)
         .unwrap();

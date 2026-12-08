@@ -58,6 +58,7 @@ use ash_file_access::Mutation;
 use ash_file_access::Permission;
 use ash_file_access::Permissions;
 use ash_file_system::FileSystem;
+use ash_file_system::FileSystemError;
 use ash_file_system::LocalFileSystem;
 use ash_hooks::DeclarativeHookRuntime;
 use ash_model_provider::EmbeddingInvoker;
@@ -82,6 +83,7 @@ use model_provider_info::ModelProviderConfig;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -91,7 +93,7 @@ use std::thread::JoinHandle;
 
 pub(super) struct EnvironmentRuntime {
     pub(super) selected_grant: Option<Grant>,
-    pub(super) selected_file_system: Option<Arc<dyn FileSystem>>,
+    pub(super) selected_file_system: Option<Arc<LocalFileSystem>>,
     pub(super) dirs: BTreeMap<String, DirRuntime>,
     primary_dir_id: Option<String>,
     pub(super) _dir_contributions: Option<Arc<DirContributions>>,
@@ -104,11 +106,50 @@ pub(super) struct EnvironmentRuntime {
 /// Resources share the exact directory grant and are retired together on replacement.
 pub(super) struct DirRuntime {
     pub(super) grant: Grant,
-    file_system: Arc<dyn FileSystem>,
+    file_system: Arc<LocalFileSystem>,
     _file_system_watcher: Option<FileSystemWatcher>,
     content_search: Option<Arc<ContentSearchService>>,
     terminals: Option<Arc<exec_server::terminal::TerminalService>>,
     debug_adapters: Option<Arc<ash_debug_manager::DebugManager>>,
+}
+
+/// Scope selected by a filesystem request. Selection does not grant any action.
+#[derive(Clone, Copy)]
+pub(super) enum FileSystemTarget<'a> {
+    Environment(Option<&'a str>),
+    Session {
+        session_id: &'a SessionId,
+        root: &'a Path,
+    },
+}
+
+/// Exact-file routes deliberately cannot acquire host directory operations.
+pub(super) enum FileSystemRoute {
+    Directory(Arc<LocalFileSystem>),
+    ExactFile(Arc<dyn FileSystem>),
+}
+
+impl FileSystemRoute {
+    fn files(&self) -> &dyn FileSystem {
+        match self {
+            Self::Directory(files) => files.as_ref(),
+            Self::ExactFile(files) => files.as_ref(),
+        }
+    }
+
+    pub(super) fn into_files(self) -> Arc<dyn FileSystem> {
+        match self {
+            Self::Directory(files) => files,
+            Self::ExactFile(files) => files,
+        }
+    }
+
+    pub(super) fn into_directory(self) -> Option<Arc<LocalFileSystem>> {
+        match self {
+            Self::Directory(files) => Some(files),
+            Self::ExactFile(_) => None,
+        }
+    }
 }
 
 impl DirRuntime {
@@ -2872,8 +2913,7 @@ impl AppServer {
         let dir = authorization.dir().clone();
         let canonical_root = dir.canonical_path().to_path_buf();
         self.revoke_cloud_index_for_dir(&dir);
-        let file_system: Arc<dyn FileSystem> =
-            Arc::new(LocalFileSystem::new(authorization.clone()));
+        let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
         let grep = if authorization.permissions().allows(Permission::SearchFiles) {
             Some(self.open_grep()?)
@@ -3027,8 +3067,7 @@ impl AppServer {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let dir = authorization.dir().clone();
-        let file_system: Arc<dyn FileSystem> =
-            Arc::new(LocalFileSystem::new(authorization.clone()));
+        let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
         let codebase = if authorization.permissions().allows(Permission::SearchFiles) {
             Some(self.open_codebase_runtime(dir.clone(), Some(grep.clone()))?)
@@ -3751,6 +3790,14 @@ impl AppServer {
         &self,
         dir_id: Option<&str>,
     ) -> Result<Arc<dyn FileSystem>, RpcError> {
+        self.environment_file_system_route(dir_id)
+            .map(FileSystemRoute::into_files)
+    }
+
+    fn environment_file_system_route(
+        &self,
+        dir_id: Option<&str>,
+    ) -> Result<FileSystemRoute, RpcError> {
         if self
             .local_environment_host
             .as_ref()
@@ -3773,23 +3820,81 @@ impl AppServer {
             .is_some_and(|host| host.grants.is_web_session())
             && let Some(files) = self.documents_processor.web_file_system(dir_id)?
         {
-            return Ok(files);
+            return Ok(FileSystemRoute::ExactFile(files));
         }
         if let Some(files) = self.web_configuration_file_system(dir_id)? {
-            return Ok(files);
+            return Ok(FileSystemRoute::ExactFile(files));
         }
         let runtime = self.directory_runtime_for_request()?;
         if let Some(dir_id) = dir_id {
             return runtime
                 .dirs
                 .get(dir_id)
-                .map(|dir| Arc::clone(&dir.file_system))
+                .map(|dir| FileSystemRoute::Directory(Arc::clone(&dir.file_system)))
                 .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         runtime
             .selected_file_system
             .clone()
+            .map(FileSystemRoute::Directory)
             .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::FileSystemUnavailable))
+    }
+
+    pub(super) fn authorized_file_system_route(
+        &self,
+        target: FileSystemTarget<'_>,
+        permission: Permission,
+    ) -> Result<FileSystemRoute, RpcError> {
+        match target {
+            FileSystemTarget::Environment(dir_id) => {
+                let route = self.environment_file_system_route(dir_id)?;
+                route
+                    .files()
+                    .ensure_permission(permission)
+                    .map_err(RpcError::from)?;
+                Ok(route)
+            }
+            FileSystemTarget::Session { session_id, root } => {
+                let authorization = self.session_dir_authorization(session_id, root, permission)?;
+                Ok(FileSystemRoute::Directory(Arc::new(
+                    LocalFileSystem::from_authorization(authorization),
+                )))
+            }
+        }
+    }
+
+    pub(super) fn copy_directory_entry(
+        &self,
+        source: FileSystemTarget<'_>,
+        source_path: &Path,
+        target: FileSystemTarget<'_>,
+        target_path: &Path,
+    ) -> Result<(), RpcError> {
+        let source = match source {
+            FileSystemTarget::Session { session_id, root } => {
+                let read =
+                    self.session_dir_authorization(session_id, root, Permission::ReadFiles)?;
+                let browse =
+                    self.session_dir_authorization(session_id, root, Permission::BrowseFiles)?;
+                Some(Arc::new(
+                    LocalFileSystem::from_authorizations(read, [browse]).map_err(RpcError::from)?,
+                ))
+            }
+            FileSystemTarget::Environment(_) => self
+                .authorized_file_system_route(source, Permission::ReadFiles)?
+                .into_directory(),
+        };
+        let target = self
+            .authorized_file_system_route(target, Permission::WriteFiles)?
+            .into_directory();
+        let (Some(source), Some(target)) = (source, target) else {
+            return Err(RpcError::from(FileSystemError::PermissionDenied(
+                "copy requires two directory grants".into(),
+            )));
+        };
+        source
+            .copy_to(source_path, target.as_ref(), target_path)
+            .map_err(RpcError::from)
     }
 
     pub(super) fn file_system_service_for_session_directory(
@@ -3797,9 +3902,14 @@ impl AppServer {
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         permission: Permission,
     ) -> Result<Arc<dyn FileSystem>, RpcError> {
-        let dir =
-            self.session_dir_authorization(&selector.session_id, &selector.path, permission)?;
-        Ok(Arc::new(LocalFileSystem::from_authorization(dir)))
+        self.authorized_file_system_route(
+            FileSystemTarget::Session {
+                session_id: &selector.session_id,
+                root: &selector.path,
+            },
+            permission,
+        )
+        .map(FileSystemRoute::into_files)
     }
 
     pub(super) fn language_dir_root_for(

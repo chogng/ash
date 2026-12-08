@@ -5,6 +5,10 @@ use ash_file_access::Grant;
 use ash_file_access::GrantSource;
 use ash_file_access::Permissions;
 use std::cell::Cell;
+use std::sync::mpsc;
+use std::thread;
+
+const CONCURRENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[test]
 fn filesystem_authorization_failures_keep_host_details_out_of_the_protocol() {
@@ -234,6 +238,189 @@ fn abandoned_read_snapshots_have_a_bounded_capacity_and_expire() {
             .read(&fixture.files, "file-6", 0, None)
             .is_ok()
     );
+}
+
+#[test]
+fn slow_snapshot_open_leaves_other_reads_available_and_reserves_capacity() {
+    let fixture = Fixture::new();
+    std::fs::write(fixture.root.path().join("slow"), b"slow file").unwrap();
+    std::fs::write(fixture.root.path().join("fast"), b"fast file").unwrap();
+    thread::scope(|scope| {
+        let (entered, opening) = mpsc::sync_channel(0);
+        let (resume, unblocked) = mpsc::channel();
+        let fixture = &fixture;
+        let slow = scope.spawn(move || {
+            fixture.transfers.read_chunk(
+                "slow",
+                0,
+                None,
+                || {
+                    entered.send(()).unwrap();
+                    unblocked.recv().unwrap();
+                    fixture
+                        .files
+                        .read_file_snapshot(Path::new("slow"), MAX_FILE_BYTES)
+                        .map_err(file_error)
+                },
+                |_| unreachable!("new read must load a snapshot"),
+            )
+        });
+        opening.recv_timeout(CONCURRENT_REQUEST_TIMEOUT).unwrap();
+        assert_eq!(
+            fixture.transfers.read_budget.try_lock().unwrap().bytes,
+            MAX_FILE_BYTES
+        );
+        let reservations = (1..MAX_READ_BYTES / MAX_FILE_BYTES)
+            .map(|_| ReadReservation::reserve(&fixture.transfers.read_budget).unwrap())
+            .collect::<Vec<_>>();
+        assert!(matches!(
+            ReadReservation::reserve(&fixture.transfers.read_budget),
+            Err(ExecError::Busy)
+        ));
+        drop(reservations);
+        let (finished, result) = mpsc::channel();
+        scope.spawn(move || {
+            finished
+                .send(fixture.transfers.read(&fixture.files, "fast", 0, None))
+                .unwrap();
+        });
+        let fast = result.recv_timeout(CONCURRENT_REQUEST_TIMEOUT);
+        resume.send(()).unwrap();
+        assert_eq!(fast.unwrap().unwrap().bytes, b"fast file");
+        assert_eq!(slow.join().unwrap().unwrap().bytes, b"slow file");
+        assert_eq!(fixture.transfers.read_budget.lock().unwrap().records, 0);
+    });
+}
+
+#[test]
+fn released_snapshot_is_not_restored_by_an_in_flight_range() {
+    let fixture = Fixture::new();
+    let bytes = payload(MAX_FILE_CHUNK_BYTES * 3);
+    std::fs::write(fixture.root.path().join("file"), &bytes).unwrap();
+    let first = fixture
+        .transfers
+        .read(&fixture.files, "file", 0, None)
+        .unwrap();
+    thread::scope(|scope| {
+        let (entered, validating) = mpsc::sync_channel(0);
+        let (resume, unblocked) = mpsc::channel();
+        let fixture = &fixture;
+        let revision = first.revision.as_str();
+        let continuation = scope.spawn(move || {
+            fixture.transfers.read_chunk(
+                "file",
+                MAX_FILE_CHUNK_BYTES as u64,
+                Some(revision),
+                || unreachable!("range must use its cached snapshot"),
+                |snapshot| {
+                    entered.send(()).unwrap();
+                    unblocked.recv().unwrap();
+                    fixture
+                        .files
+                        .validate_file_snapshot(Path::new("file"), snapshot)
+                        .map_err(file_error)
+                },
+            )
+        });
+        validating.recv_timeout(CONCURRENT_REQUEST_TIMEOUT).unwrap();
+        let (finished, result) = mpsc::channel();
+        scope.spawn(move || {
+            finished
+                .send(fixture.transfers.release_read("file", revision))
+                .unwrap();
+        });
+        let released = result.recv_timeout(CONCURRENT_REQUEST_TIMEOUT);
+        let reserved = fixture.transfers.read_budget.try_lock().unwrap().bytes;
+        resume.send(()).unwrap();
+        released.unwrap().unwrap();
+        assert_eq!(reserved, bytes.len());
+        assert_eq!(
+            continuation.join().unwrap().unwrap().bytes,
+            bytes[MAX_FILE_CHUNK_BYTES..MAX_FILE_CHUNK_BYTES * 2]
+        );
+        assert!(fixture.transfers.reads.lock().unwrap().is_empty());
+        assert_eq!(fixture.transfers.read_budget.lock().unwrap().records, 0);
+    });
+}
+
+#[test]
+fn slow_commit_does_not_block_other_uploads_and_shares_one_receipt() {
+    let fixture = Fixture::new();
+    fixture.begin("slow", b"once", WriteCondition::MissingOrEmpty);
+    fixture
+        .request(Request::FileWriteChunk {
+            operation_id: "slow".into(),
+            offset: 0,
+            bytes: b"once".to_vec(),
+        })
+        .unwrap();
+    let upload = Arc::clone(&fixture.transfers.uploads.lock().unwrap()["slow"]);
+    thread::scope(|scope| {
+        let filesystem = fixture.dir.directory().lock_writes().unwrap();
+        let fixture = &fixture;
+        let commit = scope.spawn(move || {
+            fixture.request(Request::FileWriteCommit {
+                operation_id: "slow".into(),
+            })
+        });
+        let started = Instant::now();
+        while !matches!(upload.progress.try_lock(), Err(TryLockError::WouldBlock)) {
+            assert!(
+                started.elapsed() < CONCURRENT_REQUEST_TIMEOUT,
+                "commit did not reach publication"
+            );
+            thread::yield_now();
+        }
+        {
+            let mut uploads = fixture
+                .transfers
+                .uploads
+                .try_lock()
+                .expect("publication held the upload table lock");
+            assert_eq!(
+                expire_uploads(&mut uploads, Instant::now() + UPLOAD_LIFETIME),
+                4
+            );
+        }
+        let duplicate = scope.spawn(move || {
+            fixture.request(Request::FileWriteCommit {
+                operation_id: "slow".into(),
+            })
+        });
+        let status = scope.spawn(move || {
+            fixture.request(Request::FileWriteStatus {
+                operation_id: "slow".into(),
+            })
+        });
+        let (finished, result) = mpsc::channel();
+        scope.spawn(move || {
+            fixture.begin("fast", b"unrelated", WriteCondition::MissingOrEmpty);
+            finished
+                .send(fixture.request(Request::FileWriteChunk {
+                    operation_id: "fast".into(),
+                    offset: 0,
+                    bytes: b"unrelated".to_vec(),
+                }))
+                .unwrap();
+        });
+        let fast = result.recv_timeout(CONCURRENT_REQUEST_TIMEOUT);
+        drop(filesystem);
+        assert!(matches!(
+            fast.unwrap().unwrap(),
+            Response::FileWrite(FileWriteState::Uploading { next_offset: 9 })
+        ));
+        for request in [commit, duplicate, status] {
+            assert!(matches!(
+                request.join().unwrap().unwrap(),
+                Response::FileWrite(FileWriteState::Committed { revision })
+                    if revision == ash_file_system::file_revision(b"once")
+            ));
+        }
+        assert_eq!(
+            std::fs::read(fixture.root.path().join("file")).unwrap(),
+            b"once"
+        );
+    });
 }
 
 #[test]
@@ -470,11 +657,15 @@ fn capacity_is_reserved_before_upload_and_expiry_releases_it() {
     ));
     {
         let mut uploads = fixture.transfers.uploads.lock().unwrap();
-        expire(&mut uploads, Instant::now() + UPLOAD_LIFETIME);
+        assert_eq!(
+            expire_uploads(&mut uploads, Instant::now() + UPLOAD_LIFETIME),
+            0
+        );
         assert!(
-            uploads
-                .values()
-                .all(|upload| upload.bytes.is_empty() && upload.state == FileWriteState::Aborted)
+            uploads.values().all(|upload| matches!(
+                upload.progress.lock().unwrap().state,
+                UploadState::Aborted
+            ))
         );
     }
     fixture.begin(

@@ -636,10 +636,6 @@ fn path_casing_rejects_symlinks_outside_the_granted_directory() {
     );
 }
 
-#[cfg(target_os = "linux")]
-#[path = "local_x11_clipboard_tests.rs"]
-mod x11_clipboard_tests;
-
 #[test]
 fn copies_binary_files_and_directories_between_granted_roots() {
     let source = TestDir::new();
@@ -852,23 +848,6 @@ fn system_clipboard_transfer_preserves_private_and_read_only_directory_permissio
         }
         fs::set_permissions(&copied, fs::Permissions::from_mode(0o700)).unwrap();
     }
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn gnome_clipboard_marker_preserves_cut_and_copy() {
-    let (copy, operation) = parse_gnome_copied_files(b"copy\nfile:///tmp/a%20b\n").unwrap();
-    assert_eq!(copy, vec![PathBuf::from("/tmp/a b")]);
-    assert_eq!(operation, SystemFileTransferOperation::Copy);
-    let (cut, operation) = parse_gnome_copied_files(b"cut\nfile:///tmp/a%20b\n").unwrap();
-    assert_eq!(cut, copy);
-    assert_eq!(operation, SystemFileTransferOperation::Move);
-    assert!(parse_gnome_copied_files(b"cut\nhttps://example.com/file\n").is_err());
-    assert_eq!(
-        parse_file_uri_list(b"# copied files\r\nfile:///tmp/first\r\nfile:///tmp/a%20b\r\n")
-            .unwrap(),
-        vec![PathBuf::from("/tmp/first"), PathBuf::from("/tmp/a b")],
-    );
 }
 
 #[test]
@@ -1623,12 +1602,12 @@ fn preserves_existing_file_permissions_during_replacement() {
     );
 }
 
-struct TestDir {
-    path: PathBuf,
+pub(crate) struct TestDir {
+    pub(crate) path: PathBuf,
 }
 
 impl TestDir {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let sequence = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "ash-file-system-tests-{}-{sequence}",
@@ -1639,7 +1618,7 @@ impl TestDir {
         Self { path }
     }
 
-    fn file_system(&self) -> LocalFileSystem {
+    pub(crate) fn file_system(&self) -> LocalFileSystem {
         LocalFileSystem::new(ash_file_access::Grant::for_environment(
             Dir::open_local(&self.path).unwrap(),
             ash_file_access::GrantSource::ExplicitUser,
