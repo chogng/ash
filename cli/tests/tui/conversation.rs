@@ -259,7 +259,7 @@ fn actual_tui_swarm_delegates_and_restores_the_completed_turn() {
         )
     });
     fixture.write_config(&server.base_url());
-    fixture.append_config("\n[tui]\nstatusLine = [\"model\", \"mode\", \"permissions\"]\n");
+    fixture.append_config("\n[tui]\nstatusLine = [\"model\", \"permissions\"]\n");
     let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
     process.wait_for_screen("Ash Code v");
     process.submit("/swarm Coordinate a review of the synthetic checklist.");

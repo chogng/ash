@@ -501,7 +501,7 @@ fn actual_tui_permission_ids_select_the_shared_menu() {
 #[test]
 fn terminal_shortcuts_preserve_the_draft_when_adjusting_effort() {
     let fixture = Fixture::new();
-    fixture.append_config("\n[tui]\nstatusLine = [\"model\", \"mode\", \"permissions\"]\n");
+    fixture.append_config("\n[tui]\nstatusLine = [\"model\", \"permissions\"]\n");
     let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
     process.wait_for_stable_screen("Automatic model");
     process.type_text("BOUND-DRAFT≤≥");
