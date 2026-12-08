@@ -9,7 +9,7 @@ Use this skill only when behavior depends on the real `ash` CLI process, PTY, or
 
 ## Own the real-process scenario
 
-- Put scenario bodies in `cli/tests/tui/{terminal,conversation,config,issues}.rs` and keep `cli/tests/tui_real_scenarios.rs` as the single integration-test entry point. Reuse `cli/tests/support`; do not add a separate Cargo test target for each scenario.
+- Group scenario bodies by the behavior they verify under `cli/tests/tui/` and keep `cli/tests/tui_real_scenarios.rs` as the single integration-test entry point. Reuse `cli/tests/support`; do not add a separate Cargo test target for each scenario.
 - Drive the CLI through `TuiProcess` and use its `assert_snapshot` method for terminal frames. Snapshots are stored under `cli/tests/snapshots/`.
 - Assert observable state, output, timing, lifecycle, protocol payloads, and side effects separately where the scenario makes a behavioral claim. A terminal snapshot alone does not prove a command or side effect occurred.
 - Keep detailed state combinations in App simulation tests. Add only the PTY cases needed to prove process, terminal, or transport behavior.

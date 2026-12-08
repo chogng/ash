@@ -302,12 +302,15 @@ just test-tui
 
 真实场景由 [tui_real_scenarios.rs](../../cli/tests/tui_real_scenarios.rs) 加载，可按函数名或模块过滤，例如 `just test-tui config::`：
 
-| 模块                                                   | 场景归属                                                             |
-| ------------------------------------------------------ | -------------------------------------------------------------------- |
-| [terminal.rs](../../cli/tests/tui/terminal.rs)         | PTY、终端历史、滚动、尺寸、输入区域及进程退出恢复                    |
-| [conversation.rs](../../cli/tests/tui/conversation.rs) | 对话、队列、审批、会话及对话中的 Git 状态                            |
-| [config.rs](../../cli/tests/tui/config.rs)             | 设置、供应商、账户、语言与配置面板导航                               |
-| [issues.rs](../../cli/tests/tui/issues.rs)             | Issue 选择、搜索、刷新、缓存恢复与创建前的依赖检查；目前仅 Unix 场景 |
+| 模块                                                             | 场景归属                                                        |
+| ---------------------------------------------------------------- | --------------------------------------------------------------- |
+| [approvals.rs](../../cli/tests/tui/approvals.rs)                 | 工具审批及权限模式对文件操作的影响                              |
+| [config.rs](../../cli/tests/tui/config.rs)                       | 设置、供应商、账户、语言与配置面板导航                          |
+| [input_history.rs](../../cli/tests/tui/input_history.rs)         | 重启后取回和搜索历史输入                                        |
+| [issues.rs](../../cli/tests/tui/issues.rs)                       | Issue 选择、搜索、刷新、缓存恢复与创建前的依赖检查，目前仅 Unix |
+| [terminal.rs](../../cli/tests/tui/terminal.rs)                   | PTY、终端历史、滚动、尺寸、输入区域及进程退出恢复               |
+| [turns.rs](../../cli/tests/tui/turns.rs)                         | 回合执行、恢复、排队、上下文压缩与 Swarm                        |
+| [workspace_changes.rs](../../cli/tests/tui/workspace_changes.rs) | Git 状态、变更导出、差异查看及回滚                              |
 
 Issue 场景运行真实 CLI/TUI，通过私有 SSH 传输连接同一 App Server；只有 SSH 的字节桥接和 GitHub HTTP 响应使用 fixture。账号认证、仓库识别、缓存和 Session 依赖检查沿用产品实现，不依赖机器上的 GitHub 登录或 `gh` 命令。
 
