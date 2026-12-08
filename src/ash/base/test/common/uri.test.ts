@@ -224,6 +224,7 @@ test('URI.joinPathSegment preserves components and encodes one child name', () =
 	const directories = [
 		...(isWindows ? [URI.file('C:\\project\\src'), URI.file('\\\\server\\share\\src')] : []),
 		URI.parse('vscode-remote://ssh-remote+host/workspace?rev=1#anchor'),
+		URI.parse('ash-remote://ssh+host//server/share/workspace?rev=1#anchor'),
 	];
 	for (const directory of directories) {
 		for (const name of ['plain.txt', 'a % 中.txt', 'question?#.txt']) {

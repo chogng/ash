@@ -287,10 +287,15 @@ export class URI {
 
 	/** Appends one decoded child name to a hierarchical URI. */
 	joinPathSegment(name: string): URI {
-		if (isWindows && this.scheme === 'file' && (name === '.' || name === '..')) {
+		if (name && name !== '.' && name !== '..') {
+			// Preserve the encoded parent, including a remote UNC path's leading double slash.
+			const parent = this.url.pathname;
+			return this.withEncodedPath(`${parent}${parent.endsWith('/') ? '' : '/'}${encodeURIComponent(name)}`);
+		}
+		if (name && isWindows && this.scheme === 'file') {
 			return URI.joinPath(this, name);
 		}
-		return this.withEncodedPath(paths.joinPath(this.url.pathname, name === '.' || name === '..' ? name : encodeURIComponent(name)));
+		return this.withEncodedPath(paths.joinPath(this.url.pathname, name));
 	}
 
 	toString(skipEncoding = false): string {

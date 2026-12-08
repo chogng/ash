@@ -517,5 +517,8 @@ export function workspaceResourceFromPath(root: URI, path: string): URI | undefi
 }
 
 function usesWindowsPathSeparators(resource: URI): boolean {
-	return resource.scheme === 'file' && (resource.authority.length > 0 || /^\/[A-Za-z]:[\/\\]/.test(resource.path));
+	const hasDrive = /^\/[A-Za-z]:[\/\\]/.test(resource.path);
+	if (resource.scheme === Schemas.file) return hasDrive || resource.authority.length > 0;
+	// Remote authorities identify the host; UNC server and share names are in the path.
+	return isRemoteResource(resource) && (hasDrive || resource.path.startsWith('//'));
 }

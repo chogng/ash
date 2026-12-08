@@ -119,6 +119,17 @@ test('workspaceResourceFromPath rejects invalid protocol path segments', () => {
 	assert.equal(workspaceResourceFromPath(URI.parse('file:///C:/project'), 'src\\..\\main.ts'), undefined);
 });
 
+test('remote Windows drive and UNC workspaces resolve native separators to the same resource', () => {
+	for (const path of ['C:/Project', '//server/share/Project']) {
+		const root = createSshRemoteWorkspaceUri('build-host', path);
+		const expected = createSshRemoteWorkspaceUri('build-host', path + '/src/main.ts');
+		assert.equal(workspaceResourceFromPath(root, 'src\\main.ts')?.toString(), expected.toString());
+		assert.equal(workspaceRelativePath(root, expected), 'src/main.ts');
+		assert.equal(workspaceRelativePath(root, root.with({ path: root.path + '\\src\\main.ts' })), 'src/main.ts');
+		assert.equal(workspaceResourceFromPath(root, '..\\other\\main.ts'), undefined);
+	}
+});
+
 test('AppServer file operations and notifications preserve POSIX basenames on disk', async () => {
 	const root = URI.parse('file:///work');
 	const originalName = 'part\\name.txt';
