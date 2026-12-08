@@ -14,6 +14,7 @@ import { registerWindow } from '../../../../../base/browser/window.js';
 import { JSDOM } from 'jsdom';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { isLinux, isNative } from '../../../../../base/common/platform.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { HierarchicalKind } from '../../../../../base/common/hierarchicalKind.js';
 import { createStringDataTransferItem, VSDataTransfer } from '../../../../../base/common/dataTransfer.js';
@@ -562,17 +563,19 @@ function clipboardEvent(targetWindow: typeof browserEnvironment.window, clipboar
 class EventClipboard extends BrowserClipboardService {
 	public data = new TestClipboardData();
 	public resources: readonly URI[] = [];
+	public resourceReads = 0;
 	constructor(private readonly dom: JSDOM) { super(undefined); }
 	override async triggerPaste(): Promise<void> {
 		this.dom.window.document.activeElement!.dispatchEvent(clipboardEvent(this.dom.window, this.data));
 	}
 	override async readResources(): Promise<{ resources: readonly URI[]; operation: 'copy'; }> {
+		this.resourceReads++;
 		return { resources: this.resources, operation: 'copy' };
 	}
 	override async readText(): Promise<string> { throw new Error('The command must preserve the paste event formats'); }
 }
 
-test('Paste As merges service resources without replacing event URI data', async () => {
+test('paste respects the event clipboard and recovers Explorer files from an empty event', async () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	using closeWindow = toDisposable(() => dom.window.close());
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
@@ -585,14 +588,27 @@ test('Paste As merges service resources without replacing event URI data', async
 	registerCodeEditorServices(services);
 	using model = new TextModel('');
 	using editor = createTestCodeEditor({ container: dom.window.document.querySelector<HTMLElement>('main')!, model, instantiationService: services });
-	clipboard.data.setData('text/plain', 'file path fallback');
-	clipboard.resources = [URI.file('/workspace/service.ts')];
+	const copiedFile = URI.file('/workspace/service.ts');
+	clipboard.resources = [copiedFile];
+	clipboard.data.setData('text/plain', 'selected text');
+	const input = editor.controller.editContext.domNode.domNode;
+	input.focus();
+	input.dispatchEvent(clipboardEvent(dom.window, clipboard.data));
+	await CopyPasteController.get(editor)!.finishedPaste();
+	if (isLinux && isNative) {
+		assert.deepEqual([model.getText(), clipboard.resourceReads], ['selected text', 0]);
+	} else {
+		assert.deepEqual([model.getText(), clipboard.resourceReads], [copiedFile.fsPath, 1]);
+	}
+	model.setValue('');
+	clipboard.data = new TestClipboardData();
+	const reads = clipboard.resourceReads;
 	await CopyPasteController.get(editor)!.pasteAs({ only: new HierarchicalKind('uri') });
-	assert.equal(model.getText(), URI.file('/workspace/service.ts').fsPath);
+	assert.deepEqual([model.getText(), clipboard.resourceReads], [copiedFile.fsPath, reads + 1]);
 	model.setValue('');
 	clipboard.data.setData('text/uri-list', 'file:///workspace/event.ts');
 	await CopyPasteController.get(editor)!.pasteAs({ only: new HierarchicalKind('uri') });
-	assert.equal(model.getText(), URI.parse('file:///workspace/event.ts').fsPath);
+	assert.deepEqual([model.getText(), clipboard.resourceReads], [URI.parse('file:///workspace/event.ts').fsPath, reads + 1]);
 });
 
 test('Paste command resolves after delayed provider edits', async () => {

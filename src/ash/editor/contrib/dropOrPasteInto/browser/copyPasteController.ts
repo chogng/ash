@@ -14,6 +14,7 @@ import { onUnexpectedExternalError } from '../../../../base/common/errors.js';
 import { HierarchicalKind } from '../../../../base/common/hierarchicalKind.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Mimes } from '../../../../base/common/mime.js';
+import { isLinux, isNative } from '../../../../base/common/platform.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -44,6 +45,12 @@ interface PreparedCopy {
 }
 // Match the asynchronous preparation to the copied clipboard item, not just its text.
 const preparedCopyMime = 'application/x-ash-paste-provider-id';
+
+function canReadResourceClipboard(transfer: IReadonlyVSDataTransfer, event: IClipboardPasteEvent | undefined): boolean {
+	// A Linux paste event can carry PRIMARY while the Explorer writes to CLIPBOARD.
+	return !transfer.has(Mimes.uriList) && (!event || !isLinux || !isNative || transfer.size === 0);
+}
+
 export const pasteWidgetVisibleCtx = new RawContextKey<boolean>('pasteWidgetVisible', false);
 export const changePasteTypeCommandId = 'editor.changePasteType';
 export const pasteAsPreferenceConfig = 'editor.pasteAs.preferences';
@@ -227,7 +234,10 @@ export class CopyPasteController extends Disposable implements IEditorContributi
 		transfer.delete(preparedCopyMime);
 		const prepared = preparedId && CopyPasteController.preparedCopy?.id === preparedId && CopyPasteController.preparedCopy.text === event.text
 			? CopyPasteController.preparedCopy : undefined;
-		const availableTypes = [...transfer].map(([type]) => type).concat(prepared?.mimeTypes ?? [], Mimes.uriList);
+		const availableTypes = [...transfer].map(([type]) => type).concat(prepared?.mimeTypes ?? []);
+		if (canReadResourceClipboard(transfer, event)) {
+			availableTypes.push(Mimes.uriList);
+		}
 		const context = this.pasteAsContext;
 		const preferred = context?.preferred;
 		const providers = this.getPasteProviders(availableTypes, preferred);
@@ -276,7 +286,7 @@ export class CopyPasteController extends Disposable implements IEditorContributi
 					for (const [type, item] of result.value) transfer.replace(type, item);
 				}
 			}
-			if (!transfer.has(Mimes.uriList)) {
+			if (canReadResourceClipboard(transfer, event)) {
 				// Resource augmentation may be denied even when the browser delivered a valid paste event. Keep that event usable.
 				const resources = await raceCancellation(this.clipboard.readResources().catch(() => undefined), state.token);
 				if (state.token.isCancellationRequested) return;
