@@ -68,11 +68,7 @@
 	background: transparent;
 }
 
-.ash-settings-card > .ash-settings-card-section::before {
-	content: none;
-}
-
-.ash-settings-card > * {
+:is(.ash-settings-card, .ash-settings-item-list) > * {
 	position: relative;
 }
 
@@ -90,11 +86,26 @@
 	border-radius: var(--ash-cornerRadius-large);
 }
 
-.ash-settings-card > * + *::before {
+.ash-settings-item-list
+	> :where(
+		:not(
+			.ash-settings-tree-group,
+			.ash-settings-card-section,
+			.ash-settings-section-status,
+			.ash-settings-section-actions
+		)
+	)
+	+ :where(
+		:not(
+			.ash-settings-tree-group,
+			.ash-settings-card-section,
+			.ash-settings-section-status,
+			.ash-settings-section-actions
+		)
+	)::before {
 	position: absolute;
 	top: 0;
-	right: var(--ash-spacing-size160);
-	left: var(--ash-spacing-size160);
+	inset-inline: var(--ash-spacing-size160);
 	/* Borders snap their width before painting, keeping rows consistent at fractional zoom. */
 	border-top: var(--ash-strokeThickness) solid
 		var(--ash-settings-itemSeparator);

@@ -201,34 +201,22 @@
 		var(--ash-spacing-size80) 0;
 }
 
-.ash-sessions-settings-page .ash-settings-card > * + *::before {
+.ash-sessions-settings-page .ash-settings-item-list > * + *::before {
 	inset-inline: 0;
 }
 
 .ash-sessions-settings-page
-	.ash-settings-card
-	> :is(
-		.ash-settings-tree-group,
-		.ash-settings-card-section,
-		.ash-sessions-agents
-	)
+	.ash-settings-item-list
+	> .ash-sessions-agents
 	+ *::before,
 .ash-sessions-settings-page
-	.ash-settings-card
-	> :is(
-		.ash-settings-tree-group,
-		.ash-settings-card-section,
-		.ash-sessions-agents,
-		.ash-settings-section-actions
-	)::before,
-.ash-sessions-settings-page
-	.ash-chat-models-catalog
-	> .ash-chat-models-list::before {
+	.ash-settings-item-list
+	> .ash-sessions-agents::before {
 	content: none;
 }
 
 .ash-sessions-settings-page
-	.ash-settings-card
+	.ash-settings-item-list
 	> *
 	+ .ash-local-transcription-model-controls::before {
 	content: "";

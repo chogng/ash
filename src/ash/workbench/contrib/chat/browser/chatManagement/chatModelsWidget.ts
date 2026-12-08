@@ -191,7 +191,7 @@ export class ChatModelsWidget extends Disposable {
 			}
 		}));
 		this.list = h(document, 'div');
-		this.list.className = 'ash-chat-models-list ash-settings-card';
+		this.list.className = 'ash-chat-models-list ash-settings-card ash-settings-item-list';
 		this.list.id = `model-list-${createUuid()}`;
 		this.expansionButton = this._register(new Button(this.list, {
 			...defaultButtonStyles,

@@ -126,7 +126,7 @@ export class MemoriesEditor extends Disposable {
 		intro.textContent = localize({ bundle: 'ash.settings', key: 'memory.intro' }, 'Manage the instructions Ash follows and what it remembers.');
 		this.element.append(intro);
 
-		const instructions = h(document, 'div', { className: 'ash-settings-card' });
+		const instructions = h(document, 'div', { className: 'ash-settings-card ash-settings-item-list' });
 		this.element.append(instructions);
 		this.addInstructionManager(instructions, 'instructions',
 			localize({ bundle: 'ash.settings', key: 'memory.instructions' }, 'Instructions'),
@@ -135,7 +135,7 @@ export class MemoriesEditor extends Disposable {
 			'AGENTS.md',
 			localize({ bundle: 'ash.settings', key: 'memory.agentsDescription' }, 'Create or edit the guidance Ash loads from your profile or workspace root.'));
 
-		const permissions = h(document, 'div', { className: 'ash-settings-card' });
+		const permissions = h(document, 'div', { className: 'ash-settings-card ash-settings-item-list' });
 		this.modelMemoryEnabled = {
 			chat: this.switchRow(permissions,
 				localize({ bundle: 'ash.settings', key: 'memory.chatMemory' }, 'Chats memory'),
@@ -155,7 +155,7 @@ export class MemoriesEditor extends Disposable {
 		this.element.append(permissions);
 
 		const saved = h(document, 'section');
-		saved.className = 'ash-settings-card';
+		saved.className = 'ash-settings-card ash-settings-item-list';
 		const overview = this.row(saved,
 			localize({ bundle: 'ash.settings', key: 'memory.savedMemories' }, 'Saved memories'),
 			localize({ bundle: 'ash.settings', key: 'memory.savedMemoriesDescription' }, 'See what Ash remembers in this scope and make changes.'));

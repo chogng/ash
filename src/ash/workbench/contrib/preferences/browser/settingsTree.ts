@@ -157,6 +157,7 @@ export class SettingsTree<T> extends Disposable {
 		element.className = `ash-settings-tree-group ${this.options.groupClassName}`;
 		const items = h(document, 'div');
 		items.className = this.options.itemsClassName;
+		items.classList.add('ash-settings-item-list');
 		const rootId = settingsRootId(node);
 		const heading = h(document, 'h4');
 		heading.className = 'ash-settings-tree-group-title';

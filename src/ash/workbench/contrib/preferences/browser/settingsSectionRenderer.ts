@@ -67,7 +67,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 			this.domNode.setAttribute('role', 'group');
 			this.domNode.setAttribute('aria-labelledby', this.titleDomNode.id);
 			this.fieldsDomNode = h(document, 'div');
-			this.fieldsDomNode.className = 'ash-settings-card';
+			this.fieldsDomNode.className = 'ash-settings-card ash-settings-item-list';
 			this.domNode.append(this.titleDomNode, this.fieldsDomNode);
 		} else {
 			if (!hideInnerTitle && !model.hideInnerTitle) {
@@ -76,7 +76,13 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 			}
 			this.descriptionDomNode = h(document, 'p');
 			this.domNode.append(this.descriptionDomNode);
-			this.fieldsDomNode = this.domNode;
+			if (model.fields.some(field => field.kind === 'action' && field.presentation === 'setting')) {
+				this.fieldsDomNode = h(document, 'div');
+				this.fieldsDomNode.className = 'ash-settings-item-list';
+				this.domNode.append(this.fieldsDomNode);
+			} else {
+				this.fieldsDomNode = this.domNode;
+			}
 		}
 		this.actionsDomNode = h(document, 'div'); this.actionsDomNode.className = 'ash-settings-section-actions';
 		const changes = model.onDidChange?.(() => {
