@@ -2401,17 +2401,36 @@ fn chatgpt_external_login_error_shows_codex_instructions_and_allows_retry() {
 }
 
 #[test]
-fn statusline_slash_command_is_owned_by_the_local_host() {
-    let mut app = App::new();
-    app.insert_text("/statusline");
+fn statusline_opens_on_the_first_enter_when_typed_or_selected_from_completion() {
+    for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
+        for (text, keys) in [
+            ("/statusline", &[][..]),
+            ("/statusl", &[][..]),
+            ("/status", &[KeyCode::Down][..]),
+            ("/statusline", &[KeyCode::Left; 5][..]),
+        ] {
+            let mut app = App::new();
+            let mut settings = TerminalSettings::default();
+            settings.set_screen_mode(mode);
+            app.update(ConfigEvent::SettingsReceived(settings));
+            for code in text.chars().map(KeyCode::Char).chain(keys.iter().copied()) {
+                assert!(
+                    app.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
+                        .is_none()
+                );
+            }
 
-    let action = app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            let action = app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
 
-    assert_eq!(
-        action,
-        Some(AppCommand::Status(StatusCommand::OpenLineEditor))
-    );
-    assert_eq!(app.messages()[0].text(), "/statusline");
+            assert_eq!(
+                action,
+                Some(AppCommand::Status(StatusCommand::OpenLineEditor)),
+                "{mode:?} {text} {keys:?}"
+            );
+            assert!(app.input().is_empty());
+            assert_eq!(app.messages()[0].text(), "/statusline");
+        }
+    }
 }
 
 #[test]

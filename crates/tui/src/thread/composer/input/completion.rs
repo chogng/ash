@@ -189,7 +189,7 @@ impl CompletionState {
             };
         }
 
-        if self.slash_commands.view().is_some() {
+        if let Some(view) = self.slash_commands.view() {
             return match key.code {
                 KeyCode::Esc => {
                     self.slash_commands.dismiss();
@@ -213,19 +213,29 @@ impl CompletionState {
                     let Some(command) = self.slash_commands.selected_command() else {
                         return CompletionInputOutcome::Unhandled;
                     };
-                    // An exact command typed into the draft can be submitted directly.
-                    let query = self.slash_commands.view().expect("the list is open").query;
-                    if command.name.eq_ignore_ascii_case(query) {
+                    // The query covers only the prefix before the caret. Submit the written
+                    // command if it parses and the caret is inside its name or on its exact match.
+                    let cursor = 1 + view.query.len();
+                    if self
+                        .slash_commands
+                        .invocation(draft)
+                        .is_some_and(|invocation| {
+                            command.name == view.query || cursor < invocation.command_range.end
+                        })
+                    {
                         return CompletionInputOutcome::Unhandled;
                     }
                     let Some(edit) = self.slash_edit(command) else {
                         return CompletionInputOutcome::Unhandled;
                     };
-                    // Usage needs no argument entry. A suffix must stay in the draft; otherwise
-                    // completing the command could submit that suffix as an ordinary prompt.
+                    // Preserve any suffix in the draft. Submitting an argument-free command with
+                    // extra text would send a prompt instead of opening its panel.
                     if self.slash_commands.catalog().origin(&command.name)
                         == Some(SlashCommandOrigin::Local)
-                        && command.name.parse() == Ok(TuiSlashCommandAction::Usage)
+                        && command
+                            .name
+                            .parse::<TuiSlashCommandAction>()
+                            .is_ok_and(TuiSlashCommandAction::opens_panel_from_completion)
                         && matches!(&edit, CompletionEdit::Text { range, .. }
                             if draft.get(range.end..).is_some_and(|suffix| suffix.trim().is_empty()))
                     {

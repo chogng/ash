@@ -79,26 +79,44 @@ impl ChatInputHarness {
 }
 
 #[test]
-fn usage_completion_keeps_tab_and_existing_text_in_the_draft() {
-    let mut chat_input = ChatInputHarness::new();
-    chat_input.insert_text("/us");
-    assert_eq!(
-        chat_input.handle_key(key(KeyCode::Tab)),
-        ChatInputOutcome::Consumed
-    );
-    assert_eq!(chat_input.text(), "/usage ");
+fn panel_command_completion_keeps_tab_and_existing_text_in_the_draft() {
+    for (prefix, command) in [("/us", "/usage"), ("/statusl", "/statusline")] {
+        let mut chat_input = ChatInputHarness::new();
+        chat_input.insert_text(prefix);
+        assert_eq!(
+            chat_input.handle_key(key(KeyCode::Tab)),
+            ChatInputOutcome::Consumed
+        );
+        assert_eq!(chat_input.text(), format!("{command} "));
 
-    let mut chat_input = ChatInputHarness::new();
-    chat_input.insert_text("/us notes");
-    chat_input.handle_key(key(KeyCode::Home));
-    for _ in 0.."/us".len() {
-        chat_input.handle_key(key(KeyCode::Right));
+        for name in [prefix, command] {
+            let mut chat_input = ChatInputHarness::new();
+            chat_input.insert_text(&format!("{name} notes"));
+            chat_input.handle_key(key(KeyCode::Home));
+            for _ in 0..name.len() {
+                chat_input.handle_key(key(KeyCode::Right));
+            }
+            assert_eq!(
+                chat_input.handle_key(key(KeyCode::Enter)),
+                ChatInputOutcome::Consumed
+            );
+            assert_eq!(chat_input.text(), format!("{command} notes"));
+        }
     }
-    assert_eq!(
-        chat_input.handle_key(key(KeyCode::Enter)),
-        ChatInputOutcome::Consumed
-    );
-    assert_eq!(chat_input.text(), "/usage notes");
+}
+
+#[test]
+fn enter_only_completes_candidates_that_take_arguments_or_change_state() {
+    for (prefix, command) in [("/mo", "/model"), ("/q", "/quit"), ("/arch", "/archive")] {
+        let mut chat_input = ChatInputHarness::new();
+        chat_input.insert_text(prefix);
+
+        assert_eq!(
+            chat_input.handle_key(key(KeyCode::Enter)),
+            ChatInputOutcome::Consumed
+        );
+        assert_eq!(chat_input.text(), format!("{command} "));
+    }
 }
 
 #[test]

@@ -68,6 +68,27 @@ impl TuiSlashCommandAction {
         self != Self::DebugContext || cfg!(debug_assertions)
     }
 
+    /// Enter can open these panels from a candidate because invoking them only opens a view.
+    pub(super) fn opens_panel_from_completion(self) -> bool {
+        matches!(
+            self,
+            Self::Config
+                | Self::Connectors
+                | Self::Dashboard
+                | Self::DebugContext
+                | Self::Diff
+                | Self::Help
+                | Self::Hooks
+                | Self::Mcp
+                | Self::Plugins
+                | Self::Shortcuts
+                | Self::Skills
+                | Self::Status
+                | Self::StatusLine
+                | Self::Usage
+        )
+    }
+
     pub(crate) fn completion(
         self,
         arguments: &[ChatInputItem],
