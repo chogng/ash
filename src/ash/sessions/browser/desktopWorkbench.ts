@@ -304,7 +304,6 @@ export interface SessionsWorkbenchLayoutOptions {
 
 /** Adapts retained Workbench Parts to the window Grid. */
 const conversationSlotMinimumWidth = 100;
-const conversationContentMinimumWidth = 320;
 
 class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	private conversationCanOverflow = false;
@@ -337,9 +336,7 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	public setConversationOverflow(enabled: boolean): void {
 		if (this.conversationCanOverflow === enabled) return;
 		this.conversationCanOverflow = enabled;
-		// The split clips the overflow at the tool boundary. The conversation
-		// still lays out its transcript and composer at their readable width.
-		this.part.domNode.style.minWidth = enabled ? `${conversationContentMinimumWidth}px` : '';
+		this.part.domNode.classList.toggle('ash-sessions-conversation-overflow', enabled);
 	}
 	public get priority(): LayoutPriority {
 		return this.partId === 'customview' ||

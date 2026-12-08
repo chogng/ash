@@ -34,6 +34,14 @@
 	--ash-sash-feedback-cross-offset: calc(var(--ash-strokeThickness) / -2);
 }
 
+.ash-sessions-window.ash-sessions-chat-surface-visible .ash-workbench-sidebar {
+	border-right-color: transparent;
+}
+
+.ash-sessions-chat-surface-visible .ash-sessions-titlebar::after {
+	content: none;
+}
+
 .ash-sessions-conversation-frame-divider,
 .ash-sessions-titlebar-frame-divider {
 	position: relative;

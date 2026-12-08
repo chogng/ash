@@ -43,9 +43,7 @@ import * as nativeContextMenu from '../../base/parts/contextmenu/electron-browse
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import type { Workbench } from '../browser/workbench.js';
 import { createSessionsWorkbench } from '../browser/workbenchFactory.js';
-import { getSessionsTitlebarBackground } from '../browser/parts/titlebarPart.js';
 import { registerTitleService } from '../services/title/electron-browser/titleService.js';
-import { bindWindowControlTheme } from '../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
 import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL } from '../common/windowNavigation.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, type AgentsWindowHandoff } from '../../platform/window/common/window.js';
 import { ElectronLifecycleService } from '../../workbench/services/lifecycle/electron-browser/lifecycleService.js';
@@ -483,7 +481,6 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 			}),
 		);
 		requestDrain();
-		sessions.add(bindWindowControlTheme(workbench.themeService, api.nativeHost, getSessionsTitlebarBackground));
 		const activeWorkbench = workbench;
 		sessions.add(addDisposableListener(window, 'pagehide', () => {
 			void activeWorkbench.shutdown('pageHide').catch(error => console.error('Failed to shut down Sessions Workbench', error)).finally(() => sessions.dispose());

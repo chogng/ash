@@ -1,9 +1,11 @@
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
+import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { TitlebarPartFactory } from '../../../../workbench/browser/parts/titlebar/titlebarPart.js';
+import { INativeHostService } from '../../../../workbench/common/services.js';
 import { NativeMenubarControl } from '../../../../workbench/electron-browser/parts/titlebar/menubarControl.js';
-import { bindWindowsTitlebarInsets, ElectronTitleService } from '../../../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
+import { bindWindowControlTheme, bindWindowsTitlebarInsets, ElectronTitleService } from '../../../../workbench/electron-browser/parts/titlebar/titlebarPart.js';
 import { ITitleService } from '../../../../workbench/services/title/browser/titleService.js';
 import { Menus } from '../../../browser/menus.js';
 import { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
@@ -17,6 +19,8 @@ export function registerTitleService(container: HTMLElement, productName: string
 		const titlebar = scope.createInstance(TitlebarPart, root, isMacintosh ? 'actions-only' : 'application-menu');
 		titlebar.domNode.classList.add('ash-electron-titlebar');
 		windowLifetime.add(bindWindowsTitlebarInsets(titlebar.domNode, root));
+		windowLifetime.add(bindWindowControlTheme(scope.get(IThemeService), scope.get(INativeHostService),
+			theme => titlebar.getBackgroundColor(theme), titlebar.onDidChangeBackgroundSurface));
 		return titlebar;
 	};
 	services.registerSingleton(ITitleService, () =>

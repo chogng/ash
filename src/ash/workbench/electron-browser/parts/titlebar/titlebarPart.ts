@@ -3,6 +3,7 @@ import { IMenuService, MenuId } from '../../../../platform/actions/common/action
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
+import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { getVisibleWCOTitlebarAreaRect } from '../../../../base/browser/browser.js';
@@ -166,6 +167,7 @@ export function bindWindowControlTheme(
 	themeService: IThemeService,
 	hostService: INativeHostApi,
 	getBackgroundColor: (theme: IColorTheme) => string | undefined = theme => theme.getColorCss(titleBarBackground),
+	onDidChangeBackgroundSurface: Event<void> = Event.None,
 ): IDisposable {
 	const update = (): void => {
 		const theme = themeService.getColorTheme();
@@ -179,7 +181,7 @@ export function bindWindowControlTheme(
 			console.error('Failed to apply window control colors', error);
 		});
 	};
-	const subscription = themeService.onDidColorThemeChange(update);
+	const subscription = Event.any(themeService.onDidColorThemeChange, onDidChangeBackgroundSurface)(update);
 	update();
 	return toDisposable(() => subscription.dispose());
 }

@@ -15,7 +15,7 @@
 }
 
 /* A restored session can have an identity before its transcript is available. */
-.ash-workbench-sessions
+.ash-workbench-sessions:not(.desktop-chat-source)
 	.ash-sessions-chat-slot[data-conversation-kind="chat"]:has(
 		> .ash-sessions-chat-content
 			> .ash-chat:not([hidden]):is(.has-conversation, [data-session-id])

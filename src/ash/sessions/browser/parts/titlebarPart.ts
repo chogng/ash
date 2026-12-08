@@ -28,18 +28,6 @@ import { IContextMenuService } from '../../../platform/contextview/browser/conte
 import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../common/chatWorkspace.js';
 import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
 
-/** The titlebar surface to the right of the sidebar also backs the window controls. */
-export function getSessionsTitlebarBackground(theme: IColorTheme): string | undefined {
-	const shell = theme.getColor(titleBarBackground);
-	const background = theme.colorScheme === ColorScheme.Light ? theme.getColor(sessionsConversationBackground) ?? shell : shell;
-	if (!background) return undefined;
-	if (background.isOpaque()) return Color.Format.CSS.formatHex(background);
-
-	// Composite translucent custom colors over the Sessions shell before handing them to Electron.
-	const workbench = theme.getColor('workbench.background') ?? (isDarkColorScheme(theme.colorScheme) ? Color.black : Color.white);
-	return Color.Format.CSS.formatHex(background.flatten(shell ?? workbench, workbench));
-}
-
 export function getSessionsTitlebarPart(titleService: ITitleService, container: HTMLElement): TitlebarPart {
 	const part = titleService.getPart(container);
 	if (!(part instanceof TitlebarPart)) throw new Error('The Sessions window requires a Sessions titlebar');
@@ -66,6 +54,9 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private hostedTabWidth = 0;
 	private readonly editorRegionSpaceChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeEditorRegionSpace = this.editorRegionSpaceChanged.event;
+	private readonly backgroundSurfaceChanged = this._register(new Emitter<void>());
+	public readonly onDidChangeBackgroundSurface = this.backgroundSurfaceChanged.event;
+	private chatSurfaceVisible = false;
 	private readonly relayoutActions: AnimationFrameScheduler;
 
 	/** Intrinsic left controls, their gaps and the sidebar-aligned outer insets. */
@@ -286,8 +277,32 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		}
 	}
 
+	public setChatSurfaceVisible(visible: boolean): void {
+		if (this.chatSurfaceVisible === visible) return;
+		this.chatSurfaceVisible = visible;
+		this.updateStyles();
+		this.backgroundSurfaceChanged.fire();
+	}
+
+	/** The titlebar surface to the right of the sidebar also backs the window controls. */
+	public getBackgroundColor(theme: IColorTheme): string | undefined {
+		const shell = theme.getColor(titleBarBackground);
+		let background = shell;
+		if (this.chatSurfaceVisible) {
+			background = theme.getColor('sideBar.background') ?? shell;
+		} else if (theme.colorScheme === ColorScheme.Light) {
+			background = theme.getColor(sessionsConversationBackground) ?? shell;
+		}
+		if (!background) return undefined;
+		if (background.isOpaque()) return Color.Format.CSS.formatHex(background);
+
+		// Composite translucent custom colors over the Sessions shell for Electron.
+		const workbench = theme.getColor('workbench.background') ?? (isDarkColorScheme(theme.colorScheme) ? Color.black : Color.white);
+		return Color.Format.CSS.formatHex(background.flatten(shell ?? workbench, workbench));
+	}
+
 	public override updateStyles(): void {
-		this.domNode.style.setProperty('--ash-sessions-titlebar-background', getSessionsTitlebarBackground(this.theme) ?? '');
+		this.domNode.style.setProperty('--ash-sessions-titlebar-background', this.getBackgroundColor(this.theme) ?? '');
 	}
 
 	private updateRightControlsVisibility(): void {

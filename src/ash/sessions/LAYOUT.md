@@ -138,7 +138,7 @@ Window
 └── Auxiliary Bar column
 ```
 
-In Chat and Code, `DesktopWorkbenchLayout` locates the dividers from the visible Parts. SidebarPart paints its trailing border, and the Editor Part frame paints its leading border when it sits beside SessionsPart. The title bar continues each visible divider at the same position. Grid sashes handle resizing.
+`DesktopWorkbenchLayout` locates dividers from the visible Parts. The desktop Chat frame defines the boundary beside the sidebar. In layouts with a sidebar divider, SidebarPart paints its trailing border and the title bar continues it. The Editor Part frame and title bar also align their divider when the editor sits beside SessionsPart. Grid sashes handle resizing.
 
 The window Auxiliary Bar shares a full-height divider with the primary column. Its view body starts below the window chrome. The Auxiliary Bar hosts the Entity details title and its projected close action at the same height as the window title bar. The main title bar and its actions follow the primary column width as the Auxiliary Bar opens, closes or resizes. Code tool headers dock within the primary column when the editor is split beside the conversation.
 
@@ -193,7 +193,7 @@ The Code Auxiliary Bar shows one current conversation title and a history switch
 
 SessionsPart consistently hosts conversations in SessionView, including restored chats and chats opened through navigation or external entry points. The sidebar selects the session; the conversation has no document editor group, EditorInput, EditorPane or tab title control.
 
-In Chat, SessionView displays a top separator for an existing conversation.
+For an existing conversation, SessionView displays a top separator when the enclosing Chat surface has no frame.
 
 The Close Session command closes the active visible session through ISessionsService. Closing an untitled session also clears its saved input draft; closing a durable session does not archive it. The command is available from the Sessions window's Command Palette without a tab close control.
 

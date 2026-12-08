@@ -1522,7 +1522,7 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchLayout(
 		services: InstantiationService,
 		editor: EditorParts,
-		{ titlebar, sidebar, auxiliarybar, panel, customview }: { titlebar: Part; sidebar: Part; auxiliarybar: Part; panel: Part; customview: Part; },
+		{ titlebar, sidebar, auxiliarybar, panel, customview }: { titlebar: TitlebarPart; sidebar: Part; auxiliarybar: Part; panel: Part; customview: Part; },
 	): void {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
@@ -1536,6 +1536,12 @@ export abstract class Workbench extends Disposable {
 			['customview', customview],
 		]);
 		layout.createWorkbenchLayout(parts, editor);
+		const conversationVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
+		this._register(autorun(reader => {
+			const chatSurfaceVisible = this.sessionsPart.hasDesktopChatSource.read(reader) && conversationVisible.read(reader);
+			this.domNode.classList.toggle('ash-sessions-chat-surface-visible', chatSurfaceVisible);
+			titlebar.setChatSurfaceVisible(chatSurfaceVisible);
+		}));
 		const auxiliaryBarVisible = AuxiliaryBarVisibleContext.bindTo(contextKeys);
 		const editorAreaVisible = EditorAreaVisibleContext.bindTo(contextKeys);
 		auxiliaryBarVisible.set(layout.isPartVisible('auxiliarybar'));

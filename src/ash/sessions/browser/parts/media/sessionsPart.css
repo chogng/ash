@@ -16,6 +16,30 @@
 	gap: 0;
 }
 
+.ash-workbench-sessions.desktop-chat-source {
+	padding: 0 var(--ash-spacing-size60) var(--ash-spacing-size60) 0;
+	background: var(--ash-sideBar-background);
+}
+
+.ash-workbench-sessions.desktop-chat-source.ash-sessions-frame-start {
+	padding-left: var(--ash-spacing-size60);
+}
+
+.ash-workbench-sessions.desktop-chat-source > .ash-workbench-part-content {
+	overflow: hidden;
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: var(--ash-sessions-conversation-background);
+}
+
+/* In a narrow split, retain the readable Chat width inside the clipped frame. */
+.ash-sessions-conversation-overflow:not(.desktop-chat-source),
+.ash-sessions-conversation-overflow.desktop-chat-source
+	.ash-sessions-chat-view {
+	min-width: 320px;
+}
+
 .ash-sessions-chat-view {
 	display: flex;
 	min-width: 0;

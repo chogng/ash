@@ -246,21 +246,27 @@ test('native client size IPC accepts physical pixels and rejects malformed dimen
 	}
 });
 
-test('window controls follow theme changes and release their theme listener', () => {
+test('window controls follow theme and background changes until disposed', () => {
 	using changes = new Emitter<never>();
+	using backgroundChanges = new Emitter<void>();
 	let color = '#ffffff';
+	let background: string | undefined;
 	const themes: unknown[] = [];
 	const themeService = {
 		getColorTheme: () => ({ id: 'test', getColorCss: () => color }),
 		onDidColorThemeChange: changes.event,
 	} as unknown as IThemeService;
 	const host = { setWindowTheme: async (theme: unknown) => { themes.push(theme); } } as INativeHostApi;
-	const binding = bindWindowControlTheme(themeService, host);
+	const binding = bindWindowControlTheme(themeService, host, () => background ?? color, backgroundChanges.event);
 	assert.deepEqual(themes, [{ backgroundColor: '#ffffff', symbolColor: '#ffffff', backdropColor: '#ffffff' }]);
 	color = '#000000';
 	changes.fire(undefined as never);
 	assert.deepEqual(themes[1], { backgroundColor: '#000000', symbolColor: '#000000', backdropColor: '#000000' });
+	background = '#252526';
+	backgroundChanges.fire();
+	assert.deepEqual(themes[2], { backgroundColor: '#252526', symbolColor: '#000000', backdropColor: '#000000' });
 	binding.dispose();
 	changes.fire(undefined as never);
-	assert.equal(themes.length, 2);
+	backgroundChanges.fire();
+	assert.equal(themes.length, 3);
 });
