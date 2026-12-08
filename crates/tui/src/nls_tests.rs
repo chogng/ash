@@ -58,8 +58,12 @@ fn spinner_verbs_are_distinct_in_every_language() {
 
 #[test]
 fn shared_management_commands_have_translated_descriptions_and_argument_hints() {
+    let commands = crate::thread::composer::built_in_slash_command_definitions();
     for command in ash_slash_commands::ProductSlashCommand::ALL {
         let definition = command.definition();
+        if !commands.iter().any(|local| local.name == definition.name) {
+            continue;
+        }
         for language in [Language::Chinese, Language::Japanese, Language::French] {
             assert_ne!(
                 localize(language, &definition.description),

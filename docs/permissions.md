@@ -30,7 +30,7 @@ Manual 由用户处理需要批准的操作；Auto 使用自动审核；Bypass p
 审核模型的连接、模型和思考强度保存在独立的用户配置中，并用于后续 Turn。
 默认选择规则和配置示例见 [Guardian 审核模型](guardian.md#审核模型选择)。
 
-在聊天输入框使用 `/guardian setup` 可以扫描当前项目、审阅草稿并保存背景资料，也可以手动填写。
+在 Sessions 输入框使用 `/guardian setup` 可以扫描当前项目、审阅草稿并保存背景资料，也可以手动填写。
 终端历史和其他仓库需要分别开启。目标归属、项目事实和操作授权分别处理；扫描不会生成命令
 允许规则。源文件变化后，旧说明停止参与审核，重新扫描的新条目需要重新接受。
 范围、存储和模型调用细节见 [准备项目审核环境](guardian.md#准备项目审核环境)。
@@ -200,12 +200,16 @@ Agent 提出工具调用
 
 ## 用户批准到底批准了什么
 
-当前协议的即时用户决定仍只有两种；持久化规则是独立的 Config authority，不会改变 `ApproveOnce`：
+批准弹窗按请求提供可用选项。
 
-| 决定                     | 当前语义                                   |
-| ------------------------ | ------------------------------------------ |
-| 一次性批准 `ApproveOnce` | 允许当前批准请求对应的当前工具调用执行一次 |
-| 拒绝 `Decline`           | 拒绝当前请求；原工具调用以明确失败结束     |
+| 决定                                                | 作用范围                                               |
+| --------------------------------------------------- | ------------------------------------------------------ |
+| 一次性批准 `ApproveOnce`                            | 当前工具调用                                           |
+| 本会话批准 `ApproveForSession`                      | 当前会话内的同一动作                                   |
+| 本会话允许编辑文件 `ApproveFileWriteForSession`     | 当前会话内对指定文件的编辑                             |
+| 本会话允许命令前缀 `ApproveCommandPrefixForSession` | 当前会话内匹配所示前缀的命令                           |
+| 保存批准 `ApproveAndSaveRule`                       | 将当前精确动作及其来源保存为用户规则，后续会话也可匹配 |
+| 拒绝 `Decline`                                      | 拒绝当前请求，工具调用失败                             |
 
 一次性授权绑定以下标识：
 
@@ -223,9 +227,7 @@ Agent 提出工具调用
 当前已实现 User rule 的 typed 持久化、command prefix/network/capability/source/action selector、
 Host/Organization/User/Directory layer composition、semantic revision 和运行时重组。仍未实现：
 
-- “本次会话始终允许”；
 - “此项目始终允许”；
-- approval UI 中的“保存为长期规则”；
 - rule 到期时间和统一规则管理 UI；
 - Organization layer 的产品级远端分发 adapter；
 - 由 Agent 自行把一次批准升级为长期规则。

@@ -328,10 +328,8 @@ Issue 场景运行真实 CLI/TUI，通过私有 SSH 传输连接同一 App Serve
 - `/lsp [language-id]` 查看当前目录可用服务器，修改启用状态、程序路径或恢复配置默认值。
 - `/skills` 管理已发现的技能，`/extensions` 搜索可安装包；`/mcp`、`/connectors`、`/lsp` 的获取入口共用包管理服务，Config 不重复提供语言服务器页签。
 - Extensions 展示返回包的来源；发行配置已提供 `ash`，增加独立来源才需要配置新的 metadata/targets 地址与信任根。
-- `extensions.rs`、`lsp.rs` 和 `guardian.rs` 拥有终端状态与交互，后端继续拥有业务和存储。
-  `/guardian setup` 扫描当前项目、逐项审核并保存背景资料；`/permission` 选择权限模式，`/init`
-  生成的 `ASH.md` 同时作为 Guardian 的项目说明。面板可选择读取此目录的项目会话，
-  默认 50 个会话、每会话 200 条命令、不限定天数；可以调整范围，查看聚合事实的频次、来源样本与扫描覆盖量；历史资料不会授予权限。共享契约见 [Slash Commands](../../docs/slash-commands.md#extensions-与领域管理入口)。
+- `extensions.rs` 和 `lsp.rs` 拥有终端状态与交互，后端继续拥有业务和存储。
+  共享契约见 [Slash Commands](../../docs/slash-commands.md#extensions-与领域管理入口)。
 - 定向验证：`just test ash-tui extensions`；真实终端流程：`just test-tui actual_tui_extensions_and_lsp_commands`。
 
 ## Hooks

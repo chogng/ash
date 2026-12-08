@@ -47,7 +47,6 @@ pub(crate) enum TuiSlashCommandAction {
     Model,
     Effort,
     Permission,
-    Guardian,
     Theme,
     New,
     Quit,
@@ -151,7 +150,6 @@ impl TuiSlashCommandAction {
             Self::Model => "show or set the preferred provider/model",
             Self::Effort => "set thinking effort",
             Self::Permission => return ProductSlashCommand::Permission.definition(),
-            Self::Guardian => return ProductSlashCommand::Guardian.definition(),
             Self::Theme => "show or set the terminal color theme",
             Self::New => "start a new chat",
             Self::Quit => "quit Ash",
@@ -179,7 +177,6 @@ impl TuiSlashCommandAction {
             | Self::Model
             | Self::Effort
             | Self::Permission
-            | Self::Guardian
             | Self::Theme
             | Self::New => SlashCommandArgumentMode::Optional,
             _ => SlashCommandArgumentMode::None,
@@ -192,7 +189,6 @@ impl TuiSlashCommandAction {
             Self::Model => Some("<model> [effort]"),
             Self::Effort => Some("<effort>"),
             Self::Permission => Some("<manual|auto|bypassPermissions>"),
-            Self::Guardian => Some("[setup]"),
             Self::Theme => Some("<theme>"),
             Self::Resume => Some("<session-id>"),
             Self::Rewind => Some("<checkpoint>"),

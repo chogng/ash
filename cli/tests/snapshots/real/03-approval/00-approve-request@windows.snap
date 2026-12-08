@@ -26,9 +26,9 @@ expression: screen
 │the action requires user approval                                                                 │
 │File read  ·  <FIXTURE>/profile/worktrees/xxxx/xxxxxxxx│
 │File write  ·  <FIXTURE>/profile/worktrees/xxxx/xxxxxxx│
-│> Approve once                                                                                    │
-│  Approve same action this session                                                                │
-│  Save approval for this exact action                                                             │
+│> Allow once                                                                                      │
+│  Don't ask again for this action this session                                                    │
+│  Don't ask again for this action in future sessions                                              │
 │  Decline                                                                                         │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘

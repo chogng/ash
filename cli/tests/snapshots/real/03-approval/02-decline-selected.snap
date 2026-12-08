@@ -20,15 +20,15 @@ expression: screen
 
 
 ○ Waiting for approval · 0s · esc to interrupt
-                                                                 /permission to change permissions
+
 ┌Approval required─────────────────────────────────────────────────────────────────────────────────┐
 │the action requires user approval                                                                 │
 │File read  ·  <FIXTURE>/profile/worktrees│
 │File write  ·  <FIXTURE>/profile/worktree│
-│  Approve once                                                                                    │
-│  Approve same action this session                                                                │
-│  Allow edits to this file this session                                                           │
-│  Save approval for this exact action                                                             │
+│  Allow once                                                                                      │
+│  Don't ask again for this action this session                                                    │
+│  This session, allow edits to …xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/dir/declined-by-tui.txt│
+│  Don't ask again for this action in future sessions                                              │
 │> Decline                                                                                         │
 │                                                                                                  │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘

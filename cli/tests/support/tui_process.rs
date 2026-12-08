@@ -1019,13 +1019,18 @@ fn normalize_snapshot(mut screen: String, paths: &[String]) -> String {
     for path in full_paths {
         screen = screen.replace(path, "<FIXTURE>");
     }
+    let approval_visible = screen.contains("┌Approval required");
     let screen = screen
         .replace("macOS Seatbelt", "platform sandbox")
         .replace("Linux Bubblewrap", "platform sandbox")
         .lines()
         .map(|line| {
-            normalize_elapsed_time(&normalize_fixture_separators(
-                &normalize_truncated_fixture_path(line, paths),
+            // The transient tip can overlap an approval while tool preparation finishes.
+            if approval_visible && line.trim() == "/permission to change permissions" {
+                return String::new();
+            }
+            normalize_elapsed_time(&normalize_elided_worktree_path(
+                &normalize_fixture_separators(&normalize_truncated_fixture_path(line, paths)),
             ))
         })
         .collect::<Vec<_>>()
@@ -1062,6 +1067,28 @@ fn normalize_fixture_separators(line: &str) -> String {
         result.push_str(&part[end..]);
     }
     result
+}
+
+fn normalize_elided_worktree_path(line: &str) -> String {
+    let Some((before, rest)) = line.split_once('…') else {
+        return line.into();
+    };
+    let end = rest
+        .find(|character: char| character.is_whitespace() || character == '│')
+        .unwrap_or(rest.len());
+    let path = rest[..end].replace('\\', "/");
+    let Some((id, relative)) = path.split_once("/dir/") else {
+        return line.into();
+    };
+    // The approval row may retain the generated worktree ID after eliding the fixture root.
+    if !(8..=64).contains(&id.len()) || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return line.into();
+    }
+    format!(
+        "{before}…{}/dir/{relative}{}",
+        "x".repeat(id.len()),
+        &rest[end..]
+    )
 }
 
 #[test]
@@ -1244,6 +1271,17 @@ fn snapshot_normalization_replaces_fixture_paths_and_generated_thread_ids() {
             "",
             " ".repeat(32),
         )
+    );
+}
+
+#[test]
+fn snapshot_normalization_keeps_approval_targets_and_omits_the_transient_tip() {
+    assert_eq!(
+        normalize_snapshot(
+            "  /permission to change permissions\n┌Approval required┐\n│  This session, allow edits to …71642c318a28654fa6b2a6e9413a4c628aef384ed5/dir/tasks.json│".into(),
+            &[],
+        ),
+        "\n┌Approval required┐\n│  This session, allow edits to …xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/dir/tasks.json│"
     );
 }
 

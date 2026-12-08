@@ -22,9 +22,6 @@ mod event_pump;
 mod footer;
 mod frame;
 mod fullscreen;
-#[cfg(test)]
-#[path = "app/guardian_tests.rs"]
-mod guardian_tests;
 mod help;
 mod inline;
 #[cfg(test)]

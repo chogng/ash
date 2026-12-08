@@ -12,7 +12,7 @@ expression: frame
 ┌Approval required───────────────────────────────┐
 │Run the requested command?                      │
 │Process spawn  ·  cargo test                    │
-│> Approve once                                  │
+│> Allow once                                    │
 │  Decline                                       │
 │                                                │
 └────────────────────────────────────────────────┘

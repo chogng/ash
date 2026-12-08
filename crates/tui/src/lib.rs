@@ -10,7 +10,6 @@ mod dirs;
 mod extension_packages;
 mod extensions;
 mod git;
-mod guardian;
 mod hooks;
 mod host;
 mod ide;

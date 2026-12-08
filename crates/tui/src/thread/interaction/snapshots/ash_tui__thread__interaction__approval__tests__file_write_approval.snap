@@ -5,8 +5,8 @@ expression: text
 ┌需 要 批 准 ──────────────────────────────────────────────────────────────┐
 │Write workspace configuration?                                        │
 │写 入 文 件   ·  /project/.vscode/tasks.json                              │
-│  仅 批 准 一 次                                                           │
-│> 本 会 话 内 允 许 编 辑 此 文 件                                               │
+│  仅 这 次 允 许                                                           │
+│> 本 会 话 内 允 许 编 辑  /project/.vscode/tasks.json                        │
 │  拒 绝                                                                 │
 │                                                                      │
 │                                                                      │

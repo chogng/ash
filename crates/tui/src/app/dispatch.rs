@@ -151,22 +151,6 @@ where
                 .into(),
             );
         }
-        TuiSlashCommandAction::Guardian => {
-            if !arguments.is_empty() && arguments != "setup" {
-                return Err(CommandExecutionError(
-                    "Use /guardian or /guardian setup".into(),
-                ));
-            }
-            let scope = conversation.as_ref().map_or_else(
-                || ash_app_server_protocol::protocol::approval_environment::ApprovalEnvironmentScope::Directory { root: workspace.display().to_string() },
-                |conversation| ash_app_server_protocol::protocol::approval_environment::ApprovalEnvironmentScope::Thread { thread_id: conversation.thread_id().clone() },
-            );
-            output.events.push(
-                crate::guardian::execute(client, crate::guardian::Command::Open(scope))
-                    .map_err(CommandExecutionError)?
-                    .into(),
-            );
-        }
         TuiSlashCommandAction::Memories => {
             let command = if arguments.is_empty() {
                 crate::memories::Command::Scopes

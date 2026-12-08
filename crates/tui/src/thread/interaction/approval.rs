@@ -1,10 +1,13 @@
 use crate::keymap::KeyEvent;
 use crate::keymap::bindings;
+use crate::nls::Language;
+use crate::nls::Text;
 use crate::thread::ThreadRequestKind;
 use crate::thread::ThreadRequestResponse;
 use crate::widgets::navigation::Navigation;
 use ash_protocol::ActionApprovalCapability;
 use ash_protocol::ActionApprovalCapabilityKind;
+use ash_protocol::ActionApprovalCommand;
 use ash_protocol::ActionApprovalDecision;
 use ash_protocol::ActionApprovalRequest;
 use ash_protocol::ActionApprovalResponse;
@@ -43,10 +46,17 @@ pub(crate) struct Approval {
     turn_id: TurnId,
     request_id: RequestId,
     spec: ApprovalSpec,
-    choices: Vec<ApprovalDecision>,
+    choices: Vec<ApprovalChoice>,
     selected: ApprovalDecision,
     submitting: bool,
     error: Option<String>,
+}
+
+#[derive(Debug)]
+struct ApprovalChoice {
+    decision: ApprovalDecision,
+    label: &'static str,
+    target: Option<String>,
 }
 
 impl Approval {
@@ -55,6 +65,14 @@ impl Approval {
         request_id: RequestId,
         request: ActionApprovalRequest,
     ) -> Self {
+        let mut file_writes = request
+            .capabilities
+            .iter()
+            .filter(|capability| capability.kind == ActionApprovalCapabilityKind::FileWrite);
+        let file = match (file_writes.next(), file_writes.next()) {
+            (Some(write), None) => Some(write.scope.as_str()),
+            _ => None,
+        };
         let choices = [
             ApprovalDecision::ApproveOnce,
             ApprovalDecision::ApproveForSession,
@@ -65,6 +83,7 @@ impl Approval {
         ]
         .into_iter()
         .filter(|decision| request.allowed_decisions.contains(&decision.protocol()))
+        .map(|decision| decision.choice(file, request.session_command_prefix.as_ref()))
         .collect::<Vec<_>>();
         let mut details = Vec::new();
         if let Some(command) = request.command {
@@ -74,21 +93,10 @@ impl Approval {
                 serde_json::to_string(&command.arguments).unwrap_or_default()
             )));
         }
-        if let Some(prefix) = request.session_command_prefix {
-            details.push(crate::nls::Text::template(
-                "Command prefix  ·  {0}",
-                vec![crate::nls::Text::literal(
-                    std::iter::once(prefix.program)
-                        .chain(prefix.arguments)
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                )],
-            ));
-        }
         details.extend(request.capabilities.iter().map(capability_detail));
         let selected = choices
             .first()
-            .copied()
+            .map(|choice| choice.decision)
             .unwrap_or(ApprovalDecision::Decline);
         Self {
             turn_id,
@@ -111,7 +119,10 @@ impl Approval {
             turn_id: TurnId::new("test-turn").expect("the test Turn ID is valid"),
             request_id: RequestId::new("test-request").expect("the test request ID is valid"),
             spec,
-            choices: vec![ApprovalDecision::ApproveOnce, ApprovalDecision::Decline],
+            choices: [ApprovalDecision::ApproveOnce, ApprovalDecision::Decline]
+                .into_iter()
+                .map(|decision| decision.choice(None, None))
+                .collect(),
             selected: ApprovalDecision::ApproveOnce,
             submitting: false,
             error: None,
@@ -146,10 +157,11 @@ impl Approval {
             let index = self
                 .choices
                 .iter()
-                .position(|choice| *choice == self.selected)
+                .position(|choice| choice.decision == self.selected)
                 .unwrap_or_default();
             if !self.choices.is_empty() {
-                self.selected = self.choices[navigation.offset(index, self.choices.len() - 1, 1)];
+                self.selected =
+                    self.choices[navigation.offset(index, self.choices.len() - 1, 1)].decision;
             }
             return ApprovalOutcome::Consumed;
         }
@@ -168,10 +180,10 @@ impl Approval {
     }
 
     pub(crate) fn activate(&mut self, index: usize) -> ApprovalOutcome {
-        let Some(choice) = self.choices.get(index).copied() else {
+        let Some(choice) = self.choices.get(index) else {
             return ApprovalOutcome::Consumed;
         };
-        self.selected = choice;
+        self.selected = choice.decision;
         self.handle_key(KeyEvent::new(
             KeyCode::Enter,
             crossterm::event::KeyModifiers::NONE,
@@ -209,15 +221,88 @@ impl ApprovalDecision {
             Self::Decline => ActionApprovalDecision::Decline,
         }
     }
-    fn label(self) -> &'static str {
-        match self {
-            Self::ApproveOnce => "Approve once",
-            Self::ApproveForSession => "Approve same action this session",
-            Self::ApproveFileWriteForSession => "Allow edits to this file this session",
-            Self::ApproveCommandPrefixForSession => "Allow this command prefix this session",
-            Self::ApproveAndSaveRule => "Save approval for this exact action",
-            Self::Decline => "Decline",
+    fn choice(self, file: Option<&str>, prefix: Option<&ActionApprovalCommand>) -> ApprovalChoice {
+        let (label, target) = match (self, file, prefix) {
+            (Self::ApproveOnce, _, _) => ("Allow once", None),
+            (Self::ApproveForSession, _, _) => {
+                ("Don't ask again for this action this session", None)
+            }
+            (Self::ApproveFileWriteForSession, Some(file), _) => (
+                "This session, allow edits to {0}",
+                Some(if file.chars().any(char::is_control) {
+                    format!("{file:?}")
+                } else {
+                    file.to_owned()
+                }),
+            ),
+            (Self::ApproveFileWriteForSession, None, _) => {
+                ("Allow edits to this file this session", None)
+            }
+            (Self::ApproveCommandPrefixForSession, _, Some(prefix)) => (
+                "This session, allow commands starting with {0}",
+                Some(
+                    std::iter::once(&prefix.program)
+                        .chain(&prefix.arguments)
+                        .map(|word| {
+                            if word.is_empty()
+                                || word.contains(['"', '\'', '\\'])
+                                || word.chars().any(|c| c.is_whitespace() || c.is_control())
+                            {
+                                format!("{word:?}")
+                            } else {
+                                word.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
+            ),
+            (Self::ApproveCommandPrefixForSession, _, None) => {
+                ("Allow this command prefix this session", None)
+            }
+            (Self::ApproveAndSaveRule, _, _) => {
+                ("Don't ask again for this action in future sessions", None)
+            }
+            (Self::Decline, _, _) => ("Decline", None),
+        };
+        ApprovalChoice {
+            decision: self,
+            label,
+            target,
         }
+    }
+}
+
+impl ApprovalChoice {
+    fn render_label(&self, language: Language, width: usize) -> String {
+        let Some(target) = &self.target else {
+            return truncate_with_ellipsis(&crate::nls::localize(language, self.label), width);
+        };
+        let mut template = Text::template(self.label, vec![Text::literal("")]);
+        template.localize(language);
+        let target_width = width.saturating_sub(display_width(&template));
+        let target = if self.decision == ApprovalDecision::ApproveFileWriteForSession
+            && target_width > 1
+            && display_width(target) > target_width
+        {
+            // Keep the filename visible when the absolute path cannot fit in the choice row.
+            let mut first = target.len();
+            let mut remaining = target_width - 1;
+            for (index, glyph) in target.grapheme_indices(true).rev() {
+                let cells = display_width(glyph);
+                if cells > remaining {
+                    break;
+                }
+                remaining -= cells;
+                first = index;
+            }
+            format!("…{}", &target[first..])
+        } else {
+            truncate_with_ellipsis(target, target_width)
+        };
+        let mut label = Text::template(self.label, vec![Text::literal(target)]);
+        label.localize(language);
+        truncate_with_ellipsis(&label, width)
     }
 }
 
@@ -250,7 +335,7 @@ pub(crate) struct ApprovalView<'a> {
     pub(crate) reason: &'a str,
     pub(crate) details: &'a [crate::nls::Text],
     pub(crate) selected: ApprovalDecision,
-    pub(crate) choices: &'a [ApprovalDecision],
+    choices: &'a [ApprovalChoice],
     pub(crate) submitting: bool,
     pub(crate) error: Option<&'a str>,
 }
@@ -258,8 +343,10 @@ pub(crate) struct ApprovalView<'a> {
 use crate::render::InteractionState;
 use crate::render::InteractionTarget;
 use crate::render::RenderContext;
+use crate::render::display_width;
 use crate::render::interaction_style;
 use crate::render::selection_marker;
+use crate::render::truncate_with_ellipsis;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -269,6 +356,7 @@ use ratatui::text::Span;
 use ratatui::widgets::Block;
 use ratatui::widgets::Borders;
 use ratatui::widgets::Paragraph;
+use unicode_segmentation::UnicodeSegmentation;
 
 const MAX_DETAIL_ROWS: usize = 5;
 
@@ -292,7 +380,9 @@ pub(crate) fn draw(
         .choices
         .iter()
         .enumerate()
-        .map(|(index, choice)| choice_state(index, view.selected == *choice, hovered, pressed))
+        .map(|(index, choice)| {
+            choice_state(index, view.selected == choice.decision, hovered, pressed)
+        })
         .collect::<Vec<_>>();
     let mut lines = vec![Line::styled(
         view.reason,
@@ -303,10 +393,11 @@ pub(crate) fn draw(
         detail.localize(context.language());
         Line::styled(detail.to_string(), Style::default().fg(context.muted()))
     }));
-    for (index, choice) in view.choices.iter().enumerate() {
+    let choice_width = usize::from(area.width.saturating_sub(4));
+    for (choice, state) in view.choices.iter().zip(&states) {
         lines.push(choice_line(
-            &context.localize(choice.label()),
-            states[index],
+            choice.render_label(context.language(), choice_width),
+            *state,
             context,
         ));
     }
@@ -369,12 +460,16 @@ fn choice_row(area: Rect, view: ApprovalView<'_>, index: usize) -> u16 {
         .saturating_add(index as u16)
 }
 
-fn choice_line(label: &str, state: InteractionState, context: RenderContext<'_>) -> Line<'static> {
+fn choice_line(
+    label: String,
+    state: InteractionState,
+    context: RenderContext<'_>,
+) -> Line<'static> {
     let marker = selection_marker(state.selected);
     let style = interaction_style(context, state);
     Line::from(vec![
         Span::styled(marker, style),
-        Span::styled(label.to_owned(), style),
+        Span::styled(label, style),
     ])
 }
 

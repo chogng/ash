@@ -12,7 +12,8 @@ fn product_commands_share_definitions_and_bind_to_local_actions() {
             .unwrap();
     for shared in ProductSlashCommand::ALL {
         let definition = shared.definition();
-        assert_eq!(catalog.command_named(&definition.name), Some(&definition));
+        let expected = (shared != ProductSlashCommand::Guardian).then_some(&definition);
+        assert_eq!(catalog.command_named(&definition.name), expected);
     }
     for (shared, action, argument) in [
         (
@@ -95,7 +96,6 @@ fn builtins_follow_enum_presentation_order() {
                 "model",
                 "effort",
                 "permission",
-                "guardian",
                 "theme",
                 "new",
                 "quit",

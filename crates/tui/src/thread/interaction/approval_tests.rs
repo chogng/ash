@@ -148,8 +148,9 @@ fn reusable_approval_choices_render_and_submit_the_advertised_authority() {
     let text = render_approval_in_chinese(&approval);
     insta::assert_snapshot!("reusable_approval_choices", text);
     let visible = text.replace(' ', "");
-    assert!(visible.contains("本会话内批准同一操作"));
-    assert!(visible.contains("保存此精确操作的批准"));
+    assert!(visible.contains("仅这次允许"));
+    assert!(visible.contains("本会话内，同一操作不再询问"));
+    assert!(visible.contains("以后遇到同一操作，不再询问"));
     for decision in [
         ApprovalDecision::ApproveOnce,
         ApprovalDecision::ApproveForSession,
@@ -203,7 +204,12 @@ fn file_write_approval_renders_and_submits_the_session_choice() {
     approval.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     let text = render_approval_in_chinese(&approval);
     insta::assert_snapshot!("file_write_approval", text);
-    assert!(text.replace(' ', "").contains("本会话内允许编辑此文件"));
+    let visible = text.replace(' ', "");
+    assert!(visible.contains(">本会话内允许编辑/project/.vscode/tasks.json"));
+    assert_eq!(
+        approval.view().choices[1].render_label(crate::nls::Language::English, 41),
+        "This session, allow edits to …/tasks.json",
+    );
     let ApprovalOutcome::Respond(decision) =
         approval.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
     else {
@@ -238,11 +244,11 @@ fn shell_review_approval_displays_and_submits_the_session_prefix() {
             ],
             command: Some(ActionApprovalCommand {
                 program: "bash".into(),
-                arguments: vec!["-c".into(), "git status --short".into()],
+                arguments: vec!["-c".into(), "git -C 'work tree' status --short".into()],
             }),
             session_command_prefix: Some(ActionApprovalCommand {
                 program: "git".into(),
-                arguments: vec!["status".into()],
+                arguments: vec!["-C".into(), "work tree".into(), "status".into()],
             }),
             risk_assessment: None,
             sandbox_denial: None,
@@ -251,7 +257,10 @@ fn shell_review_approval_displays_and_submits_the_session_prefix() {
     approval.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     let text = render_approval_in_chinese(&approval);
     insta::assert_snapshot!("shell_command_prefix_approval", text);
-    assert!(text.replace(' ', "").contains("命令前缀·gitstatus"));
+    assert!(
+        text.lines()
+            .any(|line| { line.contains("> ") && line.contains("git -C \"work tree\" status") })
+    );
     let ApprovalOutcome::Respond(decision) =
         approval.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
     else {

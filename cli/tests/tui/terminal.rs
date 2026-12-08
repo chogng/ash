@@ -436,37 +436,6 @@ fn actual_tui_dictation_download_respects_another_process_model_lock() {
 }
 
 #[test]
-fn actual_tui_guardian_setup_saves_project_background_through_the_app_server() {
-    let fixture = Fixture::new();
-    let source = fixture.workspace().join("ASH.md");
-    std::fs::write(&source, "Build with pnpm build").unwrap();
-    let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
-    process.wait_for_stable_screen("Automatic model");
-    process.submit("/guardian setup");
-    process.wait_for_stable_screen("Unconfirmed observation");
-    process.down();
-    process.down();
-    process.enter();
-    process.wait_for_stable_screen("Accepted");
-    process.right();
-    process.wait_for_stable_screen("Build with pnpm build");
-    process.assert_snapshot("real/guardian/reviewed-ash-background");
-    process.up();
-    process.enter();
-    process.wait_for_stable_screen("Accepted");
-    process.escape();
-    process.wait_for_screen_to_omit("Save reviewed background");
-    process.submit("/guardian setup");
-    process.wait_for_stable_screen("Accepted");
-    assert_eq!(
-        std::fs::read_to_string(source).unwrap(),
-        "Build with pnpm build"
-    );
-    process.escape();
-    process.quit();
-}
-
-#[test]
 fn actual_tui_permission_ids_select_the_shared_menu() {
     let fixture = Fixture::new();
     let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);

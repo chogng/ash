@@ -193,7 +193,6 @@ pub(crate) enum CommandPanel {
     Mcp(ListSelection<McpSelectionAction>),
     Hooks(crate::hooks::Panel),
     Memories(crate::memories::Panel),
-    Guardian(crate::guardian::Panel),
     Model(ListSelection<ModelSelectionAction>),
     Effort(crate::models::EffortSelector),
     ComposerOptions(ListSelection<crate::thread::composer::options::ComposerOption>),
@@ -224,7 +223,6 @@ pub(crate) enum CommandPanelOutcome {
     Mcp(McpSelectionAction),
     Hooks(crate::hooks::Outcome),
     Memories(crate::memories::Command),
-    Guardian(crate::guardian::Command),
     Model(ModelSelectionAction),
     Effort(crate::models::EffortSelectorOutcome),
     ComposerOption(crate::thread::composer::options::ComposerOption),
@@ -258,7 +256,6 @@ impl CommandPanel {
             Self::Mcp(content) => content,
             Self::Hooks(content) => content,
             Self::Memories(content) => content,
-            Self::Guardian(content) => content,
             Self::Model(content) => content,
             Self::Effort(content) => content,
             Self::ComposerOptions(content) => content,
@@ -292,7 +289,6 @@ impl CommandPanel {
             Self::Mcp(content) => content,
             Self::Hooks(content) => content,
             Self::Memories(content) => content,
-            Self::Guardian(content) => content,
             Self::Model(content) => content,
             Self::Effort(content) => content,
             Self::ComposerOptions(content) => content,
@@ -555,9 +551,6 @@ impl CommandPanel {
                 map_selection(content.handle_key(key), CommandPanelOutcome::Connectors)
             }
             Self::Keymap(content) => CommandPanelOutcome::Keymap(content.handle_key(key)),
-            Self::Guardian(content) => {
-                map_selection(content.handle_key(key), CommandPanelOutcome::Guardian)
-            }
             Self::Memories(content) => {
                 map_selection(content.handle_key(key), CommandPanelOutcome::Memories)
             }

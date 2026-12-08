@@ -3675,7 +3675,6 @@ dependencies = [
  "ash-features",
  "ash-file-access",
  "ash-file-search",
- "ash-guardian-environment",
  "ash-keybinding",
  "ash-memories",
  "ash-memory-diagnostics",

@@ -4,12 +4,12 @@ expression: text
 ---
 ┌需 要 批 准 ──────────────────────────────────────────────────────────────┐
 │Run Git status?                                                       │
-│bash ["-c","git status --short"]                                      │
-│命 令 前 缀   ·  git status                                               │
+│bash ["-c","git -C 'work tree' status --short"]                       │
 │运 行 命 令   ·  /project                                                 │
-│  仅 批 准 一 次                                                           │
-│> 本 会 话 内 允 许 此 命 令 前 缀                                               │
+│  仅 这 次 允 许                                                           │
+│> 本 会 话 内 允 许 以 此 开 头 的 命 令  git -C "work tree" status                │
 │  拒 绝                                                                 │
+│                                                                      │
 │                                                                      │
 │                                                                      │
 │                                                                      │
