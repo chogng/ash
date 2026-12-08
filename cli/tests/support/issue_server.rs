@@ -92,9 +92,8 @@ impl IssueServer {
         let http = Arc::new(GitHubHttp {
             provider: fixture.find_file("issue-provider").unwrap(),
         });
-        let secrets = Arc::new(
-            ash_secrets::FileSecretStore::open(fixture.profile().join("secrets")).unwrap(),
-        );
+        // Fixture credentials must survive independently of the profile's secret migration.
+        let secrets = Arc::new(ash_secrets::MemorySecretStore::default());
         let accounts = github_authentication::GitHubOAuth::tokens(http.clone(), secrets);
         accounts
             .connect_token(

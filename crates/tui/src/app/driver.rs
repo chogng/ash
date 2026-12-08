@@ -499,9 +499,19 @@ impl AppDriver {
         let Some(file_search) = self.file_search.as_mut() else {
             return false;
         };
+        let root_changed = file_search.set_root(&self.app.startup_context().workspace);
+        if root_changed && let Some(query) = self.app.mention_query() {
+            self.app.update(ThreadEvent::FileSearchSnapshotReceived {
+                root: file_search.root().to_path_buf(),
+                snapshot: ash_file_search::PathSearchSnapshot {
+                    query: query.to_owned(),
+                    ..Default::default()
+                },
+            });
+        }
         sync_file_search_query(&self.app, file_search);
         let snapshots = file_search.poll();
-        let changed = !snapshots.is_empty();
+        let changed = root_changed || !snapshots.is_empty();
         for snapshot in snapshots {
             self.app.update(ThreadEvent::FileSearchSnapshotReceived {
                 root: file_search.root().to_path_buf(),

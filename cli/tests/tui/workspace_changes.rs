@@ -142,6 +142,30 @@ fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
 }
 
 #[test]
+fn actual_tui_searches_the_session_directory_after_cd() {
+    let fixture = Fixture::new();
+    let original = fixture.workspace();
+    let next = original.parent().unwrap().join("next-workspace");
+    fs::create_dir(&next).unwrap();
+    fs::write(original.join("cwd-marker-before.txt"), "before").unwrap();
+    fs::write(next.join("cwd-marker-after.txt"), "after").unwrap();
+    let server = ScenarioServer::start([HttpResponse::streaming(["Ready for cd."], None)]);
+    fixture.write_config(&server.base_url());
+
+    let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
+    process.wait_for_stable_screen("Ash Code v");
+    process.submit("Start a session");
+    process.wait_for_stable_screen("Ready for cd.");
+    process.submit("/cd ../next-workspace");
+    process.wait_for_stable_screen("Moved session to");
+    process.type_text("@cwd-marker");
+    process.wait_for_stable_screen("cwd-marker-after.txt");
+    assert!(!process.screen().contains("cwd-marker-before.txt"));
+    process.escape();
+    process.quit();
+}
+
+#[test]
 fn actual_tui_displays_git_branch_and_changes() {
     let fixture = Fixture::new();
     let initialized = Command::new("git")

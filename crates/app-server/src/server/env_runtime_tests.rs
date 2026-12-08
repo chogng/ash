@@ -2827,6 +2827,8 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
 fn session_directory_move_changes_future_context_only_for_that_session() {
     let primary = TestDir::new("session-cwd-primary", "primary.txt");
     let target = TestDir::new("session-cwd-target", "target.txt");
+    let nested = target.path.join("nested");
+    std::fs::create_dir(&nested).unwrap();
     let server = server().with_local_env_host(None, host_policy()).unwrap();
     server.switch_local_dir_root(primary.path.clone()).unwrap();
     let first = server
@@ -2858,6 +2860,11 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
         .unwrap();
     assert_eq!(cwd, target.root().canonical_path());
 
+    let (cwd, _) = server
+        .move_session_dir(&first.session_id, "nested".into(), Permissions::new([]))
+        .unwrap();
+    assert_eq!(cwd, nested);
+
     let contributions = server
         .env_runtime
         .read()
@@ -2884,7 +2891,7 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
         .render()
     };
     assert!(context(&first).contains(&format!("<cwd>{}</cwd>", cwd.display())));
-    assert!(!context(&second).contains(&format!("<cwd>{}</cwd>", cwd.display())));
+    assert!(context(&second).contains(&format!("<cwd>{}</cwd>", primary.path.display())));
 
     server.remove_session_dir(&first.session_id, &cwd).unwrap();
     assert!(!context(&first).contains(&format!("<cwd>{}</cwd>", cwd.display())));

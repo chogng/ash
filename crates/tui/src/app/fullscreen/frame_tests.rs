@@ -31,7 +31,6 @@ use crate::thread::composer::CompletionView;
 use crate::thread::composer::SkillCompletionItem;
 use crate::thread::composer::SlashCommandCatalog;
 use crate::thread::composer::built_in_slash_command_definitions;
-use crate::thread::composer::file_search::FileSearchManager;
 use crate::widgets::list_selection::ListSelectionGroup;
 use crate::widgets::list_selection::ListSelectionItem;
 use crate::widgets::list_selection::ListSelectionModel;
@@ -64,7 +63,6 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 use ratatui::style::Modifier;
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 use std::time::Instant;
@@ -2141,27 +2139,37 @@ fn escape_dismisses_the_slash_popup_without_clearing_input() {
 
 #[test]
 fn mention_popup_keeps_its_layout_and_highlights_fuzzy_matches() {
-    let dir = std::env::temp_dir().join(format!(
-        "ash-tui-render-mention-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(dir.join("docs")).unwrap();
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("docs/src-notes.md"), "notes").unwrap();
-    fs::write(dir.join("src/lib.rs"), "lib").unwrap();
-    let mut app = App::for_dir(&dir);
+    let root = Path::new(".");
+    let mut app = App::for_dir(root);
     app.insert_text("@src");
-    wait_for_mention_results(&mut app, &dir);
+    app.update(ThreadEvent::FileSearchSnapshotReceived {
+        root: root.to_path_buf(),
+        snapshot: ash_file_search::PathSearchSnapshot {
+            query: "src".into(),
+            matches: vec![
+                ash_file_search::PathMatch {
+                    score: 100,
+                    path: "src/lib.rs".into(),
+                    indices: vec![0, 1, 2],
+                },
+                ash_file_search::PathMatch {
+                    score: 90,
+                    path: "docs/src-notes.md".into(),
+                    indices: vec![5, 6, 7],
+                },
+            ],
+            scan_complete: true,
+            search_complete: true,
+            ..Default::default()
+        },
+    });
     let terminal_area = Rect::new(0, 0, 80, 20);
 
     let buffer = render_buffer(&app, 80, 20);
     let Some(crate::thread::composer::CompletionView::Mention(popup)) = app.completion() else {
         panic!("expected mention suggestions");
     };
+    assert_eq!(popup.selected, 0);
     let popup_top = layout(&app, terminal_area)
         .input
         .y
@@ -2215,7 +2223,6 @@ fn mention_popup_keeps_its_layout_and_highlights_fuzzy_matches() {
         input_overlay_index_at(&app, terminal_area, 1, popup_top + 1),
         None
     );
-    let _ = fs::remove_dir_all(dir);
 }
 
 fn manager_session(
@@ -2643,36 +2650,6 @@ fn help_view() -> ListSelectionModel {
         ],
     )
     .with_search(SearchBoxModel::new("Search commands and shortcuts"))
-}
-
-fn wait_for_mention_results(app: &mut App, dir: &Path) {
-    let mut file_search = FileSearchManager::new(dir.to_path_buf());
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(query) = app.mention_query() {
-            file_search.update_query(query);
-        } else {
-            file_search.stop();
-        }
-        for snapshot in file_search.poll() {
-            app.update(ThreadEvent::FileSearchSnapshotReceived {
-                root: dir.to_path_buf(),
-                snapshot,
-            });
-        }
-        if matches!(
-            app.completion(),
-            Some(crate::thread::composer::CompletionView::Mention(popup))
-                if popup.matches.len() >= 2
-        ) {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for mention render results"
-        );
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 fn render_buffer(app: &App, width: u16, height: u16) -> Buffer {

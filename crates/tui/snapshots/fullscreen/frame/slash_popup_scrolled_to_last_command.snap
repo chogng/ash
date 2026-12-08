@@ -10,7 +10,7 @@ expression: rendered
                                                                                 
                                                                                 
                                                                                 
-  ───────────────────────────────────────────────────────────────────── 40/40   
+  ───────────────────────────────────────────────────────────────────── 39/39   
   /issue                     select issues to develop together                 │
   /pr                        ask the Agent to create or inspect a pull request │
   /extensions                find and install Extensions packages              │

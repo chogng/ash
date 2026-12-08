@@ -2510,10 +2510,16 @@ impl AppServer {
                 .ok_or(EnvRuntimeError::Unavailable)?;
             (primary.dir().canonical_path().to_path_buf(), contributions)
         };
-        let requested = if root.is_absolute() {
-            root
+        let current = contributions
+            .session_directory(session_id)
+            .unwrap_or(primary);
+        // Resolve the path on the App Server host so remote sessions use their own filesystem.
+        let requested = if let Ok(suffix) = root.strip_prefix("~") {
+            dirs::home_dir()
+                .ok_or(EnvRuntimeError::Unavailable)?
+                .join(suffix)
         } else {
-            primary.join(root)
+            current.join(root)
         };
         let dir = Dir::open_local(requested)
             .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
@@ -2529,7 +2535,7 @@ impl AppServer {
         let (path, _, snapshots) = self.add_session_dir(session_id, path, permissions)?;
         // Turn context is immutable once assembled; only later snapshots see this selection.
         contributions.move_session(session_id.clone(), environment);
-        if primary != path
+        if current != path
             && let Some(hooks) = self.local_hook_runtime()
         {
             let cancellation = ash_async_utils::CancellationSource::new();

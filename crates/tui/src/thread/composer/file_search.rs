@@ -3,6 +3,7 @@
 use ash_file_search::PathSearchHandle;
 use ash_file_search::PathSearchOptions;
 use ash_file_search::PathSearchSnapshot;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::TryRecvError;
@@ -31,8 +32,18 @@ impl FileSearchManager {
         }
     }
 
-    pub(crate) fn root(&self) -> &std::path::Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.search_root
+    }
+
+    pub(crate) fn set_root(&mut self, root: &Path) -> bool {
+        if self.search_root == root {
+            return false;
+        }
+        // A search handle indexes one directory. Drop its results even if the query repeats.
+        self.stop();
+        self.search_root = root.to_path_buf();
+        true
     }
 
     pub(crate) fn update_query(&mut self, query: &str) {

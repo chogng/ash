@@ -2,9 +2,9 @@
 source: crates/tui/src/app/dispatch_tests.rs
 expression: terminal.backend().to_string()
 ---
-"  .                                                                [Dashboard]  "
-"                                                                                "
 "> /compact Keep the file paths                                                  "
+"                                                                                "
+"                                                                                "
 "                                                                                "
 "                                                                                "
 "                                                                                "
@@ -20,5 +20,5 @@ expression: terminal.backend().to_string()
 "  ────────────────────────────────────────────────────────────────────────────  "
 "  >                                                                             "
 "  ─────────────────────────────────────────────────────────── Automatic model   "
-"                                                                                "
-"  ⏸ Manual · ← Dashboard · ? for shortcuts                                      "
+"  . ⏸ Manual                                                       [Dashboard]  "
+"  ← Dashboard · ? for shortcuts                                                 "

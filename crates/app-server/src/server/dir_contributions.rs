@@ -363,6 +363,14 @@ impl DirContributions {
             .insert(session_id, environment);
     }
 
+    pub(super) fn session_directory(&self, session_id: &SessionId) -> Option<PathBuf> {
+        self.session_environments
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(session_id)
+            .map(|environment| environment.cwd().to_path_buf())
+    }
+
     pub(super) fn environment_for_directory(
         &self,
         path: &Path,

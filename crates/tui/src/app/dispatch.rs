@@ -367,39 +367,13 @@ where
                     "/cd requires a target directory path".into(),
                 ));
             }
-            let expanded = if let Some(stripped) = target.strip_prefix("~/") {
-                ::dirs::home_dir()
-                    .map(|h| h.join(stripped))
-                    .unwrap_or_else(|| PathBuf::from(target))
-            } else if target == "~" {
-                ::dirs::home_dir().unwrap_or_else(|| PathBuf::from(target))
-            } else {
-                PathBuf::from(target)
-            };
-            let target_path = if expanded.is_relative() {
-                workspace.join(expanded)
-            } else {
-                expanded
-            };
-            let canonical = target_path.canonicalize().map_err(|error| {
-                CommandExecutionError(format!(
-                    "Cannot access directory {}: {error}",
-                    target_path.display()
-                ))
-            })?;
-            if !canonical.is_dir() {
-                return Err(CommandExecutionError(format!(
-                    "Path is not a directory: {}",
-                    canonical.display()
-                )));
-            }
-            dirs::move_session(client, session_id, canonical.clone())
+            let cwd = dirs::move_session(client, session_id, PathBuf::from(target))
                 .map_err(|error| CommandExecutionError(error.to_string()))?;
             let command = format!("/cd {target}");
-            let result = format!("Moved session to {}", canonical.display());
+            let result = format!("Moved session to {}", cwd.display());
             output
                 .events
-                .push(crate::dirs::Event::Moved { path: canonical }.into());
+                .push(crate::dirs::Event::Moved { path: cwd }.into());
             output
                 .events
                 .push(crate::thread::Event::CommandStarted(command.clone()).into());

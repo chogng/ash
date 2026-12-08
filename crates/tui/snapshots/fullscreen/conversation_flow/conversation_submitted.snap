@@ -2,9 +2,9 @@
 source: crates/tui/src/app/conversation_flow_tests.rs
 expression: submitted_frame
 ---
-  .                                                                                    [Dashboard]
-
 > 请 正 常 回 复 ， 并 展 示 多 行 输 出 。
+
+
 
 
 
@@ -32,5 +32,5 @@ expression: submitted_frame
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ─────────────────────────────────────────────────────────────────────────────── Automatic model
-
-  ⏸ Manual · ← Dashboard · ? for shortcuts
+  . ⏸ Manual                                                                           [Dashboard]
+  ← Dashboard · ? for shortcuts

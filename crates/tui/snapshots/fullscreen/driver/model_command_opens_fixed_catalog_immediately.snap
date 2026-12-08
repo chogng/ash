@@ -2,7 +2,7 @@
 source: crates/tui/src/app/driver/tests.rs
 expression: terminal.backend().to_string()
 ---
-"  .                                                                [Dashboard]  "
+"                                                                                "
 "                                                                                "
 "        ┌── Model ─────────────────────────────────────────────────[✗]─┐        "
 "        │                                                              │        "

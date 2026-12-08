@@ -479,7 +479,7 @@ fn status_mcp_connectors_and_skills_return_real_surfaces() {
             .iter()
             .map(|item| item.label())
             .collect::<Vec<_>>(),
-        vec!["create-instructions", "skill-creator"]
+        ["code-review", "create-instructions", "skill-creator"]
     );
 
     drop(client);
@@ -686,24 +686,22 @@ fn skills_view_toggles_catalog_entries_by_enablement() {
 
     let all = app.list_selection().unwrap();
     assert_eq!(all.active_tab().label(), "Skills");
-    assert_eq!(
-        all.visible_items()
-            .iter()
-            .map(|item| item.label())
-            .collect::<Vec<_>>(),
-        vec!["create-instructions", "skill-creator"]
-    );
+    let items = all.visible_items();
+    let skill_count = items.len();
+    let skill_index = items
+        .iter()
+        .position(|item| item.label() == "skill-creator")
+        .expect("the catalog includes the built-in skill-creator");
     assert!(
-        !all.visible_items()
-            .iter()
-            .find(|item| item.label() == "skill-creator")
-            .unwrap()
+        !items[skill_index]
             .description()
             .unwrap()
             .contains("builtin:skill-source")
     );
 
-    app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    for _ in 0..skill_index {
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    }
     let action = app
         .handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -719,7 +717,7 @@ fn skills_view_toggles_catalog_entries_by_enablement() {
 
     let view = crate::skills::set_enablement(
         &mut client,
-        Some(&ash_protocol::SessionId::new("test-session").unwrap()),
+        Some(conversation.session_id()),
         skill_id,
         enablement,
     )
@@ -728,7 +726,7 @@ fn skills_view_toggles_catalog_entries_by_enablement() {
     let disabled = app.list_selection().unwrap();
     assert_eq!(disabled.active_tab().label(), "Skills");
     assert_eq!(
-        disabled.visible_items()[1].label(),
+        disabled.selected_item().unwrap().label(),
         "skill-creator [disable]"
     );
     let action = app
@@ -745,7 +743,7 @@ fn skills_view_toggles_catalog_entries_by_enablement() {
     assert_eq!(enablement, SkillEnablementDto::Enabled);
     let view = crate::skills::set_enablement(
         &mut client,
-        Some(&ash_protocol::SessionId::new("test-session").unwrap()),
+        Some(conversation.session_id()),
         skill_id,
         enablement,
     )
@@ -753,7 +751,8 @@ fn skills_view_toggles_catalog_entries_by_enablement() {
     app.update(SkillEvent::SettingsUpdated(view));
     let enabled = app.list_selection().unwrap();
     assert_eq!(enabled.active_tab().label(), "Skills");
-    assert_eq!(enabled.visible_items().len(), 2);
+    assert_eq!(enabled.visible_items().len(), skill_count);
+    assert_eq!(enabled.selected_item().unwrap().label(), "skill-creator");
     let action = app
         .handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
         .unwrap();
@@ -1832,12 +1831,13 @@ fn cd_moves_the_active_session_to_a_new_working_directory() {
     )
     .unwrap();
     let mut conversation = ActiveConversation::start(&mut client, "cd test".into()).unwrap();
-    let mut app = App::for_dir(&dir);
+    // Simulate a client whose display root cannot be resolved on its filesystem.
+    let mut app = App::for_dir(&dir.join("client-display-only"));
 
     execute(
         &mut conversation,
         &mut client,
-        invocation(TuiSlashCommandAction::Cd, &next_dir.display().to_string()),
+        invocation(TuiSlashCommandAction::Cd, "../next_dir"),
         &mut app,
     );
     assert_eq!(
