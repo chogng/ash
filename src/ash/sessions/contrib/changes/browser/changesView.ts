@@ -60,6 +60,8 @@ export class ChangesViewPane extends ViewPane {
 	private turnRows: readonly IChangesTurnFileItem[] = [];
 	private threadRows: readonly IChangesThreadFileItem[] = [];
 	private threadSummary: ThreadChangesSummary | undefined;
+	private renderedRepositoryId: string | undefined;
+	private readonly repositoryPicker: HTMLSelectElement;
 	private readonly changesetPicker: HTMLSelectElement;
 	private readonly workingTree: HTMLOptionElement;
 	private readonly modePicker: HTMLSelectElement;
@@ -148,6 +150,15 @@ export class ChangesViewPane extends ViewPane {
 		}), true));
 		const controls = h(container.ownerDocument, 'div', { className: 'ash-sessions-changes-view-actions' });
 		this.contentElement.append(controls);
+		this.repositoryPicker = h(container.ownerDocument, 'select');
+		this.repositoryPicker.hidden = true;
+		this.repositoryPicker.setAttribute('aria-label', localize('sessions.changes.chooseRepository', 'Choose a session repository'));
+		this._register(addDisposableListener(this.repositoryPicker, 'change', () => {
+			if (!this.stateResource || this.loading) return;
+			this.saveTreeState();
+			this.commitPreview.clear();
+			this.viewState.setRepositoryId(this.repositoryPicker.value || undefined, this.stateResource);
+		}));
 		this.changesetPicker = h(container.ownerDocument, 'select');
 		this.changesetPicker.setAttribute('aria-label', localize('sessions.changes.chooseTurn', 'Changes from Turn'));
 		this.workingTree = h(container.ownerDocument, 'option');
@@ -169,7 +180,7 @@ export class ChangesViewPane extends ViewPane {
 			option.textContent = text;
 			this.modePicker.append(option);
 		}
-		controls.append(this.changesetPicker, this.modePicker);
+		controls.append(this.repositoryPicker, this.changesetPicker, this.modePicker);
 		this.markReviewed = this._register(new Button(controls, {
 			...defaultButtonStyles,
 			size: 'small',
@@ -230,9 +241,14 @@ export class ChangesViewPane extends ViewPane {
 		}));
 		this._register(autorun(reader => {
 			const id = viewState.getChangesetId(this.stateResource, reader);
-			if (!this.loading && this.threadSummary && this.changesetPicker.value !== (id ?? '')) {
+			const repositoryId = viewState.getRepositoryId(this.stateResource, reader);
+			if (this.loading || !this.threadSummary) { return; }
+			if (this.changesetPicker.value !== (id ?? '')) {
 				this.changesetPicker.value = id ?? '';
 				void this.refresh('selectedTurn');
+			} else if (repositoryId !== this.renderedRepositoryId) {
+				// Repository filtering only changes visible rows, not the loaded Turn detail.
+				this.renderRows();
 			}
 		}));
 		this._register(this.tree.onDidChangeSelection(event => {
@@ -326,8 +342,9 @@ export class ChangesViewPane extends ViewPane {
 			localize('sessions.changes.title', 'Changes'),
 			this.statusDomNode.textContent,
 			this.summary.textContent,
+			this.repositoryId ? this.repositoryPicker.selectedOptions[0]?.textContent : undefined,
 			...files,
-		].join('\n');
+		].filter(Boolean).join('\n');
 	}
 
 	private renderFileDetails(element: HTMLElement, row: IChangesFileItem): void {
@@ -353,8 +370,21 @@ export class ChangesViewPane extends ViewPane {
 
 	private visibleRows(): readonly IChangesFileItem[] {
 		const id = this.changesetId;
-		if (!id) { return this.threadRows; }
-		return this.turnRows[0]?.summary.changeSetId === id ? this.turnRows : [];
+		const rows = id ? (this.turnRows[0]?.summary.changeSetId === id ? this.turnRows : []) : this.threadRows;
+		const repositoryId = this.repositoryId;
+		return repositoryId ? rows.filter(row => repositoryOf(row) === repositoryId) : rows;
+	}
+
+	private get repositoryId(): string | undefined {
+		return this.viewState.getRepositoryId(this.stateResource);
+	}
+
+	private get detailsResource(): URI | undefined {
+		const resource = this.stateResource;
+		if (!resource) return undefined;
+		const query = new URLSearchParams(resource.query);
+		if (this.repositoryId) query.set('repository', this.repositoryId);
+		return resource.with({ query: query.toString(), fragment: this.changesetId ?? '' });
 	}
 
 	private get changesetId(): string | undefined {
@@ -372,19 +402,21 @@ export class ChangesViewPane extends ViewPane {
 	}
 
 	private saveTreeState(): void {
-		if (!this.stateResource || !this.visibleRows().length) { return; }
+		const resource = this.detailsResource;
+		if (!resource || !this.visibleRows().length) { return; }
 		const expanded: Record<string, 0 | 1> = {};
 		for (const item of this.tree.getVisibleElements()) {
 			if (item.type === 'folder') { expanded[item.id] = this.tree.isCollapsed(item.id) ? 0 : 1; }
 		}
-		this.viewState.setDetailsViewState(this.stateResource.with({ fragment: this.changesetId ?? '' }), this.viewMode, {
+		this.viewState.setDetailsViewState(resource, this.viewMode, {
 			focus: this.tree.focus ? [this.tree.focus.id] : [],
 			selection: this.tree.selection.map(row => row.id), expanded, scrollTop: this.tree.scrollTop,
 		});
 	}
 
 	private get blockedCheckout(): TurnChangeSetSummary | undefined {
-		return this.turns.find(turn => turn.commitState === 'recovering');
+		const repositoryId = this.repositoryId;
+		return this.turns.find(turn => (!repositoryId || turn.repositoryId === repositoryId) && turn.commitState === 'recovering');
 	}
 
 	private async retryCommitCheckout(): Promise<void> {
@@ -404,6 +436,17 @@ export class ChangesViewPane extends ViewPane {
 	}
 
 	private renderRows(): void {
+		const repositoryId = this.repositoryId;
+		this.renderedRepositoryId = repositoryId;
+		this.repositoryPicker.value = repositoryId ?? '';
+		for (const option of this.changesetPicker.options) {
+			if (option.dataset.repositoryId) option.hidden = !!repositoryId && option.dataset.repositoryId !== repositoryId;
+		}
+		this.changesetPicker.value = this.changesetId ?? '';
+		if (this.changesetPicker.selectedOptions[0]?.hidden && this.changesetId) {
+			this.changesetId = undefined;
+			return;
+		}
 		const rows = this.visibleRows();
 		this.files.setFiles(rows.map(row => ({
 			...row, path: row.file.path, resource: row.modifiedUri,
@@ -412,7 +455,8 @@ export class ChangesViewPane extends ViewPane {
 		for (const row of this.tree.getVisibleElements()) {
 			if (row.type === 'folder') { this.tree.expandRecursive(row.id); }
 		}
-		const state = this.stateResource && this.viewState.getDetailsViewState(this.stateResource.with({ fragment: this.changesetId ?? '' }), this.viewMode);
+		const resource = this.detailsResource;
+		const state = resource && this.viewState.getDetailsViewState(resource, this.viewMode);
 		if (state) {
 			for (const [id, expanded] of Object.entries(state.expanded)) {
 				if (!expanded && this.tree.isCollapsed(id) !== undefined) { this.tree.collapse(id); }
@@ -426,14 +470,16 @@ export class ChangesViewPane extends ViewPane {
 		}
 		this.review.enabled = !this.loading && rows.length > 0;
 		this.updatePreviewSelection();
-		this.statistics.set(!this.changesetId ? this.threadSummary?.statistics : rows.length ? {
+		this.statistics.set(!this.changesetId && !repositoryId ? this.threadSummary?.statistics : rows.length || repositoryId ? {
 			files: rows.length, additions: rows.reduce((sum, row) => sum + row.file.additions, 0),
 			deletions: rows.reduce((sum, row) => sum + row.file.deletions, 0),
 		} : undefined);
 		if (!this.loading) {
-			const message = rows.length ? localize('sessions.changes.count', '{0} changed files', rows.length) : localize('sessions.changes.empty', 'No changes in this conversation.');
+			const message = rows.length ? localize('sessions.changes.count', '{0} changed files', rows.length)
+				: repositoryId ? localize('sessions.changes.repositoryEmpty', 'No changes in this repository.')
+					: localize('sessions.changes.empty', 'No changes in this conversation.');
 			const blocked = this.blockedCheckout;
-			const unavailable = this.turns.some(turn => turn.commitState === 'recoveryUnavailable');
+			const unavailable = this.turns.some(turn => (!repositoryId || turn.repositoryId === repositoryId) && turn.commitState === 'recoveryUnavailable');
 			if (!blocked && this.retryCheckout.element === this.contentElement.ownerDocument.activeElement) {
 				this.focus();
 			}
@@ -473,6 +519,8 @@ export class ChangesViewPane extends ViewPane {
 		this.owner = owner;
 		this.stateResource = resource;
 		if (ownerChanged || !owner) {
+			this.repositoryPicker.hidden = true;
+			this.repositoryPicker.replaceChildren();
 			this.changesetPicker.replaceChildren();
 			this.turns = [];
 			this.turnRows = [];
@@ -482,7 +530,7 @@ export class ChangesViewPane extends ViewPane {
 			this.files.setFiles([], this.viewMode);
 			this.review.enabled = false;
 			this.preview.enabled = false;
-			this.statistics.set(owner && !this.changesetId ? this.statsCache.get(owner) : undefined, undefined);
+			this.statistics.set(owner && !this.changesetId && !this.repositoryId ? this.statsCache.get(owner) : undefined, undefined);
 		}
 		if (selection?.kind !== 'session' || !owner) {
 			this.loading = false;
@@ -546,7 +594,7 @@ export class ChangesViewPane extends ViewPane {
 				this.threadSummary = undefined;
 			}
 			this.files.setFiles([], this.viewMode);
-			this.statistics.set(owner && !this.changesetId ? this.statsCache.get(owner) : undefined, undefined);
+			this.statistics.set(owner && !this.changesetId && !this.repositoryId ? this.statsCache.get(owner) : undefined, undefined);
 			this.retry.hidden = false;
 			this.retryCheckout.hidden = true;
 			this.statusDomNode.textContent = localize('sessions.changes.error', 'Could not load changes: {0}', error instanceof Error ? error.message : String(error));
@@ -556,6 +604,7 @@ export class ChangesViewPane extends ViewPane {
 				this.loading = false;
 				this.statusDomNode.hidden = false;
 				this.changesetPicker.disabled = !this.threadSummary;
+				this.repositoryPicker.disabled = !this.threadSummary;
 				this.updatePreviewSelection();
 				this.tree.domNode.removeAttribute('aria-busy');
 			}
@@ -578,6 +627,22 @@ export class ChangesViewPane extends ViewPane {
 			};
 		}));
 		const document = this.contentElement.ownerDocument;
+		const repositories = [...new Set([...summary.repositories.map(repository => repository.repositoryId), ...this.turns.map(turn => turn.repositoryId)])];
+		const repositoryOptions = document.createDocumentFragment();
+		const allRepositories = h(document, 'option');
+		allRepositories.value = '';
+		allRepositories.textContent = localize('sessions.changes.allRepositories', 'All repositories');
+		repositoryOptions.append(allRepositories);
+		for (const [index, id] of repositories.entries()) {
+			const option = h(document, 'option');
+			option.value = id;
+			option.textContent = localize('sessions.changes.repository', 'Repository {0}', index + 1) + ' · ' + id;
+			repositoryOptions.append(option);
+		}
+		this.repositoryPicker.replaceChildren(repositoryOptions);
+		this.repositoryPicker.hidden = repositories.length < 2;
+		const resource = this.stateResource;
+		if (resource && this.repositoryId && (this.repositoryPicker.hidden || !repositories.includes(this.repositoryId))) this.viewState.setRepositoryId(undefined, resource);
 		const options = document.createDocumentFragment();
 		const all = h(document, 'option');
 		all.value = '';
@@ -586,6 +651,7 @@ export class ChangesViewPane extends ViewPane {
 		for (const [index, turn] of this.turns.entries()) {
 			const option = h(document, 'option');
 			option.value = turn.changeSetId;
+			option.dataset.repositoryId = turn.repositoryId;
 			option.textContent = localize('sessions.changes.turn', 'Turn {0}', index + 1);
 			options.append(option);
 		}
@@ -612,7 +678,7 @@ export class ChangesViewPane extends ViewPane {
 		const selection = this.sessions.activeSelection;
 		if (!this.isVisible() || selection?.kind !== 'session') { return; }
 		await this.changesService.openChangesEditor(new SessionChangesEditorInput(selection).sessionResource, {
-			changesetSelection: { kind: 'id', id: this.changesetId },
+			changesetSelection: { kind: 'id', id: this.changesetId, ...(this.repositoryId && { repositoryId: this.repositoryId }) },
 		});
 	}
 
@@ -666,6 +732,10 @@ export class ChangesViewPane extends ViewPane {
 			row.file.path,
 		), options, sideBySide ? 'sideGroup' : 'activeGroup');
 	}
+}
+
+function repositoryOf(row: IChangesFileItem): string {
+	return 'summary' in row ? row.summary.repositoryId : row.repositoryId;
 }
 
 function fileState(row: IChangesFileItem): string {

@@ -16,6 +16,7 @@ const stateKey = 'changesView.sessionViewState';
 
 interface StoredChangesState {
 	readonly version: 1;
+	readonly repositories?: readonly (readonly [string, string])[];
 	readonly changesets: readonly (readonly [string, string])[];
 	readonly details: readonly (readonly [string, IChangesDetailsViewState])[];
 	readonly sections?: unknown;
@@ -27,6 +28,7 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 	private readonly mode = observableValue(this, ChangesViewMode.List);
 	private readonly reviewed = observableValue<ReadonlySet<string>>(this, new Set());
 	private readonly details = new Map<string, IChangesDetailsViewState>();
+	private readonly repositories = observableValue<ReadonlyMap<string, string>>(this, new Map());
 	private readonly changesetSelections = observableValue<ReadonlyMap<string, string>>(this, new Map());
 	public readonly viewModeObs = this.mode;
 	public readonly reviewedFilesObs = this.reviewed;
@@ -66,13 +68,26 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 		const selected = this.sessions.activeSelection;
 		const target = resource ?? (selected && SessionChangesEditorInput.resourceForSelection(selected));
 		if (!target) { return; }
+		this.setFilter(this.changesetSelections, id, target);
+	}
+
+	public getRepositoryId(resource: URI | undefined, reader?: IReader): string | undefined {
+		const selections = reader ? this.repositories.read(reader) : this.repositories.get();
+		return resource ? selections.get(resource.with({ scheme: 'ash-session-changes', fragment: '' }).toString()) : undefined;
+	}
+
+	public setRepositoryId(id: string | undefined, resource: URI): void {
+		if (!this.isDisposed) this.setFilter(this.repositories, id, resource);
+	}
+
+	private setFilter(filter: typeof this.changesetSelections, id: string | undefined, target: URI): void {
 		const key = target.with({ scheme: 'ash-session-changes', fragment: '' }).toString();
-		const selections = new Map(this.changesetSelections.get());
+		const selections = new Map(filter.get());
 		if (selections.get(key) === id && (id === undefined || [...selections.keys()].at(-1) === key)) { return; }
 		selections.delete(key);
 		if (id !== undefined) { selections.set(key, id); }
 		if (selections.size > 64) { selections.delete(selections.keys().next().value!); }
-		this.changesetSelections.set(selections);
+		filter.set(selections);
 		this.saveState();
 	}
 
@@ -106,7 +121,7 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 		// Preserve the legacy Checks field until the GitHub contribution finishes migrating it.
 		const sections = parseStoredChangesState(this.storage.get(stateKey, StorageScope.WORKSPACE))?.sections;
 		const state: StoredChangesState = {
-			version: 1, changesets: [...this.changesetSelections.get()], details: [...this.details],
+			version: 1, ...(this.repositories.get().size > 0 && { repositories: [...this.repositories.get()] }), changesets: [...this.changesetSelections.get()], details: [...this.details],
 			...(sections === undefined ? {} : { sections }), reviewed: [...this.reviewed.get()],
 		};
 		this.storage.store(stateKey, JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -114,12 +129,13 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 
 	private restoreState(): void {
 		const stored = this.storage.get(stateKey, StorageScope.WORKSPACE);
-		const state = stored === undefined ? { version: 1 as const, changesets: [], details: [], reviewed: [] } : readChangesState(stored);
+		const state = stored === undefined ? { version: 1 as const, repositories: [], changesets: [], details: [], reviewed: [] } : readChangesState(stored);
 		// Invalid cache data must not partially replace a valid live snapshot.
 		if (!state) { return; }
 		this.details.clear();
 		for (const [key, value] of state.details) { this.details.set(key, value); }
 		this.reviewed.set(new Set(state.reviewed));
+		this.repositories.set(new Map(state.repositories));
 		this.changesetSelections.set(new Map(state.changesets));
 	}
 }
@@ -143,7 +159,8 @@ function readChangesState(stored: string): StoredChangesState | undefined {
 			return resource.scheme === 'ash-session-changes' && resource.path.startsWith('/') && resource.path.length > 1
 				&& (resource.path.startsWith('/draft/') || !!new URLSearchParams(resource.query).get('thread'));
 		};
-		if (!entries(value.changesets, key => validResource(key) && !URI.parse(key).fragment, entry => typeof entry === 'string' && entry.length > 0)
+		const validFilters = (filters: unknown) => entries(filters, key => validResource(key) && !URI.parse(key).fragment, entry => typeof entry === 'string' && entry.length > 0);
+		if (!validFilters(value.changesets) || (value.repositories !== undefined && !validFilters(value.repositories))
 			|| !entries(value.details, key => {
 				const delimiter = key.lastIndexOf('\n');
 				return delimiter > 0 && validResource(key.slice(0, delimiter)) && [ChangesViewMode.List, ChangesViewMode.Tree].includes(key.slice(delimiter + 1) as ChangesViewMode);

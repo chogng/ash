@@ -33,6 +33,14 @@ suite('Session Changes editor restoration', () => {
 		assert.deepEqual(restored.changesetSelection, { kind: 'id', id: 'capture' });
 	});
 
+	test('restores a repository scoped conversation review without a capture', () => {
+		const selection = { kind: 'id' as const, id: undefined, repositoryId: 'repo/second' };
+		const input = new SessionChangesEditorInput(URI.parse('ash-session:/session?thread=thread'), selection);
+		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input))));
+		assert.ok(restored instanceof SessionChangesEditorInput);
+		assert.deepEqual(restored.changesetSelection, selection);
+	});
+
 	test('rejects corrupted persisted choices and resources at the restoration boundary', () => {
 		const input = new SessionChangesEditorInput(URI.parse('ash-session:/session?thread=thread'));
 		const serialized = EditorInputSerializers.serialize(input);

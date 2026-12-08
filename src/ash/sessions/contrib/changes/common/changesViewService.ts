@@ -18,6 +18,8 @@ export interface IChangesViewService {
 	/** Restorable workspace filter preferences are keyed by Session and Thread. */
 	getChangesetId(sessionResource: URI | undefined, reader?: IReader): string | undefined;
 	setChangesetId(changesetId: string | undefined, sessionResource?: URI): void;
+	getRepositoryId(sessionResource: URI | undefined, reader?: IReader): string | undefined;
+	setRepositoryId(repositoryId: string | undefined, sessionResource: URI): void;
 	getDetailsViewState(sessionResource: URI, viewMode: ChangesViewMode): IChangesDetailsViewState | undefined;
 	setDetailsViewState(sessionResource: URI, viewMode: ChangesViewMode, state: IChangesDetailsViewState): void;
 	setChangesetFilesReviewState(resources: readonly URI[], reviewed: boolean): void;

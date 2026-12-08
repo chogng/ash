@@ -258,13 +258,13 @@ class ThreadChangesNotCurrentError extends Error {
 	}
 }
 
-/** Opens precisely the checkpoint revision advertised by the composer, across all repositories. */
-export async function createThreadMultiDiffEditorInput(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal): Promise<MultiDiffEditorInput> {
-	return (await readThreadChangesComparison(chat, sessionId, threadId, expectedRevision, signal)).input;
+/** Opens the requested checkpoint revision, optionally scoped to one repository. */
+export async function createThreadMultiDiffEditorInput(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, repositoryId?: string): Promise<MultiDiffEditorInput> {
+	return (await readThreadChangesComparison(chat, sessionId, threadId, expectedRevision, signal, repositoryId ? { repositoryId } : undefined)).input;
 }
 
 /** Returns the comparison and the metadata from the same checkpoint revision. */
-export async function readThreadChangesComparison(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, target?: ChatChangedFileTarget) {
+export async function readThreadChangesComparison(chat: IChatService, sessionId: string, threadId: string, expectedRevision?: string, signal?: AbortSignal, target?: { readonly repositoryId: string; readonly path?: string; }) {
 	const read = <T>(promise: Promise<T>): Promise<T> => signal ? raceCancellationError(promise, signal) : promise;
 	if (signal) { throwIfCancelled(signal); }
 	const summary = await read(chat.readThreadChanges(sessionId, threadId));
@@ -274,12 +274,12 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 	for (const [index, repository] of summary.repositories.entries()) {
 		if (target && repository.repositoryId !== target.repositoryId) continue;
 		for (const file of repository.files) {
-			if (target && file.path !== target.path) continue;
+			if (target?.path !== undefined && file.path !== target.path) continue;
 			if (signal) { throwIfCancelled(signal); }
 			const contents = await read(chat.readThreadChangeFile(sessionId, threadId, summary.revision, repository.repositoryId, file.path));
 			if (contents.truncated && !contents.binary) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
 			const resource = createThreadChangeFileResource(sessionId, threadId, summary.revision, repository.repositoryId, file.path);
-			if (target) selectedResource = resource.with({ scheme: 'ash-multi-diff', path: `/conversation-file${resource.path}` });
+			if (target?.path !== undefined) selectedResource = resource.with({ scheme: 'ash-multi-diff', path: `/conversation-file${resource.path}` });
 			let label = file.previousPath ? `${file.previousPath} → ${file.path}` : file.path;
 			if (summary.repositories.length > 1) label = `${repository.repositoryId}: ${label}`;
 			if (file.beforeMode && file.afterMode && file.beforeMode !== file.afterMode) {
@@ -300,14 +300,14 @@ export async function readThreadChangesComparison(chat: IChatService, sessionId:
 			});
 		}
 	}
-	if (target && !selectedResource) throw new ThreadChangesNotCurrentError();
+	if (target?.path !== undefined && !selectedResource) throw new ThreadChangesNotCurrentError();
 	// A history move between the final file read and publication must not publish a stale review.
 	if (items.length && (await read(chat.readThreadChanges(sessionId, threadId))).revision !== summary.revision) {
 		throw new Error(localize('chat.changes.checkpointChanged', 'The conversation changed while loading. Open Changes again to review its current checkpoint.'));
 	}
-	const label = target ? items[0].label : localize('chat.changes.conversationTitle', 'Conversation Changes');
+	const label = selectedResource ? items[0].label : localize('chat.changes.conversationTitle', 'Conversation Changes');
 	const input = createMultiDiffEditorInput(
-		selectedResource ?? URI.from({ scheme: 'ash-multi-diff', path: `/conversation/${sessionId}/${threadId}`, query: summary.revision }),
+		selectedResource ?? URI.from({ scheme: 'ash-multi-diff', path: `/conversation/${sessionId}/${threadId}`, query: summary.revision, fragment: target?.repositoryId }),
 		items, summary.warnings.length ? localize('sessions.changes.previewWarnings', '{0} — Review: {1}', label, summary.warnings.join('; ')) : label,
 		{ kind: 'snapshot', label },
 	);

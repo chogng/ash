@@ -570,12 +570,12 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 					: input.resource.with({ scheme: 'ash-multi-diff', fragment: selected.turnId });
 				comparison = await createTurnChangesSelectionInput(this.chat, resource, label, changes, controller.signal);
 			} else if (!selected?.id) {
-				comparison = await createThreadMultiDiffEditorInput(this.chat, session.sessionId, threadId, undefined, controller.signal);
+				comparison = await createThreadMultiDiffEditorInput(this.chat, session.sessionId, threadId, undefined, controller.signal, selected?.repositoryId);
 				comparison = { ...comparison, items: comparison.items.map(item => ({ ...item, contextKeys: { ...item.contextKeys, 'sessions.changesCanReview': true } })) };
 			} else {
 				const changes = await raceCancellationError(this.chat.listTurnChanges(session.sessionId, threadId), controller.signal);
 				if (this.isDisposed || revision !== this.revision || controller.signal.aborted) { return; }
-				const candidates = selected?.id ? changes.filter(change => change.changeSetId === selected.id) : changes;
+				const candidates = selected?.id ? changes.filter(change => change.changeSetId === selected.id && (!selected.repositoryId || change.repositoryId === selected.repositoryId)) : changes;
 				if (!candidates.some(change => change.captureState !== 'discarded' && change.statistics.files > 0)) {
 					this.showEmptyComparison(input.resource);
 					return;

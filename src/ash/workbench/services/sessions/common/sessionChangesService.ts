@@ -9,7 +9,7 @@ import type { ISessionChangeset, ISessionFileChange } from './session.js';
 
 export interface ISessionChangesEditorOptions extends IMultiDiffEditorOptions {
 	readonly changesetSelection?:
-	| { readonly kind: 'id'; readonly id: string | undefined; }
+	| { readonly kind: 'id'; readonly id: string | undefined; readonly repositoryId?: string; }
 	| { readonly kind: 'turn'; readonly turnId: string; }
 	| { readonly kind: 'transient'; readonly changeset: ISessionChangeset; };
 }

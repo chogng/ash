@@ -333,13 +333,14 @@ async function openCodeReviewInput(input: IResourceEditorInput): Promise<void> {
 	pane.layout({ width: 830, height: 550 });
 	pane.setVisible(true);
 }
-const reviews: { resource: string; changesetId?: string; }[] = [];
+const reviews: { resource: string; changesetId?: string; repositoryId?: string; }[] = [];
 services.registerInstance(IEditorService, {
 	...emptyEditorServiceState, openEditor: async (input: IResourceEditorInput) => {
 		opened++;
 		if (codeReviewMode && input.resource.scheme === reviewComparisonScheme) await openCodeReviewInput(input);
 		if (input instanceof SessionChangesEditorInput) {
-			reviews.push({ resource: input.resource.toString(), changesetId: input.changesetSelection?.kind === 'id' ? input.changesetSelection.id : undefined });
+			const selected = input.changesetSelection?.kind === 'id' ? input.changesetSelection : undefined;
+			reviews.push({ resource: input.resource.toString(), changesetId: selected?.id, ...(selected?.repositoryId && { repositoryId: selected.repositoryId }) });
 		}
 	}
 } as unknown as IEditorService);
@@ -460,7 +461,7 @@ declare global {
 			opened(): number;
 			previewCommit(): Promise<void>;
 			checkoutAttempts(): readonly string[][];
-			reviews(): readonly { resource: string; changesetId?: string; }[];
+			reviews(): readonly { resource: string; changesetId?: string; repositoryId?: string; }[];
 			content(): string;
 			gitCalls(): readonly string[];
 			created(): readonly unknown[];

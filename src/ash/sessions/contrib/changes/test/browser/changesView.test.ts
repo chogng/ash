@@ -511,6 +511,8 @@ suite('changes browser component', () => {
 		});
 		const picker = page.getByRole('combobox', { name: locale === 'en' ? 'Changes from Turn' : '选择回合更改' });
 		await expect(picker.locator('option').first()).toHaveText(locale === 'en' ? 'Conversation Changes' : '对话更改');
+		const repositories = page.getByRole('combobox', { name: locale === 'en' ? 'Choose a session repository' : '选择会话仓库' });
+		await expect(repositories).toBeHidden();
 		await expect(page.getByRole('treeitem')).toHaveCount(0);
 		await expect(page.getByRole('button', { name: locale === 'en' ? 'Review all changes' : '查看全部更改', exact: true })).toBeDisabled();
 		await picker.selectOption('second');
@@ -525,6 +527,17 @@ suite('changes browser component', () => {
 		}));
 		await expect(page.getByRole('treeitem')).toHaveCount(2);
 		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText(locale === 'en' ? '2 files +7 −3' : '2 个文件 +7 −3');
+		await expect(repositories.locator('option').first()).toHaveText(locale === 'en' ? 'All repositories' : '所有仓库');
+		await picker.selectOption('second');
+		await repositories.selectOption('second');
+		await expect(picker).toHaveValue('');
+		await expect(page.getByRole('treeitem')).toHaveCount(1);
+		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText(locale === 'en' ? '1 file +3 −2' : '1 个文件 +3 −2');
+		await page.evaluate(() => window.ashChangesIntegration.rebuild());
+		await expect(repositories).toHaveValue('second');
+		await expect(page.getByRole('treeitem')).toHaveCount(1);
+		await page.getByRole('button', { name: locale === 'en' ? 'Review all changes' : '查看全部更改', exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.reviews().at(-1)?.repositoryId)).toBe('second');
 		await page.getByRole('treeitem').filter({ hasText: locale === 'en' ? 'Repository 2' : '仓库 2' }).click();
 		await page.getByRole('tree').press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.summaryReads())).toContainEqual({ sessionId: 'session', threadId: 'thread', revision: 'two-repositories', repositoryId: 'second', path: 'same.txt' });

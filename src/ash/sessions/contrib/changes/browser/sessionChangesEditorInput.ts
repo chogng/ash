@@ -35,6 +35,7 @@ EditorInputSerializers.registerStatic({
 			? (input.changesetSelection?.kind === 'transient' ? input.changesetSelection.changeset.id
 				: input.changesetSelection?.kind === 'id' ? input.changesetSelection.id : undefined)
 			: undefined,
+		repositoryId: input instanceof SessionChangesEditorInput && input.changesetSelection?.kind === 'id' ? input.changesetSelection.repositoryId : undefined,
 		turnId: input instanceof SessionChangesEditorInput && input.changesetSelection?.kind === 'turn' ? input.changesetSelection.turnId : undefined,
 	}),
 	deserialize: value => {
@@ -46,6 +47,8 @@ EditorInputSerializers.registerStatic({
 		if (record.turnId !== undefined) {
 			return new SessionChangesEditorInput(resource, { kind: 'turn', turnId: requireString(record.turnId, 'session Turn ID') });
 		}
-		return new SessionChangesEditorInput(resource, record.changesetId === undefined ? undefined : { kind: 'id', id: requireString(record.changesetId, 'session changeset ID') });
+		const repositoryId = record.repositoryId === undefined ? undefined : requireString(record.repositoryId, 'session repository ID');
+		const id = record.changesetId === undefined ? undefined : requireString(record.changesetId, 'session changeset ID');
+		return new SessionChangesEditorInput(resource, id === undefined && repositoryId === undefined ? undefined : { kind: 'id', id, ...(repositoryId && { repositoryId }) });
 	},
 });
