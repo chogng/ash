@@ -6,6 +6,26 @@ Windows Setup 在安装阶段执行 `prepare-desktop`，默认准备 `%USERPROFI
 
 ## 如何复测
 
+Desktop Code 和 Agents 窗口的命令面板提供「启动性能」「导出启动性能报告」和「报告启动性能问题」。报告读取当前窗口已有的 Renderer 标记，不等待终端或扩展宿主。问题报告只在勾选「附带启动性能数据」后包含同一格式的摘要。跨进程诊断和多次启动对照继续使用下面的 trace。
+
+报告按耗时列出阻塞启动和阻塞恢复的 Workbench contribution。每行只计同步构造，不包括构造发起的异步任务或后续恢复回调。
+
+### Code 与 Agents 启动回归
+
+使用准备好的同一检出构建采样。每轮启动已授权的隔离配置，Code 恢复已提交 Git 工作区中的 `main.ts` 并验证可编辑，Agents 等待预置会话出现在历史列表。Agents 另计从点击会话到已保存目标显示的首开耗时。每种场景采五次，样本之间退出 Electron 并停止 App Server，不清操作系统文件缓存。准备配置和种子数据不计入测量。
+
+```sh
+pnpm run pretest:smoke:desktop
+ASH_DESKTOP_STARTUP_READINESS=1 pnpm run smoketest-no-compile test/smoke/areas/windows/desktop-startup-readiness.spec.ts --output .build/startup-readiness/baseline
+python3 scripts/desktop_startup_trace.py <基线目录中的报告.json> <候选目录中的报告.json>
+```
+
+候选运行使用不同的 `--output`，保留两个 `desktop-startup-readiness.json`。比较输出保留各样本、失败和中位数，拒绝不同环境或配置的报告，不设耗时门禁。可用时间从测试发起启动算起，外壳和恢复时间从当前窗口开始导航算起，两个时钟不能相减。
+
+采样开始和结束时分别核对 Renderer、Main 入口和 App Server 的产物标识。避免同时重建所用产物，也可用 `ASH_SMOKE_DESKTOP_DIRECTORY` 指向同一检出的已准备产物快照。
+
+### 跨进程启动追踪
+
 在仓库根目录构建并运行：
 
 ```sh

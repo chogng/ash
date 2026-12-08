@@ -23,6 +23,7 @@ import './services/clipboard/electron-browser/clipboardService.js';
 import './services/menubar/electron-browser/menubarService.js';
 import './services/process/electron-browser/processService.js';
 import './contrib/processExplorer/electron-browser/processExplorer.contribution.js';
+import './contrib/performance/browser/performance.contribution.js';
 import './contrib/issue/electron-browser/issue.contribution.js';
 import './contrib/codeEditor/electron-browser/selectionClipboard.js';
 import './services/browserView/electron-browser/playwrightWorkbenchService.js';

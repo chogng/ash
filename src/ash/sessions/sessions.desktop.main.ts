@@ -33,6 +33,7 @@ import '../workbench/services/clipboard/electron-browser/clipboardService.js';
 import '../workbench/services/menubar/electron-browser/menubarService.js';
 import '../workbench/services/process/electron-browser/processService.js';
 import '../workbench/contrib/processExplorer/electron-browser/processExplorer.contribution.js';
+import '../workbench/contrib/performance/browser/performance.contribution.js';
 import './browser/parts/menubar.contribution.js';
 import './contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
 import { registerOpenAgentsWindowCommand } from './contrib/openAgentsWindow/electron-browser/openAgentsWindowCommand.js';

@@ -352,6 +352,11 @@ def rust_stage_duration(
 
 
 def compare_reports(baseline: dict, candidate: dict) -> tuple[str, int]:
+    if any(
+        report.get("kind") == "desktop-startup-readiness"
+        for report in (baseline, candidate)
+    ):
+        return compare_readiness_reports(baseline, candidate)
     before = validate(baseline, "baseline")
     after = validate(candidate, "candidate")
     if baseline["schemaVersion"] != candidate["schemaVersion"]:
@@ -658,6 +663,116 @@ def compare_reports(baseline: dict, candidate: dict) -> tuple[str, int]:
         else "Result: complete comparison; deltas are descriptive, not a latency threshold."
     )
     return "\n".join(lines), 2 if incomplete else 0
+
+
+def compare_readiness_reports(baseline: dict, candidate: dict) -> tuple[str, int]:
+    shared_metrics = ("usableMs", "shellReadyMs", "restoredMs")
+    metrics = {
+        "code-git": shared_metrics,
+        "agents-history": (*shared_metrics, "historyOpenMs"),
+    }
+    conditions = (
+        "platform",
+        "arch",
+        "osRelease",
+        "cpu",
+        "cpuCount",
+        "electron",
+        "sampleCount",
+        "fixtures",
+        "cache",
+        "windowMode",
+        "profiling",
+    )
+    errors: list[str] = []
+    valid_runs: list[dict[str, list[dict]]] = []
+    for label, report in (("baseline", baseline), ("candidate", candidate)):
+        if (
+            report.get("kind") != "desktop-startup-readiness"
+            or report.get("schemaVersion") != 1
+        ):
+            raise ValueError("use two startup readiness reports with schema version 1")
+        if report.get("setupError"):
+            errors.append(f"{label} setup error: {report['setupError']}")
+        inputs = report.get("inputs")
+        if not isinstance(inputs, dict) or any(
+            not inputs.get(key) for key in conditions
+        ):
+            if errors:
+                return "\n".join(errors), 2
+            raise ValueError(f"{label}: missing readiness conditions")
+        count = inputs["sampleCount"]
+        if type(count) is not int or count < 1 or inputs["profiling"] != "disabled":
+            raise ValueError(f"{label}: invalid sample count or profiling mode")
+        samples = report.get("samples")
+        if not isinstance(samples, list):
+            raise ValueError(f"{label}: invalid readiness samples")
+        rows: dict[str, list[dict]] = {scenario: [] for scenario in metrics}
+        seen: set[tuple[str, int]] = set()
+        for sample in samples:
+            if not isinstance(sample, dict):
+                raise ValueError(f"{label}: invalid readiness sample")
+            scenario, index = sample.get("scenario"), sample.get("index")
+            if (
+                not isinstance(scenario, str)
+                or scenario not in metrics
+                or type(index) is not int
+                or not 0 <= index < count
+            ):
+                raise ValueError(f"{label}: invalid scenario or sample index")
+            if (scenario, index) in seen:
+                raise ValueError(
+                    f"{label}: duplicate readiness sample {scenario}[{index}]"
+                )
+            seen.add((scenario, index))
+            if sample.get("error"):
+                errors.append(f"{label} {scenario}[{index}]: {sample['error']}")
+                continue
+            if (
+                any(
+                    type(sample.get(metric)) not in (int, float)
+                    or not math.isfinite(sample[metric])
+                    or sample[metric] <= 0
+                    for metric in metrics[scenario]
+                )
+                or sample["restoredMs"] < sample["shellReadyMs"]
+            ):
+                raise ValueError(
+                    f"{label}: invalid readiness timing in {scenario}[{index}]"
+                )
+            rows[scenario].append(sample)
+        if len(seen) != len(metrics) * count:
+            errors.append(f"{label}: missing readiness samples")
+        valid_runs.append(rows)
+
+    differences = [
+        key for key in conditions if baseline["inputs"][key] != candidate["inputs"][key]
+    ]
+    if differences:
+        raise ValueError(f"readiness conditions differ: {', '.join(differences)}")
+
+    def summary(values: list[float]) -> str:
+        return (
+            f"{', '.join(f'{value:.1f}' for value in values) or '—'} → {median(values)}"
+        )
+
+    lines = [
+        "Startup readiness (milliseconds)",
+        "Scenario / metric | Baseline samples → median | Candidate samples → median",
+    ]
+    for scenario, scenario_metrics in metrics.items():
+        for metric in scenario_metrics:
+            before, after = (
+                [
+                    sample[metric]
+                    for sample in sorted(run[scenario], key=lambda row: row["index"])
+                ]
+                for run in valid_runs
+            )
+            lines.append(
+                f"{scenario} / {metric} | {summary(before)} | {summary(after)}"
+            )
+    return "\n".join(lines + errors), 2 if errors else 0
 
 
 def main(arguments: list[str] | None = None) -> int:

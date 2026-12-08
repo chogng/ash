@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { Emitter } from '../../../base/common/event.js';
-import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import {
 	ConfigurationScope,
@@ -235,6 +235,35 @@ test('a product window starts only its selected contributions and rejects missin
 	}
 	assert.deepEqual(calls, ['start', 'dispose']);
 	assert.throws(() => registry.createHost(services, undefined, ['test.missing']), /Unknown workbench contribution/);
+});
+
+test('startup timing wraps each blocking constructor once and leaves later phases unmeasured', () => {
+	using services = new InstantiationService();
+	const registry = new WorkbenchContributionRegistry();
+	const calls: string[] = [];
+	const failure = new Error('broken factory');
+	using early = registry.register('test.early', WorkbenchPhase.BlockStartup, () => {
+		calls.push('early');
+		throw failure;
+	});
+	using restore = registry.register('test.restore', WorkbenchPhase.BlockRestore, () => {
+		calls.push('restore');
+		return new DisposableStore();
+	});
+	using later = registry.register('test.later', WorkbenchPhase.AfterRestored, () => {
+		calls.push('later');
+		return new DisposableStore();
+	});
+	using host = registry.createHost(services, error => {
+		assert.equal(error, failure);
+		calls.push('failed');
+	}, undefined, (id, phase, construct) => {
+		calls.push(`${id}/${phase}`);
+		return construct();
+	});
+	host.advance(WorkbenchPhase.AfterRestored);
+	host.advance(WorkbenchPhase.Eventually);
+	assert.deepEqual(calls, ['test.early/1', 'early', 'failed', 'test.restore/2', 'restore', 'later']);
 });
 
 test('workbench configuration resolves registered color themes', () => {

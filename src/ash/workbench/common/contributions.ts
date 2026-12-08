@@ -31,6 +31,15 @@ export interface IWorkbenchContribution extends IDisposable {
 export type WorkbenchContributionFactory =
 	(accessor: ServicesAccessor) => IWorkbenchContribution;
 
+export type BlockingWorkbenchPhase = WorkbenchPhase.BlockStartup | WorkbenchPhase.BlockRestore;
+
+/** Measures synchronous construction on the owning host's clock. */
+export type WorkbenchContributionMeasurement = (
+	id: string,
+	phase: BlockingWorkbenchPhase,
+	create: () => IWorkbenchContribution,
+) => IWorkbenchContribution;
+
 interface IWorkbenchContributionRegistration {
 	readonly id: string;
 	readonly phase: WorkbenchPhase;
@@ -96,6 +105,7 @@ export class WorkbenchContributionRegistry {
 		accessor: ServicesAccessor,
 		onError: WorkbenchContributionErrorHandler = defaultErrorHandler,
 		contributionIds?: readonly string[],
+		measureConstruction?: WorkbenchContributionMeasurement,
 	): WorkbenchContributionHost {
 		// Product windows explicitly select their composition from the shared declarations.
 		const registrations = contributionIds === undefined ? [...this.registrations.values()] : contributionIds.map(id => {
@@ -111,6 +121,7 @@ export class WorkbenchContributionRegistry {
 				(left, right) => left.order - right.order,
 			),
 			onError,
+			measureConstruction,
 		);
 	}
 }
@@ -138,6 +149,7 @@ export class WorkbenchContributionHost extends Disposable {
 		accessor: ServicesAccessor,
 		registrations: readonly IWorkbenchContributionRegistration[],
 		onError: WorkbenchContributionErrorHandler,
+		private readonly measureConstruction?: WorkbenchContributionMeasurement,
 	) {
 		super();
 		this.accessor = accessor;
@@ -171,7 +183,10 @@ export class WorkbenchContributionHost extends Disposable {
 			}
 			this.instantiated.add(registration.id);
 			try {
-				const contribution = this._register(registration.factory(this.accessor));
+				const { id, phase, factory } = registration;
+				const contribution = this._register(this.measureConstruction && (phase === WorkbenchPhase.BlockStartup || phase === WorkbenchPhase.BlockRestore)
+					? this.measureConstruction(id, phase, () => factory(this.accessor))
+					: factory(this.accessor));
 				this.instances.push({ id: registration.id, contribution });
 			} catch (error) {
 				this.onError(error, registration.id);

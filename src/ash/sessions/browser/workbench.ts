@@ -223,6 +223,7 @@ import { AccessibilityService } from '../../platform/accessibility/browser/acces
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
 import { ILoggerService, ILogService } from '../../platform/log/common/log.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase, type WorkbenchContributionHost } from '../../workbench/common/contributions.js';
+import { measureWorkbenchContributions } from '../../workbench/services/timer/browser/timerService.js';
 import type { LogService } from '../../platform/log/common/logServiceImpl.js';
 import type { Constructor } from '../../platform/instantiation/common/descriptors.js';
 import type { SessionsPartId } from './layoutPolicy.js';
@@ -502,6 +503,7 @@ export abstract class Workbench extends Disposable {
 
 		const { contributions, terminalContribution } = this.startContributions(services, options, editor);
 		this.layoutService.layout();
+		ownerWindow.performance.mark('ash.sessions.shell-ready');
 		this._whenRestored = this.restore(services, options, editor, {
 			contributions, terminalContribution, workspaceProjectionReady,
 			hasBrowser: !!browsers,
@@ -1671,7 +1673,10 @@ export abstract class Workbench extends Disposable {
 		this._register(registerLayoutActions(layout, this.sessionsView, contextKeys, editor, configurationService, this.sessionsPart.hasDesktopChatSource));
 		this._register(registerAddFileAsContextAction(this.sessionsPart));
 		const terminalContribution = this._register(registerSessionsTerminalContribution(layout, contextKeys, editor));
-		const contributions = this._register(WorkbenchContributionsRegistry.createHost(services, undefined, options.contributionIds));
+		const timeline = this.domNode.ownerDocument.defaultView!.performance;
+		const contributions = this._register(
+			WorkbenchContributionsRegistry.createHost(services, undefined, options.contributionIds, measureWorkbenchContributions(timeline)),
+		);
 		contributions.advance(WorkbenchPhase.BlockStartup);
 		contributions.advance(WorkbenchPhase.BlockRestore);
 		return { contributions, terminalContribution };
@@ -1724,6 +1729,7 @@ export abstract class Workbench extends Disposable {
 			if (!this.isDisposed && options.nativeHostApi) {
 				await services.get(IChatWindowService).restoreWindows();
 			}
+			if (!this.isDisposed) { this.domNode.ownerDocument.defaultView?.performance.mark('ash.sessions.restored'); }
 		});
 		void whenRestored.catch(error => workspaceProjectionReady.error(error));
 		return whenRestored;

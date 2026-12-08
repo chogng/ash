@@ -51,6 +51,7 @@ import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CH
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, type AgentsWindowHandoff } from '../../platform/window/common/window.js';
 import { ElectronLifecycleService } from '../../workbench/services/lifecycle/electron-browser/lifecycleService.js';
 import { StartupKind } from '../../workbench/services/lifecycle/common/lifecycle.js';
+import { PerfviewContrib } from '../../workbench/contrib/performance/browser/perfviewEditor.js';
 import { NativeHostColorSchemeService } from '../../workbench/services/themes/electron-browser/nativeHostColorSchemeService.js';
 import { invoke, subscribe } from '../../platform/ipc/electron-browser/rendererIpc.js';
 import { ProxyChannel } from '../../base/parts/ipc/common/ipc.js';
@@ -318,6 +319,7 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					: undefined,
 				contributionIds: [
 					'workbench.contrib.bulkEditPreview',
+					PerfviewContrib.ID,
 					'sessions.artifactAutoSave',
 					'sessions.docs.resourceOpener',
 					'sessions.docs.backup',

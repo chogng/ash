@@ -9,7 +9,7 @@ export class IssueReporterModel extends Disposable {
 	readonly onDidChange = this.changeEmitter.event;
 	private current: IssueReporterState = {
 		issueType: IssueType.Bug, issueTitle: '', issueBody: '', includeSystemInfo: true,
-		includeExtensions: true, systemInfo: '', extensionInfo: '', loading: false,
+		includeExtensions: true, includeStartupPerformance: false, systemInfo: '', extensionInfo: '', loading: false,
 		searching: false, submitting: false, similarIssues: [],
 	};
 
@@ -25,6 +25,9 @@ export class IssueReporterModel extends Disposable {
 		const sections = [localize('issue.reportType', 'Type: {0}', type), data.issueBody.trim()];
 		if (data.includeSystemInfo) { sections.push(`<details>\n<summary>${localize('issue.systemInformation', 'System information')}</summary>\n\n${data.systemInfo}\n</details>`); }
 		if (data.includeExtensions) { sections.push(`<details>\n<summary>${localize('issue.extensions', 'Extensions')}</summary>\n\n${data.extensionInfo}\n</details>`); }
+		if (data.issueType === IssueType.PerformanceIssue && data.includeStartupPerformance && data.startupPerformance) {
+			sections.push(`<details>\n<summary>${localize('issue.startupPerformance', 'Startup performance')}</summary>\n\n${data.startupPerformance}\n</details>`);
+		}
 		return sections.join('\n\n');
 	}
 }

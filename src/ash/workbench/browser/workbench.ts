@@ -181,6 +181,7 @@ import {
 	WorkbenchContributionsRegistry,
 	WorkbenchPhase,
 } from '../common/contributions.js';
+import { measureWorkbenchContributions } from '../services/timer/browser/timerService.js';
 import {
 	IDialogsModel,
 	IWorkbenchDialogHandler,
@@ -1165,7 +1166,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IViewDescriptorService, viewDescriptors);
 		services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
 		const contributions = this._register(
-			WorkbenchContributionsRegistry.createHost(services, undefined, contributionIds),
+			WorkbenchContributionsRegistry.createHost(services, undefined, contributionIds, measureWorkbenchContributions(ownerWindow.performance)),
 		);
 		this.contributions = contributions;
 

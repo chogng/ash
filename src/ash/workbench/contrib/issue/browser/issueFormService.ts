@@ -71,7 +71,7 @@ export class IssueFormService extends Disposable implements IIssueFormService {
 	reset(): void {
 		if (this.state.submitting) { return; }
 		this.cancelSearch();
-		this.model.update({ issueType: IssueType.Bug, issueTitle: '', issueBody: '', includeSystemInfo: true, includeExtensions: true, similarIssues: [], searchedTitle: undefined, createdIssue: undefined, error: undefined });
+		this.model.update({ issueType: IssueType.Bug, issueTitle: '', issueBody: '', includeSystemInfo: true, includeExtensions: true, includeStartupPerformance: false, startupPerformance: undefined, similarIssues: [], searchedTitle: undefined, createdIssue: undefined, error: undefined });
 	}
 	serialize(): string { return this.model.serialize(); }
 

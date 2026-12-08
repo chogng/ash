@@ -17,8 +17,10 @@ export interface IssueReporterState {
 	readonly issueBody: string;
 	readonly includeSystemInfo: boolean;
 	readonly includeExtensions: boolean;
+	readonly includeStartupPerformance: boolean;
 	readonly systemInfo: string;
 	readonly extensionInfo: string;
+	readonly startupPerformance?: string;
 	readonly loading: boolean;
 	readonly searching: boolean;
 	readonly submitting: boolean;
@@ -32,7 +34,7 @@ export interface IIssueFormService {
 	readonly onDidChange: Event<IssueReporterState>;
 	readonly state: IssueReporterState;
 	initialize(data: IssueReporterData): Promise<void>;
-	update(data: Partial<Pick<IssueReporterState, 'issueType' | 'issueTitle' | 'issueBody' | 'includeSystemInfo' | 'includeExtensions'>>): void;
+	update(data: Partial<Pick<IssueReporterState, 'issueType' | 'issueTitle' | 'issueBody' | 'includeSystemInfo' | 'includeExtensions' | 'includeStartupPerformance' | 'startupPerformance'>>): void;
 	searchGitHubIssues(): Promise<void>;
 	cancelSearch(): void;
 	reset(): void;

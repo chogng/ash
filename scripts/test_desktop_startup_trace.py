@@ -371,5 +371,65 @@ class DesktopStartupTraceComparisonTests(unittest.TestCase):
         self.assertIn("candidate setup error: package missing", output)
 
 
+class StartupReadinessTests(unittest.TestCase):
+    def report(self, usable: int = 200) -> dict:
+        return {
+            "kind": "desktop-startup-readiness",
+            "schemaVersion": 1,
+            "inputs": {
+                "platform": "darwin",
+                "arch": "arm64",
+                "osRelease": "26",
+                "cpu": "test",
+                "cpuCount": 8,
+                "electron": "44.4.5",
+                "sampleCount": 1,
+                "fixtures": "v1",
+                "cache": "retained OS cache",
+                "windowMode": "hidden",
+                "profiling": "disabled",
+            },
+            "samples": [
+                {
+                    "scenario": scenario,
+                    "index": 0,
+                    "usableMs": usable,
+                    "shellReadyMs": 100,
+                    "restoredMs": 130,
+                    **({"historyOpenMs": 35} if scenario == "agents-history" else {}),
+                }
+                for scenario in ("code-git", "agents-history")
+            ],
+        }
+
+    def test_compares_each_surface_without_mixing_their_clocks(self):
+        output, status = desktop_startup_trace.compare_reports(
+            self.report(), self.report(210)
+        )
+        self.assertEqual(status, 0)
+        self.assertIn("code-git / usableMs | 200.0 → 200.0 | 210.0 → 210.0", output)
+        self.assertIn("agents-history / restoredMs | 130.0 → 130.0", output)
+        self.assertIn("agents-history / historyOpenMs | 35.0 → 35.0", output)
+
+    def test_keeps_missing_and_failed_iterations_visible(self):
+        candidate = self.report()
+        candidate["samples"].pop()
+        candidate["samples"][0]["error"] = "editor not ready"
+        output, status = desktop_startup_trace.compare_reports(self.report(), candidate)
+        self.assertEqual(status, 2)
+        self.assertIn("candidate code-git[0]: editor not ready", output)
+        self.assertIn("candidate: missing readiness samples", output)
+
+    def test_rejects_mismatched_conditions_and_invalid_timing(self):
+        candidate = self.report()
+        candidate["inputs"]["electron"] = "45.0.0"
+        with self.assertRaisesRegex(ValueError, "conditions differ: electron"):
+            desktop_startup_trace.compare_reports(self.report(), candidate)
+        candidate = self.report()
+        candidate["samples"][0]["restoredMs"] = 50
+        with self.assertRaisesRegex(ValueError, "invalid readiness timing"):
+            desktop_startup_trace.compare_reports(self.report(), candidate)
+
+
 if __name__ == "__main__":
     unittest.main()

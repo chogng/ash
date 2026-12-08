@@ -27,6 +27,8 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 	private type!: HTMLSelectElement;
 	private system!: HTMLInputElement;
 	private extensions!: HTMLInputElement;
+	private startupPerformanceOption!: HTMLSpanElement;
+	private startupPerformance!: HTMLInputElement;
 	private preview!: HTMLPreElement;
 	private target!: HTMLAnchorElement;
 	private account!: HTMLParagraphElement;
@@ -95,6 +97,11 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 		content.append(diagnostics);
 		this.system = this.checkbox(diagnostics, localize('issue.includeSystem', 'Include system information'), checked => this.form.update({ includeSystemInfo: checked }));
 		this.extensions = this.checkbox(diagnostics, localize('issue.includeExtensions', 'Include installed extensions'), checked => this.form.update({ includeExtensions: checked }));
+		this.startupPerformanceOption = h(document, 'span');
+		diagnostics.append(this.startupPerformanceOption);
+		this.startupPerformance = this.checkbox(this.startupPerformanceOption, localize('issue.includeStartupPerformance', 'Include startup performance'), checked => {
+			this.form.update({ includeStartupPerformance: checked });
+		});
 		const details = h(document, 'details');
 		details.append(h(document, 'summary', localize('issue.preview', 'Preview the report that will be submitted')));
 		this.preview = h(document, 'pre');
@@ -170,6 +177,9 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 		this.type.value = String(data.issueType); this.type.disabled = locked;
 		this.system.checked = data.includeSystemInfo; this.system.disabled = locked;
 		this.extensions.checked = data.includeExtensions; this.extensions.disabled = locked;
+		this.startupPerformanceOption.hidden = data.issueType !== IssueType.PerformanceIssue || data.startupPerformance === undefined;
+		this.startupPerformance.checked = data.includeStartupPerformance;
+		this.startupPerformance.disabled = locked;
 		this.preview.textContent = this.form.serialize();
 		this.target.textContent = data.context?.reportIssueUrl ?? localize('issue.loadingTarget', 'Loading report destination…');
 		if (data.context) { this.target.href = data.context.reportIssueUrl; }
