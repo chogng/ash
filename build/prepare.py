@@ -339,6 +339,7 @@ def development_binary_inputs(spec: TargetSpec, *, desktop: bool) -> dict[str, N
     binaries = dict.fromkeys(
         [
             "ash-app-server",
+            "ash-pdf-worker",
             "ash-remote",
             "ash-remote-host",
             "ash-remote-server",
@@ -575,6 +576,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             node,
             bubblewrap,
             protocol_metadata=protocol,
+            pdf_worker_binary=binaries["ash-pdf-worker"],
             build_profile=PROFILE,
             windows_sandbox_binary=binaries.get("ash-windows-sandbox"),
             windows_sandbox_service_binary=binaries.get("ash-windows-sandbox-service"),

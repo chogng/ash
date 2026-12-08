@@ -1492,9 +1492,7 @@ impl AppServer {
                 )),
             resources,
             asset_processor: asset_operations::AssetsRequestProcessor::default(),
-            pdf: ash_pdf::PdfService::new(
-                std::env::current_exe().expect("App Server executable has a path"),
-            ),
+            pdf: ash_pdf::PdfService::installed(),
             backup_processor: backup_processor::BackupRequestProcessor::default(),
             artifact_catalog_processor:
                 artifact_catalog_processor::ArtifactCatalogRequestProcessor::default(),
@@ -4637,6 +4635,9 @@ impl AppServer {
             Some(ClientMethod::PdfPage) => self.pdf_page(connection, &request.params),
             Some(ClientMethod::PdfRenderPage) => {
                 self.pdf_render_page(connection, &request.params, cancellation)
+            }
+            Some(ClientMethod::PdfPrefetchRegion) => {
+                self.pdf_prefetch_region(connection, &request.params, cancellation)
             }
             Some(ClientMethod::PdfOutline) => {
                 self.pdf_outline(connection, &request.params, cancellation)

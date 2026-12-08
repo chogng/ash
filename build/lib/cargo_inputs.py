@@ -28,7 +28,7 @@ def cargo_environment(
     the owning entrypoint; this function only prepares external link inputs.
     """
     environment = dict(os.environ if environ is None else environ)
-    if "ash-pdf" in packages:
+    if {"ash-app-server-runtime", "ash-pdf-worker"} & packages:
         library = prepare_pdfium(Path(__file__).resolve().parents[2], spec.target)
         if library is not None:
             environment["ASH_PDFIUM_LIBRARY_DIR"] = str(library.parent)

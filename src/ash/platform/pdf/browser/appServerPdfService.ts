@@ -7,14 +7,15 @@ import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
-import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterRegion } from '../common/pdfService.js';
+import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterRegion, PdfRegionRaster } from '../common/pdfService.js';
+import type { PdfLocalRasterReader } from '../common/pdfLocalRaster.js';
 
 const pdfChunkBytes = 192 * 1024;
-const concurrentRegionReads = 4;
+const concurrentImageReads = 4;
 
 /** Generated transport values stay at this adapter; viewers consume only PDF domain values. */
 export class AppServerPdfService implements IPdfService {
-	constructor(private readonly connection: AppServerProtocolClient, private readonly resource?: IResourceApi) { }
+	constructor(private readonly connection: AppServerProtocolClient, private readonly resource?: IResourceApi, private readonly readLocalRaster?: PdfLocalRasterReader) { }
 
 	public async openSnapshot(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<{ document: IPdfDocument; revision: string; } | undefined> {
 		signal.throwIfAborted();
@@ -25,7 +26,7 @@ export class AppServerPdfService implements IPdfService {
 		const snapshot = await acquire(this.resource);
 		if (!snapshot) { return undefined; }
 		const id = createUuid();
-		const document = new AppServerPdfDocument(this.connection, id, generation);
+		const document = new AppServerPdfDocument(this.connection, id, generation, this.readLocalRaster);
 		try {
 			document.check(signal);
 			const { opened } = await appServerRequest(this.connection, 'pdf/openResource', { documentId: id, resourceId: snapshot.resourceId });
@@ -47,7 +48,7 @@ export class AppServerPdfService implements IPdfService {
 			throw new Error(localize('pdf.unavailable', 'Connect to an aspdf service that supports version 1.'));
 		}
 		const id = createUuid();
-		const document = new AppServerPdfDocument(this.connection, id, this.connection.generation);
+		const document = new AppServerPdfDocument(this.connection, id, this.connection.generation, this.readLocalRaster);
 		try {
 			document.check(signal);
 			await appServerRequest(this.connection, 'pdf/open', { documentId: id, size: bytes.length });
@@ -75,7 +76,7 @@ class AppServerPdfDocument implements IPdfDocument {
 	public canRestorePrevious = false;
 	private disposed = false;
 
-	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string, private readonly generation: number) { }
+	constructor(private readonly connection: AppServerProtocolClient, private readonly id: string, private readonly generation: number, private readLocalRaster?: PdfLocalRasterReader) { }
 	public get isStale(): boolean {
 		return this.connection.generation !== this.generation || !this.connection.isReady;
 	}
@@ -124,12 +125,53 @@ class AppServerPdfDocument implements IPdfDocument {
 		return this.requestPage(page, dimension, signal, { rasterOnly: rasterOnly || undefined });
 	}
 
-	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<Uint8Array> {
+	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster> {
+		const version = this.connection.capabilities?.contracts.pdfLocalRaster?.version;
+		if (this.readLocalRaster && (version === 1 || version === 2)) {
+			const raster = await this.requestPage(page, dimension, signal, { region, localRaster: true });
+			const pixels = await this.readRegionPixels(raster.localRaster, region, signal);
+			if (pixels) { return pixels; }
+			// A carrier started with another temp root cannot use the desktop artifact channel.
+			this.readLocalRaster = undefined;
+		}
 		const raster = await this.requestPage(page, dimension, signal, { region });
-		return this.read(raster, true, signal, concurrentRegionReads);
+		return this.image(raster, signal);
 	}
 
-	private async requestPage(page: number, dimension: number, signal: AbortSignal, { edit, region, rasterOnly, clipToEdit, historyRaster }: { rasterOnly?: boolean; edit?: PdfAnnotationEdit; region?: PdfRasterRegion; clipToEdit?: boolean; historyRaster?: PdfHistoryRaster; }): Promise<PdfPage> {
+	public get supportsRegionPrefetch(): boolean {
+		return !!this.readLocalRaster && this.connection.capabilities?.contracts.pdfLocalRaster?.version === 2;
+	}
+
+	public async prefetchRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster | undefined> {
+		this.check(signal);
+		if (!this.supportsRegionPrefetch) { return; }
+		const revision = this.revision;
+		const operationId = createUuid();
+		const abort = () => {
+			if (!this.isStale && !this.disposed) {
+				void appServerRequest(this.connection, 'pdf/cancelRender', { operationId }).catch(() => undefined);
+			}
+		};
+		signal.addEventListener('abort', abort, { once: true });
+		try {
+			const raster = await appServerRequest(this.connection, 'pdf/prefetchRegion', { documentId: this.id, revision, page, dimension, region, operationId });
+			this.check(signal);
+			if (raster.revision !== this.revision) { return; }
+			const pixels = await this.readRegionPixels(raster.localRaster, region, signal);
+			return this.revision === revision ? pixels : undefined;
+		} finally { signal.removeEventListener('abort', abort); }
+	}
+
+	private async readRegionPixels(reference: string | undefined, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster | undefined> {
+		if (!reference || !this.readLocalRaster) { return; }
+		const bytes = await raceCancellationError(this.readLocalRaster(reference).catch(() => undefined), signal);
+		this.check(signal);
+		if (bytes instanceof Uint8Array && bytes.byteLength === region.width * region.height * 4) {
+			return { rgba: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+		}
+	}
+
+	private async requestPage(page: number, dimension: number, signal: AbortSignal, { edit, region, rasterOnly, clipToEdit, historyRaster, localRaster }: { rasterOnly?: boolean; edit?: PdfAnnotationEdit; region?: PdfRasterRegion; clipToEdit?: boolean; historyRaster?: PdfHistoryRaster; localRaster?: boolean; }): Promise<PdfPage & { localRaster?: string; }> {
 		this.check(signal);
 		const operationId = !edit && !historyRaster && this.connection.capabilities?.contracts.pdfRender?.version === 1 ? createUuid() : undefined;
 		const abort = () => {
@@ -143,7 +185,7 @@ class AppServerPdfDocument implements IPdfDocument {
 		try {
 			const params = { documentId: this.id, revision: this.revision, page, dimension };
 			const result = operationId
-				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId, region, rasterOnly })
+				? await appServerRequest(this.connection, 'pdf/renderPage', { ...params, operationId, region, rasterOnly, localRaster })
 				: await appServerRequest(this.connection, 'pdf/page', {
 					...params,
 					edit: edit?.kind === 'ink' ? { ...edit, points: edit.points.map(point => ({ ...point })) } : edit ?? null,
@@ -158,7 +200,7 @@ class AppServerPdfDocument implements IPdfDocument {
 		} finally { signal.removeEventListener('abort', abort); }
 	}
 
-	public image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, true, signal); }
+	public image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, true, signal, concurrentImageReads); }
 	public export(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, false, signal); }
 
 	private async read(page: PdfPage, image: boolean, signal: AbortSignal, concurrentReads = 1): Promise<Uint8Array> {
@@ -177,8 +219,8 @@ class AppServerPdfDocument implements IPdfDocument {
 				offset += chunk.length;
 			}
 		};
-		// A detailed scan can require dozens of round trips. Bound the in-flight
-		// ranges so an obsolete tile only leaves a small batch to drain.
+		// Scan rasters can require dozens of round trips. Bound the in-flight
+		// ranges so cancellation only leaves a small batch to drain.
 		for (let offset = 0; offset < bytes.length; offset += pdfChunkBytes * concurrentReads) {
 			const count = Math.min(concurrentReads, Math.ceil((bytes.length - offset) / pdfChunkBytes));
 			await Promise.all(Array.from({ length: count }, (_, index) => readRange(offset + index * pdfChunkBytes)));

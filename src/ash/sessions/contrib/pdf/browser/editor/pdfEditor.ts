@@ -30,7 +30,7 @@ import { ConfigurationTarget, IConfigurationService } from '../../../../../platf
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import type { PdfAnnotationEdit, PdfPage, PdfPoint, PdfRect } from '../../../../../platform/pdf/common/pdfService.js';
+import type { PdfAnnotationEdit, PdfPage, PdfPoint, PdfRect, PdfRegionRaster } from '../../../../../platform/pdf/common/pdfService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
@@ -130,14 +130,15 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private readonly wheelRasterSettle = this._register(new RunOnceScheduler(() => {
 		this.flushWheelZoom();
 		this.continuous?.settleWheelZoom();
+		if (this.wheelRasterFocus?.slowPinch) { this.batchZoomDetails = 'settledPinch'; }
 		this.wheelRasterFocus = undefined;
 		this.wheelScrollPosition = undefined;
 		this.rasterRefreshDelay.cancel();
 		this.nextRasterRefresh = 0;
 		this.scheduleRasterRefinement();
 	}, 90));
-	private batchZoomDetails = false;
-	private wheelRasterFocus: (PdfPoint & { readonly direction: PdfZoomProjection['direction']; }) | undefined;
+	private batchZoomDetails: boolean | 'settledPinch' = false;
+	private wheelRasterFocus: (PdfPoint & { readonly direction: PdfZoomProjection['direction']; readonly slowPinch: boolean; }) | undefined;
 	private readonly scrollSettle = this._register(new RunOnceScheduler(() => {
 		const fast = this.readingScroll?.fast;
 		this.finishReadingScroll();
@@ -153,6 +154,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private readonly rasterRefreshDelay = this._register(new RunOnceScheduler(() => this.rasterRefinementFrame.schedule(), rasterRefreshInterval));
 	private rasterRefinementFrame!: AnimationFrameScheduler;
 	private nextRasterRefresh = 0;
+	private regionLatency = 0;
 	private readingScroll: { readonly viewport: HTMLElement; readonly left: number; readonly top: number; readonly time: number; readonly fast: boolean; readonly verticalVelocity: number; } | undefined;
 	private pendingDetails: PdfDetailRequest[] = [];
 	private detailRequest: PdfDetailOperation | undefined;
@@ -665,6 +667,20 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					createPage: () => this.createPageView(),
 					loadPage: (number, signal) => this.model!.render(number, undefined, { dimension: initialRasterDimension, signal }),
 					loadThumbnail: (number, signal) => this.model!.renderThumbnail(number, signal),
+					maximumRegionDimension: () => this.model?.maximumRegionDimension,
+					loadLandingDetail: async (number, detail, signal) => {
+						const model = this.model!;
+						const version = model.annotationVersion(number);
+						const bytes = await model.renderRegion(number, detail.dimension, detail.region, signal, version);
+						return bytes && model.annotationVersion(number) === version ? { bytes, version } : undefined;
+					},
+					canPrefetchLandingDetail: () => !!this.model?.supportsRegionPrefetch,
+					prefetchLandingDetail: async (number, detail, signal) => {
+						const model = this.model!;
+						const version = model.annotationVersion(number);
+						const bytes = await model.prefetchRegion(number, detail.dimension, detail.region, signal, version);
+						return bytes ? { bytes, version } : undefined;
+					},
 					isActive: view => this.activeView === view,
 					// A speculative full page uses the same document queue as every visible tile.
 					canPrefetchPage: () => !this.rasterRefinementFrame.scheduled && !this.rasterRefreshDelay.isScheduled()
@@ -1164,7 +1180,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		if (this.continuous) {
 			this.continuousWheelZoom = { scale, x: wheel.browserEvent.clientX, y: wheel.browserEvent.clientY };
 			this.wheelZoomFrame.schedule();
-			this.queueZoomRefinement(wheel.browserEvent, direction);
+			this.queueZoomRefinement(wheel.browserEvent, direction, input === 'pinch');
 			return;
 		}
 		if (!this.wheelZoom) {
@@ -1249,15 +1265,19 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pageScroll.scrollTo(anchor.x.scrollPosition, anchor.y.scrollPosition);
 	}
 
-	private queueZoomRefinement(event: Pick<MouseEvent, 'clientX' | 'clientY'>, direction: PdfZoomProjection['direction']): void {
+	private queueZoomRefinement(event: Pick<MouseEvent, 'clientX' | 'clientY'>, direction: PdfZoomProjection['direction'], pinch = false): void {
 		if (this.model?.maximumRegionDimension) {
-			if (this.wheelRasterFocus?.direction !== direction) {
+			const previous = this.wheelRasterFocus;
+			if (previous?.direction !== direction) {
 				this.rasterRefreshDelay.cancel();
 				this.nextRasterRefresh = 0;
 			}
 			this.batchZoomDetails = direction === 'in';
-			this.wheelRasterFocus = { x: event.clientX, y: event.clientY, direction };
-			this.wheelRasterSettle.schedule();
+			const latency = Math.max(this.regionLatency, this.continuous?.landingDetailLatency ?? 0);
+			const slowPinch = pinch && direction === 'in' && latency >= 60;
+			this.wheelRasterFocus = { x: event.clientX, y: event.clientY, direction, slowPinch };
+			// Give an expensive final crop a head start once pinch input has gone quiet.
+			this.wheelRasterSettle.schedule(slowPinch ? 45 : undefined);
 			this.scheduleRasterRefinement();
 			return;
 		}
@@ -1332,11 +1352,12 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				point: { x: (zoomAnchor.x - bounds.left) / bounds.width, y: (zoomAnchor.y - bounds.top) / bounds.height },
 				viewport: { x: (viewport.left - bounds.left) / bounds.width, y: (viewport.top - bounds.top) / bounds.height, width: viewport.width / bounds.width, height: viewport.height / bounds.height },
 			} : undefined;
+			const settledPinchDensity = this.batchZoomDetails === 'settledPinch' ? Math.min(dimension, Math.ceil(physicalDimension)) : undefined;
 			const missing = view.retainZoomDetails(page, visible, dimension, maximumRegionDimension, {
-				active: !!zoomAnchor || warmFit, prediction, warmFit, batch: this.batchZoomDetails,
+				active: !!zoomAnchor || warmFit, prediction, warmFit, batch: !!this.batchZoomDetails, settledPinchDensity,
 			});
 			if (this.batchZoomDetails) {
-				batch.set(view, dimension);
+				batch.set(view, settledPinchDensity ?? dimension);
 				if (missing.length) { batchReady = false; }
 			}
 			// A nearby density can sharpen the current view while the next request is queued.
@@ -1385,7 +1406,16 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const previous = this.readingScroll;
 		const fast = previous?.viewport === viewport && Math.max(Math.abs(left - previous.left), Math.abs(top - previous.top))
 			> Math.max(16, time - previous.time) * fastScrollPixelsPerMillisecond;
-		const verticalVelocity = previous?.viewport === viewport ? (top - previous.top) / Math.max(1, time - previous.time) : 0;
+		let verticalVelocity = 0;
+		if (previous?.viewport === viewport) {
+			const elapsed = Math.max(1, time - previous.time);
+			const instantaneous = (top - previous.top) / elapsed;
+			// Scroll events can bunch within a frame. Smooth the projection while
+			// moving in one direction and react immediately to a reversal.
+			verticalVelocity = previous.verticalVelocity * instantaneous > 0
+				? previous.verticalVelocity + (instantaneous - previous.verticalVelocity) * Math.min(1, elapsed / 40)
+				: instantaneous;
+		}
 		this.readingScroll = { viewport, left, top, time, fast, verticalVelocity };
 		// Detail tiles and page previews share the document queue. A continuous fling
 		// can leave this page before the next scheduled tile refresh notices the move.
@@ -1438,8 +1468,11 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		const request = this.detailRequest = { ...next, controller };
 		const { signal } = controller;
 		try {
+			const clock = this.rasterRefinementFrame.targetWindow.performance;
+			const started = clock.now();
 			const bytes = await model.renderRegion(page.page, detail.dimension, detail.region, signal);
 			if (!bytes) { return; }
+			if (!signal.aborted) { this.regionLatency = this.regionLatency ? this.regionLatency * 0.75 + (clock.now() - started) * 0.25 : clock.now() - started; }
 			// Keep at most one paint and one request in flight. During zoom-in,
 			// PDFium can start the next tile while Chromium decodes this one.
 			if (this.detailPaint) { await this.detailPaint.ready; }
@@ -1460,7 +1493,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		}
 	}
 
-	private async paintDetail({ view, detail, controller: { signal } }: PdfDetailOperation, bytes: Uint8Array): Promise<void> {
+	private async paintDetail({ view, detail, controller: { signal } }: PdfDetailOperation, bytes: PdfRegionRaster): Promise<void> {
 		try {
 			await view.renderDetail(bytes, detail, signal);
 			if (this.batchZoomDetails && !this.pendingDetails.length) { this.rasterRefinementFrame.schedule(); }
@@ -1587,6 +1620,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.continuous = undefined; this.continuousLifetime.clear(); this.activeView = this.pagedView; this.stage = this.pagedView?.domNode; this.scrollMode = PdfScrollMode.Paged;
 		if (this.pageScroll) { this.surface = this.pageScroll.element; this.surface.hidden = false; }
 		this.pageLifetime.clear(); this.inputLifetime.clear(); this.discardOnClose = false; this.model = undefined; this.pageNumber = 1;
+		this.regionLatency = 0;
 		this.pagedView?.clear(); this.annotations.clear();
 		this.pageScroll?.scrollTo(0, 0);
 		this.progress.classList.remove('load-error');

@@ -116,6 +116,9 @@ def parse_arguments(
         help="Prebuilt profile-scoped App Server daemon executable. If omitted, Cargo builds it.",
     )
     parser.add_argument(
+        "--pdf-worker-bin", type=Path, help="Prebuilt native PDF worker."
+    )
+    parser.add_argument(
         "--code-mode-host-bin",
         type=Path,
         help="Prebuilt isolated Code Mode Host executable. If omitted, Cargo builds it.",
@@ -320,6 +323,7 @@ def build_package(args: argparse.Namespace) -> int:
     inputs = {
         "ash-collab-server": None,
         "ash-app-server": args.server_bin,
+        "ash-pdf-worker": args.pdf_worker_bin,
         "ash-app-server-daemon": args.app_server_daemon_bin,
         "ash-code-mode-host": args.code_mode_host_bin,
         "ash-git-extension": args.git_extension_bin,
@@ -489,6 +493,7 @@ def build_package(args: argparse.Namespace) -> int:
         else None,
         collaboration_server_binary=binaries["ash-collab-server"],
         protocol_metadata=protocol_metadata,
+        pdf_worker_binary=binaries["ash-pdf-worker"],
         update_public_key=args.update_public_key,
         build_profile=args.cargo_profile,
         electron_version=args.electron_version,

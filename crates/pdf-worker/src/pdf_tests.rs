@@ -1,4 +1,11 @@
-use super::*;
+use super::engine;
+use ash_pdf::PdfAnnotationEdit;
+use ash_pdf::PdfOutput;
+use ash_pdf::PdfPage;
+use ash_pdf::PdfPoint;
+use ash_pdf::PdfRect;
+use ash_pdf::worker_protocol::PageRequest;
+use ash_pdf::worker_protocol::RasterArea;
 
 #[path = "../tests/support/mod.rs"]
 mod support;
@@ -24,6 +31,7 @@ fn execute_in_area(bytes: &[u8], edit: Option<PdfAnnotationEdit>, area: RasterAr
     let document = pdfium.load_pdf_from_byte_slice(bytes, None).unwrap();
     let result = engine::execute(
         &document,
+        &mut None,
         PageRequest {
             image: image.clone(),
             modified: modified.clone(),
@@ -134,52 +142,6 @@ fn standard_annotations_round_trip_and_use_rotated_page_coordinates() {
                 .any(|annotation| annotation.contents == "Reviewer note")
         );
     }
-}
-
-#[test]
-fn imports_are_bounded_and_connection_owned() {
-    let service = PdfService::new(std::path::PathBuf::from("unused"));
-    service.open(1, "document", 4).unwrap();
-    assert!(matches!(
-        service.append(2, "document", 0, b"data"),
-        Err(PdfError::NotFound)
-    ));
-    assert!(matches!(
-        service.append(1, "document", 1, b"data"),
-        Err(PdfError::Invalid)
-    ));
-    assert_eq!(service.append(1, "document", 0, b"data").unwrap(), 4);
-    assert!(matches!(
-        service.open(1, "document", 4),
-        Err(PdfError::Conflict)
-    ));
-    assert!(matches!(
-        service.read(1, "document", 1, false, None, 0, 4),
-        Err(PdfError::Conflict)
-    ));
-    service.close_owner(1);
-    assert!(matches!(
-        service.read(1, "document", 0, false, None, 0, 4),
-        Err(PdfError::NotFound)
-    ));
-}
-
-#[test]
-fn snapshot_import_checks_exact_size_and_discards_failed_uploads() {
-    let service = PdfService::new(std::path::PathBuf::from("unused"));
-    for bytes in [b"abc".as_slice(), b"abcde".as_slice()] {
-        assert!(matches!(
-            service.open_from_reader(1, "document", 4, bytes),
-            Err(PdfError::Invalid)
-        ));
-    }
-    service
-        .open_from_reader(1, "document", 4, b"abcd".as_slice())
-        .unwrap();
-    assert_eq!(
-        service.read(1, "document", 0, false, None, 0, 4).unwrap(),
-        (b"abcd".to_vec(), true)
-    );
 }
 
 #[test]

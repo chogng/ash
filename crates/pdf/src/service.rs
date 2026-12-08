@@ -1,21 +1,20 @@
-use crate::EngineOperation;
-use crate::EngineRequest;
-use crate::EngineResult;
-use crate::MAX_CHUNK_BYTES;
 use crate::MAX_FILE_BYTES;
-use crate::PageRequest;
+use crate::MAX_PDF_REGION_DIMENSION;
+use crate::MAX_PDF_REGION_EDGE;
 use crate::PdfAnnotationEdit;
-use crate::PdfError;
 use crate::PdfHistoryRaster;
 use crate::PdfOutlineEntry;
 use crate::PdfOutput;
 use crate::PdfPage;
 use crate::PdfRasterRegion;
-use crate::PdfRenderTarget;
-use crate::RasterArea;
 use crate::worker;
-use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
-use ash_pdf_contract::MAX_PDF_REGION_EDGE;
+use crate::worker_protocol::EngineOperation;
+use crate::worker_protocol::EngineRequest;
+use crate::worker_protocol::EngineResult;
+use crate::worker_protocol::PageRequest;
+use crate::worker_protocol::RasterArea;
+use ash_install_context::InstallContext;
+use ash_install_context::InstallMethod;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -27,26 +26,72 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::RwLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
+
+pub const MAX_CHUNK_BYTES: usize = 192 * 1024;
+
+#[derive(Debug)]
+pub enum PdfError {
+    Invalid,
+    NotFound,
+    Conflict,
+    Capacity,
+    Cancelled,
+    Failed(String),
+}
+
+impl std::fmt::Display for PdfError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(message) => f.write_str(message),
+            error => write!(f, "PDF operation failed: {error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for PdfError {}
+
+/// Selects the pixels and metadata needed by a read-only render.
+pub enum PdfRenderTarget {
+    Page,
+    PageImage,
+    Tile(PdfRasterRegion),
+    RgbaTile(PdfRasterRegion),
+}
+
+impl PdfRenderTarget {
+    pub fn from_request(region: Option<PdfRasterRegion>, raster_only: bool) -> Self {
+        match region {
+            Some(region) => Self::Tile(region),
+            None if raster_only => Self::PageImage,
+            None => Self::Page,
+        }
+    }
+}
 
 /// Owns bounded, connection-local PDF working snapshots. Only authorized bytes enter;
 /// source paths and exports stay private to this domain. Project enumeration never
 /// opens PDFium documents. Native documents and page caches are both independently bounded.
 pub struct PdfService {
     executable: PathBuf,
+    development_runtime: Option<PathBuf>,
     documents: Mutex<BTreeMap<(u64, String), Arc<Document>>>,
 }
 
 struct Document {
     expected: usize,
     cancelled: AtomicBool,
+    /// Pins the source path while a raster worker runs outside the state lock.
+    source_lease: RwLock<()>,
     state: Mutex<DocumentState>,
 }
 
 struct DocumentState {
     // Drop the worker before its backing files, including on Windows.
     worker: worker::Handle,
+    raster_worker: worker::Handle,
     directory: tempfile::TempDir,
     source: PathBuf,
     source_sha256: Option<String>,
@@ -77,14 +122,20 @@ struct CachedPage {
 
 impl DocumentState {
     fn new() -> Result<Self, PdfError> {
+        // The desktop reader accepts an opaque reference to this directory.
+        let mut nonce = [0; 16];
+        getrandom::getrandom(&mut nonce).map_err(failed)?;
+        let prefix = format!("ash-pdf-{:032x}", u128::from_ne_bytes(nonce));
         let directory = tempfile::Builder::new()
-            .prefix("ash-pdf-")
+            .prefix(&prefix)
+            .rand_bytes(0)
             .tempdir()
             .map_err(failed)?;
         let source = directory.path().join("source-0.pdf");
         File::create(&source).map_err(failed)?;
         Ok(Self {
             worker: worker::handle()?,
+            raster_worker: worker::handle()?,
             directory,
             source,
             source_sha256: None,
@@ -95,22 +146,170 @@ impl DocumentState {
             pages: VecDeque::new(),
         })
     }
+
+    fn check_render(
+        &self,
+        expected: usize,
+        revision: u32,
+        page: u32,
+        dimension: u32,
+        area: RasterArea,
+    ) -> Result<(), PdfError> {
+        if self.revision != revision {
+            return Err(PdfError::Conflict);
+        }
+        let maximum = if matches!(area, RasterArea::Tile(_) | RasterArea::RgbaTile(_)) {
+            MAX_PDF_REGION_DIMENSION
+        } else {
+            2048
+        };
+        if page == 0 || !(256..=maximum).contains(&dimension) || self.uploaded != expected {
+            return Err(PdfError::Invalid);
+        }
+        if let RasterArea::Tile(region)
+        | RasterArea::RgbaTile(region)
+        | RasterArea::AnnotationRegion(region) = area
+            && (!(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
+                || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
+                || region.x.saturating_add(region.width) > dimension
+                || region.y.saturating_add(region.height) > dimension)
+        {
+            return Err(PdfError::Invalid);
+        }
+        Ok(())
+    }
+
+    fn cached_page(&mut self, page: u32, dimension: u32, area: RasterArea) -> Option<PdfPage> {
+        let index = self.pages.iter().position(|cached| {
+            cached.metadata.page == page && cached.dimension == dimension && cached.area == area
+        })?;
+        let cached = self.pages.remove(index)?;
+        let metadata = cached.metadata.clone();
+        self.pages.push_back(cached);
+        Some(metadata)
+    }
+
+    fn next_image(&mut self, area: RasterArea) -> Result<PathBuf, PdfError> {
+        self.sequence = self.sequence.checked_add(1).ok_or(PdfError::Capacity)?;
+        let extension = if matches!(area, RasterArea::RgbaTile(_)) {
+            "rgba"
+        } else {
+            "png"
+        };
+        Ok(self
+            .directory
+            .path()
+            .join(format!("page-{}.{extension}", self.sequence)))
+    }
+
+    fn validate_raster(
+        &self,
+        image: &std::path::Path,
+        metadata: &mut PdfPage,
+        area: RasterArea,
+        sequence: u64,
+    ) -> Result<(), PdfError> {
+        let size = std::fs::metadata(image).map_err(failed)?.len() as usize;
+        if size != metadata.image_size || size > 16 * 1024 * 1024 {
+            return Err(PdfError::Failed("Invalid PDF worker image".into()));
+        }
+        metadata.local_raster = None;
+        if let RasterArea::RgbaTile(region) = area {
+            if size != (region.width * region.height * 4) as usize {
+                return Err(PdfError::Failed(
+                    "Invalid PDF worker raster dimensions".into(),
+                ));
+            }
+            let directory = self
+                .directory
+                .path()
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix("ash-pdf-"))
+                .ok_or(PdfError::Invalid)?;
+            metadata.local_raster = Some(format!("{directory}.{sequence}"));
+        }
+        Ok(())
+    }
+
+    fn remember_page(
+        &mut self,
+        dimension: u32,
+        area: RasterArea,
+        metadata: &PdfPage,
+        image: PathBuf,
+    ) {
+        let rgba = metadata.local_raster.is_some();
+        // A thumbnail completing during a crop's IPC read must leave that crop
+        // available. Each encoding owns two entries within the document cache.
+        let same_encoding = |cached: &CachedPage| cached.metadata.local_raster.is_some() == rgba;
+        if self
+            .pages
+            .iter()
+            .filter(|cached| same_encoding(cached))
+            .count()
+            >= 2
+            && let Some(index) = self.pages.iter().position(same_encoding)
+            && let Some(cached) = self.pages.remove(index)
+        {
+            let _ = std::fs::remove_file(cached.image);
+        }
+        self.pages.push_back(CachedPage {
+            dimension,
+            area,
+            metadata: metadata.clone(),
+            image,
+        });
+    }
 }
 
 impl Drop for DocumentState {
     fn drop(&mut self) {
         worker::release(&self.worker);
+        worker::release(&self.raster_worker);
     }
 }
 
 impl PdfService {
     pub fn is_available(&self) -> bool {
-        crate::engine::library_path().is_ok()
+        let context = InstallContext::current();
+        let resource = crate::worker_protocol::pdfium_resource();
+        self.executable.is_file()
+            && if context.package_layout().is_some() {
+                context.bundled_resource(resource).is_some()
+            } else {
+                option_env!("ASH_PDFIUM_LIBRARY_DIR").is_some_and(|directory| {
+                    std::path::Path::new(directory)
+                        .join(resource.file_name().expect("PDFium has a filename"))
+                        .is_file()
+                })
+            }
+    }
+
+    /// Resolves the PDF worker from the same runtime as the serving App Server.
+    pub fn installed() -> Self {
+        let context = InstallContext::current();
+        let name = crate::worker_protocol::EXECUTABLE;
+        let executable = if let Some(layout) = context.package_layout() {
+            layout.binary_directory().join(name)
+        } else {
+            std::env::current_exe()
+                .map(|path| path.with_file_name(name))
+                .unwrap_or_default()
+        };
+        let mut service = Self::new(executable);
+        if context.method() == InstallMethod::Development {
+            service.development_runtime = context
+                .package_layout()
+                .map(|layout| layout.package_directory().to_owned());
+        }
+        service
     }
 
     pub fn new(executable: PathBuf) -> Self {
         Self {
             executable,
+            development_runtime: None,
             documents: Mutex::default(),
         }
     }
@@ -152,6 +351,7 @@ impl PdfService {
         let document = Arc::new(Document {
             expected: size,
             cancelled: AtomicBool::new(false),
+            source_lease: RwLock::new(()),
             state: Mutex::new(DocumentState::new()?),
         });
         documents.insert((owner, id.into()), Arc::clone(&document));
@@ -300,22 +500,100 @@ impl PdfService {
         (dimension, target): (u32, PdfRenderTarget),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
+        let area = match target {
+            PdfRenderTarget::Page => RasterArea::Page,
+            PdfRenderTarget::PageImage => RasterArea::PageImage,
+            PdfRenderTarget::Tile(region) => RasterArea::Tile(region),
+            PdfRenderTarget::RgbaTile(region) => RasterArea::RgbaTile(region),
+        };
+        if matches!(area, RasterArea::PageImage | RasterArea::RgbaTile(_)) {
+            let document = self.document(owner, id)?;
+            return self.render_snapshot(&document, revision, (page, dimension, area), cancelled);
+        }
         self.page_with_cancellation(
             owner,
             id,
             revision,
-            (
-                page,
-                dimension,
-                match target {
-                    PdfRenderTarget::Page => RasterArea::Page,
-                    PdfRenderTarget::PageImage => RasterArea::PageImage,
-                    PdfRenderTarget::Tile(region) => RasterArea::Tile(region),
-                },
-            ),
+            (page, dimension, area),
             None,
             cancelled,
         )
+    }
+
+    fn render_snapshot(
+        &self,
+        document: &Document,
+        revision: u32,
+        (page, dimension, area): (u32, u32, RasterArea),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<PdfPage, PdfError> {
+        let _source = document.source_lease.read().map_err(failed)?;
+        let cancelled = || cancelled() || document.cancelled.load(Ordering::Acquire);
+        let (request, image, sequence, primary, secondary) = {
+            let mut state = document.state.lock().map_err(failed)?;
+            state.check_render(document.expected, revision, page, dimension, area)?;
+            if cancelled() {
+                return Err(PdfError::Cancelled);
+            }
+            if let Some(page) = state.cached_page(page, dimension, area) {
+                return Ok(page);
+            }
+            let image = state.next_image(area)?;
+            let request = EngineRequest {
+                source: state.source.clone(),
+                source_sha256: state.source_sha256.clone(),
+                operation: EngineOperation::Page(PageRequest {
+                    image: image.clone(),
+                    modified: None,
+                    page,
+                    dimension,
+                    area,
+                    output: PdfOutput::Image,
+                    edit: None,
+                }),
+            };
+            let secondary =
+                matches!(area, RasterArea::RgbaTile(_)).then(|| state.raster_worker.clone());
+            (
+                request,
+                image,
+                state.sequence,
+                state.worker.clone(),
+                secondary,
+            )
+        };
+        let run = |handle| {
+            worker::run(
+                handle,
+                &self.executable,
+                self.development_runtime.as_deref(),
+                &request,
+                &cancelled,
+            )
+        };
+        let result = run(secondary.as_ref().unwrap_or(&primary));
+        let result = match result {
+            Err(PdfError::Capacity) if secondary.is_some() => run(&primary),
+            result => result,
+        };
+        let result = (|| {
+            let EngineResult::Page(mut metadata) = result? else {
+                return Err(PdfError::Failed("Invalid PDF worker page".into()));
+            };
+            let mut state = document.state.lock().map_err(failed)?;
+            if cancelled() {
+                return Err(PdfError::Cancelled);
+            }
+            state.validate_raster(&image, &mut metadata, area, sequence)?;
+            state.source_sha256 = Some(metadata.sha256.clone());
+            metadata.revision = revision;
+            state.remember_page(dimension, area, &metadata, image.clone());
+            Ok(metadata)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(image);
+        }
+        result
     }
 
     pub fn outline(
@@ -335,7 +613,13 @@ impl PdfService {
             source_sha256: state.source_sha256.clone(),
             operation: EngineOperation::Outline,
         };
-        let result = worker::run(&state.worker, &self.executable, &request, &cancelled)?;
+        let result = worker::run(
+            &state.worker,
+            &self.executable,
+            self.development_runtime.as_deref(),
+            &request,
+            &cancelled,
+        )?;
         if cancelled() {
             return Err(PdfError::Cancelled);
         }
@@ -358,40 +642,22 @@ impl PdfService {
             return Err(PdfError::Cancelled);
         }
         let document = self.document(owner, id)?;
+        let _mutation = if edit.is_some() || area == RasterArea::PreviousAnnotation {
+            Some(document.source_lease.write().map_err(failed)?)
+        } else {
+            None
+        };
         let mut state = document.state.lock().map_err(failed)?;
         let cancelled = || cancelled() || document.cancelled.load(Ordering::Acquire);
-        if state.revision != revision {
-            return Err(PdfError::Conflict);
-        }
-        let maximum = if matches!(area, RasterArea::Tile(_)) {
-            MAX_PDF_REGION_DIMENSION
-        } else {
-            2048
-        };
-        if page == 0 || !(256..=maximum).contains(&dimension) || state.uploaded != document.expected
-        {
-            return Err(PdfError::Invalid);
-        }
-        if let RasterArea::Tile(region) | RasterArea::AnnotationRegion(region) = area
-            && (!(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
-                || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
-                || region.x.saturating_add(region.width) > dimension
-                || region.y.saturating_add(region.height) > dimension)
-        {
-            return Err(PdfError::Invalid);
-        }
+        state.check_render(document.expected, revision, page, dimension, area)?;
         if cancelled() {
             return Err(PdfError::Cancelled);
         }
-        if edit.is_none() && area != RasterArea::PreviousAnnotation {
-            if let Some(index) = state.pages.iter().position(|cached| {
-                cached.metadata.page == page && cached.dimension == dimension && cached.area == area
-            }) {
-                let cached = state.pages.remove(index).ok_or(PdfError::NotFound)?;
-                let result = cached.metadata.clone();
-                state.pages.push_back(cached);
-                return Ok(result);
-            }
+        if edit.is_none()
+            && area != RasterArea::PreviousAnnotation
+            && let Some(metadata) = state.cached_page(page, dimension, area)
+        {
+            return Ok(metadata);
         }
         self.perform(
             &mut state,
@@ -410,11 +676,7 @@ impl PdfService {
         edit: Option<PdfAnnotationEdit>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
-        state.sequence = state.sequence.checked_add(1).ok_or(PdfError::Capacity)?;
-        let image = state
-            .directory
-            .path()
-            .join(format!("page-{}.png", state.sequence));
+        let image = state.next_image(area)?;
         let modified = edit.as_ref().map(|_| {
             state
                 .directory
@@ -450,7 +712,13 @@ impl PdfService {
                 edit,
             }),
         };
-        let result = worker::run(&state.worker, &self.executable, &request, cancelled);
+        let result = worker::run(
+            &state.worker,
+            &self.executable,
+            self.development_runtime.as_deref(),
+            &request,
+            cancelled,
+        );
         // Failed edits may have changed native memory. Discard that helper and all
         // uncommitted artifacts; reopening always uses the last committed snapshot.
         let mut metadata = match result {
@@ -472,13 +740,17 @@ impl PdfService {
             // Each helper owns its open source file. Release it before switching
             // files, even if validation of the new artifacts subsequently fails.
             worker::release(&state.worker);
+            worker::release(&state.raster_worker);
         }
-        let image_size = if matches!(output, PdfOutput::Image) && area != RasterArea::ReplayEdit {
-            std::fs::metadata(&image).map_err(failed)?.len() as usize
-        } else {
-            0
-        };
-        if image_size != metadata.image_size || image_size > 16 * 1024 * 1024 {
+        let has_image = matches!(output, PdfOutput::Image) && area != RasterArea::ReplayEdit;
+        metadata.local_raster = None;
+        if has_image {
+            if let Err(error) = state.validate_raster(&image, &mut metadata, area, state.sequence) {
+                worker::release(&state.worker);
+                let _ = std::fs::remove_file(&image);
+                return Err(error);
+            }
+        } else if metadata.image_size != 0 {
             worker::release(&state.worker);
             return Err(PdfError::Failed("Invalid PDF worker image".into()));
         }
@@ -532,20 +804,8 @@ impl PdfService {
         // helper eviction and advances only after the modified file is committed.
         state.source_sha256 = Some(metadata.sha256.clone());
         metadata.revision = state.revision;
-        if matches!(output, PdfOutput::Image) && area != RasterArea::ReplayEdit {
-            state.pages.push_back(CachedPage {
-                dimension,
-                area,
-                metadata: metadata.clone(),
-                image,
-            });
-            // Two rendered pages per open document; PNG bytes remain on disk. Never
-            // retain a bitmap or DOM layer for each page of a thousand-page document.
-            while state.pages.len() > 2 {
-                if let Some(cached) = state.pages.pop_front() {
-                    let _ = std::fs::remove_file(cached.image);
-                }
-            }
+        if has_image {
+            state.remember_page(dimension, area, &metadata, image);
         }
         Ok(metadata)
     }
@@ -576,7 +836,10 @@ impl PdfService {
             &state
                 .pages
                 .iter()
-                .find(|page| Some(page.metadata.image_sha256.as_str()) == image_sha256)
+                .find(|page| {
+                    page.metadata.local_raster.is_none()
+                        && Some(page.metadata.image_sha256.as_str()) == image_sha256
+                })
                 .ok_or(PdfError::Conflict)?
                 .image
         } else {

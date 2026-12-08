@@ -16,6 +16,7 @@ import { createAppServerInstructionService } from '../../platform/instructions/b
 import { createAppServerFileSearchApi } from '../../platform/search/browser/fileSearchApi.js';
 import { AppServerAssetService } from '../../platform/assets/browser/appServerAssetService.js';
 import { AppServerPdfService } from '../../platform/pdf/browser/appServerPdfService.js';
+import type { PdfLocalRasterReader } from '../../platform/pdf/common/pdfLocalRaster.js';
 import { AppServerIssueReporterService } from '../../platform/issue/browser/appServerIssueReporterService.js';
 import { AppServerGitHubService } from '../../platform/github/browser/appServerGitHubService.js';
 import { AppServerLocalGitService } from '../../platform/git/browser/appServerLocalGitService.js';
@@ -105,7 +106,7 @@ export async function connectWebRendererApi(transport: AppServerTransport, conne
  * Workbench composes domain adapters; the supplied client remains the connection owner.
  * For a host-bound SSH client, domain paths retain that host while the wire uses server-local paths.
  */
-export function createRendererHost(connection: AppServerProtocolClient, connectorHostServices: BrowserConnectorHostServices, contributions: readonly RendererCapabilityContribution[], remoteHost?: string | { readonly authority: string; }, recovery?: IAppServerConnectionRecovery): IWorkbenchHost {
+export function createRendererHost(connection: AppServerProtocolClient, connectorHostServices: BrowserConnectorHostServices, contributions: readonly RendererCapabilityContribution[], remoteHost?: string | { readonly authority: string; }, recovery?: IAppServerConnectionRecovery, readLocalPdfRaster?: PdfLocalRasterReader): IWorkbenchHost {
 	const contextResourceHost = connection.capabilities?.contracts.hostResources?.version === 1 ? new DisposableStore() : undefined;
 	const snapshots = contextResourceHost?.add(new AgentHostResourceService());
 	try {
@@ -145,7 +146,7 @@ export function createRendererHost(connection: AppServerProtocolClient, connecto
 			contentSearchConfiguration: createAppServerContentSearchConfigurationApi(connection),
 			terminal: new AppServerTerminalProcessService(connection, appServer),
 			assets: new AppServerAssetService(connection),
-			pdf: new AppServerPdfService(connection, resource),
+			pdf: new AppServerPdfService(connection, resource, readLocalPdfRaster),
 			projects: new AppServerProjectService(connection),
 			artifactCatalog: connection.capabilities?.contracts.artifactCatalog?.version === 1 ? new AppServerArtifactCatalog(connection) : undefined,
 			testing: new AppServerTestExecutionService(connection),

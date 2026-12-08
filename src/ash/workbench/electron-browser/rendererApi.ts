@@ -62,6 +62,7 @@ import { popup as popupContextMenu, close as closeContextMenu, presentWindow as 
 import { createNativeKeyboardLayoutApi } from '../../platform/keyboardLayout/electron-browser/nativeKeyboardLayoutApi.js';
 import { createUserKeyboardLayoutApi } from '../../platform/keyboardLayout/electron-browser/userKeyboardLayoutApi.js';
 import { DiskFileSystemProviderClient, LOCAL_FILE_SYSTEM_CHANNEL_NAME } from '../../platform/files/common/diskFileSystemProviderClient.js';
+import { pdfLocalRasterChannel, type PdfLocalRasterReader } from '../../platform/pdf/common/pdfLocalRaster.js';
 import { URI } from '../../base/common/uri.js';
 import { createWorkspaceContextApi } from '../../platform/workspace/electron-browser/workspaceContextApi.js';
 import { createNativeHostApi } from '../../platform/native/electron-browser/nativeHostApi.js';
@@ -309,6 +310,9 @@ export async function createElectronRendererApi(contributions: readonly Electron
 		};
 		if (enabled) {
 			performance.mark('ash.rendererApi.initialized');
+			const readLocalPdfRaster: PdfLocalRasterReader | undefined = remoteConnection.kind === 'local'
+				? reference => invoke(pdfLocalRasterChannel, reference)
+				: undefined;
 			backend = createRendererHost(client, {
 				externalOpener: { openExternal: target => invoke<boolean>('ash:host:openExternal', target) },
 				callbackHost: {
@@ -317,7 +321,7 @@ export async function createElectronRendererApi(contributions: readonly Electron
 					close: id => invoke('ash:oauth-callback:close', { id }),
 				},
 				clipboardService: new ElectronRendererClipboardService(),
-			}, contributions.map(contribution => (client, appServer) => contribution(client, appServer, localClient)), remoteConnection.kind === 'ssh' ? remoteConnection.host : undefined, recovery);
+			}, contributions.map(contribution => (client, appServer) => contribution(client, appServer, localClient)), remoteConnection.kind === 'ssh' ? remoteConnection.host : undefined, recovery, readLocalPdfRaster);
 			resources.add(backend.mcpServerManagement);
 			if (backend.contextResourceHost) { resources.add(backend.contextResourceHost); }
 			resources.add(registerAppServerWorkspaceHost(() => connection.whenConnected(), workspaceTrust, backend.workspaceTrust, setWorkspaceFolders, folders => workspaceApi.validateFolders(folders), path => remoteConnection.kind === 'ssh' ? createSshRemoteWorkspaceUri(remoteConnection.host, path) : URI.file(path)));

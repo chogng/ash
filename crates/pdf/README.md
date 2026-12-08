@@ -1,6 +1,6 @@
 # aspdf 原生引擎
 
-`ash-pdf` 在独立 helper 中加载 PDFium；协议类型由 `ash-pdf-contract` 提供。Workbench 使用领域服务，Agent 使用已授权的文件快照。保存仍由文件服务执行版本条件写入。
+`ash-pdf` 定义 PDF 数据类型和内部进程协议。App Server 通过 `runtime` 启用文档服务，管理文档快照、渲染缓存和取消。协议生成器和 worker 使用 `ash-pdf` 的轻量接口。`ash-pdf-worker` 是随包分发的独立可执行文件，负责加载 PDFium、编辑批注和输出光栅图像。Workbench 使用领域服务，Agent 使用已授权的文件快照。保存由文件服务执行版本条件写入。
 
 - 文件上限为 64 MiB，上传和导出使用最多 192 KiB 的分块。源文件、PNG 和修改快照存放在会话私有临时目录，关闭后删除。
 - 整个进程最多保留两个 PDFium helper。只读翻页复用已打开文档；空闲 helper 可被回收，忙碌 helper 不会被抢占。两个 helper 都忙碌时返回容量错误。
@@ -9,11 +9,13 @@
 - 批注成功后切换到新快照、清空旧页面缓存，并关闭旧文件的 native reader。失败、取消或超时会丢弃 helper，后续从最后成功的快照恢复。
 - Agent 的 `PdfOutput::Text` 返回文字和批注，跳过光栅化、PNG 编码和逐字坐标。需要视觉证据时使用 `Image`。
 
+Desktop 开发监听器收到仅涉及 `crates/pdf-worker/src/` 的保存时，单独构建并发布 worker。已有请求使用启动时选中的版本。下一次需要原生处理时，App Server 选择与当前运行代次匹配的新 worker，继续使用原有文档快照。协议、清单和混合源码改动走普通后端发布。
+
 ## 验证与压测
 
 ```sh
-just verify ash-pdf
-just test ash-pdf --test pdf_process --no-run --locked
+just verify ash-pdf --features runtime
+just verify ash-pdf-worker
 python3 scripts/pdf-stress.py --generate-only
 ```
 

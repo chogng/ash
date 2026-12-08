@@ -1,0 +1,73 @@
+//! Private wire contract for the native PDF worker and its host.
+
+use crate::PdfAnnotationEdit;
+use crate::PdfOutlineEntry;
+use crate::PdfOutput;
+use crate::PdfPage;
+use crate::PdfRasterRegion;
+use serde::Deserialize;
+use serde::Serialize;
+
+pub const EXECUTABLE: &str = if cfg!(windows) {
+    "ash-pdf-worker.exe"
+} else {
+    "ash-pdf-worker"
+};
+/// A worker checks this version before reading document requests from stdin.
+pub const PROTOCOL_ARGUMENT: &str = "--pdf-worker-protocol=2";
+
+pub fn pdfium_resource() -> std::path::PathBuf {
+    std::path::Path::new("pdfium").join(format!(
+        "{}pdfium{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ))
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct EngineRequest {
+    pub source: std::path::PathBuf,
+    pub source_sha256: Option<String>,
+    pub operation: EngineOperation,
+}
+
+#[derive(Deserialize, Serialize)]
+pub enum EngineOperation {
+    Page(PageRequest),
+    Outline,
+}
+
+impl EngineOperation {
+    pub fn modifies_document(&self) -> bool {
+        matches!(self, Self::Page(request) if request.modified.is_some())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub enum RasterArea {
+    Page,
+    PageImage,
+    Tile(PdfRasterRegion),
+    RgbaTile(PdfRasterRegion),
+    EditedAnnotation,
+    PreviousAnnotation,
+    ReplayEdit,
+    AnnotationRegion(PdfRasterRegion),
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct PageRequest {
+    pub image: std::path::PathBuf,
+    pub modified: Option<std::path::PathBuf>,
+    pub page: u32,
+    pub dimension: u32,
+    pub area: RasterArea,
+    pub output: PdfOutput,
+    pub edit: Option<PdfAnnotationEdit>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub enum EngineResult {
+    Page(PdfPage),
+    Outline(Vec<PdfOutlineEntry>),
+}

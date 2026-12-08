@@ -592,6 +592,16 @@ Zed 将开发构建与宿主编译参数对齐以共享单元，Ash 的对应单
 
 Python 构建脚本、协议准备回归和 TypeScript 协议检查通过。重建后的 App Server 通过真实 stdio 初始化、diff RPC 和 EOF 退出，协议哈希一致。报告和采样脚本位于 `.build/build-health/app-server-bottlenecks-20261208/`。冷编译的逐轮 Cargo timings 保存在 `.build/build-health/ash-app-server-dev-small-t05914bi/` 和 `.build/build-health/ash-app-server-dev-small-ahhn89_4/`。
 
+#### 2026-12-08 PDF worker 独立构建
+
+`ash-pdf-worker` 独立链接 PDFium 和批注实现。`ash-pdf` 保留文档快照、取消和 worker 生命周期。Desktop 开发监听器对纯 worker 源文件变更只发布当前 App Server 代次的 PDF worker。App Server 的所有权和发布指针继续通过普通后端流程管理。
+
+macOS arm64、Rust 1.99.1、`dev-small` 下，`ash-app-server` 的唯一正常依赖包版本数从 701 降为 675。真实 Electron 双窗口验证中，一次 PDF 渲染代码保存仅重编 `ash-pdf-worker`，Cargo 用时 1.52 秒，监听器构建与发布用时 1.88 秒，Agents 中打开另一份 PDF 并显示新版文字共用时 3.82 秒。App Server PID 和两个窗口的页面实例均保持。该样本覆盖热缓存的 worker 编辑。
+
+合并 PDF 数据类型和内部进程协议后，PDF 后端收敛为 `ash-pdf` 与 `ash-pdf-worker` 两个 crate。App Server 显式启用 `ash-pdf/runtime`，独立构建协议生成器或 worker 时使用默认的轻量依赖。相同目标下，App Server 正常依赖进一步降到 674，独立协议和 worker 的依赖包数量保持 173 和 117。用合并后的开发包复测双窗口，保存原生渲染代码只重编 `ash-pdf-worker`，Cargo 用时 1.51 秒，Agents 显示新版结果用时 3.81 秒。原始日志位于 `.build/build-health/pdf-crate-consolidation/`。
+
+直接 App Server RPC 以同一千页 PDF 的第一页交替测量四次，八次输出的 PNG SHA-256 一致。首屏返回后 worker RSS 中位数为 20.77 → 19.04 MiB。复测的 worker 进程峰值物理内存中位数为 10.34 → 7.02 MiB，PNG 指纹一致。两轮拆分后样本均出现首个 worker 启动长尾，分别为 3.24 秒和 0.96 秒。其余拆分后首屏样本为 39–42 毫秒，拆分前为 36–49 毫秒。原始样本和双窗口日志位于 `.build/build-health/pdf-worker-split.8UhzSB/`。
+
 #### 2026-12-08 Code TUI 调试构建
 
 CodeLLDB 的 F5 准备任务向 `ci-test` 的 Cargo 构建请求 `ash-cli --bin ash`。此前调整已移除第二套服务二进制的构建请求。现在 F5 编译完成后直接选择协议匹配的已发布 `dev-small` 运行时，缺少兼容包时才准备后端。修改后端实现后，可用 `pnpm prepare:backend:web` 发布供下次调试使用的运行时。

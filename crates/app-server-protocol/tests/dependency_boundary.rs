@@ -14,7 +14,7 @@ fn dependency_tree(selection: &[&str]) -> String {
             "--prefix",
             "none",
             "--format",
-            "{p}",
+            "{p}\t{f}",
         ])
         .args(selection)
         .output()
@@ -51,6 +51,15 @@ fn default_protocol_build_does_not_compile_service_implementations() {
             "protocol compilation includes service dependency {forbidden}:\n{tree}"
         );
     }
+    let (_, pdf_features) = tree
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some("ash-pdf"))
+        .and_then(|line| line.split_once('\t'))
+        .expect("the protocol uses the shared PDF domain types");
+    assert!(
+        !pdf_features.split(',').any(|feature| feature == "runtime"),
+        "standalone protocol compilation enables the PDF document service: {pdf_features}"
+    );
 }
 
 #[test]

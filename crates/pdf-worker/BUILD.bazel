@@ -1,0 +1,8 @@
+load("//:defs.bzl", "ash_rust_binary")
+
+ash_rust_binary(
+    name = "ash-pdf-worker",
+    crate_name = "ash_pdf_worker",
+    crate_root = "src/main.rs",
+    deps = [],
+)

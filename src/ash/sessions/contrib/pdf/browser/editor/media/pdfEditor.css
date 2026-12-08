@@ -244,7 +244,7 @@
 }
 
 .ash-sessions-pdf-stage.showing-thumbnail
-	> :not(.ash-sessions-pdf-page-thumbnail) {
+	> :not(.ash-sessions-pdf-page-thumbnail, .ash-sessions-pdf-rasters) {
 	display: none;
 }
 

@@ -87,6 +87,31 @@ def prepared_package(root: Path) -> Path:
 
 
 class DevelopTests(unittest.TestCase):
+    def test_pdf_worker_only_updates_its_own_generation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            package = prepared_package(root)
+            directory = root / ".build/desktop/dev/app-server"
+            _, base = development_store.publish_generation(package, {}, directory)
+            pointer = (directory / "current.json").read_bytes()
+            binary = root / f"ash-pdf-worker{'.exe' if os.name == 'nt' else ''}"
+            binary.write_text("updated PDF worker")
+            with patch.object(
+                develop, "build_binaries", return_value={"ash-pdf-worker": binary}
+            ) as build:
+                changed, generation = develop.build_development_server(
+                    root=root, pdf_worker_only=True
+                )
+            self.assertTrue(changed)
+            self.assertEqual(build.call_args.args[2], {"ash-pdf-worker": None})
+            self.assertEqual((directory / "current.json").read_bytes(), pointer)
+            runtime = directory / "pdf-worker/generations" / generation
+            self.assertEqual(
+                (runtime / "bin" / binary.name).read_text(), "updated PDF worker"
+            )
+            metadata = json.loads((runtime / "ash-development.json").read_text())
+            self.assertEqual(metadata["base_runtime"], base)
+
     def test_build_trigger_survives_publication_without_changing_runtime_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

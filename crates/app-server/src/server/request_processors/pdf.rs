@@ -116,6 +116,19 @@ impl super::AppServer {
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: PdfRenderPageParams = decode(value)?;
+        let target = if params.local_raster == Some(true) {
+            match params.region {
+                Some(region) if connection.allows_local_media() => {
+                    ash_pdf::PdfRenderTarget::RgbaTile(region)
+                }
+                _ => return Err(error(PdfError::Invalid)),
+            }
+        } else {
+            ash_pdf::PdfRenderTarget::from_request(
+                params.region,
+                params.raster_only.unwrap_or(false),
+            )
+        };
         let page = self
             .pdf
             .render_page(
@@ -123,13 +136,7 @@ impl super::AppServer {
                 &params.document_id,
                 params.revision,
                 params.page,
-                (
-                    params.dimension,
-                    ash_pdf::PdfRenderTarget::from_request(
-                        params.region,
-                        params.raster_only.unwrap_or(false),
-                    ),
-                ),
+                (params.dimension, target),
                 &|| cancellation.is_cancelled(),
             )
             .map_err(error)?;
@@ -150,6 +157,33 @@ impl super::AppServer {
             })
             .map_err(error)?;
         result(&PdfOutlineResult { entries })
+    }
+
+    pub(super) fn pdf_prefetch_region(
+        &self,
+        connection: &ConnectionState,
+        value: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params: PdfPrefetchRegionParams = decode(value)?;
+        if !connection.allows_local_media() {
+            return Err(error(PdfError::Invalid));
+        }
+        let page = self
+            .pdf
+            .render_page(
+                connection.connection_id,
+                &params.document_id,
+                params.revision,
+                params.page,
+                (
+                    params.dimension,
+                    ash_pdf::PdfRenderTarget::RgbaTile(params.region),
+                ),
+                &|| cancellation.is_cancelled(),
+            )
+            .map_err(error)?;
+        result(&page)
     }
 
     pub(super) fn pdf_cancel_render(

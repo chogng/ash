@@ -34,6 +34,7 @@ import { URLHandlerChannel, URLHandlerChannelClient } from '../../platform/url/c
 import type { IOpenURLOptions } from '../../platform/url/common/url.js';
 import { isArtifactLink, parseArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
 import { userConfigurationIpcRoute, openUserConfigurationTextFile } from '../../platform/configuration/electron-main/userConfigurationIpc.js';
+import { pdfLocalRasterRoute } from '../../platform/pdf/electron-main/pdfLocalRaster.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
 import { ThemeMainService } from '../../platform/theme/electron-main/themeMainServiceImpl.js';
 import { Server as MainProcessIPCServer } from '../../base/parts/ipc/electron-main/ipc.electron.js';
@@ -1424,6 +1425,7 @@ export class AshApplication extends Disposable {
 
 	private mainProcessIpcRoutes(window: BrowserWindow, localAppServer: () => AppServerConnectionRelay | undefined): readonly IpcRoute<unknown, unknown>[] {
 		return [
+			pdfLocalRasterRoute(() => localAppServer()?.options.enabled === true),
 			{
 				channel: NLS_CONFIGURATION_CHANNEL,
 				validate: value => { if (value !== undefined) { throw new TypeError('Startup language takes no arguments'); } return undefined; },

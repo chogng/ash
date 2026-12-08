@@ -5,6 +5,7 @@
   "resourcesDir": "ash-resources",
   "binaries": {
     "appServer": "bin/ash-app-server{exe}",
+    "pdfWorker": "bin/ash-pdf-worker{exe}",
     "remote": "bin/ash-remote{exe}",
     "execServer": "bin/ash-exec-server{exe}",
     "appServerDaemon": "bin/ash-app-server-daemon{exe}",

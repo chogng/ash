@@ -299,6 +299,14 @@ impl AppServer {
                 "pdfRenderRegion".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 2 },
             );
+            if connection.allows_local_media() {
+                capabilities.contracts.insert(
+                    "pdfLocalRaster".into(),
+                    ash_app_server_protocol::protocol::initialize::CapabilityContract {
+                        version: 2,
+                    },
+                );
+            }
         }
         if self.home.is_some()
             && self.provider_runtime.is_some()

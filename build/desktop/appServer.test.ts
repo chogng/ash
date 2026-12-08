@@ -59,6 +59,38 @@ test('a source batch logs one build ID and passes its relative trigger paths to 
 	]);
 });
 
+test('a PDF engine edit builds only the worker while a mixed save publishes the runtime', async t => {
+	const completed = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	const calls: string[][] = [];
+	mockProtocolDirectories(t);
+	const save = mockSourceChanges(t);
+	t.mock.method(childProcess, 'spawn', (_command: string, args: string[]) => {
+		calls.push(args);
+		const child = new ChildProcess();
+		setImmediate(() => child.emit('close', 0, null));
+		return child;
+	});
+	syncBuiltinESMExports();
+	let publications = 0;
+	const stop = await watchAppServer({
+		skipInitial: true,
+		onDidBuild: async () => { publications++; completed[1].resolve(); },
+		log: (event, detail) => {
+			if (event === 'Build completed' && (detail as { mode?: string; }).mode === 'pdf-worker') completed[0].resolve();
+		},
+	});
+	t.after(stop);
+	save('pdf-worker/src/engine.rs');
+	await completed[0].promise;
+	assert.deepEqual(calls, [pythonCommand(['-B', 'build/desktop/develop.py', '--pdf-worker-only']).args]);
+	assert.equal(publications, 0);
+	save('pdf-worker/src/engine.rs');
+	save('app-server/src/startup.rs');
+	await completed[1].promise;
+	assert.deepEqual(calls[1], pythonCommand(['-B', 'build/desktop/develop.py', '--protocol-prepared']).args);
+	assert.equal(publications, 1);
+});
+
 test('Subsecond retries source errors and hands unsupported edits to normal publication', async t => {
 	let patched = Promise.withResolvers<void>();
 	const rejected = Promise.withResolvers<void>();

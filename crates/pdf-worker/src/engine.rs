@@ -1,18 +1,20 @@
-use crate::EngineOperation;
-use crate::EngineRequest;
-use crate::EngineResult;
-use crate::PageRequest;
-use crate::PdfAnnotation;
-use crate::PdfAnnotationEdit;
-use crate::PdfCharacter;
-use crate::PdfPage;
-use crate::PdfRasterRegion;
-use crate::PdfRect;
-use crate::RasterArea;
-use ash_pdf_contract::MAX_PDF_REGION_DIMENSION;
-use ash_pdf_contract::MAX_PDF_REGION_EDGE;
-use ash_pdf_contract::PdfOutlineEntry;
-use ash_pdf_contract::PdfOutlineTarget;
+use ash_pdf::MAX_FILE_BYTES;
+use ash_pdf::MAX_PDF_REGION_DIMENSION;
+use ash_pdf::MAX_PDF_REGION_EDGE;
+use ash_pdf::PdfAnnotation;
+use ash_pdf::PdfAnnotationEdit;
+use ash_pdf::PdfCharacter;
+use ash_pdf::PdfOutlineEntry;
+use ash_pdf::PdfOutlineTarget;
+use ash_pdf::PdfOutput;
+use ash_pdf::PdfPage;
+use ash_pdf::PdfRasterRegion;
+use ash_pdf::PdfRect;
+use ash_pdf::worker_protocol::EngineOperation;
+use ash_pdf::worker_protocol::EngineRequest;
+use ash_pdf::worker_protocol::EngineResult;
+use ash_pdf::worker_protocol::PageRequest;
+use ash_pdf::worker_protocol::RasterArea;
 use image::ExtendedColorType;
 use image::ImageEncoder;
 use image::codecs::png::CompressionType;
@@ -31,14 +33,15 @@ use std::path::Path;
 const MAX_PAGE_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 
 pub(super) fn library_path() -> Result<std::path::PathBuf, String> {
-    let name = Pdfium::pdfium_platform_library_name();
+    let resource = ash_pdf::worker_protocol::pdfium_resource();
     let context = ash_install_context::InstallContext::current();
-    if let Some(path) = context.bundled_resource(std::path::Path::new("pdfium").join(&name)) {
+    if let Some(path) = context.bundled_resource(&resource) {
         return Ok(path);
     }
     if context.package_layout().is_none() {
         if let Some(directory) = option_env!("ASH_PDFIUM_LIBRARY_DIR") {
-            let path = std::path::Path::new(directory).join(name);
+            let path = std::path::Path::new(directory)
+                .join(resource.file_name().expect("PDFium has a filename"));
             if path.is_file() {
                 return Ok(path);
             }
@@ -52,7 +55,7 @@ pub(super) fn serve() -> Result<(), String> {
     let first = read_request(&mut input)?.ok_or("Missing PDF operation")?;
     let pdfium = bind()?;
     let metadata = std::fs::metadata(&first.source).map_err(|error| error.to_string())?;
-    if metadata.len() == 0 || metadata.len() > crate::MAX_FILE_BYTES as u64 {
+    if metadata.len() == 0 || metadata.len() > MAX_FILE_BYTES as u64 {
         return Err("Invalid PDF size".into());
     }
     let document = pdfium
@@ -74,12 +77,13 @@ pub(super) fn serve() -> Result<(), String> {
         format!("{:x}", hash.finalize())
     };
     let file_size = metadata.len() as usize;
+    let mut tile_page = None;
     let mut request = Some(first);
     while let Some(next) = request {
         let modified = next.operation.modifies_document();
         let result = match next.operation {
             EngineOperation::Page(page) => {
-                execute(&document, page, &sha256, file_size).map(EngineResult::Page)
+                execute(&document, &mut tile_page, page, &sha256, file_size).map(EngineResult::Page)
             }
             EngineOperation::Outline => Ok(EngineResult::Outline(read_outline(&document))),
         };
@@ -241,13 +245,23 @@ fn outline_top(
     Some((y as f32 / height as f32).clamp(0.0, 1.0))
 }
 
-pub(super) fn execute(
-    document: &PdfDocument<'_>,
+/// PDFium caches decoded scan images on the page handle. Keep one handle for
+/// neighboring tiles on the same pixel grid, within the host's worker budget.
+pub(super) struct TilePage<'a> {
+    number: u32,
+    dimension: u32,
+    handle: pdfium_render::prelude::PdfPage<'a>,
+}
+
+pub(super) fn execute<'a>(
+    document: &PdfDocument<'a>,
+    tile_page: &mut Option<TilePage<'a>>,
     request: PageRequest,
     sha256: &str,
     file_size: usize,
 ) -> Result<PdfPage, String> {
-    let maximum = if matches!(request.area, RasterArea::Tile(_)) {
+    let tiled = matches!(request.area, RasterArea::Tile(_) | RasterArea::RgbaTile(_));
+    let maximum = if tiled {
         MAX_PDF_REGION_DIMENSION
     } else {
         2048
@@ -261,23 +275,35 @@ pub(super) fn execute(
         || request.edit.is_some() != request.modified.is_some()
         || request.area == RasterArea::PreviousAnnotation
         || (request.area == RasterArea::PageImage
-            && (request.edit.is_some() || !matches!(request.output, crate::PdfOutput::Image)))
-        || (edit_bounds
-            && (request.edit.is_none() || !matches!(request.output, crate::PdfOutput::Image)))
+            && (request.edit.is_some() || !matches!(request.output, PdfOutput::Image)))
+        || (edit_bounds && (request.edit.is_none() || !matches!(request.output, PdfOutput::Image)))
     {
         return Err("Invalid PDF operation".into());
     }
     let page_index = i32::try_from(request.page - 1).map_err(|_| "Page is outside this PDF")?;
-    let reopened_pdfium;
-    let reopened;
-    let mut page = document.pages().get(page_index).map_err(pdf_error)?;
+    let cached = if tiled {
+        tile_page
+            .take()
+            .filter(|cached| cached.number == request.page && cached.dimension == request.dimension)
+    } else {
+        if request.edit.is_some() {
+            *tile_page = None;
+        }
+        None
+    };
+    let page = match cached {
+        Some(cached) => cached.handle,
+        None => document.pages().get(page_index).map_err(pdf_error)?,
+    };
     let width_points = page.width().value;
     let height_points = page.height().value;
     let scale = f64::from(request.dimension) / f64::from(width_points.max(height_points));
     let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
     let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
-    if let RasterArea::Tile(region) | RasterArea::AnnotationRegion(region) = request.area
-        && (!matches!(request.output, crate::PdfOutput::Image)
+    if let RasterArea::Tile(region)
+    | RasterArea::RgbaTile(region)
+    | RasterArea::AnnotationRegion(region) = request.area
+        && (!matches!(request.output, PdfOutput::Image)
             || request.edit.is_some()
             || !(1..=MAX_PDF_REGION_EDGE).contains(&region.width)
             || !(1..=MAX_PDF_REGION_EDGE).contains(&region.height)
@@ -287,7 +313,7 @@ pub(super) fn execute(
         return Err("Invalid PDF raster region".into());
     }
     let raster_region = match request.area {
-        RasterArea::Tile(region) => Some(region),
+        RasterArea::Tile(region) | RasterArea::RgbaTile(region) => Some(region),
         RasterArea::PageImage => Some(PdfRasterRegion {
             x: 0,
             y: 0,
@@ -304,13 +330,26 @@ pub(super) fn execute(
             .set_origin(-(region.x as i32), -(region.y as i32))
             .limit_render_image_cache_size(true)
             .render_annotations(true);
+        let encoding = if matches!(request.area, RasterArea::RgbaTile(_)) {
+            RasterEncoding::Rgba
+        } else {
+            RasterEncoding::Png
+        };
         let (image_size, image_sha256) = write_raster(
             &page,
             config,
             region.width as i32,
             region.height as i32,
             &request.image,
+            encoding,
         )?;
+        if tiled {
+            *tile_page = Some(TilePage {
+                number: request.page,
+                dimension: request.dimension,
+                handle: page,
+            });
+        }
         return Ok(PdfPage {
             revision: 0,
             sha256: sha256.into(),
@@ -328,9 +367,13 @@ pub(super) fn execute(
             image_region: None,
             image_size,
             image_sha256,
+            local_raster: None,
             file_size,
         });
     }
+    let reopened_pdfium;
+    let reopened;
+    let mut page = page;
     let width = width as i32;
     let height = height as i32;
     let config = PdfRenderConfig::new()
@@ -425,7 +468,7 @@ pub(super) fn execute(
                 .modified
                 .as_ref()
                 .ok_or("Missing modified PDF path")?;
-            let mut output = ArtifactWriter::new(path, crate::MAX_FILE_BYTES)?;
+            let mut output = ArtifactWriter::new(path, MAX_FILE_BYTES)?;
             crate::annotations::apply(
                 &document.save_to_bytes().map_err(pdf_error)?,
                 request.page,
@@ -453,7 +496,7 @@ pub(super) fn execute(
             image_region = Some(annotation_region(&page, index, &config, width, height)?);
         }
     }
-    let include_geometry = matches!(request.output, crate::PdfOutput::Image);
+    let include_geometry = matches!(request.output, PdfOutput::Image);
     let mut all = String::new();
     let mut characters = Vec::new();
     let mut text_truncated = false;
@@ -517,16 +560,24 @@ pub(super) fn execute(
             region.width as i32,
             region.height as i32,
             &request.image,
+            RasterEncoding::Png,
         )?
     } else if include_geometry {
-        write_raster(&page, config, width, height, &request.image)?
+        write_raster(
+            &page,
+            config,
+            width,
+            height,
+            &request.image,
+            RasterEncoding::Png,
+        )?
     } else {
         (0, format!("{:x}", Sha256::digest([])))
     };
     let (file_size, sha256) = if let Some(saved) = saved {
         saved
     } else if let Some(path) = &request.modified {
-        let mut output = ArtifactWriter::new(path, crate::MAX_FILE_BYTES)?;
+        let mut output = ArtifactWriter::new(path, MAX_FILE_BYTES)?;
         document.save_to_writer(&mut output).map_err(pdf_error)?;
         output.finish()?
     } else {
@@ -549,9 +600,15 @@ pub(super) fn execute(
         image_region,
         image_size,
         image_sha256,
+        local_raster: None,
         file_size,
     };
     Ok(result)
+}
+
+enum RasterEncoding {
+    Png,
+    Rgba,
 }
 
 fn write_raster(
@@ -560,6 +617,7 @@ fn write_raster(
     width: i32,
     height: i32,
     path: &Path,
+    encoding: RasterEncoding,
 ) -> Result<(usize, String), String> {
     // BGRA has no row padding. PDFium writes RGBA with reversed byte order.
     let mut pixels = vec![0; width as usize * height as usize * 4];
@@ -569,6 +627,12 @@ fn write_raster(
         let config = config.set_reverse_byte_order(true);
         page.render_into_bitmap_with_config(&mut bitmap, &config)
             .map_err(pdf_error)?;
+    }
+    if matches!(encoding, RasterEncoding::Rgba) {
+        // The local host leases this bounded tile by its opaque reference.
+        // Only PNGs read with pdf/read need a content digest.
+        std::fs::write(path, &pixels).map_err(|error| error.to_string())?;
+        return Ok((pixels.len(), String::new()));
     }
     // Opaque pixels do not need an alpha channel, and equal RGB channels can
     // use grayscale without altering the decoded colors.

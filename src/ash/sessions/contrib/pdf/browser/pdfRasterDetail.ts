@@ -63,7 +63,7 @@ export function pdfRasterEncloses(outer: PdfRect, inner: PdfRect): boolean {
 		&& outer.x + outer.width + epsilon >= inner.x + inner.width && outer.y + outer.height + epsilon >= inner.y + inner.height;
 }
 
-function rasterSize(page: PdfPage, dimension: number): { readonly width: number; readonly height: number; } {
+function rasterSize(page: Pick<PdfPage, 'widthPoints' | 'heightPoints'>, dimension: number): { readonly width: number; readonly height: number; } {
 	const scale = dimension / Math.max(page.widthPoints, page.heightPoints);
 	return { width: Math.max(1, Math.round(page.widthPoints * scale)), height: Math.max(1, Math.round(page.heightPoints * scale)) };
 }
@@ -84,6 +84,31 @@ function rasterDetail(dimension: number, region: PdfRasterRegion, pageWidth: num
 		key: `${dimension}:${region.x}:${region.y}:${region.width}:${region.height}`, dimension, region,
 		bounds: { x: region.x / pageWidth, y: region.y / pageHeight, width: region.width / pageWidth, height: region.height / pageHeight },
 	};
+}
+
+/** Cover the landing viewport in one display-density request when it fits a native tile. */
+export function getPdfViewportDetail(page: Pick<PdfPage, 'widthPoints' | 'heightPoints'>, visible: PdfRect, dimension: number): PdfRasterDetail | undefined {
+	const { width, height } = rasterSize(page, dimension);
+	const x = Math.max(0, Math.floor(visible.x * width) - tileOverlap);
+	const y = Math.max(0, Math.floor(visible.y * height) - tileOverlap);
+	const right = Math.min(width, Math.ceil((visible.x + visible.width) * width) + tileOverlap);
+	const bottom = Math.min(height, Math.ceil((visible.y + visible.height) * height) + tileOverlap);
+	if (right - x > tileEdge || bottom - y > tileEdge) { return; }
+	return rasterDetail(dimension, { x, y, width: right - x, height: bottom - y }, width, height);
+}
+
+/** Find the missing edge when an existing raster spans the viewport horizontally. */
+export function getPdfUncoveredStrip(visible: PdfRect, covered: PdfRect): PdfRect {
+	const bottom = visible.y + visible.height;
+	const coveredBottom = covered.y + covered.height;
+	if (covered.x > visible.x || covered.x + covered.width < visible.x + visible.width) { return visible; }
+	if (covered.y <= visible.y && coveredBottom > visible.y && coveredBottom < bottom) {
+		return { ...visible, y: coveredBottom, height: bottom - coveredBottom };
+	}
+	if (coveredBottom >= bottom && covered.y < bottom && covered.y > visible.y) {
+		return { ...visible, height: covered.y - visible.y };
+	}
+	return visible;
 }
 
 /** Project the viewport around its page anchor and clip overscan to the paper. */

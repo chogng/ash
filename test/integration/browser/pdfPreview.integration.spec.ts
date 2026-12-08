@@ -44,7 +44,7 @@ function pdf(pageCount = 2, landscapePage?: number, stream = 'BT /F1 18 Tf 30 22
 
 test.beforeAll(() => {
 	test.setTimeout(120000);
-	execFileSync('just', ['test', 'ash-pdf', '--test', 'pdf_process', '--no-run', '--locked'], { timeout: 120000, stdio: 'pipe' });
+	execFileSync('just', ['test', 'ash-pdf-worker', '--test', 'pdf_process', '--no-run', '--locked'], { timeout: 120000, stdio: 'pipe' });
 	binary = globSync('.build/cargo/ci-test/deps/pdf_process-*').filter(path => extname(path) === (process.platform === 'win32' ? '.exe' : '')).sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs)[0]!;
 	if (!binary) { throw new Error('Native PDF process fixture was not built'); }
 });
@@ -1629,6 +1629,56 @@ test('PDF reuses recently visited pages across distant scrolls and releases olde
 	expect(requests()).toBe(initialRequests + 1);
 });
 
+test('PDF remounts the same sharp crop when returning beyond the overscan rows', async ({ page }) => {
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(12), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(async () => {
+		window.aspdfTest.resize(1450, 1160);
+		await window.aspdfTest.open(true);
+	});
+	await page.getByRole('button', { name: 'Fit width', exact: true }).click();
+	const viewport = page.locator('.ash-sessions-pdf-continuous > .ash-scrollbar-viewport');
+	const stride = await viewport.locator('[data-page-number="1"]').evaluate(stage => stage.parentElement!.getBoundingClientRect().height);
+	await viewport.evaluate((element, top) => { element.scrollTop = top; }, stride + 24);
+	const stage = viewport.locator('[data-page-number="2"]');
+	const crop = await stage.locator('.ash-sessions-pdf-page-detail').first().elementHandle();
+	if (!crop) { throw new Error('Expected a decoded PDF crop'); }
+	await viewport.evaluate((element, top) => { element.scrollTop = top; }, 5 * stride + 24);
+	await expect(stage).toHaveCount(0);
+	expect(await crop.evaluate(element => element.isConnected)).toBe(false);
+	await viewport.evaluate((element, top) => { element.scrollTop = top; }, stride + 24);
+	await expect.poll(() => crop.evaluate(element => element.isConnected)).toBe(true);
+});
+
+test('PDF paints the destination of a cold page jump before its full page arrives', async ({ page }) => {
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(60), contentType: 'application/pdf' }));
+	let release!: () => void;
+	const fullPage = new Promise<void>(resolve => { release = resolve; });
+	await page.route('**/__aspdf_rpc', async route => {
+		const { method, params } = route.request().postDataJSON();
+		if (method === 'pdf/renderPage' && params.page === 25 && params.dimension === 1600 && !params.region && !params.rasterOnly) { await fullPage; }
+		await route.fallback();
+	});
+	await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(async () => {
+		window.aspdfTest.resize(1450, 1160);
+		await window.aspdfTest.open(true);
+	});
+	await page.getByRole('button', { name: 'Fit width', exact: true }).click();
+	const input = page.locator('.ash-sessions-pdf-page-number');
+	const stage = page.locator('.ash-sessions-pdf-continuous [data-page-number="25"]');
+	try {
+		await input.fill('25');
+		await input.press('Enter');
+		await expect(stage.locator('.ash-sessions-pdf-page-thumbnail')).toBeInViewport();
+		await expect(stage.locator('.ash-sessions-pdf-page-detail').first()).toBeInViewport();
+		await expect(stage.locator('.ash-sessions-pdf-text-content')).toHaveCount(0);
+	} finally { release(); }
+	await expect(stage.locator('.ash-sessions-pdf-text-content')).toHaveText('aspdf native review');
+});
+
 test('PDF prepares adjacent page previews before a slow offscreen full-page render', async ({ page }) => {
 	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(12), contentType: 'application/pdf' }));
 	let release!: () => void;
@@ -1670,14 +1720,21 @@ for (const [scenario, title] of [
 		let cancelled = false;
 		let release!: () => void;
 		const held = new Promise<void>(resolve => { release = resolve; });
+		let releaseRetry!: () => void;
+		const retry = new Promise<void>(resolve => { releaseRetry = resolve; });
 		const previewRequests: number[] = [];
 		await page.route('**/__aspdf_rpc', async route => {
 			const { method, params } = route.request().postDataJSON();
 			if (method === 'pdf/renderPage' && params.rasterOnly) {
 				previewRequests.push(params.page);
-			} else if (method === 'pdf/renderPage' && params.page === 2 && params.dimension === 1600 && !sharpening) {
-				sharpening = params.operationId;
-				await held;
+			} else if (method === 'pdf/renderPage' && params.page === 2 && params.dimension === 1600) {
+				if (!sharpening) {
+					sharpening = params.operationId;
+					await held;
+				} else {
+					// Observe the preserved preview before a successful retry can replace it.
+					await retry;
+				}
 			} else if (method === 'pdf/cancelRender' && params.operationId === sharpening) {
 				cancelled = true;
 				release();
@@ -1713,7 +1770,7 @@ for (const [scenario, title] of [
 			if (scenario !== 'settled') { await expect.poll(() => previewRequests.includes(5)).toBe(true); }
 			await expect(reader.locator('[data-page-number="2"] .ash-sessions-pdf-page-thumbnail')).toBeAttached();
 			await expect(reader.locator(`[data-page-number="${landing}"] .ash-sessions-pdf-text-content`)).toHaveText('aspdf native review');
-		} finally { release(); }
+		} finally { release(); releaseRetry(); }
 		await scrollQuicklyToPage(page, 2, 12);
 		await expect(reader.locator('[data-page-number="2"] .ash-sessions-pdf-text-content')).toHaveText('aspdf native review');
 		expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
@@ -2288,6 +2345,69 @@ test.describe('PDF on a HiDPI display', () => {
 			await expect.poll(() => viewport.evaluate(sharpVisiblePages, { pages, multipleColumns: true })).toEqual(pages.map(() => true));
 		});
 	}
+
+	test('PDF shows the landing crop at display density while the whole page is pending', async ({ page }) => {
+		await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(12), contentType: 'application/pdf' }));
+		const landing = '4';
+		let release!: () => void;
+		const held = new Promise<void>(resolve => { release = resolve; });
+		let releaseDetails!: () => void;
+		const heldDetails = new Promise<void>(resolve => { releaseDetails = resolve; });
+		let wholePageRequested = false;
+		await page.route('**/__aspdf_rpc', async route => {
+			const { method, params } = route.request().postDataJSON();
+			if (method === 'pdf/renderPage' && String(params.page) === landing) {
+				if (params.region) {
+					if (wholePageRequested) { await heldDetails; }
+				} else if (params.dimension === 1600 && !params.rasterOnly) {
+					wholePageRequested = true;
+					await held;
+				}
+			}
+			await route.fallback();
+		});
+		try {
+			await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');
+			await page.waitForFunction(() => !!window.aspdfTest);
+			await page.evaluate(async () => {
+				window.aspdfTest.resize(970, 740);
+				await window.aspdfTest.open(true);
+			});
+			const viewport = page.locator('.ash-sessions-pdf-continuous > .ash-scrollbar-viewport');
+			await page.getByRole('button', { name: 'Fit width', exact: true }).click();
+			const bounds = (await viewport.boundingBox())!;
+			const stride = await viewport.locator('[data-page-number="1"]').evaluate(stage => stage.closest('.ash-sessions-pdf-page-row')!.getBoundingClientRect().height);
+			const session = await page.context().newCDPSession(page);
+			try {
+				await session.send('Input.synthesizeScrollGesture', {
+					x: Math.floor(bounds.x + bounds.width / 2), y: Math.floor(bounds.y + bounds.height / 2),
+					yDistance: -Math.round(stride * 3 + 40), speed: Math.round(stride * 5), gestureSourceType: 'mouse', preventFling: true,
+				});
+			} finally { await session.detach(); }
+			const stage = viewport.locator(`[data-page-number="${landing}"]`);
+			const detail = stage.locator('.ash-sessions-pdf-page-detail');
+			await expect.poll(() => wholePageRequested).toBe(true);
+			await expect(detail.first()).toBeInViewport();
+			const crops = await detail.evaluateAll(elements => elements.map(element => {
+				const image = element as HTMLImageElement;
+				const bounds = image.getBoundingClientRect();
+				return {
+					src: image.src, sharp: image.naturalWidth + 1 >= bounds.width * devicePixelRatio
+						&& image.naturalHeight + 1 >= bounds.height * devicePixelRatio
+				};
+			}));
+			expect(crops.every(crop => crop.sharp)).toBe(true);
+			await expect(stage.locator('.ash-sessions-pdf-rasters > img:not(.ash-sessions-pdf-page-detail)')).toHaveCount(0);
+			release();
+			await expect(stage.locator('.ash-sessions-pdf-text-content')).toHaveText('aspdf native review');
+			expect(await detail.evaluateAll(elements => elements.map(element => (element as HTMLImageElement).src))).toEqual(crops.map(crop => crop.src));
+			releaseDetails();
+			await expect.poll(() => viewport.evaluate(sharpVisiblePages, { pages: [landing] })).toEqual([true]);
+		} finally {
+			release();
+			releaseDetails();
+		}
+	});
 
 	test('PDF switches zoom-in tiles across both visible pages in one frame', async ({ page }) => {
 		await page.goto('/pdfPreview.html?scrollMode=continuous&regions=1');

@@ -107,6 +107,8 @@ def build_package_directory(
     javascript_debug_extension_binary: Optional[Path] = None,
     server_ready_extension_binary: Optional[Path] = None,
     computer_use_binary: Optional[Path] = None,
+    *,
+    pdf_worker_binary: Path,
 ) -> None:
     if git_extension_binary is None:
         raise RuntimeError("Git extension executable is required in product packages")
@@ -163,6 +165,7 @@ def build_package_directory(
     try:
         executables = {
             "appServer": str(server_binary),
+            "pdfWorker": str(pdf_worker_binary),
             "remote": str(remote_binary),
             "remoteHost": str(remote_host_binary),
             "remoteServer": str(remote_server_binary),
@@ -812,6 +815,8 @@ def system_signing_artifacts(package: Path, spec: TargetSpec) -> Dict[str, Path]
     else:
         artifacts = {
             "appServerDaemon": package / "bin" / spec.app_server_daemon_name,
+            "pdfWorker": package
+            / LAYOUT["binaries"]["pdfWorker"].format(exe=spec.executable_suffix),
             "codeModeHost": package / "bin" / spec.code_mode_host_name,
             "gitExtension": package
             / "bin"
@@ -907,6 +912,7 @@ def record_system_signing(
             "appServerDaemon",
             "cli",
             "codeModeHost",
+            "pdfWorker",
             "jsExtensionHost",
             "gitExtension",
             "markdownMath",

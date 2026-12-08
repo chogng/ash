@@ -169,6 +169,19 @@ export async function watchAppServer(options: {
 				};
 				const started = performance.now();
 				let contextDirectory: string | undefined;
+				if (!fullBuildRequired && !protocolRequested && options.javascriptRuntime !== 'packaged-node'
+					&& files.length > 0 && files.every(file => file.startsWith('crates/pdf-worker/src/') && file.endsWith('.rs'))) {
+					log('Build started', { ...context, mode: 'pdf-worker' });
+					try {
+						await runPython(['-B', 'build/desktop/develop.py', '--pdf-worker-only'], {
+							cwd: repositoryRoot, environment, operation: 'PDF worker build', signal: cancellation.signal,
+						});
+						log('Build completed', { ...context, mode: 'pdf-worker', durationMillis: Math.round(performance.now() - started) });
+					} catch (error) {
+						log(stopped ? 'Build cancelled' : 'Build failed', { ...context, mode: 'pdf-worker', durationMillis: Math.round(performance.now() - started) }, error);
+					}
+					continue;
+				}
 				if (subsecond && !fullBuildRequired) {
 					const patch = await subsecond.build(files).catch(error => {
 						log('Subsecond patch failed', context, error);

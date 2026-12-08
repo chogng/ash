@@ -48,6 +48,7 @@ _BINARIES = {
         "--collab-server-bin",
     ),
     "ash-app-server": ("ash-app-server", "--server-bin"),
+    "ash-pdf-worker": ("ash-pdf-worker", "--pdf-worker-bin"),
     "ash-app-server-daemon": ("ash-app-server-daemon", "--app-server-daemon-bin"),
     "ash-code-mode-host": ("ash-code-mode-host", "--code-mode-host-bin"),
     "ash-computer-use": ("ash-computer-use", "--computer-use-bin"),
@@ -150,7 +151,8 @@ def build_binaries(
     joint_media = host_development and not (
         spec.is_windows and on_rebuilt_binary is not None
     )
-    local_hosts = {"ash-computer-use"}
+    # Publish these executables independently without changing their Cargo feature graph.
+    local_hosts = {"ash-computer-use", "ash-pdf-worker"}
     if not joint_media:
         local_hosts |= media_hosts
     shared = [name for name in missing if name not in local_hosts]

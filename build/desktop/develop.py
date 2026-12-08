@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 import subprocess
 import uuid
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from build.lib.package_binaries import build_binaries
 from build.lib.development_store import publish_generation
+from build.lib.development_store import publish_binary_generation
 from build.lib.development_store import frozen_binary
 from build.lib.file_lock import exclusive_lock
 from build.lib.cargo_cache import leased_cache
@@ -26,7 +28,7 @@ from build.prepare import (
     parse_arguments,
     prepare_development_package,
 )
-from build.lib.targets import TARGETS, default_target
+from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.desktop.live import build_live, live_directory, select_native_host
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +39,7 @@ def build_development_server(
     root: Path = ROOT,
     prepare: bool = False,
     protocol_prepared: bool = False,
+    pdf_worker_only: bool = False,
     context_file: str | None = None,
 ) -> tuple[bool, str]:
     spec = TARGETS[default_target()]
@@ -52,6 +55,9 @@ def build_development_server(
         directory = pointer.parent
     directory.mkdir(parents=True, exist_ok=True)
     shared_directory.mkdir(parents=True, exist_ok=True)
+    if pdf_worker_only:
+        with exclusive_lock(shared_directory / "build.lock", create=True):
+            return _build_pdf_worker(root, spec, directory)
     with ExitStack() as frozen, ThreadPoolExecutor(max_workers=1) as startup:
         if not prepare:
             frozen.enter_context(
@@ -131,6 +137,40 @@ def build_development_server(
     return result
 
 
+def _build_pdf_worker(
+    root: Path, spec: TargetSpec, directory: Path
+) -> tuple[bool, str]:
+    pointer = json.loads((directory / "current.json").read_text(encoding="utf-8"))
+    runtime = pointer.get("runtime") if isinstance(pointer, dict) else None
+    if (
+        not isinstance(runtime, str)
+        or pointer.get("version") != 3
+        or not re.fullmatch(r"generations/[a-f0-9]{64}", runtime)
+    ):
+        raise ValueError("Invalid App Server generation for the PDF worker")
+    store = directory / "pdf-worker"
+    with leased_cache(
+        root, profile=PROFILE, target_triple=spec.target if spec.is_windows else None
+    ):
+        binaries = build_binaries(
+            root,
+            spec,
+            {"ash-pdf-worker": None},
+            cargo="cargo",
+            cargo_profile=PROFILE,
+            host_build=True,
+            plan_directory=store,
+        )
+        changed, generation = publish_binary_generation(
+            binaries["ash-pdf-worker"], store, base_runtime=Path(runtime).name
+        )
+    print(
+        f"[pdf-worker] {'Published' if changed else 'Unchanged'} {generation}",
+        flush=True,
+    )
+    return changed, generation
+
+
 def _build_context(prepare: bool, source: str | None) -> dict:
     if source is None:
         return {
@@ -204,15 +244,18 @@ if __name__ == "__main__":
         action="store_true",
         help="Reuse the protocol already prepared by the source watcher",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--prepare",
         action="store_true",
         help="Prepare the shared package and publish its Desktop generation",
     )
+    mode.add_argument("--pdf-worker-only", action="store_true")
     arguments = parser.parse_args()
     build_development_server(
         prepare=arguments.prepare,
         protocol_prepared=arguments.protocol_prepared,
+        pdf_worker_only=arguments.pdf_worker_only,
         # Every watcher save uses a new diagnostic path. Consume it before
         # computing Cargo input identity or launching compiler subprocesses.
         context_file=os.environ.pop("ASH_DEV_BUILD_CONTEXT_FILE", None),

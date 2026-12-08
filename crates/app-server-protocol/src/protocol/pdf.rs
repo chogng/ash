@@ -3,11 +3,11 @@ use crate::TS;
 use serde::Deserialize;
 use serde::Serialize;
 
-pub use ash_pdf_contract::PdfAnnotationEdit;
-use ash_pdf_contract::PdfHistoryRaster;
-use ash_pdf_contract::PdfOutlineEntry;
-pub use ash_pdf_contract::PdfPage;
-use ash_pdf_contract::PdfRasterRegion;
+pub use ash_pdf::PdfAnnotationEdit;
+use ash_pdf::PdfHistoryRaster;
+use ash_pdf::PdfOutlineEntry;
+pub use ash_pdf::PdfPage;
+use ash_pdf::PdfRasterRegion;
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -91,7 +91,7 @@ pub struct PdfRenderPageParams {
     pub revision: u32,
     #[schemars(range(min = 1))]
     pub page: u32,
-    #[schemars(range(min = 256, max = ash_pdf_contract::MAX_PDF_REGION_DIMENSION))]
+    #[schemars(range(min = 256, max = ash_pdf::MAX_PDF_REGION_DIMENSION))]
     pub dimension: u32,
     /// Whole-page previews need the raster and page dimensions without glyphs or annotation metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,6 +101,25 @@ pub struct PdfRenderPageParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub region: Option<PdfRasterRegion>,
+    /// Request a local RGBA artifact for a clipped render.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_raster: Option<bool>,
+    #[schemars(length(min = 1, max = 128))]
+    pub operation_id: String,
+}
+
+/// Prepares a local RGBA crop concurrently with ordinary page reads.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PdfPrefetchRegionParams {
+    pub document_id: String,
+    pub revision: u32,
+    #[schemars(range(min = 1))]
+    pub page: u32,
+    #[schemars(range(min = 256, max = ash_pdf::MAX_PDF_REGION_DIMENSION))]
+    pub dimension: u32,
+    pub region: PdfRasterRegion,
     #[schemars(length(min = 1, max = 128))]
     pub operation_id: String,
 }

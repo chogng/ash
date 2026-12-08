@@ -12,15 +12,9 @@ mod support;
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
-        Some(ash_pdf::WORKER_ARGUMENT) => {
-            if let Err(error) = ash_pdf::run_worker() {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-        }
         Some("--fixture") => serve(),
         _ => {
-            let service = PdfService::new(std::env::current_exe().unwrap());
+            let service = PdfService::new(env!("CARGO_BIN_EXE_ash-pdf-worker").into());
             service.open(1, "malformed", 4).unwrap();
             service.append(1, "malformed", 0, b"nope").unwrap();
             assert!(service.page(1, "malformed", 0, 1, 800, None).is_err());
@@ -33,7 +27,7 @@ fn main() {
 }
 
 fn serve() {
-    let service = PdfService::new(std::env::current_exe().unwrap());
+    let service = PdfService::new(env!("CARGO_BIN_EXE_ash-pdf-worker").into());
     for line in std::io::stdin().lock().lines() {
         let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let result = dispatch(&service, &request);
@@ -253,12 +247,85 @@ fn real_document_acceptance(service: &PdfService) {
         cropped == expected,
         "region differs from the corresponding full-page pixels"
     );
-    let page = service.page(2, "first", 0, 1, 512, None).unwrap();
-    let preview = service
-        .render_page(2, "first", 0, 1, (512, PdfRenderTarget::PageImage), &|| {
-            false
-        })
+    let local = service
+        .render_page(
+            2,
+            "first",
+            0,
+            1,
+            (512, PdfRenderTarget::RgbaTile(region)),
+            &|| false,
+        )
         .unwrap();
+    let (directory, sequence) = local
+        .local_raster
+        .as_deref()
+        .unwrap()
+        .split_once('.')
+        .unwrap();
+    let local_path = std::env::temp_dir()
+        .join(format!("ash-pdf-{directory}"))
+        .join(format!("page-{sequence}.rgba"));
+    assert_eq!(std::fs::read(&local_path).unwrap(), expected.into_raw());
+    assert!(matches!(
+        service.read(2, "first", 0, true, Some(&local.image_sha256), 0, 4),
+        Err(ash_pdf::PdfError::Conflict)
+    ));
+    assert_eq!(
+        local.local_raster,
+        service
+            .render_page(
+                2,
+                "first",
+                0,
+                1,
+                (512, PdfRenderTarget::RgbaTile(region)),
+                &|| false
+            )
+            .unwrap()
+            .local_raster,
+    );
+    // Read a new region on the same raster grid while a PNG preview is
+    // being prepared. Each worker must keep its own artifact available.
+    let strip = ash_pdf::PdfRasterRegion {
+        y: region.y + 32,
+        height: 16,
+        ..region
+    };
+    let page = service.page(2, "first", 0, 1, 512, None).unwrap();
+    let (strip_page, preview) = std::thread::scope(|scope| {
+        let strip_render = scope.spawn(|| {
+            service
+                .render_page(
+                    2,
+                    "first",
+                    0,
+                    1,
+                    (512, PdfRenderTarget::RgbaTile(strip)),
+                    &|| false,
+                )
+                .unwrap()
+        });
+        let preview = service
+            .render_page(2, "first", 0, 1, (512, PdfRenderTarget::PageImage), &|| {
+                false
+            })
+            .unwrap();
+        (strip_render.join().unwrap(), preview)
+    });
+    let (strip_directory, strip_sequence) = strip_page
+        .local_raster
+        .as_deref()
+        .unwrap()
+        .split_once('.')
+        .unwrap();
+    assert_eq!(strip_directory, directory);
+    assert_eq!(
+        std::fs::read(local_path.with_file_name(format!("page-{strip_sequence}.rgba"))).unwrap(),
+        image::imageops::crop_imm(&full, strip.x, strip.y, strip.width, strip.height)
+            .to_image()
+            .into_raw(),
+    );
     assert!(
         preview.text.is_empty() && preview.characters.is_empty() && preview.annotations.is_empty()
     );
@@ -267,6 +334,23 @@ fn real_document_acceptance(service: &PdfService) {
         (page.width_points, page.height_points)
     );
     assert_eq!(pixels(&preview), full);
+    assert!(local_path.exists(), "PNG work must keep a ready local crop");
+    for dimension in [516, 520] {
+        service
+            .render_page(
+                2,
+                "first",
+                0,
+                1,
+                (dimension, PdfRenderTarget::RgbaTile(region)),
+                &|| false,
+            )
+            .unwrap();
+    }
+    assert!(
+        !local_path.exists(),
+        "an evicted raster must release its artifact"
+    );
     // A pixel-only hit at the same dimension must never replace a selectable page.
     let page = service.page(2, "first", 0, 1, 512, None).unwrap();
     let glyph = &page.characters[0].bounds;

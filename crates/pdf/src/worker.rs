@@ -1,11 +1,17 @@
 //! A bounded, process-isolated native document pool. Idle helpers are evictable;
 //! the owning document's disk snapshot remains authoritative after eviction or failure.
-use crate::EngineRequest;
-use crate::EngineResult;
 use crate::PdfError;
+use crate::worker_protocol::EngineRequest;
+use crate::worker_protocol::EngineResult;
+use crate::worker_protocol::PROTOCOL_ARGUMENT;
+use serde::Deserialize;
+use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::BufRead;
+use std::io::Read;
 use std::io::Write;
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::Child;
 use std::process::ChildStdin;
 use std::process::Command;
@@ -38,7 +44,8 @@ pub(super) fn handle() -> Result<Handle, PdfError> {
 
 pub(super) fn run(
     handle: &Handle,
-    executable: &Path,
+    bundled_executable: &Path,
+    development_runtime: Option<&Path>,
     request: &EngineRequest,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<EngineResult, PdfError> {
@@ -46,6 +53,17 @@ pub(super) fn run(
         return Err(PdfError::Cancelled);
     }
     let mut worker = handle.lock().map_err(failed)?;
+    let replacement = development_runtime.and_then(select_development_worker);
+    let executable = replacement
+        .as_ref()
+        .map_or(bundled_executable, |worker| worker.executable.as_path());
+    // The document lock lets an in-flight operation finish on the version it began with.
+    if worker
+        .as_ref()
+        .is_some_and(|running| running.executable != executable)
+    {
+        worker.take();
+    }
     if worker.is_none() {
         // Spawn and eviction share one gate. An operation holds its own handle lock,
         // so eviction can only touch idle native documents, never an in-flight edit.
@@ -63,7 +81,11 @@ pub(super) fn run(
         if ACTIVE.load(Ordering::Acquire) >= 2 {
             return Err(PdfError::Capacity);
         }
-        *worker = Some(Worker::spawn(executable)?);
+        let executable = executable.to_owned();
+        *worker = Some(Worker::spawn(
+            executable,
+            replacement.map(|worker| worker.lease),
+        )?);
     }
     let active = worker.as_mut().ok_or(PdfError::Capacity)?;
     let result = active.request(request, cancelled);
@@ -76,6 +98,80 @@ pub(super) fn run(
     result
 }
 
+struct DevelopmentWorker {
+    executable: PathBuf,
+    lease: File,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GenerationPointer {
+    version: u32,
+    runtime: String,
+}
+
+#[derive(Deserialize)]
+struct WorkerGeneration {
+    base_runtime: String,
+}
+
+fn select_development_worker(runtime: &Path) -> Option<DevelopmentWorker> {
+    let base = runtime.file_name()?.to_str()?;
+    let generations = runtime.parent()?;
+    if generations.file_name()? != "generations" || !is_generation_id(base) {
+        return None;
+    }
+    let store = generations.parent()?.join("pdf-worker");
+    let publication = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(store.join("publish.lock"))
+        .ok()?;
+    // Use the same publication and lease locks as the development store's collector.
+    publication.lock_shared().ok()?;
+    let pointer: GenerationPointer = read_generation(&store.join("current.json"))?;
+    let digest = pointer.runtime.strip_prefix("generations/")?;
+    if pointer.version != 3 || !is_generation_id(digest) {
+        return None;
+    }
+    let root = store.join(pointer.runtime);
+    let generation: WorkerGeneration = read_generation(&root.join("ash-development.json"))?;
+    if generation.base_runtime != base {
+        return None;
+    }
+    let executable = root.join("bin").join(crate::worker_protocol::EXECUTABLE);
+    if !executable.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let lease = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.join(".lease"))
+        .ok()?;
+    lease.lock_shared().ok()?;
+    Some(DevelopmentWorker { executable, lease })
+}
+
+fn is_generation_id(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn read_generation<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(4097)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > 4096 {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
 pub(super) fn release(handle: &Handle) {
     if let Ok(mut worker) = handle.lock() {
         worker.take();
@@ -83,6 +179,8 @@ pub(super) fn release(handle: &Handle) {
 }
 
 pub(super) struct Worker {
+    executable: PathBuf,
+    _lease: Option<File>,
     child: Child,
     input: ChildStdin,
     replies: mpsc::Receiver<Result<EngineResult, String>>,
@@ -103,10 +201,10 @@ impl Worker {
             .is_some_and(|process| process.memory() > MAX_RETAINED_WORKER_BYTES)
     }
 
-    fn spawn(executable: &Path) -> Result<Self, PdfError> {
-        let mut command = Command::new(executable);
+    fn spawn(executable: PathBuf, lease: Option<File>) -> Result<Self, PdfError> {
+        let mut command = Command::new(&executable);
         command
-            .arg(crate::WORKER_ARGUMENT)
+            .arg(PROTOCOL_ARGUMENT)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -142,6 +240,8 @@ impl Worker {
         });
         ACTIVE.fetch_add(1, Ordering::AcqRel);
         Ok(Self {
+            executable,
+            _lease: lease,
             child,
             input,
             replies,

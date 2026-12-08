@@ -8,25 +8,18 @@ publish.workspace = true
 [lib]
 doctest = false
 
-[[test]]
-name = "pdf_process"
-path = "tests/pdf_process.rs"
-harness = false
+[features]
+runtime = ["dep:ash-install-context", "dep:getrandom", "dep:serde_json", "dep:sysinfo", "dep:tempfile"]
 
 [dependencies]
-ash-pdf-contract.workspace = true
-image = { workspace = true, features = ["png"] }
-pdfium-render.workspace = true
-lopdf.workspace = true
-serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
-sha2.workspace = true
-sysinfo.workspace = true
-tempfile.workspace = true
-ash-install-context.workspace = true
-
-[dev-dependencies]
-base64.workspace = true
+ash-install-context = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+schemars.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, optional = true }
+sysinfo = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+ts-rs = { workspace = true, features = ["no-serde-warnings"] }
 
 [lints]
 workspace = true

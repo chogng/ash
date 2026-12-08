@@ -10,7 +10,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileRevisionConflictError, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
-import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterRegion } from '../../../../platform/pdf/common/pdfService.js';
+import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterRegion, type PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
 import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/common/editor.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { localize } from '../../../../nls.js';
@@ -62,6 +62,8 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public readonly onDidChangeExternalChange = this.onDidChangeContent;
 	private readonly lifetime = new AbortController();
 	private document: IPdfDocument | undefined;
+	private regionPrefetch: AbortController | undefined;
+	private pendingEdits = 0;
 	private source: Uint8Array | undefined;
 	private fileRevision: string | undefined;
 	private sourceFileReadOnly = false;
@@ -102,6 +104,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public get savesCopy(): boolean { return this.sourceFileReadOnly || this.sourceUnavailable || this.input.initialBytes !== undefined; }
 	public get recoveryError(): unknown { return this.failedRecovery?.error; }
 	public get maximumRegionDimension(): number | undefined { return this.document?.maximumRegionDimension; }
+	public annotationVersion(page: number): number { return this.pageVersions.get(page) ?? 0; }
 
 	public open(readBackup?: () => Promise<string | undefined>): Promise<void> {
 		return this.serialize(async () => {
@@ -197,7 +200,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				this.current = page;
 				return { page, bytes };
 			});
-		});
+		}, edit ? 'edit' : 'read');
 	}
 
 	private updatePageDirty(number: number): void {
@@ -224,7 +227,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		});
 	}
 
-	public renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal, expectedVersion?: number): Promise<Uint8Array | undefined> {
+	public renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal, expectedVersion?: number): Promise<PdfRegionRaster | undefined> {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			operation.throwIfAborted();
@@ -232,6 +235,23 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			if (expectedVersion !== undefined && (this.pageVersions.get(page) ?? 0) !== expectedVersion) { return; }
 			return this.document && this.withDocument(operation, async document => document.renderRegion?.(page, dimension, region, operation));
 		});
+	}
+
+	public get supportsRegionPrefetch(): boolean { return this.pendingEdits === 0 && !!this.document?.supportsRegionPrefetch; }
+
+	/** Reads the current snapshot without joining the editing queue or replacing a stale document. */
+	public async prefetchRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal, version: number): Promise<PdfRegionRaster | undefined> {
+		const document = this.document;
+		if (!this.supportsRegionPrefetch || !document || document.isStale || this.regionPrefetch || this.annotationVersion(page) !== version) { return; }
+		const request = this.regionPrefetch = new AbortController();
+		const operation = AbortSignal.any([this.lifetime.signal, request.signal, signal]);
+		try {
+			const pixels = await document.prefetchRegion?.(page, dimension, region, operation);
+			operation.throwIfAborted();
+			if (this.document === document && this.annotationVersion(page) === version) { return pixels; }
+		} finally {
+			this.regionPrefetch = undefined;
+		}
 	}
 
 	/** Renders the working snapshot without changing the page used by editing and saving. */
@@ -272,7 +292,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			this.undone.push(entry);
 			const preceding = findLast(this.edits, edit => edit.page === entry.page);
 			return this.publishHistory(entry, restored, preceding ? this.historyStates.get(preceding)!.version : 0);
-		});
+		}, 'edit');
 	}
 
 	public redo(): Promise<number | PdfAnnotationPatch | undefined> {
@@ -289,7 +309,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 			const state = this.historyStates.get(entry)!;
 			state.region = page.imageRegion ?? state.region;
 			return this.publishHistory(entry, page, state.version);
-		});
+		}, 'edit');
 	}
 
 	private async publishHistory(entry: PdfEdit, rendered: PdfPage, annotationVersion: number): Promise<number | PdfAnnotationPatch> {
@@ -395,7 +415,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 				this.reverted.fire();
 				this.changed.fire('reset');
 			} catch (error) { document.dispose(); throw error; }
-		});
+		}, 'edit');
 	}
 
 	public backup(): string {
@@ -558,10 +578,14 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		this.checkpoint = checkpoint;
 	}
 
-	private serialize<T>(run: () => Promise<T>): Promise<T> {
+	private serialize<T>(run: () => Promise<T>, operation: 'read' | 'edit' = 'read'): Promise<T> {
+		if (operation === 'edit') {
+			this.pendingEdits++;
+			this.regionPrefetch?.abort();
+		}
 		const result = this.pending.then(() => { this.lifetime.signal.throwIfAborted(); return run(); });
 		this.pending = result.catch(() => undefined);
-		return result;
+		return operation === 'edit' ? result.finally(() => { this.pendingEdits--; }) : result;
 	}
 }
 

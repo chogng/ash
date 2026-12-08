@@ -179,6 +179,22 @@ def leased_binary_generation(binaries: dict[str, Path], directory: Path):
         yield {name: runtime / "bin" / path.name for name, path in binaries.items()}
 
 
+def publish_binary_generation(
+    binary: Path, directory: Path, *, base_runtime: str
+) -> tuple[bool, str]:
+    """Update an independently replaceable helper for exactly one serving runtime."""
+    directory.mkdir(parents=True, exist_ok=True)
+    name = f"bin/{binary.name}"
+    digests = {name: sha256(binary)}
+    identity = json.dumps(
+        {"base_runtime": base_runtime, "binaries": digests}, sort_keys=True
+    )
+    with _exclusive_lock(directory / "publish.lock", create=True):
+        result = _publish_files({name: binary}, digests, identity, {}, {}, directory)
+        _cleanup_generations(directory, result[1])
+        return result
+
+
 def _publish_files(
     files: dict[str, Path],
     digests: dict[str, str],

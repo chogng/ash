@@ -267,6 +267,8 @@ use crate::protocol::pdf::PdfOutlineResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfPageParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfPrefetchRegionParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfReadParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfReadResult;
@@ -320,25 +322,25 @@ use ash_debug_contract::DebugSessionAdmission;
 #[cfg(any(test, feature = "export"))]
 use ash_debug_contract::DebugSessionRelation;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfAnnotation;
+use ash_pdf::PdfAnnotation;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfAnnotationEdit;
+use ash_pdf::PdfAnnotationEdit;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfCharacter;
+use ash_pdf::PdfCharacter;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfHistoryRaster;
+use ash_pdf::PdfHistoryRaster;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfOutlineEntry;
+use ash_pdf::PdfOutlineEntry;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfOutlineTarget;
+use ash_pdf::PdfOutlineTarget;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfPage;
+use ash_pdf::PdfPage;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfPoint;
+use ash_pdf::PdfPoint;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfRasterRegion;
+use ash_pdf::PdfRasterRegion;
 #[cfg(any(test, feature = "export"))]
-use ash_pdf_contract::PdfRect;
+use ash_pdf::PdfRect;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::SymphonyControl;
 #[cfg(any(test, feature = "export"))]
@@ -5180,6 +5182,10 @@ client_methods! {
         params: PdfRenderPageParams, response: PdfPage, serialization: ResourceExclusive("documentId"),
         cancellation: "operationId",
     },
+    PdfPrefetchRegion => "pdf/prefetchRegion" {
+        params: PdfPrefetchRegionParams, response: PdfPage, serialization: None,
+        cancellation: "operationId",
+    },
     PdfOutline => "pdf/outline" {
         params: PdfOutlineParams, response: PdfOutlineResult, serialization: ResourceExclusive("documentId"),
         cancellation: "operationId",
@@ -8101,6 +8107,7 @@ typescript_bindings! {
     PdfHistoryRaster,
     PdfRasterRegion,
     PdfPageParams,
+    PdfPrefetchRegionParams,
     PdfReadParams,
     PdfReadResult,
     PdfRenderPageParams,

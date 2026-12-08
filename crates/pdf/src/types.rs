@@ -10,6 +10,13 @@ pub const MAX_PDF_REGION_DIMENSION: u32 = 262_144;
 pub const MAX_PDF_REGION_EDGE: u32 = 2048;
 const MAX_PDF_REGION_ORIGIN: u32 = MAX_PDF_REGION_DIMENSION - 1;
 
+/// Selects whether an Agent needs visual evidence or text and annotations only.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub enum PdfOutput {
+    Text,
+    Image,
+}
+
 /// Page-relative coordinates in the displayed page, with the origin at the top left.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -119,6 +126,11 @@ pub struct PdfPage {
     #[ts(optional)]
     pub image_region: Option<PdfRasterRegion>,
     pub image_size: usize,
+    /// Digest used by PNG range reads. Empty for a leased local raster.
     pub image_sha256: String,
+    /// Bearer reference to a local RGBA artifact, issued by the document host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_raster: Option<String>,
     pub file_size: usize,
 }

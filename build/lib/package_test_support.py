@@ -292,6 +292,7 @@ def create_runtime_package(
         if media_distribution == "bundled"
         else None,
         collaboration_server_binary=executable("ash-collab-server"),
+        pdf_worker_binary=executable("ash-pdf-worker"),
         livekit={"executable": str(executable("livekit-server"))}
         if media_distribution == "legacy"
         else None,

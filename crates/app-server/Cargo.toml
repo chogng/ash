@@ -12,7 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 ash-computer-use-protocol.workspace = true
-ash-pdf.workspace = true
+ash-pdf = { workspace = true, features = ["runtime"] }
 process-hardening = { workspace = true }
 futures = { workspace = true }
 ash-model-accounting = { workspace = true }

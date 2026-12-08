@@ -145,6 +145,7 @@ class PackageTests(unittest.TestCase):
             root = Path(temporary).resolve()
             names = (
                 "ash-app-server",
+                "ash-pdf-worker",
                 "ash-app-server-daemon",
                 "ash-code-mode-host",
                 "ash-git-extension",
@@ -262,6 +263,9 @@ class PackageTests(unittest.TestCase):
                     (output / "bin" / spec.js_extension_host_name).exists()
                 )
                 self.assertTrue((output / "bin" / spec.code_mode_host_name).is_file())
+                self.assertTrue(
+                    system_signing_artifacts(output, spec)["pdfWorker"].is_file()
+                )
                 libraries = list((output / "ash-resources/pdfium").iterdir())
                 self.assertEqual(len(libraries), 1)
                 self.assertEqual(libraries[0].read_bytes(), b"PDFium fixture library")
@@ -505,6 +509,9 @@ class PackageTests(unittest.TestCase):
                 ripgrep,
                 test_tgrep_resolution(root),
                 node,
+                pdf_worker_binary=executable_file(
+                    root / "pdf-worker-source", b"pdf-worker"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -855,6 +862,9 @@ class PackageTests(unittest.TestCase):
                 test_tgrep_resolution(root),
                 None,
                 protocol_metadata=generated_protocol,
+                pdf_worker_binary=executable_file(
+                    root / "pdf-worker-source", b"pdf-worker"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1174,6 +1184,9 @@ class PackageTests(unittest.TestCase):
                 test_tgrep_resolution(root),
                 node,
                 bubblewrap,
+                pdf_worker_binary=executable_file(
+                    root / "pdf-worker-source", b"pdf-worker"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1269,6 +1282,9 @@ class PackageTests(unittest.TestCase):
                 ),
                 windows_sandbox_service_binary=executable_file(
                     root / "sandbox-service-source.exe", b"sandbox-service"
+                ),
+                pdf_worker_binary=executable_file(
+                    root / "pdf-worker-source", b"pdf-worker"
                 ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
