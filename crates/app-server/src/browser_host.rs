@@ -13,7 +13,8 @@ use ash_app_server_protocol::protocol::browser::BrowserPerformResult;
 use ash_app_server_protocol::protocol::browser::BrowserSharingSetParams;
 use ash_app_server_protocol::protocol::browser::BrowserTextInputTargetDto;
 use ash_app_server_protocol::protocol::common::BrowserCapability as ClientBrowserCapability;
-use ash_app_server_protocol::protocol::registry::HostMethod;
+use ash_app_server_protocol::protocol::registry::HostRequest;
+use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_async_utils::CancellationToken;
 use base64::Engine;
 use core_api::BrowserAction;
@@ -28,8 +29,6 @@ use core_api::BrowserTargetId;
 use core_api::BrowserTextInputTarget;
 use core_api::CreateBrowserTargetRequest;
 use core_api::CreateBrowserTargetResult;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
@@ -344,9 +343,9 @@ impl BrowserHost {
             }
         }
         // Main verifies the user page and revokes its CDP leases before the backend publishes the audience.
-        self.request::<_, ()>(
+        self.request(
             connection_id,
-            HostMethod::BrowserSharingSet,
+            host_requests::BrowserSharingSet,
             params,
             cancellation,
         )?;
@@ -385,13 +384,13 @@ impl BrowserHost {
         )
     }
 
-    fn request<P: Serialize, R: DeserializeOwned>(
+    fn request<M: HostRequest>(
         &self,
         owner: u64,
-        method: HostMethod,
-        params: &P,
+        method: M,
+        params: &M::Params,
         cancellation: &CancellationToken,
-    ) -> Result<R, BrowserError> {
+    ) -> Result<M::Response, BrowserError> {
         self.clients
             .request(owner, method, params, cancellation)
             .map_err(browser_host_error)
@@ -552,7 +551,7 @@ impl BrowserCapability for BrowserHost {
         use ash_app_server_protocol::protocol::browser::BrowserCanvasListResult;
         let result: BrowserCanvasListResult = self.request(
             self.create_owner()?,
-            HostMethod::BrowserCanvasList,
+            host_requests::BrowserCanvasList,
             &BrowserCanvasListParams {
                 session_id: session.clone(),
                 thread_id: self.thread_id()?.to_string(),
@@ -608,7 +607,7 @@ impl BrowserCapability for BrowserHost {
         let owner = self.create_owner()?;
         let result: BrowserCreateResult = self.request(
             owner,
-            HostMethod::BrowserCreate,
+            host_requests::BrowserCreate,
             &BrowserCreateParams {
                 thread_id: self.thread_id()?.to_string(),
                 network_token: self.network_token.clone(),
@@ -670,7 +669,7 @@ impl BrowserCapability for BrowserHost {
         let expected_target_id = request.target_id.clone();
         let result: BrowserObserveResult = self.request(
             owner,
-            HostMethod::BrowserObserve,
+            host_requests::BrowserObserve,
             &BrowserObserveParams {
                 thread_id: self.thread_id()?.to_string(),
                 network_token: self.network_token.clone(),
@@ -748,7 +747,7 @@ impl BrowserCapability for BrowserHost {
             .clients
             .request_with_timeout(
                 owner,
-                HostMethod::BrowserPerform,
+                host_requests::BrowserPerform,
                 &BrowserPerformParams {
                     thread_id: self.thread_id()?.to_string(),
                     network_token: self.network_token.clone(),
@@ -858,7 +857,7 @@ impl BrowserCapability for BrowserHost {
         let response: ash_app_server_protocol::protocol::browser::BrowserListResult = self
             .request(
                 owner,
-                HostMethod::BrowserList,
+                host_requests::BrowserList,
                 &ash_app_server_protocol::protocol::browser::BrowserListParams {
                     thread_id: self.thread_id()?.to_string(),
                 },
@@ -928,7 +927,7 @@ impl BrowserCapability for BrowserHost {
         let owner = self.target_owner(&target_id, BrowserHostOperation::Lifecycle)?;
         let _: () = self.request(
             owner,
-            HostMethod::BrowserClose,
+            host_requests::BrowserClose,
             &BrowserCloseParams {
                 thread_id: self.thread_id()?.to_string(),
                 target_id: target_id.0.clone(),

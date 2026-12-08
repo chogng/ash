@@ -42,11 +42,12 @@ fn parameter_serialization_failure_does_not_register_or_publish_a_request() {
     let host = ClientHost::default();
     let outbound = NotificationQueue::default();
     host.register(7, false, outbound.clone());
-    let result = host.request::<_, Value>(
+    let result = host.request_wire(
         7,
         HostMethod::BrowserCreate,
         &UnserializableParams,
         &CancellationSource::new().token(),
+        REQUEST_TIMEOUT,
     );
     assert!(
         matches!(result, Err(ClientHostError::Failed(message)) if message == "invalid browser params")

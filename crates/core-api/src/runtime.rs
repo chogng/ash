@@ -180,6 +180,12 @@ pub trait AgentRuntime {
     ) -> Result<ContextInspection, CoreError>;
 
     fn read_thread(&self, thread_id: &ThreadId) -> Result<ThreadView, CoreError>;
+    /// Checks the Thread's recorded local root before or after worktree allocation.
+    fn has_local_execution_root(
+        &self,
+        thread_id: &ThreadId,
+        directory: &std::path::Path,
+    ) -> Result<bool, CoreError>;
     /// Reads transcript metadata at the same immutable journal boundary as the Thread.
     fn read_voice_history(
         &self,

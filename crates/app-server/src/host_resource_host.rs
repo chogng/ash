@@ -6,7 +6,7 @@ use ash_app_server_protocol::protocol::host_resource::HostResourceReadParams;
 use ash_app_server_protocol::protocol::host_resource::HostResourceReadResult;
 use ash_app_server_protocol::protocol::host_resource::HostResourceRef;
 use ash_app_server_protocol::protocol::host_resource::HostResourceReleaseParams;
-use ash_app_server_protocol::protocol::registry::HostMethod;
+use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_async_utils::CancellationSource;
 use base64::Engine;
 use sha2::Digest;
@@ -37,7 +37,7 @@ fn read_context_with_timeout(
     let result = materialize(resource, |offset, max_bytes| {
         host.request_with_timeout(
             owner,
-            HostMethod::HostResourceRead,
+            host_requests::HostResourceRead,
             &HostResourceReadParams {
                 handle: resource.handle.clone(),
                 offset,
@@ -52,9 +52,9 @@ fn read_context_with_timeout(
     if resource.handle.is_empty() || resource.handle.len() > 128 {
         return result;
     }
-    let release = host.request_with_timeout::<_, ()>(
+    let release = host.request_with_timeout(
         owner,
-        HostMethod::HostResourceRelease,
+        host_requests::HostResourceRelease,
         &HostResourceReleaseParams {
             handle: resource.handle.clone(),
         },

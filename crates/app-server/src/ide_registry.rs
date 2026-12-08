@@ -7,7 +7,7 @@ use crate::client_host::ClientHostError;
 use ash_app_server_protocol::protocol::ide::IdeHostRequest;
 use ash_app_server_protocol::protocol::ide::IdeHostResult;
 use ash_app_server_protocol::protocol::ide::IdeWindow;
-use ash_app_server_protocol::protocol::registry::HostMethod;
+use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_async_utils::CancellationToken;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -49,7 +49,7 @@ impl IdeTarget {
             .ok_or(ClientHostError::CapabilityUnavailable)?;
         host.request_with_timeout(
             self.connection_id,
-            HostMethod::IdeHostRequest,
+            host_requests::IdeHostRequest,
             params,
             cancellation,
             match params {

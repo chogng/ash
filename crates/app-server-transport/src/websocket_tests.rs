@@ -1,22 +1,41 @@
 use std::io::BufRead;
 use std::io::BufReader;
+use std::io::ErrorKind;
+use std::io::Read;
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
 
+use bytes::Bytes;
 use futures::SinkExt;
 use futures::StreamExt;
 use sha2::Digest;
 use sha2::Sha256;
+use tokio::io::AsyncReadExt;
+use tokio::io::DuplexStream;
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::sync::watch;
+use tokio::time::Instant;
+use tokio::time::timeout;
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::client_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::StatusCode;
+use tokio_tungstenite::tungstenite::protocol::Role;
 
 use super::CapabilityTokenSha256;
+use super::IDLE_BEFORE_PING;
+use super::PONG_TIMEOUT;
+use super::WRITE_TIMEOUT;
+use super::WebSocketReader;
+use super::WebSocketWriter;
 use super::parse_loopback_websocket_bind;
+use super::serve_websocket;
 use super::start_websocket_acceptor;
 
 const TOKEN: &str = "test-only-high-entropy-capability-token";
@@ -142,6 +161,178 @@ fn a_backpressured_connection_preserves_frames_and_does_not_block_another_connec
 
         listener.shutdown().await.unwrap();
     });
+}
+
+#[test]
+fn stalled_websocket_writes_release_the_connection_on_deadline_or_shutdown() {
+    runtime().block_on(async {
+        for shutdown_during_write in [false, true] {
+            let (socket, mut peer) = tokio::io::duplex(128);
+            let websocket = WebSocketStream::from_raw_socket(socket, Role::Server, None).await;
+            let (shutdown, stopping) = watch::channel(false);
+            let (handler_closed, mut observed_close) = mpsc::channel(1);
+            let handler = Arc::new(
+                move |mut reader: WebSocketReader, mut writer: WebSocketWriter| {
+                    writeln!(writer, "{}", "x".repeat(4096)).unwrap();
+                    let error = reader.read(&mut [0]).unwrap_err();
+                    handler_closed.blocking_send(error.kind()).unwrap();
+                },
+            );
+            let connection = tokio::spawn(serve_websocket(websocket, handler, stopping));
+
+            // Observe the start of the first write, then leave the carrier's tiny buffer full.
+            timeout(Duration::from_secs(2), peer.read_exact(&mut [0]))
+                .await
+                .expect("WebSocket did not start writing")
+                .unwrap();
+            let limit = if shutdown_during_write {
+                shutdown.send(true).unwrap();
+                Duration::from_secs(2)
+            } else {
+                WRITE_TIMEOUT + Duration::from_secs(2)
+            };
+            timeout(limit, connection)
+                .await
+                .expect("stalled WebSocket kept the connection open")
+                .unwrap();
+            assert_eq!(
+                timeout(Duration::from_secs(2), observed_close.recv())
+                    .await
+                    .unwrap(),
+                Some(ErrorKind::ConnectionReset),
+            );
+        }
+    });
+}
+
+#[test]
+fn stalled_websocket_close_has_a_write_deadline() {
+    runtime().block_on(async {
+        // Even the two-byte Close frame cannot finish writing until the peer reads.
+        let (socket, mut peer) = tokio::io::duplex(1);
+        let websocket = WebSocketStream::from_raw_socket(socket, Role::Server, None).await;
+        let (_shutdown, stopping) = watch::channel(false);
+
+        timeout(
+            WRITE_TIMEOUT + Duration::from_secs(2),
+            serve_websocket(websocket, Arc::new(|_, _| {}), stopping),
+        )
+        .await
+        .expect("stalled Close frame kept the connection open");
+        let mut frame_start = [0];
+        peer.read_exact(&mut frame_start).await.unwrap();
+        assert_eq!(frame_start, [0x88], "the server started a Close frame");
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn idle_websocket_accepts_a_matching_pong_and_expires_on_a_stale_pong() {
+    let (socket, peer) = tokio::io::duplex(128);
+    let websocket = WebSocketStream::from_raw_socket(socket, Role::Server, None).await;
+    let mut peer = WebSocketStream::from_raw_socket(peer, Role::Client, None).await;
+    let (_shutdown, stopping) = watch::channel(false);
+    let (handler_closed, observed_close) = std::sync::mpsc::channel();
+    let handler = Arc::new(move |mut reader: WebSocketReader, _| {
+        let error = reader.read(&mut [0]).unwrap_err();
+        handler_closed.send(error.kind()).unwrap();
+    });
+    let connection = tokio::spawn(serve_websocket(websocket, handler, stopping));
+
+    let idle_since = Instant::now();
+    let first_ping = next_ping(&mut peer).await;
+    assert!(idle_since.elapsed() >= IDLE_BEFORE_PING);
+    peer.flush().await.unwrap(); // Flush tungstenite's automatic matching Pong.
+
+    let acknowledged_at = Instant::now();
+    let second_ping = next_ping(&mut peer).await;
+    assert!(acknowledged_at.elapsed() >= IDLE_BEFORE_PING);
+    assert_ne!(first_ping, second_ping);
+    // An explicit Pong replaces the automatic reply for the second Ping.
+    peer.send(Message::Pong(first_ping)).await.unwrap();
+    let waiting_since = Instant::now();
+    timeout(PONG_TIMEOUT + Duration::from_secs(1), connection)
+        .await
+        .expect("stale Pong kept the idle connection alive")
+        .unwrap();
+    assert!(waiting_since.elapsed() >= PONG_TIMEOUT);
+    assert_eq!(
+        observed_close.recv_timeout(Duration::from_secs(2)).unwrap(),
+        ErrorKind::ConnectionReset,
+    );
+}
+
+async fn next_ping(peer: &mut WebSocketStream<DuplexStream>) -> Bytes {
+    let message = timeout(IDLE_BEFORE_PING + Duration::from_secs(1), peer.next())
+        .await
+        .expect("idle WebSocket did not send Ping")
+        .expect("WebSocket closed before Ping")
+        .unwrap();
+    match message {
+        Message::Ping(payload) => payload,
+        other => panic!("expected Ping, got {other:?}"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn inbound_backpressure_can_outlast_the_liveness_deadline() {
+    let (socket, peer) = tokio::io::duplex(1);
+    let websocket = WebSocketStream::from_raw_socket(socket, Role::Server, None).await;
+    let peer = WebSocketStream::from_raw_socket(peer, Role::Client, None).await;
+    let (mut sender, mut receiver) = peer.split();
+    let (shutdown, stopping) = watch::channel(false);
+    let (resume, blocked) = std::sync::mpsc::channel();
+    let blocked = std::sync::Mutex::new(blocked);
+    let handler = Arc::new(
+        move |reader: WebSocketReader, mut writer: WebSocketWriter| {
+            if blocked.lock().unwrap().recv().is_ok() {
+                for line in BufReader::new(reader).lines().map_while(Result::ok) {
+                    if writeln!(writer, "{line}").is_err() {
+                        break;
+                    }
+                }
+            }
+        },
+    );
+    let connection = tokio::spawn(serve_websocket(websocket, handler, stopping));
+    sender.send(Message::Text("first".into())).await.unwrap();
+    sender.send(Message::Text("second".into())).await.unwrap();
+
+    // The first two frames fill the inbound queue and its pending slot. The tiny peer
+    // buffer then stalls a third send until the server grants more read credit.
+    let third = sender.send(Message::Text("third".into()));
+    tokio::pin!(third);
+    assert!(
+        timeout(
+            IDLE_BEFORE_PING + PONG_TIMEOUT + Duration::from_secs(1),
+            &mut third
+        )
+        .await
+        .is_err()
+    );
+    assert!(!connection.is_finished());
+
+    tokio::time::resume();
+    resume.send(()).unwrap();
+    timeout(Duration::from_secs(2), async {
+        let read_responses = async {
+            for expected in ["first", "second", "third"] {
+                let reply = receiver.next().await.unwrap().unwrap();
+                assert_eq!(reply, Message::Text(expected.into()));
+            }
+        };
+        let (sent, ()) = tokio::join!(third, read_responses);
+        sent.unwrap();
+    })
+    .await
+    .expect("backpressured connection did not resume");
+    shutdown.send(true).unwrap();
+    let _ = timeout(Duration::from_secs(2), receiver.next())
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(2), connection)
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 fn runtime() -> tokio::runtime::Runtime {

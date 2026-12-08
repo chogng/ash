@@ -77,7 +77,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 			historyRequests.push(history);
 			return snapshot(threadId, 1, waiting);
 		},
-		subscribe: async ({ threadId, history }: { threadId: string; history?: ThreadSnapshotHistory; }) => {
+		subscribe: async ({ threadId, history }: { threadId: string; afterSequence: number; history?: ThreadSnapshotHistory; }) => {
 			historyRequests.push(history);
 			return subscribe ? subscribe(threadId) : { ...snapshot(threadId, 1, waiting), updates: [] };
 		},
@@ -198,6 +198,42 @@ test('reconnecting renews a subscription while the retired request is still pend
 	await f.model.initialize();
 	assert.equal(f.model.state, 'ready');
 	assert.equal(f.model.thread?.sequence, 2);
+});
+
+test('reconnect reconciles a live update received before applying the subscription snapshot', async () => {
+	const f = fixture('Code');
+	using resources = f.resources;
+	await f.model.initialize();
+	const subscription = new DeferredPromise<ThreadSubscription>();
+	const refresh = new DeferredPromise<ThreadRead>();
+	let cursor: number | undefined;
+	let refreshing = false;
+	f.threadApi.subscribe = ({ afterSequence }) => {
+		cursor = afterSequence;
+		return subscription.p;
+	};
+	f.threadApi.read = () => {
+		refreshing = true;
+		return refresh.p;
+	};
+	const live: ThreadUpdateEnvelope = { sessionId: 'session', threadId: 'A', durableSequence: 3, update: { type: 'committed', event: { type: 'turnCompleted', turnId: 'shared-turn' } } };
+	const stale = messageHistory('A', 2, 'Earlier response');
+	const current = messageHistory('A', 3, 'Completed response');
+	f.reconnect();
+	await waitFor(() => cursor !== undefined);
+	assert.equal(cursor, 1);
+	// The following notification can be dispatched after resolving the RPC but
+	// before its Promise continuations apply the subscription snapshot.
+	const delivery = subscription.complete({ ...stale, updates: [{ ...live, durableSequence: 2 }, live] });
+	f.updates.fire(live);
+	await delivery;
+	await waitFor(() => refreshing);
+	assert.notEqual(f.model.thread?.sequence, 2);
+	await refresh.complete(current);
+	await f.model.initialize();
+	await waitFor(() => f.model.state === 'ready' && f.model.thread?.sequence === 3);
+	f.transcripts.fire({ sessionId: 'session', threadId: 'A', durableSequence: 2, revision: 2, changes: [{ type: 'upsert', entry: stale.transcript.entries[0] }] });
+	assert.deepEqual(f.model.items.map(item => item.text), ['Completed response']);
 });
 
 test('context estimates coalesce submission snapshots and retire pending work with the Thread', async () => {

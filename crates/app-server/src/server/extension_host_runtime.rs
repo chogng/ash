@@ -1178,7 +1178,7 @@ impl EditorClientBinding {
         self.client_host
             .request_with_timeout(
                 self.owner,
-                ash_app_server_protocol::protocol::registry::HostMethod::ExtensionClientRequest,
+                ash_app_server_protocol::protocol::registry::host_requests::ExtensionClientRequest,
                 &ash_app_server_protocol::protocol::extension_host::ExtensionClientRequestParams {
                     extension_id: self.extension_id.clone(),
                     activation_generation: context.activation_generation,

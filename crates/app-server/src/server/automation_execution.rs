@@ -539,7 +539,7 @@ impl AppServer {
             // exposes the source root until its first Turn allocates a worktree.
             let directory = std::path::Path::new(&definition.directory);
             let source_matches = self
-                .threads
+                .agent_runtime()
                 .has_local_execution_root(thread_id, directory)
                 .map_err(|error| error.to_string())?;
             if !source_matches

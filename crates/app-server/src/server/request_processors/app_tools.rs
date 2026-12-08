@@ -20,7 +20,7 @@ use ash_app_server_protocol::protocol::automation::AutomationRunParams;
 use ash_app_server_protocol::protocol::automation::AutomationRunsParams;
 use ash_app_server_protocol::protocol::automation::AutomationStopParams;
 use ash_app_server_protocol::protocol::automation::AutomationWriteParams;
-use ash_app_server_protocol::protocol::registry::HostMethod;
+use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_app_server_protocol::protocol::session::SessionCreateParams;
 use ash_async_utils::CancellationToken;
 use ash_protocol::CommandId;
@@ -526,7 +526,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             .client_host
             .request(
                 binding.connection_id,
-                HostMethod::AppHostRequest,
+                host_requests::AppHostRequest,
                 &AppHostRequestParams {
                     session_id: context.session_id.clone(),
                     thread_id: context.thread_id.clone(),

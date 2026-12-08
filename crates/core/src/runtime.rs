@@ -827,6 +827,16 @@ impl AgentRuntime for Runtime<'_> {
         self.threads.read_thread(thread_id).map(Into::into)
     }
 
+    fn has_local_execution_root(
+        &self,
+        thread_id: &ThreadId,
+        directory: &std::path::Path,
+    ) -> Result<bool, CoreError> {
+        self.threads.with_execution_target(thread_id, |target| {
+            matches!(target, Some(SessionExecutionTarget::Local { root }) if root == directory)
+        })
+    }
+
     fn read_voice_history(
         &self,
         query: &ash_protocol::VoiceHistoryQuery,

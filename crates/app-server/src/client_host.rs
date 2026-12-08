@@ -1,5 +1,6 @@
 use crate::server::notification_queue::NotificationQueue;
 use ash_app_server_protocol::protocol::registry::HostMethod;
+use ash_app_server_protocol::protocol::registry::HostRequest;
 use ash_app_server_protocol::protocol::registry::ServerNotificationMethod;
 use ash_app_server_protocol::protocol::text_document::TextDocumentTurnFinished;
 use ash_app_server_protocol::protocol::text_document::TextDocumentTurnOutcome;
@@ -12,7 +13,6 @@ use ash_async_utils::CancellationToken;
 use core_api::CoreError;
 use core_api::TurnReceipt;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -560,24 +560,38 @@ impl ClientHost {
         Ok(true)
     }
 
-    pub(crate) fn request<P: Serialize, R: DeserializeOwned>(
+    pub(crate) fn request<M: HostRequest>(
         &self,
         owner: u64,
-        method: HostMethod,
-        params: &P,
+        method: M,
+        params: &M::Params,
         cancellation: &CancellationToken,
-    ) -> Result<R, ClientHostError> {
+    ) -> Result<M::Response, ClientHostError> {
         self.request_with_timeout(owner, method, params, cancellation, REQUEST_TIMEOUT)
     }
 
-    pub(crate) fn request_with_timeout<P: Serialize, R: DeserializeOwned>(
+    pub(crate) fn request_with_timeout<M: HostRequest>(
+        &self,
+        owner: u64,
+        _method: M,
+        params: &M::Params,
+        cancellation: &CancellationToken,
+        timeout: Duration,
+    ) -> Result<M::Response, ClientHostError> {
+        let value = self.request_wire(owner, M::METHOD, params, cancellation, timeout)?;
+        serde_json::from_value(value).map_err(|error| {
+            ClientHostError::Failed(format!("invalid {} result: {error}", M::METHOD.as_str()))
+        })
+    }
+
+    fn request_wire(
         &self,
         owner: u64,
         method: HostMethod,
-        params: &P,
+        params: &impl Serialize,
         cancellation: &CancellationToken,
         timeout: Duration,
-    ) -> Result<R, ClientHostError> {
+    ) -> Result<Value, ClientHostError> {
         if timeout.is_zero() {
             return Err(ClientHostError::TimedOut);
         }
@@ -633,13 +647,13 @@ impl ClientHost {
             _ => REQUEST_TIMEOUT,
         };
         let deadline = Instant::now() + timeout.min(max_timeout);
-        let value = loop {
+        loop {
             match receiver.recv_timeout(
                 CANCELLATION_POLL.min(deadline.saturating_duration_since(Instant::now())),
             ) {
-                Ok(result) => break result?,
+                Ok(result) => return result,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    break Err(ClientHostError::CapabilityUnavailable)?;
+                    return Err(ClientHostError::CapabilityUnavailable);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
@@ -649,10 +663,7 @@ impl ClientHost {
             if Instant::now() >= deadline {
                 return Err(ClientHostError::TimedOut);
             }
-        };
-        serde_json::from_value(value).map_err(|error| {
-            ClientHostError::Failed(format!("invalid {} result: {error}", method.as_str()))
-        })
+        }
     }
 
     fn cancel_request(&self, owner: u64, request_id: &str) {

@@ -1,7 +1,7 @@
 use crate::client_host::ClientHost;
 use crate::client_host::ClientHostError;
 use ash_app_server_protocol::protocol::language::LanguagePositionDto;
-use ash_app_server_protocol::protocol::registry::HostMethod;
+use ash_app_server_protocol::protocol::registry::host_requests;
 use ash_app_server_protocol::protocol::text_document::TextDocumentApplyParams;
 use ash_app_server_protocol::protocol::text_document::TextDocumentApplyRenameParams;
 use ash_app_server_protocol::protocol::text_document::TextDocumentApplyResult;
@@ -262,7 +262,7 @@ impl ConnectionDocuments {
             .clients
             .request(
                 self.owner,
-                HostMethod::TextDocumentReferences,
+                host_requests::TextDocumentReferences,
                 &TextDocumentSymbolParams {
                     path: path.to_string_lossy().into_owned(),
                     read_access: lease.id.clone(),
@@ -289,7 +289,7 @@ impl ConnectionDocuments {
         let snapshot = new_access_id()?;
         let response = self.clients.request(
             self.owner,
-            HostMethod::TextDocumentPrepareRename,
+            host_requests::TextDocumentPrepareRename,
             &TextDocumentPrepareRenameParams {
                 snapshot: snapshot.clone(),
                 target: TextDocumentSymbolParams {
@@ -333,7 +333,7 @@ impl ConnectionDocuments {
             );
         let result = self.clients.request_with_timeout(
             self.owner,
-            HostMethod::TextDocumentApplyRename,
+            host_requests::TextDocumentApplyRename,
             &TextDocumentApplyRenameParams {
                 snapshot: snapshot.clone(),
                 access: access.clone(),
@@ -371,7 +371,7 @@ impl TextDocumentEditor for ConnectionDocuments {
             .clients
             .request(
                 self.owner,
-                HostMethod::TextDocumentList,
+                host_requests::TextDocumentList,
                 &TextDocumentListParams {
                     root: root.to_string_lossy().into_owned(),
                 },
@@ -411,7 +411,7 @@ impl TextDocumentEditor for ConnectionDocuments {
             .clients
             .request(
                 self.owner,
-                HostMethod::TextDocumentRead,
+                host_requests::TextDocumentRead,
                 &TextDocumentReadParams {
                     path: path.to_string_lossy().into_owned(),
                     read_access: lease.id.clone(),
@@ -465,7 +465,7 @@ impl TextDocumentEditor for ConnectionDocuments {
             .clients
             .request(
                 self.owner,
-                HostMethod::TextDocumentApply,
+                host_requests::TextDocumentApply,
                 &TextDocumentApplyParams {
                     thread_id: self.thread_id.clone(),
                     turn_id: self.turn_id.clone(),
@@ -494,9 +494,9 @@ impl TextDocumentEditor for ConnectionDocuments {
         if snapshots.is_empty() {
             return;
         }
-        let _ = self.clients.request::<_, ()>(
+        let _ = self.clients.request(
             self.owner,
-            HostMethod::TextDocumentRelease,
+            host_requests::TextDocumentRelease,
             &TextDocumentReleaseParams { snapshots },
             &CancellationSource::new().token(),
         );

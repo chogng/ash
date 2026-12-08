@@ -201,7 +201,6 @@ use crate::protocol::debug::DebugWorkspaceState;
 use crate::protocol::debug::DebugWorkspaceStatus;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::debug::DebugWorkspaceWriteParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_host::ExtensionClientRequestParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsAddSourceParams;
@@ -285,11 +284,8 @@ use crate::protocol::symphony::SymphonyEnableParams;
 use crate::protocol::symphony::SymphonyMessagesParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonySubmitParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentApplyParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentApplyRenameParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentApplyResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentChangeDto;
@@ -297,23 +293,14 @@ use crate::protocol::text_document::TextDocumentChangeDto;
 use crate::protocol::text_document::TextDocumentConfirmRenameParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentContentDto;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentListParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentListResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentPrepareRenameParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentPrepareRenameResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentReadParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentReadResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentReferencesResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentReleaseParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::text_document::TextDocumentSymbolParams;
 use crate::protocol::text_document::TextDocumentTurnFinished;
 #[cfg(any(test, feature = "export"))]
@@ -380,7 +367,6 @@ use ash_protocol::VoiceHistoryPage;
 use ash_protocol::VoiceHistoryQuery;
 #[cfg(any(test, feature = "export"))]
 use external_ext_protocol::ExtensionClientOperation;
-#[cfg(any(test, feature = "export"))]
 use external_ext_protocol::ExtensionClientResult;
 #[cfg(any(test, feature = "export"))]
 use external_ext_protocol::ExtensionCommandMenu;
@@ -489,21 +475,16 @@ use crate::protocol::browser::BrowserBinaryPayload;
 use crate::protocol::browser::BrowserCanvasDefinition;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCanvasDefinitionId;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCanvasListParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCanvasListResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCanvasPresentation;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCdpOperationDto;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCloseParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserConfigureParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCreateParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserCreateResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserElementTargetDto;
@@ -513,27 +494,20 @@ use crate::protocol::browser::BrowserFaviconCancelParams;
 use crate::protocol::browser::BrowserFaviconReadParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserFaviconReadResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserListParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserListResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserNetworkAuthorizeParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserNetworkAuthorizeResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserObserveParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserObserveResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserPageSummary;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserPerformActionDto;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserPerformParams;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserPerformResult;
-#[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserSharingSetParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::browser::BrowserTcpOpenParams;
@@ -6418,6 +6392,17 @@ pub fn client_method_definition(method: &str) -> Option<&'static ClientMethodDef
         .find(|definition| definition.method == method)
 }
 
+mod host_request_private {
+    pub trait Sealed {}
+}
+
+/// A server-to-host request whose parameter and response types come from the protocol registry.
+pub trait HostRequest: host_request_private::Sealed {
+    const METHOD: HostMethod;
+    type Params: serde::Serialize;
+    type Response: serde::de::DeserializeOwned;
+}
+
 macro_rules! host_methods {
     (
         $(
@@ -6431,6 +6416,20 @@ macro_rules! host_methods {
         pub enum HostMethod {
             $($variant,)+
         }
+
+        pub mod host_requests {
+            $(pub struct $variant;)+
+        }
+
+        $(
+            impl host_request_private::Sealed for host_requests::$variant {}
+
+            impl HostRequest for host_requests::$variant {
+                const METHOD: HostMethod = HostMethod::$variant;
+                type Params = $params;
+                type Response = $response;
+            }
+        )+
 
         impl HostMethod {
             pub fn as_str(self) -> &'static str {
