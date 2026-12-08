@@ -1894,6 +1894,32 @@ test('persistent Chat drafts retire consumed attachments when an untitled compos
 	assert.equal(await part.captureDraft(), undefined);
 });
 
+test('switching back to a thread restores its draft while an attachment is still being saved', async () => {
+	using changes = new Emitter<void>();
+	const model = { threadId: 'first', composerGeneration: 0, onDidChange: changes.event };
+	const drafts = new Map<string, Parameters<IChatDraftStorage['write']>[1]>();
+	const content = new DeferredPromise<{ name: string; content: string; }>();
+	using part = inputPart(sharedNotifications);
+	const save = part.bindDraftStorage(model as IChatWidgetModel, {
+		read: id => drafts.get(id), write: (id, draft) => { drafts.set(id, draft); }, flush: async () => { },
+	}, AshEvent.None);
+	edit(part, 'Inspect the file');
+	part.addContext({ id: 'slow', kind: 'file', name: 'notes.txt', resolve: () => content.p });
+	const beforeSwitch = part.element.querySelector('textarea')!.value;
+	model.threadId = 'second';
+	model.composerGeneration++;
+	changes.fire();
+	edit(part, 'Second thread');
+	model.threadId = 'first';
+	model.composerGeneration++;
+	changes.fire();
+	await content.complete({ name: 'notes.txt', content: 'Original file contents' });
+	await save();
+	assert.equal(part.element.querySelector('textarea')!.value, beforeSwitch);
+	assert.equal(drafts.get('first')?.contexts[0]?.content, 'Original file contents');
+	assert.deepEqual(drafts.get('second'), { text: 'Second thread', contexts: [] });
+});
+
 test('an untouched empty Chat composer does not join a global storage flush on shutdown', () => {
 	using shutdown = new Emitter<IWillShutdownEvent>();
 	using part = inputPart(sharedNotifications);

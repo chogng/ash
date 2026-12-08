@@ -1717,15 +1717,21 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		let wasUntitled = model.threadId === undefined;
 		let restoring = false;
 		let restoreFailed = false;
-		const revisions = new Map<string, number>();
-		this.retireDraftWrite = () => {
-			const revision = revisions.get(identity);
-			if (revision !== undefined) revisions.set(identity, revision + 1);
-		};
+		let hasWritten = false;
+		// A thread can be reopened before its attachments finish serializing.
+		const pendingDrafts = new Map<string, IChatComposerDraft>();
+		this.retireDraftWrite = () => pendingDrafts.delete(identity);
 		const pending = new Set<Promise<void>>();
 		const restore = (): void => {
 			restoreFailed = false;
-			try { const draft = storage.read(identity); if (draft) this.restoreDraft(draft); }
+			try {
+				const saving = pendingDrafts.get(identity);
+				if (saving) this.applyDraft(saving);
+				else {
+					const draft = storage.read(identity);
+					if (draft) this.restoreDraft(draft);
+				}
+			}
 			catch (error) {
 				restoreFailed = true;
 				this.notifications.error(localize('sessions.chat.draftRestoreFailed', 'Could not restore the Chat draft: {0}', String(error)));
@@ -1733,16 +1739,22 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		};
 		const write = async (): Promise<void> => {
 			const draftId = identity;
-			const revision = (revisions.get(draftId) ?? 0) + 1;
-			revisions.set(draftId, revision);
-			const { text, contexts: attachments } = this.snapshotDraftReferences();
-
-			if (attachments.length === 0) { storage.write(draftId, { text, contexts: [] }); return; }
-			const draft = await captureChatDraft(text, attachments).catch(error => {
-				if (revision !== revisions.get(draftId)) return undefined;
-				throw error;
-			});
-			if (draft && revision === revisions.get(draftId)) storage.write(draftId, draft);
+			const snapshot = this.snapshotDraftReferences();
+			hasWritten = true;
+			if (!snapshot.contexts.length) {
+				pendingDrafts.delete(draftId);
+				storage.write(draftId, { text: snapshot.text, contexts: [] });
+				return;
+			}
+			pendingDrafts.set(draftId, snapshot);
+			try {
+				const draft = await captureChatDraft(snapshot.text, snapshot.contexts);
+				if (pendingDrafts.get(draftId) === snapshot) storage.write(draftId, draft);
+			} catch (error) {
+				if (pendingDrafts.get(draftId) === snapshot) throw error;
+			} finally {
+				if (pendingDrafts.get(draftId) === snapshot) pendingDrafts.delete(draftId);
+			}
 		};
 		const save = (reportError = true): Promise<void> | undefined => {
 			if (!this.ownsDraftStorage || restoreFailed || restoring) return;
@@ -1762,7 +1774,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			const snapshot = this.snapshotDraftReferences();
 			// An untouched empty composer has no content to protect. In particular,
 			// its global storage flush must not veto closing over unrelated UI state.
-			if (revisions.size === 0 && !this.attachmentModel.hasPendingContext && snapshot.text.length === 0 && snapshot.contexts.length === 0) return;
+			if (!hasWritten && !this.attachmentModel.hasPendingContext && snapshot.text.length === 0 && snapshot.contexts.length === 0) return;
 			event.join((async () => {
 				// File selection can still be preparing its snapshot when the window closes.
 				while (this.attachmentModel.hasPendingContext) await this.attachmentModel.resolvePendingContext();
@@ -1772,9 +1784,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				await storage.flush();
 			})(), 'Chat composer draft');
 		}));
-		this._register(toDisposable(() => {
-			for (const [id, revision] of revisions) revisions.set(id, revision + 1);
-		}));
+		this._register(toDisposable(() => pendingDrafts.clear()));
 		this._register(model.onDidChange(() => {
 			const nextIdentity = draftIdentity();
 			const nextGeneration = model.composerGeneration;
@@ -1785,7 +1795,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			const promoted = wasUntitled && model.threadId !== undefined && generation === nextGeneration;
 			if (promoted && this.ownsDraftStorage) {
 				// Promotion consumes the untitled identity without creating another composer.
-				revisions.set(identity, (revisions.get(identity) ?? 0) + 1);
+				pendingDrafts.delete(identity);
+				hasWritten = true;
 				storage.write(identity, undefined);
 			} else if (!promoted) {
 				save();
