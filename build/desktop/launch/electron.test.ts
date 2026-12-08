@@ -82,7 +82,7 @@ test('real Ash development services exit after worker death or launcher loss wit
 	}
 });
 
-test('F5 reports busy debug ports and leaves the parent run alive', { timeout: 30_000 }, async t => {
+test('F5 reports busy debug ports and leaves the parent run alive', { timeout: 60_000 }, async t => {
 	const repository = resolve(import.meta.dirname, '../../..');
 	const directory = await mkdtemp(join(tmpdir(), 'ash-parent-run-'));
 	const parent = new ProcessRun(repository, directory, 100);
@@ -97,7 +97,7 @@ test('F5 reports busy debug ports and leaves the parent run alive', { timeout: 3
 	const port = (occupied.address() as import('node:net').AddressInfo).port;
 	for (const argument of [`--inspect-brk=127.0.0.1:${port}`, `--remote-debugging-port=${port}`]) {
 		await assert.rejects(promisify(execFile)(process.execPath, ['build/desktop/launch/electron.ts', '--watch', '--dev-services', argument], {
-			cwd: repository, timeout: 15_000, env: { ...process.env, ASH_RENDERER_URL: undefined, ASH_DESKTOP_UI_ONLY: undefined, ASH_SMOKE_RUN_DIRECTORY: directory },
+			cwd: repository, timeout: 25_000, env: { ...process.env, ASH_RENDERER_URL: undefined, ASH_DESKTOP_UI_ONLY: undefined, ASH_SMOKE_RUN_DIRECTORY: directory },
 		}), {
 			code: 1,
 			stderr: new RegExp(`Ash desktop debug port 127[.]0[.]0[.]1:${port} is already in use`, 'u'),
@@ -106,6 +106,29 @@ test('F5 reports busy debug ports and leaves the parent run alive', { timeout: 3
 		assert.equal(isProcessRunning(peer.pid!), true);
 	}
 	assert.equal(occupied.listening, true);
+});
+
+test('F5 proceeds when the previous session releases its debug port', { timeout: 30_000 }, async t => {
+	const repository = resolve(import.meta.dirname, '../../..');
+	const server = createServer();
+	const close = () => new Promise<void>((resolveClosed, reject) => server.close(error => error ? reject(error) : resolveClosed()));
+	t.after(async () => { if (server.listening) await close(); });
+	await new Promise<void>((resolveReady, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolveReady));
+	const port = (server.address() as import('node:net').AddressInfo).port;
+	const launch = promisify(execFile)(process.execPath, ['build/desktop/launch/electron.ts', '--watch', '--dev-services', '--backend-prepared', `--remote-debugging-port=${port}`], {
+		cwd: repository, timeout: 20_000, env: { ...process.env, ASH_RENDERER_URL: 'http://localhost:5183' },
+	});
+	const waiting = Promise.withResolvers<void>();
+	let stderr = '';
+	launch.child.stderr!.on('data', chunk => {
+		stderr += chunk;
+		if (stderr.includes(`Waiting for Ash desktop debug port 127.0.0.1:${port}`)) waiting.resolve();
+	});
+	const failure = assert.rejects(launch, { code: 1, stderr: /--dev-services requires a loopback ASH_RENDERER_URL/u });
+	await Promise.race([waiting.promise, failure.then(() => assert.fail('F5 continued while its debug port was still occupied'))]);
+	assert.equal(server.listening, true);
+	await close();
+	await failure;
 });
 
 const launchSources = ['build/source-layout.json', 'build/processes.ts', 'build/processGroup.ts', 'build/desktop/launch/electron.ts', 'build/desktop/launch/supervisor.ts', 'build/desktop/electron.ts', 'src/ash/code/common/application.ts', 'build/desktop/host.ts', 'build/desktop/paths.ts', 'build/desktop/runtimeStore.ts', 'build/desktop/appServer.ts', 'build/desktop/liveBuild.ts', 'build/python.ts', 'build/protocol/generate.ts', 'build/lib/incrementalOutput.ts', 'build/lib/watchNativeFile.ts'];
@@ -563,8 +586,10 @@ setInterval(() => {}, 1000);
 				await run.own(child);
 				child.kill('SIGKILL');
 			} else if (mode !== 'watcherFails') {
-				if (process.platform === 'win32') await run.stop('SIGTERM');
-				else child.kill('SIGTERM');
+				// Windows terminates only this process. The launcher's own supervisor
+				// must reclaim the tree before the test runner performs its teardown.
+				await run.own(child);
+				child.kill('SIGTERM');
 			}
 			// Startup must not consume the supervisor's independent termination budget.
 			const cleanupDeadline = Date.now() + (workerHung ? 50_000 : process.platform === 'win32' ? 30_000 : 15_000);

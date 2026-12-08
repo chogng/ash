@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { watchHost } from '../host.ts';
 import { detachedProcess, ProcessRun, registerRunResource } from '../../processes.ts';
@@ -9,23 +11,37 @@ import { prepareAppServer } from '../appServer.ts';
 import { resolveDevelopmentElectronExecutable } from '../electron.ts';
 import { developmentAshPackagePath } from '../runtimeStore.ts';
 
-async function checkDebugPorts(args: readonly string[]): Promise<void> {
-	// F5 shares fixed debugger endpoints even when Vite can choose a different port.
+async function waitForDebugPorts(args: readonly string[], signal: AbortSignal): Promise<void> {
+	// F5 attaches to fixed ports. A new launcher can arrive before the previous
+	// supervisor has finished shutting down Electron and releasing those ports.
+	let deadline: number | undefined;
 	for (const argument of args) {
 		const match = /^--(?:inspect-brk=127\.0\.0\.1:|remote-debugging-port=)([1-9]\d{0,4})$/u.exec(argument);
 		if (!match) continue;
 		const port = Number(match[1]);
 		if (port > 65_535) continue;
 		const host = '127.0.0.1';
-		const probe = createServer();
-		try {
-			await new Promise<void>((ready, reject) => {
-				probe.once('error', reject);
-				probe.listen(port, host, () => probe.close(error => error ? reject(error) : ready()));
-			});
-		} catch (error) {
-			if (error.code !== 'EADDRINUSE') throw error;
-			throw new Error(`Ash desktop debug port ${host}:${port} is already in use. Stop the session using it before starting another.`);
+		while (true) {
+			signal.throwIfAborted();
+			const probe = createServer();
+			try {
+				await new Promise<void>((ready, reject) => {
+					probe.once('error', reject);
+					probe.listen(port, host, () => probe.close(error => error ? reject(error) : ready()));
+				});
+				break;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+			}
+			if (deadline === undefined) {
+				deadline = performance.now() + 10_000;
+				console.error(`[host] Waiting for Ash desktop debug port ${host}:${port} to be released...`);
+			}
+			const remaining = deadline - performance.now();
+			if (remaining <= 0) {
+				throw new Error(`Ash desktop debug port ${host}:${port} is already in use. Stop the session using it before starting another.`);
+			}
+			await delay(Math.min(remaining, 250), undefined, { signal });
 		}
 	}
 }
@@ -45,14 +61,21 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	// A detached supervisor must write through the launcher that owns the debug terminal.
 	child.stdout?.pipe(process.stdout, { end: false });
 	child.stderr?.pipe(process.stderr, { end: false });
-	const interrupt = (): void => { child.kill('SIGINT'); };
-	const terminate = (): void => { child.kill('SIGTERM'); };
+	let stopCode: number | undefined;
+	const stopSupervisor = (code: number): void => {
+		stopCode ??= code;
+		// Disconnect requests cleanup while keeping the process that owns the tree
+		// alive. Killing the supervisor here can leave a paused worker unattended.
+		if (child.connected) child.disconnect();
+	};
+	const interrupt = (): void => stopSupervisor(130);
+	const terminate = (): void => stopSupervisor(143);
 	process.on('SIGINT', interrupt);
 	process.on('SIGTERM', terminate);
 	try {
 		process.exitCode = await new Promise<number>((resolveExit, reject) => {
 			child.once('error', reject);
-			child.once('close', (code, signal) => resolveExit(signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : code ?? 1));
+			child.once('close', (code, signal) => resolveExit(stopCode ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : code ?? 1)));
 		});
 	} finally {
 		process.off('SIGINT', interrupt);
@@ -257,9 +280,9 @@ if (process.env.ASH_ELECTRON_LAUNCH_WORKER !== '1') {
 	}, 1_000).unref() : undefined;
 	process.once('exit', () => clearInterval(heartbeat));
 	if (developmentServices && !stopped) {
-		try { await checkDebugPorts(args); }
+		try { await waitForDebugPorts(args, cancellation.signal); }
 		catch (error) {
-			console.error(`[host] ${error.message}`);
+			if (!stopped) console.error(`[host] ${error instanceof Error ? error.message : error}`);
 			await stop();
 			process.exit(1);
 		}
