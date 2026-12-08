@@ -238,6 +238,30 @@ test('ViewModel owns line projection, cursor, layout, and visible-line publicati
 		{ setVisibleLines: ranges => visible.push(...ranges) },
 		{ batchChanges: callback => callback() },
 	);
+	const height = () => viewModel.viewLayout.getLineHeightForLineNumber(2);
+	const range = new Range(2, 1, 2, 2);
+	const options = { description: 'double height', lineHeight: 2 };
+	const foreign = model.deltaDecorations([], [{ range, options }], 2);
+	assert.equal(height(), 20);
+	const shared = model.deltaDecorations([], [{ range, options }]);
+	assert.equal(height(), 40);
+	configuration.updateOptions({ lineHeight: 24 });
+	assert.equal(height(), 48);
+	configuration.updateOptions({ allowVariableLineHeights: false });
+	assert.equal(height(), 24);
+	configuration.updateOptions({ allowVariableLineHeights: true, lineHeight: 20, wordWrap: 'wordWrapColumn', wordWrapColumn: 1 });
+	const wrapped = viewModel.coordinatesConverter.getModelLineViewLineCount(2);
+	const first = viewModel.coordinatesConverter.getViewLineNumberOfModelPosition(2, 1);
+	assert.ok(wrapped > 1);
+	for (let offset = 0; offset < wrapped; offset++) assert.equal(viewModel.viewLayout.getLineHeightForLineNumber(first + offset), 40);
+	viewModel.setHiddenAreas([range]);
+	assert.equal(viewModel.viewLayout.getLineHeightForLineNumber(first - 1), 20);
+	viewModel.setHiddenAreas([]);
+	configuration.updateOptions({ wordWrap: 'off' });
+	assert.equal(height(), 40);
+	model.deltaDecorations(foreign, [], 2);
+	model.deltaDecorations(shared, []);
+	assert.equal(height(), 20);
 	using captured = new CapturedViewEvents();
 	viewModel.addViewEventHandler(captured);
 	using detachCaptured = toDisposable(() => viewModel.removeViewEventHandler(captured));

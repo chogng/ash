@@ -1351,10 +1351,11 @@ export class TextModel implements ITextModel {
 			const newHeight = newEntry?.options.lineHeight ?? null;
 			const oldLine = oldEntry?.trackedRange.range.startLineNumber;
 			const newLine = newEntry?.trackedRange.range.startLineNumber;
-			if (oldEntry && oldHeight !== null && (newHeight !== oldHeight || newLine !== oldLine)) {
+			const heightRangeChanged = oldLine !== newLine || oldEntry?.trackedRange.range.endLineNumber !== newEntry?.trackedRange.range.endLineNumber;
+			if (oldEntry && oldHeight !== null && (newHeight !== oldHeight || heightRangeChanged)) {
 				lineHeights.push(new ModelLineHeightChanged(oldEntry.ownerId, oldEntry.id, oldLine!, null));
 			}
-			if (newEntry && newHeight !== null && (newHeight !== oldHeight || newLine !== oldLine)) {
+			if (newEntry && newHeight !== null && (newHeight !== oldHeight || heightRangeChanged)) {
 				lineHeights.push(new ModelLineHeightChanged(newEntry.ownerId, newEntry.id, newLine!, newHeight));
 			}
 
@@ -2407,6 +2408,9 @@ function validateDecorationOptions(options: IModelDecorationOptions): IModelDeco
 	}
 	if (options.stickiness !== undefined && !Object.values(TrackedRangeStickiness).includes(options.stickiness)) {
 		throw new RangeError('Unknown model decoration stickiness');
+	}
+	if (options.lineHeight != null && (!Number.isFinite(options.lineHeight) || options.lineHeight < 0)) {
+		throw new RangeError('Decoration line height must be a finite non-negative multiplier');
 	}
 	for (const injection of [options.before, options.after]) {
 		if (injection?.replaceLength !== undefined && (!Number.isSafeInteger(injection.replaceLength) || injection.replaceLength < 0 || injection.replaceLength > 0 && injection.content.length === 0)) {

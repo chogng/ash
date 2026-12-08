@@ -786,7 +786,7 @@ export class View extends ViewEventHandler {
 		const visualLineIndex = visualProjection.visualLineIndexAt(position);
 		const visualLine = visualProjection.lineAt(visualLineIndex)!;
 		const lineTop = this.viewport.getVerticalOffsetForLineIndex(visualLineIndex);
-		const lineBottom = lineTop + layout.lineHeight;
+		const lineBottom = lineTop + this.viewport.getLineHeightForLineNumber(visualLineIndex + 1);
 		let top = layout.scrollPosition.top;
 		if (lineTop < top) {
 			top = lineTop;
@@ -824,7 +824,7 @@ export class View extends ViewEventHandler {
 				this.model.getLineContent((visualLine.logicalLineIndex) + 1).slice(visualLine.startColumn, columnIndex),
 			)),
 			top: this.viewport.getVerticalOffsetForLineIndex(visualLineIndex),
-			height: this.viewport.layout.lineHeight,
+			height: this.viewport.getLineHeightForLineNumber(visualLineIndex + 1),
 		});
 	}
 

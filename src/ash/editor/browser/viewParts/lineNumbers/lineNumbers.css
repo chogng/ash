@@ -11,10 +11,8 @@
 	cursor: default;
 }
 
-.stanza-editor .relative-current-line-number {
+.stanza-editor .margin-view-overlays .relative-current-line-number {
 	text-align: left;
-	display: inline-block;
-	width: 100%;
 }
 
 .stanza-editor .margin-view-overlays .line-numbers.lh-odd {

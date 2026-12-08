@@ -51,8 +51,9 @@ test('custom line height data uses visual ranges and the configured base height'
 		options: { lineHeight: 1.5 },
 	}] as IModelDecoration[];
 	const coordinates = {
+		convertViewPositionToModelPosition: (position: { lineNumber: number; }) => position.lineNumber === viewRange.startLineNumber ? modelRange.getStartPosition() : modelRange.getEndPosition(),
 		convertModelRangeToViewRange: (range: Range) => {
-			assert.strictEqual(range, modelRange);
+			assert.deepEqual(range, new Range(2, 1, 4, Number.MAX_SAFE_INTEGER));
 			return viewRange;
 		},
 	} as unknown as ICoordinatesConverter;

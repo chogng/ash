@@ -307,10 +307,13 @@ export class LinesLayout {
 			currentLineRelativeOffset -= bigNumbersDelta;
 		}
 		const relativeVerticalOffset: number[] = [];
+		let lineHeights: number[] | undefined;
 		const verticalCenter = verticalOffset1 + (verticalOffset2 - verticalOffset1) / 2;
 		let centeredLineNumber = -1;
 		for (let lineNumber = startLineNumber; lineNumber <= endLineNumber; lineNumber++) {
 			const lineHeight = this.getLineHeightForLineNumber(lineNumber);
+			if (!lineHeights && lineHeight !== this.lineHeightsManager.defaultLineHeight) lineHeights = Array(lineNumber - startLineNumber).fill(this.lineHeightsManager.defaultLineHeight);
+			lineHeights?.push(lineHeight);
 			if (centeredLineNumber === -1 && ((currentVerticalOffset <= verticalCenter && verticalCenter < currentVerticalOffset + lineHeight) || currentVerticalOffset > verticalCenter)) centeredLineNumber = lineNumber;
 			currentVerticalOffset += lineHeight;
 			relativeVerticalOffset[lineNumber - startLineNumber] = currentLineRelativeOffset;
@@ -333,7 +336,7 @@ export class LinesLayout {
 		let completelyVisibleEndLineNumber = endLineNumber;
 		if (completelyVisibleStartLineNumber < completelyVisibleEndLineNumber && startTop < verticalOffset1) completelyVisibleStartLineNumber++;
 		if (completelyVisibleStartLineNumber < completelyVisibleEndLineNumber && endTop + this.getLineHeightForLineNumber(endLineNumber) > verticalOffset2) completelyVisibleEndLineNumber--;
-		return { bigNumbersDelta, startLineNumber, endLineNumber, relativeVerticalOffset, centeredLineNumber, completelyVisibleStartLineNumber, completelyVisibleEndLineNumber, lineHeight: this.lineHeightsManager.defaultLineHeight };
+		return { bigNumbersDelta, startLineNumber, endLineNumber, relativeVerticalOffset, ...(lineHeights && { lineHeights }), centeredLineNumber, completelyVisibleStartLineNumber, completelyVisibleEndLineNumber, lineHeight: this.lineHeightsManager.defaultLineHeight };
 	}
 
 	getVerticalOffsetForWhitespaceIndex(whitespaceIndex: number): number {

@@ -40,6 +40,7 @@ export class ViewLayer<TLine> extends Disposable {
 	private renderedRange: EditorLineRange = { startLineIndex: 0, endLineIndexExclusive: 0 };
 	private renderedModelVersion = -1;
 	private renderedLineHeight = -1;
+	private renderedHeights?: readonly number[];
 	private renderedProjectionRevision = -1;
 	private renderedContentRevision = -1;
 	private renderedVerticalOffsets: readonly number[] | undefined;
@@ -76,6 +77,7 @@ export class ViewLayer<TLine> extends Disposable {
 		if (
 			!structureChanged &&
 			this.renderedLineHeight === viewportData.lineHeight &&
+			numberArraysEqual(this.renderedHeights, viewportData.lineHeights) &&
 			numberArraysEqual(this.renderedVerticalOffsets, viewportData.relativeVerticalOffset) &&
 			lineRangesEqual(this.renderedRange, renderRange)
 		) {
@@ -101,7 +103,9 @@ export class ViewLayer<TLine> extends Disposable {
 			const line = existing ?? this.lineRenderer.createLine(visualLineIndex);
 			const needsLineRender = !existing || structureChanged || (contentChanged && this.lineRenderer.isDirty(line));
 			if (needsLineRender) this.lineRenderer.renderLine(line, visualLine);
-			if (!existing || this.renderedLineHeight !== viewportData.lineHeight) this.lineRenderer.layoutLine(line, viewportData.lineHeight);
+			const height = viewportData.lineHeights?.[visualLineIndex - renderRange.startLineIndex] ?? viewportData.lineHeight;
+			const previousHeight = this.renderedHeights?.[visualLineIndex - this.renderedRange.startLineIndex] ?? this.renderedLineHeight;
+			if (!existing || previousHeight !== height) this.lineRenderer.layoutLine(line, height);
 			const domNode = this.lineRenderer.getDomNode(line);
 			domNode.style.top = `${viewportData.relativeVerticalOffset[visualLineIndex - renderRange.startLineIndex]}px`;
 			next.set(visualLineIndex, line);
@@ -112,14 +116,15 @@ export class ViewLayer<TLine> extends Disposable {
 		this.renderedRange = renderRange;
 		this.renderedModelVersion = visualProjection.modelVersion;
 		this.renderedLineHeight = viewportData.lineHeight;
+		this.renderedHeights = viewportData.lineHeights;
 		this.renderedProjectionRevision = projectionRevision;
 		this.renderedContentRevision = contentRevision;
 		this.renderedVerticalOffsets = viewportData.relativeVerticalOffset;
 	}
 }
 
-function numberArraysEqual(left: readonly number[] | undefined, right: readonly number[]): boolean {
-	return left !== undefined && left.length === right.length && left.every((value, index) => value === right[index]);
+function numberArraysEqual(left: readonly number[] | undefined, right: readonly number[] | undefined): boolean {
+	return left === right || right !== undefined && left !== undefined && left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 function lineRangesEqual(left: EditorLineRange, right: EditorLineRange): boolean {
@@ -160,8 +165,9 @@ export class ViewPartRows extends Disposable {
 				element.dataset.lineIndex = String(lineIndex);
 				row = new FastDomNode(element);
 			}
-			row.setHeight(context.viewportData.lineHeight);
-			row.setLineHeight(context.viewportData.lineHeight);
+			const height = context.getLineHeightForLineNumber(lineNumber);
+			row.setHeight(height);
+			row.setLineHeight(height);
 			row.setPosition('absolute');
 			row.setTop(context.viewportData.relativeVerticalOffset[lineNumber - context.viewportData.startLineNumber]!);
 			next.set(lineIndex, row);

@@ -112,6 +112,7 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 			const data = viewport.getViewLineRenderingData(lineNumber);
 			if (!this.gpuContext.canRender(options, viewport, lineNumber, data)) { continue; }
 			const top = viewport.relativeVerticalOffset[lineNumber - viewport.startLineNumber]!;
+			const height = viewport.lineHeights?.[lineNumber - viewport.startLineNumber] ?? viewport.lineHeight;
 			const semantic = this.gpuContext.getSemanticTokens(lineNumber);
 			const selected = foreground !== undefined && viewport.selections.some(s => !s.isEmpty() && s.startLineNumber <= lineNumber && s.endLineNumber >= lineNumber);
 			// Decorations can change through CSS, and semantic styles can change independently of text.
@@ -120,7 +121,7 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 			const previous = this.rows.get(lineNumber - 1);
 			const fixedAdvance = options.useMonospaceOptimizations && data.isBasicASCII;
 			let row: GlyphRow;
-			if (reusable && previous?.reusable && previous.top === top && previous.lineHeight === viewport.lineHeight
+			if (reusable && previous?.reusable && previous.top === top && previous.lineHeight === height
 				&& previous.newLineWidth === options.spaceWidth && previous.fixedAdvance === fixedAdvance
 				&& previous.data.minColumn === data.minColumn && previous.data.tabSize === data.tabSize
 				&& previous.data.content === data.content && previous.data.tokens.equals(data.tokens)) {
@@ -128,7 +129,7 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 				previous.data = data;
 				row = previous;
 			} else {
-				row = this.encodeRow(lineNumber, data, viewport, options, semantic, selected ? foreground : undefined, top, fixedAdvance, reusable);
+				row = this.encodeRow(lineNumber, data, viewport, height, options, semantic, selected ? foreground : undefined, top, fixedAdvance, reusable);
 			}
 			next.set(lineNumber - 1, row);
 			longest = Math.max(longest, row.cells.length / FLOATS_PER_CELL);
@@ -207,7 +208,7 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 		if (this.instanceCount > 0) { pass.draw(quadVertices.length / 2, this.instanceCount, 0, this.firstInstance); }
 	}
 
-	private encodeRow(lineNumber: number, data: ViewLineRenderingData, viewport: ViewportData, options: ViewLineOptions,
+	private encodeRow(lineNumber: number, data: ViewLineRenderingData, viewport: ViewportData, height: number, options: ViewLineOptions,
 		semantic: readonly ResolvedSemanticToken[], foreground: number | undefined, top: number, fixedAdvance: boolean, reusable: boolean): GlyphRow {
 		const ratio = this.gpuContext.devicePixelRatio.get();
 		const segmenter = createContentSegmenter(data, options);
@@ -246,11 +247,11 @@ export abstract class BaseRenderStrategy extends ViewEventHandler implements IGp
 			const glyph = this.gpuContext.atlas.getGlyph(this.glyphRasterizer, chars, style.tokenMetadata, styleId, start);
 			const index = glyphCount++ * FLOATS_PER_CELL;
 			cells[index] = Math.floor(start);
-			cells[index + 1] = Math.round(top * ratio + Math.floor((viewport.lineHeight * ratio - glyph.fontBoundingBoxAscent - glyph.fontBoundingBoxDescent) / 2) + glyph.fontBoundingBoxAscent);
+			cells[index + 1] = Math.round(top * ratio + Math.floor((height * ratio - glyph.fontBoundingBoxAscent - glyph.fontBoundingBoxDescent) / 2) + glyph.fontBoundingBoxAscent);
 			cells[index + 4] = glyph.glyphIndex;
 			cells[index + 5] = glyph.pageIndex;
 		}
-		return { data, top, fixedAdvance, reusable, lineHeight: viewport.lineHeight, cells: cells.subarray(0, glyphCount * FLOATS_PER_CELL), leftByOffset, newLineWidth: options.spaceWidth };
+		return { data, top, fixedAdvance, reusable, lineHeight: height, cells: cells.subarray(0, glyphCount * FLOATS_PER_CELL), leftByOffset, newLineWidth: options.spaceWidth };
 	}
 }
 

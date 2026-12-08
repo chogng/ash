@@ -48,6 +48,7 @@ export class ViewportData {
 	private readonly _model: IViewModel;
 
 	public readonly lineHeight: number;
+	public readonly lineHeights?: readonly number[];
 
 	constructor(
 		selections: Selection[],
@@ -60,7 +61,8 @@ export class ViewportData {
 		this.endLineNumber = partialData.endLineNumber | 0;
 		this.relativeVerticalOffset = partialData.relativeVerticalOffset;
 		this.bigNumbersDelta = partialData.bigNumbersDelta | 0;
-		this.lineHeight = partialData.lineHeight | 0;
+		this.lineHeight = partialData.lineHeight;
+		this.lineHeights = partialData.lineHeights;
 		this.whitespaceViewportData = whitespaceViewportData;
 
 		this._model = model;

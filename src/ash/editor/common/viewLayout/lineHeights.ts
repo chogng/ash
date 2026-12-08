@@ -1,3 +1,4 @@
+import { Range } from '../core/range.js';
 import { IEditorConfiguration } from '../config/editorConfiguration.js';
 import { EditorOption } from '../config/editorOptions.js';
 import { ICoordinatesConverter } from '../coordinatesConverter.js';
@@ -126,15 +127,25 @@ export class CustomLineHeightData {
 
 	static fromDecorations(decorations: IModelDecoration[], coordinatesConverter: ICoordinatesConverter, configuration: IEditorConfiguration): CustomLineHeightData[] {
 		const baseHeight = configuration.options.get(EditorOption.lineHeight);
-		return decorations.map(decoration => {
-			const range = coordinatesConverter.convertModelRangeToViewRange(decoration.range);
-			return new CustomLineHeightData(
+		const heights: CustomLineHeightData[] = [];
+		for (const decoration of decorations) {
+			// The converter clamps the last column so every wrapped row receives the height.
+			const { startLineNumber, endLineNumber } = decoration.range;
+			const range = coordinatesConverter.convertModelRangeToViewRange(new Range(startLineNumber, 1, endLineNumber, Number.MAX_SAFE_INTEGER));
+			// Hidden lines map to a visible neighbour. Exclude that row when it lies outside the decoration.
+			let start = range.startLineNumber;
+			let end = range.endLineNumber;
+			if (coordinatesConverter.convertViewPositionToModelPosition(range.getStartPosition()).lineNumber < startLineNumber) start++;
+			if (coordinatesConverter.convertViewPositionToModelPosition(range.getEndPosition()).lineNumber > endLineNumber) end--;
+			if (start > end) continue;
+			heights.push(new CustomLineHeightData(
 				decoration.id,
-				range.startLineNumber,
-				range.endLineNumber,
+				start,
+				end,
 				(decoration.options.lineHeight ?? 0) * baseHeight,
-			);
-		});
+			));
+		}
+		return heights;
 	}
 }
 

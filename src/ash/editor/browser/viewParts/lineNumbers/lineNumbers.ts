@@ -46,7 +46,7 @@ export class LineNumbersOverlay extends DynamicViewOverlay {
 		const activeLineNumber = event.modelSelections[0]?.positionLineNumber ?? this.activeLineNumber;
 		const activeLineChanged = activeLineNumber !== this.activeLineNumber;
 		this.activeLineNumber = activeLineNumber;
-		return activeLineChanged || this.lineNumbers.renderType === RenderLineNumbersType.Relative || this.lineNumbers.renderType === RenderLineNumbersType.Interval;
+		return activeLineChanged;
 	}
 
 	public override onDecorationsChanged(event: viewEvents.ViewDecorationsChangedEvent): boolean { return event.affectsLineNumber; }
@@ -63,16 +63,21 @@ export class LineNumbersOverlay extends DynamicViewOverlay {
 			return;
 		}
 		const visualProjection = this.readVisualProjection();
-		const activeLineIndex = this.viewModel.getPrimaryCursorState().modelState.position.lineNumber - 1;
+		const activeLineNumber = this.viewModel.getPrimaryCursorState().modelState.position.lineNumber;
 		for (let lineNumber = context.viewportData.startLineNumber; lineNumber <= context.viewportData.endLineNumber; lineNumber++) {
 			const visualLine = visualProjection.lineAt(lineNumber - 1);
 			if (!visualLine) {
 				this._renderResult.push('');
 				continue;
 			}
-			const active = visualLine.logicalLineIndex === activeLineIndex ? ' active active-line-number' : '';
-			const label = visualLine.firstForLogicalLine ? renderLineNumber(this.lineNumbers, visualLine.logicalLineIndex, activeLineIndex) : '';
-			this._renderResult.push(`<span class="${LineNumbersOverlay.CLASS_NAME}${active}">${htmlAttributeEncodeValue(String(label))}</span>`);
+			const modelLineNumber = visualLine.logicalLineIndex + 1;
+			const isActive = modelLineNumber === activeLineNumber;
+			const active = isActive ? ' active active-line-number' : '';
+			const relativeCurrent = isActive && this.lineNumbers.renderType === RenderLineNumbersType.Relative ? ' relative-current-line-number' : '';
+			const label = visualLine.firstForLogicalLine
+				? renderLineNumber(this.lineNumbers, modelLineNumber, activeLineNumber, visualProjection.visualLineCount)
+				: '';
+			this._renderResult.push(`<span class="${LineNumbersOverlay.CLASS_NAME}${active}${relativeCurrent}">${htmlAttributeEncodeValue(String(label))}</span>`);
 		}
 	}
 
@@ -81,14 +86,14 @@ export class LineNumbersOverlay extends DynamicViewOverlay {
 	}
 }
 
-function renderLineNumber(options: InternalEditorRenderLineNumbersOptions, lineIndex: number, activeLineIndex: number | undefined): string {
-	const lineNumber = lineIndex + 1;
+function renderLineNumber(options: InternalEditorRenderLineNumbersOptions, lineNumber: number, activeLineNumber: number, viewLineCount: number): string {
 	switch (options.renderType) {
 		case RenderLineNumbersType.Off: return '';
 		case RenderLineNumbersType.On: return String(lineNumber);
 		case RenderLineNumbersType.Relative:
-			return activeLineIndex === undefined || activeLineIndex === lineIndex ? String(lineNumber) : String(Math.abs(lineIndex - activeLineIndex));
-		case RenderLineNumbersType.Interval: return lineNumber % 10 === 0 ? String(lineNumber) : '';
+			return String(lineNumber === activeLineNumber ? lineNumber : Math.abs(lineNumber - activeLineNumber));
+		case RenderLineNumbersType.Interval:
+			return lineNumber === activeLineNumber || lineNumber === viewLineCount || lineNumber % 10 === 0 ? String(lineNumber) : '';
 		case RenderLineNumbersType.Custom: return options.renderFn?.(lineNumber) ?? '';
 	}
 }

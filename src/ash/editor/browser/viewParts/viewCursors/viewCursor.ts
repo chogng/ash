@@ -171,7 +171,7 @@ export class ViewCursor {
 			paddingLeft = 1;
 			left -= paddingLeft;
 		}
-		const rowHeight = context.viewportData.lineHeight;
+		const rowHeight = context.getLineHeightForLineNumber(caret.visualLineIndex + 1);
 		const height = cursorHeight(this.style, this.lineHeight, rowHeight);
 		const rendersCharacter = this.style === TextEditorCursorStyle.Block || (this.style === TextEditorCursorStyle.Line && width > 2);
 		this.renderData = new ViewCursorRenderData(

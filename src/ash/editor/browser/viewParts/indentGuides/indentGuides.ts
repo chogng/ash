@@ -90,7 +90,7 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 				if (!visualLine) continue;
 				const bracketColumns = new Set<number>();
 				for (const guide of bracketGuides[visualLineIndex + 1 - startLineNumber] ?? []) {
-					if (this.appendBracketGuide(row, visualLine, context.viewportData.lineHeight, guide, textLeft, measureLineWidth)) {
+					if (this.appendBracketGuide(row, visualLine, context.getLineHeightForLineNumber(visualLineIndex + 1), guide, textLeft, measureLineWidth)) {
 						bracketColumns.add(guide.visibleColumn);
 					}
 				}

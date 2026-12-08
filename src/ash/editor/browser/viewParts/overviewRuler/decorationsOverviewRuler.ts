@@ -128,7 +128,7 @@ export class DecorationsOverviewRuler extends ViewPart {
 				const startLineNumber = group.data[index + 1]!;
 				const endLineNumber = group.data[index + 2]!;
 				const top = Math.floor(viewLayout.getVerticalOffsetForLineNumber(startLineNumber) * scaleY);
-				const bottom = Math.ceil((viewLayout.getVerticalOffsetForLineNumber(endLineNumber) + this.settings.lineHeight) * scaleY);
+				const bottom = Math.ceil((viewLayout.getVerticalOffsetForLineNumber(endLineNumber) + viewLayout.getLineHeightForLineNumber(endLineNumber)) * scaleY);
 				const horizontal = this.settings.laneBounds(lane);
 				const marker = verticallyCenter(top, bottom, minimumHeight, canvasHeight);
 				painter.fillRect(horizontal.left, marker.top, horizontal.width, marker.height);

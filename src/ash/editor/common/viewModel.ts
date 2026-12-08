@@ -210,6 +210,8 @@ export interface IPartialViewLinesViewportData {
 	 * relativeVerticalOffset[i] is the `top` position for line at `i` + `startLineNumber`.
 	 */
 	readonly relativeVerticalOffset: number[];
+	/** Present when a visible row differs from the default height. Indexed from startLineNumber. */
+	readonly lineHeights?: readonly number[];
 	/**
 	 * The centered line in the viewport.
 	 */

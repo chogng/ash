@@ -1181,6 +1181,54 @@ suite('standalone browser component', () => {
 		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
 	});
 
+	test('custom line heights share geometry across text, gutter, and pointer targeting', async function () {
+		const { page } = browserTests;
+		await page.goto('/standalone.html');
+		const ids = await page.evaluate(() => {
+			const editor = window.ashStandaloneIntegration.getControl();
+			editor.updateOptions({ lineHeight: 20, lineNumbers: 'on', wordWrap: 'off' });
+			editor.setValue('one\ntwo\nthree');
+			return editor.getModel()!.deltaDecorations([], [{ range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 2 }, options: { description: 'double height', lineHeight: 2 } }]);
+		});
+		const row = page.locator('#caller .view-line').nth(1);
+		const gutter = page.locator('#caller .margin-view-overlays [data-line-index="1"]').first();
+		await expect(row).toHaveCSS('height', '40px');
+		await expect(gutter).toHaveCSS('height', '40px');
+		const bounds = (await row.boundingBox())!;
+		await page.mouse.click(bounds.x + 4, bounds.y + 35);
+		await expect.poll(() => page.evaluate(() => window.ashStandaloneIntegration.getControl().getPosition()?.lineNumber)).toBe(2);
+		await page.evaluate(ids => window.ashStandaloneIntegration.getControl().getModel()!.deltaDecorations(ids, []), ids);
+		await expect(row).toHaveCSS('height', '20px');
+		await expect(gutter).toHaveCSS('height', '20px');
+	});
+
+	test('interval and relative gutter numbers follow the primary cursor', async function () {
+		const { page } = browserTests;
+		await page.goto('/standalone.html');
+		await page.evaluate(() => {
+			const host = window.ashStandaloneIntegration;
+			host.prepareGuides(Array.from({ length: 12 }, () => 'text').join('\n'));
+			host.layoutContribution(500, 300);
+			host.updateContributionOptions({ lineNumbers: 'interval' });
+			host.moveGutterCaret(3, 1);
+		});
+		const numbers = page.locator('#caller .margin-view-overlays .line-numbers');
+		const labels = () => numbers.allTextContents().then(values => values.filter(Boolean));
+		await expect.poll(labels).toEqual(['3', '10', '12']);
+		await page.evaluate(() => window.ashStandaloneIntegration.moveGutterCaret(10, 1));
+		await expect.poll(labels).toEqual(['10', '12']);
+		await page.evaluate(() => window.ashStandaloneIntegration.updateContributionOptions({ lineNumbers: 'relative' }));
+		await expect(numbers.nth(9)).toHaveText('10');
+		await expect(numbers.nth(9)).toHaveCSS('text-align', 'left');
+		await expect(numbers.nth(8)).toHaveText('1');
+		await expect(numbers.nth(8)).toHaveCSS('text-align', 'right');
+		await page.evaluate(() => window.ashStandaloneIntegration.moveGutterCaret(9, 1));
+		await expect(numbers.nth(9)).toHaveText('1');
+		await expect(numbers.nth(9)).toHaveCSS('text-align', 'right');
+		await expect(numbers.nth(8)).toHaveCSS('text-align', 'left');
+		await page.evaluate(() => window.ashStandaloneIntegration.dispose());
+	});
+
 	test('standalone text preserves leading, internal, and trailing whitespace across themes', async function () {
 		const { page } = browserTests;
 

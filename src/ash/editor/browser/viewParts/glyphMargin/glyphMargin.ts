@@ -227,7 +227,7 @@ export class GlyphMarginWidgets extends ViewPart {
 		data.domNode.setTop(context.viewportData.relativeVerticalOffset[data.renderInfo.lineNumber - context.viewportData.startLineNumber] ?? 0);
 		data.domNode.setLeft(this.glyphMarginLeft + data.renderInfo.laneIndex * this.lineHeight);
 		data.domNode.setWidth(laneWidth);
-		data.domNode.setHeight(this.lineHeight);
+		data.domNode.setHeight(context.getLineHeightForLineNumber(data.renderInfo.lineNumber));
 	}
 
 	private renderModelDecorations(context: RestrictedRenderingContext, laneWidth: number): void {

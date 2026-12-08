@@ -37,6 +37,7 @@ import {
 	ViewZonesChangedEvent,
 	WidgetFocusChangedEvent,
 } from '../viewModelEventDispatcher.js';
+import { CustomLineHeightData } from '../viewLayout/lineHeights.js';
 import { ViewLayout } from '../viewLayout/viewLayout.js';
 import { GlyphMarginLanesModel } from './glyphLanesModel.js';
 import { ViewModelDecorations } from './viewModelDecorations.js';
@@ -52,6 +53,7 @@ export class ViewModel extends Disposable implements IViewModel {
 	private readonly cursor: CursorsController;
 	private readonly decorations: ViewModelDecorations;
 	private hasFocus = false;
+	private hasHeightDecorations = true;
 	private previousSelections: Selection[];
 	private collectedCursorEventDepth = 0;
 
@@ -95,7 +97,7 @@ export class ViewModel extends Disposable implements IViewModel {
 		this.cursorConfig = new CursorConfiguration(model.getLanguageId(), model.getOptions(), configuration, this.languageConfigurationService);
 		this.cursor = this._register(new CursorsController(model, this, this.coordinatesConverter, this.cursorConfig));
 		this.previousSelections = [...this.cursor.getSelections()];
-		this.viewLayout = this._register(new ViewLayout(configuration, this.lines.getViewLineCount(), [], scheduleAtNextAnimationFrame));
+		this.viewLayout = this._register(new ViewLayout(configuration, this.lines.getViewLineCount(), this.projectLineHeights(), scheduleAtNextAnimationFrame));
 		this.decorations = this._register(new ViewModelDecorations(editorId, model, configuration, this.lines, this.coordinatesConverter));
 		this.connectLayout();
 		this.connectCursor();
@@ -103,7 +105,7 @@ export class ViewModel extends Disposable implements IViewModel {
 			this._register(this.lines.onDidChange(() => {
 				this.withViewEventsCollector(eventsCollector => {
 					this.decorations.onLineMappingChanged();
-					this.viewLayout.onFlushed(this.lines.getViewLineCount(), []);
+					this.viewLayout.onFlushed(this.lines.getViewLineCount(), this.projectLineHeights());
 					eventsCollector.emitViewEvent(new viewEvents.ViewLineMappingChangedEvent());
 					eventsCollector.emitViewEvent(new viewEvents.ViewDecorationsChangedEvent(null));
 					this.cursor.onLineMappingChanged(eventsCollector);
@@ -122,6 +124,7 @@ export class ViewModel extends Disposable implements IViewModel {
 				configuration.options.get(EditorOption.wordBreak),
 				this.getAdvancedWrappingWidth(wrappingColumn),
 			);
+			if (event.hasChanged(EditorOption.allowVariableLineHeights) || event.hasChanged(EditorOption.lineHeight)) this.refreshLineHeights();
 			if (CursorConfiguration.shouldRecreate(event)) this.recreateCursorConfiguration();
 			this.events.emitSingleViewEvent(new viewEvents.ViewConfigurationChangedEvent(event));
 			if (event.hasChanged(EditorOption.bracketPairColorization)) {
@@ -137,7 +140,7 @@ export class ViewModel extends Disposable implements IViewModel {
 			this.withViewEventsCollector(eventsCollector => {
 				if (this.lines.setTabSize(model.getOptions().tabSize)) {
 					this.decorations.onLineMappingChanged();
-					this.viewLayout.onFlushed(this.lines.getViewLineCount(), []);
+					this.viewLayout.onFlushed(this.lines.getViewLineCount(), this.projectLineHeights());
 					eventsCollector.emitViewEvent(new viewEvents.ViewFlushedEvent());
 					eventsCollector.emitViewEvent(new viewEvents.ViewLineMappingChangedEvent());
 					eventsCollector.emitViewEvent(new viewEvents.ViewDecorationsChangedEvent(null));
@@ -148,6 +151,9 @@ export class ViewModel extends Disposable implements IViewModel {
 			});
 		}));
 		this._register(themeService.onDidColorThemeChange(theme => this.events.emitSingleViewEvent(new viewEvents.ViewThemeChangedEvent(theme))));
+		this._register(model.onDidChangeLineHeight(event => {
+			if (event.changes.some(change => change.ownerId === 0 || change.ownerId === editorId)) this.refreshLineHeights();
+		}));
 		this._register(model.onDidChangeDecorations(event => {
 			this.decorations.onModelDecorationsChanged();
 			this.events.emitSingleViewEvent(new viewEvents.ViewDecorationsChangedEvent(event));
@@ -333,7 +339,7 @@ export class ViewModel extends Disposable implements IViewModel {
 
 	setHiddenAreas(ranges: readonly Range[]): void {
 		if (!this.lines.setHiddenAreas(ranges)) return;
-		this.viewLayout.onFlushed(this.lines.getViewLineCount(), []);
+		this.viewLayout.onFlushed(this.lines.getViewLineCount(), this.projectLineHeights());
 		this.events.emitSingleViewEvent(new viewEvents.ViewFlushedEvent());
 		this.events.emitOutgoingEvent(new HiddenAreasChangedEvent());
 	}
@@ -485,7 +491,7 @@ export class ViewModel extends Disposable implements IViewModel {
 			if (event instanceof textModelEvents.ModelInjectedTextChangedEvent) this.lines.onModelFlushed();
 			this.cursor.onModelContentChanged(eventsCollector, event);
 			this.decorations.onLineMappingChanged();
-			this.viewLayout.onFlushed(this.lines.getViewLineCount(), []);
+			this.viewLayout.onFlushed(this.lines.getViewLineCount(), this.projectLineHeights());
 			this.events.emitSingleViewEvent(new viewEvents.ViewFlushedEvent());
 			this.configuration.setModelLineCount(this.model.getLineCount());
 			this.configuration.setViewLineCount(this.lines.getViewLineCount());
@@ -683,6 +689,20 @@ export class ViewModel extends Disposable implements IViewModel {
 	private recreateCursorConfiguration(): void {
 		this.cursorConfig = new CursorConfiguration(this.model.getLanguageId(), this.model.getOptions(), this.configuration, this.languageConfigurationService);
 		this.cursor.updateConfiguration(this.cursorConfig);
+	}
+
+	private projectLineHeights(): CustomLineHeightData[] {
+		if (!this.hasHeightDecorations || !this.configuration.options.get(EditorOption.allowVariableLineHeights)) return [];
+		const decorations = this.model.getCustomLineHeightsDecorations(this.editorId);
+		this.hasHeightDecorations = decorations.length > 0;
+		return CustomLineHeightData.fromDecorations(decorations, this.coordinatesConverter, this.configuration);
+	}
+
+	private refreshLineHeights(): void {
+		// Skip the full decoration query on ordinary edits until height decorations appear.
+		this.hasHeightDecorations = true;
+		this.viewLayout.onFlushed(this.lines.getViewLineCount(), this.projectLineHeights());
+		this.events.emitSingleViewEvent(new viewEvents.ViewZonesChangedEvent());
 	}
 
 	private connectLayout(): void {
