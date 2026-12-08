@@ -3,7 +3,7 @@ source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "snapshots.join(\"\\n\\n\")"
 ---
 fourth pinned=true
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
             ┌── Model ────────────────────────────────────────────────────────────[✗]─┐             
             │                                                                         │             
@@ -23,7 +23,7 @@ fourth pinned=true
   ↑↓ select · / search · p unpin · Enter apply · Esc cancel                                         
 
 third pinned=true
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
             ┌── Model ────────────────────────────────────────────────────────────[✗]─┐             
             │                                                                         │             
@@ -43,7 +43,7 @@ third pinned=true
   ↑↓ select · / search · p unpin · Enter apply · Esc cancel                                         
 
 third pinned=false
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
             ┌── Model ────────────────────────────────────────────────────────────[✗]─┐             
             │                                                                         │             
@@ -63,7 +63,7 @@ third pinned=false
   ↑↓ select · / search · p pin · Enter apply · Esc cancel                                           
 
 fourth pinned=false
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
             ┌── Model ────────────────────────────────────────────────────────────[✗]─┐             
             │                                                                         │             

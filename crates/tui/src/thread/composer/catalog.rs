@@ -9,6 +9,7 @@ use ash_app_server_protocol::protocol::skills::SkillCompatibilityDto;
 use ash_app_server_protocol::protocol::skills::SkillEnablementDto;
 use ash_app_server_protocol::protocol::skills::SkillListResult;
 use ash_protocol::SkillRef;
+use ash_slash_commands::ProductSlashCommand;
 use ash_slash_commands::SlashCommandDefinition;
 use std::collections::BTreeMap;
 
@@ -19,6 +20,10 @@ pub(crate) fn slash_command_registry(
         built_in_slash_command_definitions(),
         definitions.iter().cloned(),
     )
+    .and_then(|catalog| {
+        let side = ProductSlashCommand::Side;
+        catalog.with_local_aliases(&side.definition().name, side.aliases())
+    })
     .map_err(|error| {
         ClientError::Protocol(format!(
             "App Server advertised an invalid slash command snapshot: {error}"

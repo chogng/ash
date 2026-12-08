@@ -301,7 +301,7 @@ fn dashboard_escape_exits_from_focused_list() {
 
     assert!(app.session_manager_focused());
     app.handle_key(key(KeyCode::F(6)));
-    assert!(app.fullscreen.header_focused());
+    assert!(app.fullscreen.statusline_focused());
     let footer = render(&app).lines().last().unwrap().to_owned();
     assert!(footer.contains("←→ select"));
     assert!(!footer.contains("g to group"));
@@ -986,14 +986,14 @@ fn empty_input_opens_agents_on_the_left_and_issues_on_the_right() {
     assert!(app.session_manager_view().is_some());
     app.handle_key(key(KeyCode::Esc));
     assert!(app.session_manager_view().is_none());
-    super::fullscreen::navigation::activate_header_target(
+    super::fullscreen::navigation::activate_statusline_target(
         &mut app,
-        super::fullscreen::header::Target::Dashboard,
+        super::fullscreen::statusline::Target::Dashboard,
     );
     assert!(app.session_manager_view().is_some());
-    super::fullscreen::navigation::activate_header_target(
+    super::fullscreen::navigation::activate_statusline_target(
         &mut app,
-        super::fullscreen::header::Target::Dashboard,
+        super::fullscreen::statusline::Target::Dashboard,
     );
     assert!(app.session_manager_view().is_none());
     let mut transcript = preview_result(0..1, false).transcript;

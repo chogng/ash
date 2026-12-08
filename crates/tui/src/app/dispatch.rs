@@ -71,7 +71,7 @@ where
 
     match command {
         TuiSlashCommandAction::Pr
-        | TuiSlashCommandAction::Btw
+        | TuiSlashCommandAction::Side
         | TuiSlashCommandAction::Voice
         | TuiSlashCommandAction::Issue
         | TuiSlashCommandAction::Dashboard
@@ -122,7 +122,7 @@ where
                 .into(),
             );
         }
-        TuiSlashCommandAction::Context | TuiSlashCommandAction::DebugContext => {
+        TuiSlashCommandAction::DebugContext => {
             output.events.push(
                 crate::context::Event::Opened(crate::context::load_panel(
                     client,
@@ -132,20 +132,23 @@ where
                             session_id: conversation.session_id(),
                             thread_id: conversation.thread_id(),
                         }),
-                    if command == TuiSlashCommandAction::DebugContext {
-                        ash_app_server_protocol::protocol::model::ContextReadDetail::Diagnostics
-                    } else {
-                        ash_app_server_protocol::protocol::model::ContextReadDetail::Usage
-                    },
+                    ash_app_server_protocol::protocol::model::ContextReadDetail::Diagnostics,
                 )?)
                 .into(),
             );
         }
         TuiSlashCommandAction::Usage => {
             output.events.push(
-                crate::usage::load(client)
-                    .map_err(CommandExecutionError)?
-                    .into(),
+                crate::usage::open(
+                    client,
+                    conversation
+                        .as_ref()
+                        .map(|conversation| crate::context::RequestScope {
+                            session_id: conversation.session_id(),
+                            thread_id: conversation.thread_id(),
+                        }),
+                )
+                .into(),
             );
         }
         TuiSlashCommandAction::Guardian => {
@@ -429,6 +432,7 @@ where
         }
         TuiSlashCommandAction::Fork
         | TuiSlashCommandAction::Config
+        | TuiSlashCommandAction::Diff
         | TuiSlashCommandAction::Export
         | TuiSlashCommandAction::Help
         | TuiSlashCommandAction::Shortcuts

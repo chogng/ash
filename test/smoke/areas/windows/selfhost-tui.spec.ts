@@ -2,8 +2,9 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { parseEnv, promisify } from 'node:util';
 import { isProcessRunning, registerRunResource } from '../../../../build/processes.ts';
+import { parse } from '../../../../src/ash/base/common/json.js';
 import { expect, test } from '../../../automation/test.js';
 
 const repository = resolve(import.meta.dirname, '../../../..');
@@ -13,7 +14,7 @@ test('Ash debugs its real Code TUI in the integrated terminal', { tag: ['@electr
 	test.skip(process.env.ASH_SELFHOST_ACCEPTANCE !== '1', 'Requires the Prepare Ash Code Debug task in this checkout.');
 	test.setTimeout(180_000);
 	const root = testWorkspace.directory;
-	const launch = JSON.parse(await readFile(join(repository, '.vscode/launch.json'), 'utf8')) as { configurations: Array<Record<string, unknown>>; };
+	const launch = parse(await readFile(join(repository, '.vscode/launch.json'), 'utf8')) as { configurations: Array<Record<string, unknown>>; };
 	const template = launch.configurations.find(candidate => candidate.name === 'Ash Code (TUI)');
 	if (!template) throw new Error('Missing Ash Code self-host launch configuration');
 	const configuration = JSON.parse(JSON.stringify(template).replaceAll('${workspaceFolder}', repository.replaceAll('\\', '/'))) as Record<string, unknown>;
@@ -28,10 +29,14 @@ test('Ash debugs its real Code TUI in the integrated terminal', { tag: ['@electr
 	const sourceRoot = root.replaceAll('\\', '/').replace(/^[A-Z]:/u, drive => drive.toLowerCase());
 	configuration.sourceMap = { [repository.replaceAll('\\', '/')]: sourceRoot };
 	const platform = configuration[process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux'] as Record<string, unknown> | undefined;
+	const runtime = parseEnv(await readFile(String(configuration.envFile), 'utf8'));
+	const daemon = runtime.ASH_APP_SERVER_DAEMON_PATH;
+	const backend = runtime.ASH_APP_SERVER_PATH;
+	if (!daemon || !backend || !isAbsolute(daemon) || !isAbsolute(backend)) {
+		throw new Error('Prepare Ash Code Debug did not publish the selected daemon and App Server');
+	}
 	// Windows AF_UNIX limits include the daemon's run/ directory and socket ID.
 	const profile = await mkdtemp(join(tmpdir(), 'ash-tui-'));
-	const suffix = process.platform === 'win32' ? '.exe' : '';
-	const daemon = join(repository, '.build/cargo/ci-test', `ash-app-server-daemon${suffix}`);
 	const registration = await registerRunResource({ executable: daemon, profile });
 	const environment = { ...(configuration.env as object), ...(platform?.env as object), ASH_HOME: profile, CODEX_HOME: join(root, 'codex'), ASH_ANNOUNCEMENT_URL: '' };
 	await mkdir(environment.CODEX_HOME);
@@ -107,7 +112,7 @@ test('Ash debugs its real Code TUI in the integrated terminal', { tag: ['@electr
 			await expect(workbench.terminal.instances).toHaveCount(0);
 		}
 		await runningApplication.close();
-		await execute(daemon, ['stop'], { env: { ...process.env, ASH_HOME: profile, ASH_APP_SERVER_PATH: join(repository, '.build/cargo/ci-test', `ash-app-server${suffix}`) }, windowsHide: true, timeout: 30_000 });
+		await execute(daemon, ['stop'], { env: { ...process.env, ...runtime, ASH_HOME: profile, ASH_APP_SERVER_PATH: backend }, windowsHide: true, timeout: 30_000 });
 		await registration.dispose();
 		const owned = relative(tmpdir(), profile);
 		if (isAbsolute(owned) || !owned.startsWith('ash-tui-') || owned.includes('..')) throw new Error('Unsafe TUI profile cleanup path');

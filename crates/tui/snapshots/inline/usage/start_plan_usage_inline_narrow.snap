@@ -20,13 +20,13 @@ expression: "render(&app, 48, 28)"
 
 
 
-
 ─ Usage ────────────────────────────────────────
 
+   Context    Account quotas
 > BigModel plan  ·  Start Trial
 
   GLM-5.3-Flash quota ────────────────────────
   1d window  ·  75% left (25% used)
   Resets  ·  2026-10-02 16:00 UTC
 
-  Esc to close  ·  Run /usage to refresh
+  Tab tabs · ↑/↓ scroll · Esc close

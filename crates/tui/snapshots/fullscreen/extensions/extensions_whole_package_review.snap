@@ -2,7 +2,7 @@
 source: crates/tui/src/app/extensions_tests.rs
 expression: screen(&app)
 ---
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
             ┌── Review package · Web tools ───────────────────────────────────────[✗]─┐             

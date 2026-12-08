@@ -7,9 +7,9 @@ import { LocalChatSessionUri } from '../common/model/chatUri.js';
 import { IChatWidgetService } from './chat.js';
 import { captureSideChatSelection } from './chatSideChat.js';
 
-/** Both /btw and the send menu submit through this registered handler. */
-export class BtwSlashCommandContribution extends Disposable {
-	static readonly ID = 'workbench.contrib.btwSlashCommand';
+/** The slash command and the send menu submit through the same registered handler. */
+export class SideChatSlashCommandContribution extends Disposable {
+	static readonly ID = 'workbench.contrib.sideChatSlashCommand';
 
 	constructor(
 		@IChatSlashCommandService commands: IChatSlashCommandService,
@@ -17,14 +17,15 @@ export class BtwSlashCommandContribution extends Disposable {
 		@IChatWidgetService widgets: IChatWidgetService,
 	) {
 		super();
-		const definition = ProductSlashCommands.btw;
+		const definition = ProductSlashCommands.side;
 		this._register(commands.registerSlashCommand({
 			command: definition.name,
-			detail: localize('slash.btw.description', definition.description),
+			aliases: definition.aliases,
+			detail: localize('slash.side.description', definition.description),
 			argumentHint: definition.argumentHint,
 			executeDuringRequest: true,
 		}, async (prompt, resource, options) => {
-			if (!prompt.trim()) throw new Error(localize('chat.btw.missingPrompt', 'Enter a question after /btw.'));
+			if (!prompt.trim()) throw new Error(localize('chat.btw.missingPrompt', 'Enter a question after /side.'));
 			const source = LocalChatSessionUri.parse(resource);
 			const widget = source && widgets.getAllWidgets().find(widget => widget.visible && widget.sessionId === source.sessionId && widget.threadId === source.threadId);
 			if (!sideChats.canAskInSideChat(resource)) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));

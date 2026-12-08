@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/modal_tests.rs
 expression: text
 ---
-  .                                                                   [仪 表 盘 ]  
+                                                                                
                                                                                 
         ┌── 配 置  ──────────────────────────────────────────────────[✗]─┐        
         │                                                              │        

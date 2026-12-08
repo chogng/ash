@@ -8,7 +8,6 @@ use crate::keymap::KeyEvent;
 use crate::nls::Language;
 use crate::terminal::ScreenMode;
 use crate::thread::Command as ThreadCommand;
-use crate::thread::Event as ThreadEvent;
 use crate::thread::composer::SlashCommandInvocation;
 use crate::widgets::list_selection::pointer_target_at;
 use ash_app_server_client::AppServerClient;
@@ -35,7 +34,7 @@ fn usage_displays_xai_credits_without_rounding_or_inventing_missing_balances() {
         "xai":{"usedPercent":12.125,"allowed":true,"periodType":"USAGE_PERIOD_TYPE_WEEKLY","periodEnd":"2026-09-28T00:00:00Z","prepaidCents":"9007199254740993","onDemandUsedCents":"0"}});
     let (mut client, requests) = client(vec![accounts, data]);
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     assert_eq!(
         requests.lock().unwrap()[1],
         json!({"method":"account/rateLimits/read","params":{"provider":"xai-subscription","accountId":"xai-1"}})
@@ -61,7 +60,7 @@ fn usage_displays_kimi_plan_and_only_the_returned_quota_windows() {
     ],"credits":null});
     let (mut client, requests) = client(vec![accounts, data]);
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     assert_eq!(
         requests.lock().unwrap()[1],
         json!({"method":"account/rateLimits/read","params":{"provider":"kimi-subscription","accountId":"current"}})
@@ -92,7 +91,7 @@ fn usage_opens_bigmodel_and_zai_coding_plan_tabs_with_reported_limits() {
     ],"credits":null});
     let (mut client, requests) = client(vec![accounts, bigmodel, zai]);
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     assert_eq!(requests.lock().unwrap().len(), 3);
     assert_eq!(
         requests.lock().unwrap()[1]["params"]["provider"],
@@ -106,7 +105,7 @@ fn usage_opens_bigmodel_and_zai_coding_plan_tabs_with_reported_limits() {
     assert!(bigmodel_screen.contains("BigModel plan  ·  Not reported"));
     assert!(bigmodel_screen.contains("87% left (13% used)"));
     crate::tui_assert_snapshot!(app = &app; "usage_bigmodel", bigmodel_screen);
-    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Right));
     assert_eq!(
         app.list_selection()
             .unwrap()
@@ -137,7 +136,7 @@ fn usage_keeps_ready_subscription_visible_when_kimi_needs_reauthentication() {
     ]});
     let (mut client, requests) = client(vec![accounts, quota()]);
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     let screen = render(&app, 80, 28);
     assert!(screen.contains("ChatGPT plan"));
     assert!(!screen.contains("Reconnect Kimi"));
@@ -164,11 +163,7 @@ fn usage_keeps_successful_accounts_when_another_provider_query_fails() {
     };
     let mut client = AppServerClient::new(transport);
     let mut app = App::new();
-    let invocation = submit(&mut app);
-    let output = execute_product_command(None, &mut client, Path::new("."), invocation).unwrap();
-    for event in output.events {
-        app.update(event);
-    }
+    open_quotas(&mut app, &mut client);
     assert_eq!(requests.lock().unwrap().len(), 4);
     assert_eq!(
         app.list_selection()
@@ -179,7 +174,7 @@ fn usage_keeps_successful_accounts_when_another_provider_query_fails() {
         Some("Could not load account usage. Run /usage to retry.")
     );
     crate::tui_assert_snapshot!(app = &app; "usage_partial_failure", render(&app, 100, 24));
-    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Right));
     assert_eq!(
         app.list_selection()
             .unwrap()
@@ -189,7 +184,7 @@ fn usage_keeps_successful_accounts_when_another_provider_query_fails() {
         "ChatGPT plan"
     );
     assert!(render(&app, 100, 24).contains("65% left (35% used)"));
-    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Right));
     assert_eq!(
         app.list_selection()
             .unwrap()
@@ -198,8 +193,8 @@ fn usage_keeps_successful_accounts_when_another_provider_query_fails() {
             .description(),
         Some("Reconnect the account in /config > Providers.")
     );
-    app.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
-    app.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
+    app.handle_key(key(KeyCode::Left));
+    app.handle_key(key(KeyCode::Left));
     assert_eq!(
         app.list_selection()
             .unwrap()
@@ -217,11 +212,7 @@ fn usage_keeps_successful_accounts_when_another_provider_query_fails() {
         replies,
         requests: Arc::default(),
     });
-    let invocation = submit(&mut app);
-    let output = execute_product_command(None, &mut client, Path::new("."), invocation).unwrap();
-    for event in output.events {
-        app.update(event);
-    }
+    open_quotas(&mut app, &mut client);
     let screen = render(&app, 100, 24);
     assert!(
         screen.contains("无法读取账号额度，请运行 /usage 重试。"),
@@ -242,7 +233,7 @@ fn usage_displays_a_single_failed_account_in_its_own_panel() {
         requests: Arc::default(),
     });
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     assert_eq!(
         app.list_selection()
             .unwrap()
@@ -259,20 +250,32 @@ fn usage_command_reads_the_selected_account_and_renders_both_screen_modes() {
     let mut app = App::new();
     let invocation = submit(&mut app);
     assert!(invocation.arguments.is_empty());
-    let (mut client, requests) = client(vec![account("ready"), quota()]);
+    let (mut client, requests) = client(vec![context_result(), account("ready"), quota()]);
     let output = execute_product_command(None, &mut client, Path::new("."), invocation).unwrap();
     assert!(output.conversation.is_none());
     assert!(output.conversation_change.is_none());
     assert_eq!(
         requests.lock().unwrap().as_slice(),
         &[
-            json!({"method":"account/read", "params":{}}),
-            json!({"method":"account/rateLimits/read", "params":{"provider":"chatgpt-subscription", "accountId":"account-1"}}),
+            json!({"method":"context/read", "params":{"detail":"usage","scope":{"type":"environment"}}})
         ]
     );
     for event in output.events {
         app.update(event);
     }
+    let context = render(&app, 80, 28);
+    assert!(context.contains("400 tokens used"));
+    assert!(!context.contains("ChatGPT plan"));
+    crate::tui_assert_snapshot!(app = &app; "usage_context_fullscreen", context);
+    select_quotas(&mut app);
+    app.update(crate::usage::read_quotas(&mut client));
+    assert_eq!(
+        &requests.lock().unwrap()[1..],
+        &[
+            json!({"method":"account/read", "params":{}}),
+            json!({"method":"account/rateLimits/read", "params":{"provider":"chatgpt-subscription", "accountId":"account-1"}}),
+        ]
+    );
     let selection = app.command_panel().unwrap().list_selection().unwrap();
     assert!(
         selection
@@ -305,6 +308,43 @@ fn usage_command_reads_the_selected_account_and_renders_both_screen_modes() {
 }
 
 #[test]
+fn usage_opens_on_the_first_enter_when_typed_or_selected_from_completion() {
+    for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
+        for (text, move_inside_name) in [("/usage", false), ("/us", false), ("/usage", true)] {
+            let mut app = App::new();
+            set_mode(&mut app, mode);
+            for character in text.chars() {
+                assert_eq!(app.handle_key(key(KeyCode::Char(character))), None);
+            }
+            if move_inside_name {
+                assert_eq!(app.handle_key(key(KeyCode::Left)), None);
+            }
+            let Some(AppCommand::Thread(ThreadCommand::ExecuteProductCommand(invocation))) =
+                app.handle_key(key(KeyCode::Enter))
+            else {
+                panic!(
+                    "Enter should execute /usage from {text}, draft: {:?}",
+                    app.input()
+                );
+            };
+            assert_eq!(invocation.command.name, "usage");
+            assert!(invocation.arguments.is_empty());
+            assert!(app.input().is_empty());
+
+            let (mut client, requests) = client(vec![context_result()]);
+            let output =
+                execute_product_command(None, &mut client, Path::new("."), invocation).unwrap();
+            for event in output.events {
+                app.update(event);
+            }
+            assert!(matches!(app.command_panel(), Some(CommandPanel::Usage(_))));
+            assert!(render(&app, 80, 28).contains("400 tokens used"));
+            assert_eq!(requests.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+#[test]
 fn usage_keeps_chatgpt_and_xai_in_separate_keyboard_selectable_groups() {
     let mut accounts = account("ready");
     accounts["accounts"].as_array_mut().unwrap().push(json!({"provider":"xai-subscription","accountId":"xai-1","status":"ready","credentialRevision":"1"}));
@@ -314,14 +354,14 @@ fn usage_keeps_chatgpt_and_xai_in_separate_keyboard_selectable_groups() {
         json!({"provider":"xai-subscription","accountId":"xai-1","plan":null,"limits":[],"credits":null,"xai":{"allowed":false,"usedPercent":105.125}}),
     ]);
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     assert_eq!(requests.lock().unwrap().len(), 3);
     assert_eq!(
         requests.lock().unwrap()[2]["params"]["provider"],
         "xai-subscription"
     );
     assert!(render(&app, 80, 28).contains("ChatGPT plan"));
-    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Right));
     let selection = app.list_selection().unwrap();
     assert!(selection.items_focused());
     assert_eq!(selection.selected_item().unwrap().label(), "xAI plan");
@@ -344,7 +384,7 @@ fn usage_missing_fields_stay_unknown_and_additional_limits_can_be_scrolled() {
     }));
     let (mut client, _) = client(vec![account("ready"), data]);
     let mut app = App::new();
-    app.update(crate::usage::load(&mut client).unwrap());
+    open_quotas(&mut app, &mut client);
     let items = app
         .command_panel()
         .unwrap()
@@ -387,7 +427,7 @@ fn usage_requires_a_ready_chatgpt_account_before_querying_quota() {
     ] {
         let (mut client, requests) = client(vec![accounts]);
         let mut app = App::new();
-        app.update(crate::usage::load(&mut client).unwrap());
+        open_quotas(&mut app, &mut client);
         assert_eq!(requests.lock().unwrap().len(), 1);
         let screen = render(&app, 80, 20);
         assert!(screen.contains(expected));
@@ -398,8 +438,11 @@ fn usage_requires_a_ready_chatgpt_account_before_querying_quota() {
 #[test]
 fn usage_loading_failure_and_late_results_preserve_the_current_panel() {
     let mut app = App::new();
-    let invocation = submit(&mut app);
-    app.open_command_panel(CommandPanel::loading("Usage", "Loading…"));
+    open_context(&mut app);
+    assert_eq!(
+        app.handle_key(key(KeyCode::Tab)),
+        Some(AppCommand::Usage(crate::usage::Command::ReadQuotas))
+    );
     let generation = app.panels().generation();
     crate::tui_assert_snapshot!(app = &app; "usage_loading", render(&app, 80, 20));
     let transport = ScriptedTransport {
@@ -409,25 +452,44 @@ fn usage_loading_failure_and_late_results_preserve_the_current_panel() {
         requests: Arc::default(),
     };
     let mut client = AppServerClient::new(transport);
-    let error = execute_product_command(None, &mut client, Path::new("."), invocation)
-        .err()
-        .unwrap();
-    app.update_for_panel(
-        generation,
-        ThreadEvent::CommandFailed {
-            command: "/usage".into(),
-            error,
-        },
-    );
+    assert_eq!(app.handle_key(key(KeyCode::Tab)), None);
+    assert!(render(&app, 80, 20).contains("400 tokens used"));
+    app.update_for_panel(generation, crate::usage::read_quotas(&mut client));
+    assert!(render(&app, 80, 20).contains("400 tokens used"));
+    assert_eq!(app.handle_key(key(KeyCode::Tab)), None);
     crate::tui_assert_snapshot!(app = &app; "usage_failed", render(&app, 80, 20));
     app.handle_key(key(KeyCode::Esc));
     app.open_command_panel(CommandPanel::loading("Settings", "Loading…"));
     let (mut client, _) = self::client(vec![account("ready"), quota()]);
-    app.update_for_panel(generation, crate::usage::load(&mut client).unwrap());
+    app.update_for_panel(generation, crate::usage::read_quotas(&mut client));
     assert_eq!(
         app.command_panel().unwrap().body().title(app.language()),
         "Settings"
     );
+}
+
+#[test]
+fn usage_context_read_failure_does_not_block_account_quotas() {
+    let mut app = App::new();
+    let mut settings = TerminalSettings::default();
+    settings.set_language(Language::Chinese);
+    settings.set_screen_mode(ScreenMode::Inline);
+    app.update(ConfigEvent::SettingsReceived(settings));
+    let mut client = AppServerClient::new(ScriptedTransport {
+        replies: VecDeque::from([
+            json!({"error":{"code":-32030,"message":"ContextUnavailable"}}),
+            json!({"result":account("ready")}),
+            json!({"result":quota()}),
+        ]),
+        requests: Arc::default(),
+    });
+    app.update(crate::usage::open(&mut client, None));
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("无法读取上下文用量"), "{screen}");
+    assert!(screen.contains("账户额度"));
+    select_quotas(&mut app);
+    app.update(crate::usage::read_quotas(&mut client));
+    assert!(render(&app, 80, 24).contains("ChatGPT 套餐"));
 }
 
 #[test]
@@ -492,6 +554,8 @@ fn live_usage_command_through_local_app_server() {
     for event in output.events {
         app.update(event);
     }
+    select_quotas(&mut app);
+    app.update(crate::usage::read_quotas(&mut client));
     let tabs = app.list_selection().unwrap().tabs().len();
     let mut screens = Vec::new();
     for _ in 0..tabs {
@@ -505,7 +569,7 @@ fn live_usage_command_through_local_app_server() {
         {
             break;
         }
-        app.handle_key(key(KeyCode::Tab));
+        app.handle_key(key(KeyCode::Right));
     }
     let selection = app.command_panel().unwrap().list_selection().unwrap();
     assert!(
@@ -528,6 +592,43 @@ fn live_usage_command_through_local_app_server() {
         );
     }
     assert!(render(&app, 100, 40).contains("% left"));
+}
+
+fn context_result() -> Value {
+    serde_json::to_value(
+        ash_app_server_protocol::protocol::model::ContextReadResult {
+            context: ash_protocol::ModelContextInspection {
+                compaction_policy: Default::default(),
+                model: None,
+                estimated_tokens: 400,
+                estimator_revision: "test".into(),
+                categories: vec![],
+                allocation: None,
+                latest_request: None,
+            },
+            tool_definitions: vec![],
+        },
+    )
+    .unwrap()
+}
+
+fn open_context(app: &mut App) {
+    let (mut stub, _) = client(vec![context_result()]);
+    app.update(crate::usage::open(&mut stub, None));
+}
+
+fn select_quotas(app: &mut App) {
+    assert_eq!(
+        app.handle_key(key(KeyCode::Tab)),
+        Some(AppCommand::Usage(crate::usage::Command::ReadQuotas))
+    );
+    assert_eq!(app.handle_key(key(KeyCode::Down)), None);
+}
+
+fn open_quotas(app: &mut App, client: &mut AppServerClient<ScriptedTransport>) {
+    open_context(app);
+    select_quotas(app);
+    app.update(crate::usage::read_quotas(client));
 }
 
 fn submit(app: &mut App) -> SlashCommandInvocation {
@@ -659,7 +760,7 @@ fn usage_displays_start_plan_model_buckets_in_both_screen_modes() {
         settings.set_screen_mode(mode);
         settings.set_language(language);
         app.update(ConfigEvent::SettingsReceived(settings));
-        app.update(crate::usage::load(&mut client).unwrap());
+        open_quotas(&mut app, &mut client);
         assert_eq!(
             requests.lock().unwrap()[1],
             json!({"method":"account/rateLimits/read","params":{"provider":"bigmodel-start-plan","accountId":"start-user"}})
@@ -726,7 +827,7 @@ fn usage_separates_main_and_reserve_quotas_and_skips_headings_during_navigation(
         settings.set_screen_mode(mode);
         settings.set_language(language);
         app.update(ConfigEvent::SettingsReceived(settings));
-        app.update(crate::usage::load(&mut client).unwrap());
+        open_quotas(&mut app, &mut client);
         let selection = app.list_selection().unwrap();
         let headings: Vec<_> = selection
             .visible_items()
@@ -757,16 +858,16 @@ fn usage_separates_main_and_reserve_quotas_and_skips_headings_during_navigation(
             .draw(|frame| super::frame::draw(frame, &app))
             .unwrap();
         let buffer = terminal.backend().buffer();
-        let heading_row = (0..28)
-            .find(|&row| {
-                (0..75).any(|column| {
-                    buffer[(column, row)].symbol() == "C"
-                        && buffer[(column + 1, row)].symbol() == "o"
-                })
+        let (heading_cell, heading_row) = (0..28)
+            .flat_map(|row| (0..75).map(move |column| (column, row)))
+            .find(|&(column, row)| {
+                ["C", "o", "d", "e", "x"]
+                    .iter()
+                    .enumerate()
+                    .all(|(offset, symbol)| {
+                        buffer[(column + offset as u16, row)].symbol() == *symbol
+                    })
             })
-            .unwrap();
-        let heading_cell = (0..80)
-            .find(|&column| buffer[(column, heading_row)].symbol() == "C")
             .unwrap();
         assert!(
             buffer[(heading_cell, heading_row)]

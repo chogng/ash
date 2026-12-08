@@ -2,7 +2,7 @@
 source: crates/tui/src/app/help_tests.rs
 expression: output
 ---
-  .                                                                                                                                                   [仪表盘]
+
 
 
 

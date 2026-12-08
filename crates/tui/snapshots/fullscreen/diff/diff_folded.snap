@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/app/diff_tests.rs
+expression: screen
+---
+> /diff
+
+        ┌── Diff › src/main.rs ────────────────────────────────────[✗]─┐
+        │                                                              │
+        │  ›   … Expand 5 unchanged lines                              │
+        │     6  6   let value_6 = 6;                                  │
+        │     7  7   let value_7 = 7;                                  │
+        │     8  8   let value_8 = 8;                                  │
+        │     9    - let value_9 = 9;                                  │
+        │        9 + let value_9 = 90;                                 │
+        │    10 10   let value_10 = 10;                                │
+        │    11 11   let value_11 = 11;                                │
+        │    12 12   let value_12 = 12;                                │
+        │      … Expand 5 unchanged lines                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        └──────────────────────────────────────────────────────────────┘
+  ────────────────────────────────────────────────────────────────────────────
+  > Build anything
+  ─────────────────────────────────────────────────────────── Automatic model
+  ↑/↓ to scroll  ·  ←/→ to scroll horizontally  ·  Enter to toggle unchanged
+  lines  ·  Esc to return

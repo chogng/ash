@@ -491,7 +491,7 @@ Summary model I/O 不持有 Thread writer。只有 checkpoint durable commit 后
 `[agent.context]` 提供以下策略。它由 Config 保存，App Server 接受 Turn 时冻结到 command receipt；
 Core 从持久记录规划执行，子 Agent、Goal 续跑和进程恢复继承同一策略。修改配置不改变正在执行的 Turn。
 
-具体模式和交接术语属于开发诊断。TUI 的普通 `/context` 只报告用量、剩余容量、压缩预留和触发阈值；
+具体模式和交接术语属于开发诊断。TUI 的 `/usage`「上下文」页 只报告用量、剩余容量、压缩预留和触发阈值；
 模式及内部预算通过开发构建的 `/debug-context` 查看，正式构建不注册或执行该命令。
 
 | 方式              | 达到压力线后的行为                                                                     | 适合的情况                               |

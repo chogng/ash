@@ -23,7 +23,9 @@
 
 Desktop F5 的准备任务、端口、断点和 Rust 调试配置见 [从源码启动调试环境](debugging.md#从源码启动调试环境)。
 
-`Ash Code (TUI)` 通过 CodeLLDB（VS Code 扩展 `vadimcn.vscode-lldb`）调试 `.build/cargo/ci-test/ash`（Windows 为 `.exe`），在集成终端运行。LLVM 的 `llvm-vs-code-extensions.lldb-dap` 扩展提供 `lldb-dap` 类型，与仓库的 `lldb` 配置不兼容。其 `Prepare Ash Code Debug` 前置任务为 CLI 和 TUI 构建完整调试符号，准备匹配的后端程序和完整的 Node 扩展运行资源，并将 `ASH_DEV_RUNTIME_ROOT` 及校验锁定的 ripgrep／tgrep 路径写入 `.build/code/debug.env`。单独准备可执行 `node build/python.ts -B build/code/debug.py`；直接运行 TUI 仍用 `just ash-code`，也会先准备这些运行资源。
+`Ash Code (TUI)` 通过 CodeLLDB（VS Code 扩展 `vadimcn.vscode-lldb`）调试 `.build/cargo/ci-test/ash`（Windows 为 `.exe`），在集成终端运行。LLVM 的 `llvm-vs-code-extensions.lldb-dap` 扩展提供 `lldb-dap` 类型，与仓库的 `lldb` 配置不兼容。
+
+`Prepare Ash Code Debug` 只为 `ash-cli` 和它使用的 TUI 编译调试符号。App Server、daemon、Code Mode 和工具路径来自同一个独立 Node 开发包，由 `.build/code/debug.env` 交给调试器。只改 CLI 或 TUI 时复用该包；后端、协议或运行时输入变化时由共享准备器更新。F5 不强制替换当前 profile 中运行的 App Server。可用 `node build/python.ts -B build/code/debug.py` 单独准备，或用 `just ash-code` 直接运行源码版。
 
 Windows 自举验收在完成 Desktop 构建和上述 TUI 准备任务后，设置 `$env:ASH_SELFHOST_ACCEPTANCE='1'`，依次运行 `pnpm run smoketest-no-compile test/smoke/areas/windows/selfhost-tui.spec.ts --workers=1` 与 `pnpm run smoketest-no-compile test/smoke/areas/windows/selfhost-dev.spec.ts --workers=1`。整仓场景会临时修改并恢复当前 checkout 的 Renderer、Main 和 Rust 源码，必须独占 checkout，期间不要编辑源码或并发构建。它检查原型热更新、Main 重启、Rust 编译失败保留旧后端、修正后切换及草稿保留；普通烟测默认跳过这两个显式验收场景。
 

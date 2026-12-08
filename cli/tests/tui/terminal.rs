@@ -1407,7 +1407,9 @@ fn wait_for_workspace_home(process: &mut TuiProcess, branch: &str) {
         let screen = process.screen();
         if screen.contains("Start a task below")
             && !screen.contains("Project worktrees")
-            && screen.lines().next().unwrap_or_default().contains(branch)
+            && screen
+                .lines()
+                .any(|line| line.contains("[Dashboard]") && line.contains(branch))
         {
             return;
         }

@@ -2,9 +2,9 @@
 source: crates/tui/src/app/extensions_tests.rs
 expression: screen(&app)
 ---
-  .                                                                                    [Dashboard]  
-                                                                                                    
 ● server error -32000: Config revision conflict                                                     
+                                                                                                    
+                                                                                                    
             ┌── Language server program ──────────────────────────────────────────[✗]─┐             
             │                                                                         │             
             │  ╭────────────────────────────────────────────────────────────────────╮ │             

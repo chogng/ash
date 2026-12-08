@@ -2,8 +2,6 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
-
 > start a session before changing permissions
 
 ● SANDBOX-SETUP-DONE
@@ -29,8 +27,10 @@ expression: screen
 
 
 
+
+
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ▶ Bypass permissions · ← Dashboard · ? for shortcuts

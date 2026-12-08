@@ -185,7 +185,7 @@ export class ChatQueuePickerActionItem extends ActionViewItem {
 		if (editing === undefined && this.canAskInSideChat(widget)) {
 			items.push({
 				kind: ActionListItemKind.Action, label: localize('chat.askInSideChat', 'Ask in Side Chat'), item: ChatAskInSideChatAction.ID,
-				description: localize('slash.btw.description', ProductSlashCommands.btw.description), group: { title: '', icon: Lxicon.chat },
+				description: localize('slash.side.description', ProductSlashCommands.side.description), group: { title: '', icon: Lxicon.chat },
 			});
 		}
 		if (items.length === 0) return;

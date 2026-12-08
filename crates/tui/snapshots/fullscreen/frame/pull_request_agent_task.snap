@@ -2,12 +2,12 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "render(&app, 100, 20)"
 ---
-  .                                                                                    [Dashboard]  
-                                                                                                    
 > /pr                                                                                               
                                                                                                     
 > Prepare and create a pull request for the current changes using the connected GitHub tools. Verify
 the target branch and checks, and report the pull request link.                                     
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -20,5 +20,5 @@ the target branch and checks, and report the pull request link.
   ────────────────────────────────────────────────────────────────────────────────────────────────  
   >                                                                                                 
   ─────────────────────────────────────────────────────────────────────────────── Automatic model   
-                                                                                                    
+  .                                                                                    [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

@@ -2,21 +2,21 @@
 source: crates/tui/src/app/fullscreen/modal_tests.rs
 expression: frame_text(&app)
 ---
-  .                                                                                    [Dashboard]  
-                                                                                                    
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮  
-  │         ┌── Memories ─────────────────────────────────────────────────────────[✗]─┐          │  
-  │    ▄  ▄ │                                                                         │          │  
-  │  ▗█▛██▜█│   Personal    Projects                                                  │          │  
+  │                                                                                              │  
+  │    ▄  ▄      Ash Code v0.1.0                                                                 │  
+  │  ▗█▛██▜█┌── Memories ─────────────────────────────────────────────────────────[✗]─┐          │  
   │  ▝▜████▛│                                                                         │          │  
-  │    ▝  ▘ │  + New Memory                                                           │          │  
+  │    ▝  ▘ │   Personal    Projects                                                  │          │  
+  │         │                                                                         │          │  
+  │         │  + New Memory                                                           │          │  
   │         │                                                                         │          │  
   │         │  ╭────────────────────────────────────────────────────────────────────╮ │          │  
   │         │  │ Rust                                                               │ │          │  
   │         │  ╰────────────────────────────────────────────────────────────────────╯ │          │  
-  │         │> Rust decision 0    Keep shared behavior in     User maintained · 11-14 │          │  
-  │         │  Rust decision 1    Keep shared behavior in     User maintained · 11-14 │          │  
-  ╰─────────│  Rust decision 2    Keep shared behavior in     User maintained · 11-14 │──────────╯  
+  ╰─────────│> Rust decision 0    Keep shared behavior in     User maintained · 11-14 │──────────╯  
+            │  Rust decision 1    Keep shared behavior in     User maintained · 11-14 │             
+            │  Rust decision 2    Keep shared behavior in     User maintained · 11-14 │             
             │                                                                         │             
             │                                                                         │             
             │                                                                         │             

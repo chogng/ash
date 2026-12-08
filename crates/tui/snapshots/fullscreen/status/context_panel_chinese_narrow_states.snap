@@ -3,7 +3,7 @@ source: crates/tui/src/app/status_tests.rs
 expression: text
 ---
 Before first request
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  T… 12.3k / 100k tokens（12.3%） │  
@@ -21,7 +21,7 @@ Before first request
   ↑/↓ 选择 · Esc 关闭                   
 
 Before first request · allocation scrolled
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  T… 12.3k / 100k tokens（12.3%） │  
@@ -39,7 +39,7 @@ Before first request · allocation scrolled
   ↑/↓ 选择 · Esc 关闭                   
 
 Over compact threshold
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  Tes… 99k / 100k tokens（99.0%） │  
@@ -57,7 +57,7 @@ Over compact threshold
   ↑/↓ 选择 · Esc 关闭                   
 
 Over compact threshold · allocation scrolled
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  Tes… 99k / 100k tokens（99.0%） │  
@@ -75,7 +75,7 @@ Over compact threshold · allocation scrolled
   ↑/↓ 选择 · Esc 关闭                   
 
 Over full window
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  T… 120k / 100k tokens（120.0%） │  
@@ -93,7 +93,7 @@ Over full window
   ↑/↓ 选择 · Esc 关闭                   
 
 Over full window · allocation scrolled
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  T… 120k / 100k tokens（120.0%） │  
@@ -111,7 +111,7 @@ Over full window · allocation scrolled
   ↑/↓ 选择 · Esc 关闭                   
 
 Unknown capacity
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  Test model      已用 12k tokens │  
@@ -129,7 +129,7 @@ Unknown capacity
   ↑/↓ 选择 · Esc 关闭                   
 
 Unknown capacity · allocation scrolled
-  .                           [仪表盘]  
+                                        
   ┌── 上下文 ────────────────────[✗]─┐  
   │                                  │  
   │  Test model      已用 12k tokens │  

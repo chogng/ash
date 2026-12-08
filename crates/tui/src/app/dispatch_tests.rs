@@ -409,7 +409,7 @@ fn status_mcp_connectors_and_skills_return_real_surfaces() {
     let mut app = App::new();
 
     for command in [
-        TuiSlashCommandAction::Context,
+        TuiSlashCommandAction::Usage,
         TuiSlashCommandAction::DebugContext,
         TuiSlashCommandAction::Status,
     ]
@@ -425,9 +425,10 @@ fn status_mcp_connectors_and_skills_return_real_surfaces() {
         assert!(matches!(
             (command, app.command_panel()),
             (
-                TuiSlashCommandAction::Context | TuiSlashCommandAction::DebugContext,
+                TuiSlashCommandAction::DebugContext,
                 Some(CommandPanel::Context(_))
-            ) | (TuiSlashCommandAction::Status, Some(CommandPanel::Status(_)))
+            ) | (TuiSlashCommandAction::Usage, Some(CommandPanel::Usage(_)))
+                | (TuiSlashCommandAction::Status, Some(CommandPanel::Status(_)))
         ));
         assert!(app.overlay().is_none());
         if command == TuiSlashCommandAction::DebugContext {

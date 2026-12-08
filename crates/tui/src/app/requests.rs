@@ -45,6 +45,8 @@ pub(super) enum RequestKey {
     Clipboard,
     FileExport,
     Git,
+    Diff,
+    UsageQuotas(u64),
     Memory,
     Issues,
     IssueControl,
@@ -213,7 +215,8 @@ pub(super) fn request_key(command: &AppCommand) -> Option<RequestKey> {
         AppCommand::Keymap(KeymapCommand::OpenEditor | KeymapCommand::Edit(_)) => {
             Some(RequestKey::Keymap)
         }
-        AppCommand::Context(_) => Some(RequestKey::Thread),
+        AppCommand::Usage(crate::usage::Command::Open) => Some(RequestKey::Thread),
+        AppCommand::Usage(crate::usage::Command::ReadQuotas) => None,
         AppCommand::Status(StatusCommand::OpenLineEditor | StatusCommand::EditLine(_)) => {
             Some(RequestKey::StatusLine)
         }
@@ -235,6 +238,7 @@ pub(super) fn request_key(command: &AppCommand) -> Option<RequestKey> {
             | ProjectCommand::AddRoot { .. },
         ) => Some(RequestKey::Projects),
         AppCommand::Git(_) => Some(RequestKey::Git),
+        AppCommand::Diff(_) => Some(RequestKey::Diff),
         AppCommand::Sessions(SessionCommand::Preview { .. }) => Some(RequestKey::Preview),
         AppCommand::Sessions(
             SessionCommand::Restore { .. }

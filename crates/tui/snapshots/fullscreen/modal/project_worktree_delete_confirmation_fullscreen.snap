@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/modal_tests.rs
 expression: frame_text(&app)
 ---
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
             ┌── Project worktrees › Delete worktree ──────────────────────────────[✗]─┐             

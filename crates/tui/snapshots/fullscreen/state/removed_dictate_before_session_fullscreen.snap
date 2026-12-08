@@ -2,7 +2,7 @@
 source: crates/tui/src/app/state_tests.rs
 expression: frame
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -24,5 +24,5 @@ expression: frame
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

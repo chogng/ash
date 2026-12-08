@@ -438,7 +438,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (!this.replyOnly || options.replySideChat) {
 			const updateClientCommands = () => {
 				const commands = clientCommands.getCommands();
-				this.slashCommands.setClientCommands(this.replyOnly ? commands.filter(command => command.command === ProductSlashCommands.btw.name) : commands);
+				this.slashCommands.setClientCommands(this.replyOnly ? commands.filter(command => command.command === ProductSlashCommands.side.name) : commands);
 			};
 			updateClientCommands();
 			this._register(clientCommands.onDidChangeCommands(updateClientCommands));
@@ -1395,10 +1395,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (options?.sideChat || input.kind === 'command' && input.binding.origin === 'client') {
 				const widget = this.executionContext().widget;
 				if (!widget?.sessionId || !widget.threadId) throw new Error(localize('chat.btw.unavailable', 'Send a message in this conversation before starting a side chat.'));
-				const offset = input.kind === 'command' ? Math.max(0, draft.text.indexOf(input.argumentsText, input.command.name.length + 1)) : 0;
+				const offset = input.kind === 'command' ? Math.max(0, draft.text.indexOf(input.argumentsText, input.invokedName.length + 1)) : 0;
 				const query = draft.text.slice(offset);
 				const attachedContext = requestContexts.map(context => context.reference ? { ...context, reference: context.reference.start >= offset ? { start: context.reference.start - offset, end: context.reference.end - offset } : undefined } : context);
-				await this.submit(draft, textRevision, lifecycle, () => this.clientCommands.executeCommand(input.kind === 'command' ? input.command.name : ProductSlashCommands.btw.name, query, LocalChatSessionUri.forSession(widget.sessionId!, widget.threadId!), { attachedContext, signal: lifecycle }));
+				await this.submit(draft, textRevision, lifecycle, () => this.clientCommands.executeCommand(input.kind === 'command' ? input.command.name : ProductSlashCommands.side.name, query, LocalChatSessionUri.forSession(widget.sessionId!, widget.threadId!), { attachedContext, signal: lifecycle }));
 				return;
 			}
 			if (input.kind === 'command' && input.binding.origin === 'local') {

@@ -3,7 +3,7 @@ source: crates/tui/src/app/chat_view_tests.rs
 expression: "frames.join(\"\\n\\n\")"
 ---
 English running
-   branch-layo… /work/ash                                 [— / —] [Dashboard]
+
 
 
 
@@ -21,11 +21,11 @@ English running
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-
+   branch-layout /work/ash                              [— / —]   [Dashboard]
   ⏸ Manual
 
 English cancelling
-   branch-layo… /work/ash                                 [— / —] [Dashboard]
+
 
 
 
@@ -43,11 +43,11 @@ English cancelling
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-
+   branch-layout /work/ash                              [— / —]   [Dashboard]
   ⏸ Manual
 
 Chinese running
-   branch-layout /work/ash                                   [— / —] [仪表盘]
+
 
 
 
@@ -65,11 +65,11 @@ Chinese running
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-
+   branch-layout /work/ash                                  [— / —]  [仪表盘]
   ⏸ 手动
 
 Chinese cancelling
-   branch-layout /work/ash                                   [— / —] [仪表盘]
+
 
 
 
@@ -87,5 +87,5 @@ Chinese cancelling
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-
+   branch-layout /work/ash                                  [— / —]  [仪表盘]
   ⏸ 手动

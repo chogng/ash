@@ -2,8 +2,6 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
-
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
   │                                                                                              │
   │    ▄  ▄      Ash Code v0.1.0                                                                 │
@@ -29,8 +27,10 @@ expression: screen
 
 
 
+
+
   ──History · ↑/↓ browse · Esc restore draft──────────────────────────────────────────────────────
   > Remember this input across restarts
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ⏸ Manual

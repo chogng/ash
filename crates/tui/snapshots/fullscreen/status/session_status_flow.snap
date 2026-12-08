@@ -3,7 +3,7 @@ source: crates/tui/src/app/status_tests.rs
 expression: text
 ---
 Session
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Session status ────────────────────────────────────────[✗]─┐        
         │                                                              │        
@@ -29,7 +29,7 @@ Session
   Tab tabs · ↑/↓ scroll · Esc close                                             
 
 Session · bottom
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Session status ────────────────────────────────────────[✗]─┐        
         │                                                              │        
@@ -55,7 +55,7 @@ Session · bottom
   Tab tabs · ↑/↓ scroll · Esc close                                             
 
 Thread totals
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Session status ────────────────────────────────────────[✗]─┐        
         │                                                              │        
@@ -81,7 +81,7 @@ Thread totals
   Tab tabs · ↑/↓ scroll · Esc close                                             
 
 Diagnostics
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Session status ────────────────────────────────────────[✗]─┐        
         │                                                              │        
@@ -107,7 +107,7 @@ Diagnostics
   Tab tabs · ↑/↓ scroll · Esc close                                             
 
 Closed
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -129,5 +129,5 @@ Closed
   ────────────────────────────────────────────────────────────────────────────  
   > status draft!                                                               
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual

@@ -6,6 +6,7 @@ import type { IChatSideChatRequestOptions } from '../chatSideChatService.js';
 
 export interface IChatSlashCommandData {
 	readonly command: string;
+	readonly aliases?: readonly string[];
 	readonly detail: string;
 	readonly argumentHint?: string;
 	readonly executeDuringRequest?: boolean;
@@ -29,14 +30,22 @@ export class ChatSlashCommandService extends Disposable implements IChatSlashCom
 	readonly onDidChangeCommands = this.changed.event;
 
 	registerSlashCommand(data: IChatSlashCommandData, handler: SlashCommandHandler): IDisposable {
-		if (!/^[a-z0-9][a-z0-9-]*$/u.test(data.command) || !data.detail.trim() || this.commands.has(data.command)) throw new TypeError('Invalid or duplicate client slash command');
-		const entry = { data: Object.freeze({ ...data }), handler };
-		this.commands.set(data.command, entry);
+		const aliases = Object.freeze([...(data.aliases ?? [])]);
+		const names = new Set([data.command, ...aliases]);
+		if (!data.detail.trim() || names.size !== aliases.length + 1 || [...names].some(name => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u.test(name) || this.commands.has(name))) {
+			throw new TypeError('Invalid or duplicate client slash command');
+		}
+		const entry = { data: Object.freeze({ ...data, aliases }), handler };
+		for (const name of names) this.commands.set(name, entry);
 		this.changed.fire();
-		return toDisposable(() => { if (this.commands.get(data.command) === entry) { this.commands.delete(data.command); this.changed.fire(); } });
+		return toDisposable(() => {
+			if (this.commands.get(data.command) !== entry) return;
+			for (const name of names) this.commands.delete(name);
+			this.changed.fire();
+		});
 	}
 
-	getCommands(): readonly IChatSlashCommandData[] { return [...this.commands.values()].map(entry => entry.data); }
+	getCommands(): readonly IChatSlashCommandData[] { return [...new Set(this.commands.values())].map(entry => entry.data); }
 
 	async executeCommand(command: string, prompt: string, resource: URI, options?: IChatSideChatRequestOptions): Promise<void> {
 		const entry = this.commands.get(command);

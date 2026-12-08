@@ -67,7 +67,6 @@ fn builtins_follow_enum_presentation_order() {
             .collect::<Vec<_>>(),
         {
             let mut names = vec![
-                "context",
                 "status",
                 "usage",
                 "statusline",
@@ -75,12 +74,13 @@ fn builtins_follow_enum_presentation_order() {
                 "memories",
                 "mcp",
                 "hooks",
-                "btw",
+                "side",
                 "resume",
                 "archive",
                 "connectors",
                 "ide",
                 "desktop",
+                "diff",
                 "rewind",
                 "config",
                 "home",
@@ -281,5 +281,5 @@ fn context_diagnostics_registration_and_parsing_follow_build_availability() {
         "debug-context".parse::<TuiSlashCommandAction>().is_ok(),
         cfg!(debug_assertions)
     );
-    assert!(catalog.command_named("context").is_some());
+    assert!(catalog.command_named("context").is_none());
 }

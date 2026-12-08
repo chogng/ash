@@ -4,12 +4,17 @@ use crate::app::chat_view::MIN_TRANSCRIPT_ROWS;
 use crate::app::chat_view::Presentation;
 use crate::app::chat_view::SessionAreas;
 use crate::app::chat_view::session_areas;
+use crate::app::command_panel::CommandPanel;
 use crate::thread::composer as chat_input;
 use ratatui::layout::Rect;
 
 pub(in crate::app) fn layout(app: &App, terminal_area: Rect) -> Layout {
     let (announcement, page) = crate::app::announcement::split(app, terminal_area);
-    let mut areas = page_layout(app, page, terminal_area);
+    let chat = diff_sidebar(app, terminal_area).map_or(page, |sidebar| Rect {
+        width: sidebar.x.saturating_sub(page.x).saturating_sub(1),
+        ..page
+    });
+    let mut areas = page_layout(app, chat, terminal_area);
     areas.announcement = announcement;
     if super::modal::is_open(app) {
         areas.session.footer.hintline = modal_hintline(app, terminal_area);
@@ -17,10 +22,30 @@ pub(in crate::app) fn layout(app: &App, terminal_area: Rect) -> Layout {
     areas
 }
 
+/// Keep room for both the conversation and source lines. Smaller terminals use the regular panel.
+pub(super) fn diff_sidebar(app: &App, area: Rect) -> Option<Rect> {
+    const MIN_CHAT_COLUMNS: u16 = 50;
+    const MIN_DIFF_COLUMNS: u16 = 49;
+    if area.width < MIN_CHAT_COLUMNS + MIN_DIFF_COLUMNS + 1
+        || app.overlay().is_some()
+        || !matches!(app.command_panel(), Some(CommandPanel::Diff(_)))
+    {
+        return None;
+    }
+    let (_, page) = crate::app::announcement::split(app, area);
+    let y = page.y;
+    let height = modal_hintline(app, area).y.saturating_sub(y);
+    if height < 10 {
+        return None;
+    }
+    let width = (area.width.saturating_mul(2) / 5).clamp(MIN_DIFF_COLUMNS, 88);
+    Some(Rect::new(area.right() - width, y, width, height))
+}
+
 /// The page reserves hints independently of modal chrome, including wrapped localized text.
 pub(super) fn modal_hintline(app: &App, area: Rect) -> Rect {
     let available = Rect {
-        height: area.height.saturating_sub(header_rows(area) + 1),
+        height: area.height.saturating_sub(1),
         ..area
     };
     let height = crate::app::footer::modal_hint_lines(app, available).len() as u16;
@@ -28,19 +53,6 @@ pub(super) fn modal_hintline(app: &App, area: Rect) -> Rect {
 }
 
 fn page_layout(app: &App, terminal_area: Rect, screen_area: Rect) -> Layout {
-    let header_rows = header_rows(terminal_area);
-    let header = Rect::new(
-        terminal_area.x + 2.min(terminal_area.width),
-        terminal_area.y,
-        terminal_area.width.saturating_sub(4),
-        header_rows.min(1),
-    );
-    let terminal_area = Rect::new(
-        terminal_area.x,
-        terminal_area.y + header_rows,
-        terminal_area.width,
-        terminal_area.height.saturating_sub(header_rows),
-    );
     if matches!(
         app.command_panel(),
         Some(crate::app::command_panel::CommandPanel::Effort(_))
@@ -50,7 +62,6 @@ fn page_layout(app: &App, terminal_area: Rect, screen_area: Rect) -> Layout {
         let tip_y = dock.surface.y.saturating_sub(tip_rows);
         return Layout {
             announcement: Rect::default(),
-            top_statusline: header,
             input: Rect::default(),
             session: SessionAreas {
                 transcript: Rect {
@@ -65,23 +76,21 @@ fn page_layout(app: &App, terminal_area: Rect, screen_area: Rect) -> Layout {
     if app.session_manager_view().is_some() && app.session_preview().is_none() {
         return Layout {
             announcement: Rect::default(),
-            top_statusline: header,
             input: Rect::default(),
-            session: session_areas(terminal_area, 0, 0, 0, 0, 0, 0, 1, 0, 0),
+            session: session_areas(terminal_area, 0, 0, 0, 0, 0, 0, 2, 0, 0),
         };
     }
     if app.issue_manager().is_some() {
-        let footer_rows = terminal_area.height.min(1);
+        let footer_rows = terminal_area.height.min(2);
         return Layout {
             announcement: Rect::default(),
-            top_statusline: header,
             input: Rect::default(),
             session: SessionAreas {
                 transcript: Rect {
                     height: terminal_area.height.saturating_sub(footer_rows),
                     ..terminal_area
                 },
-                footer: crate::app::footer::Layout::hints(Rect::new(
+                footer: crate::app::footer::Layout::new(Rect::new(
                     terminal_area.x,
                     terminal_area.bottom().saturating_sub(footer_rows),
                     terminal_area.width,
@@ -92,10 +101,9 @@ fn page_layout(app: &App, terminal_area: Rect, screen_area: Rect) -> Layout {
         };
     }
     if app.session_preview().is_some() {
-        let session = session_areas(terminal_area, 0, 0, 0, 0, 0, 1, 1, 0, MIN_TRANSCRIPT_ROWS);
+        let session = session_areas(terminal_area, 0, 0, 0, 0, 0, 1, 2, 0, MIN_TRANSCRIPT_ROWS);
         return Layout {
             announcement: Rect::default(),
-            top_statusline: header,
             input: Rect::default(),
             session,
         };
@@ -118,19 +126,13 @@ fn page_layout(app: &App, terminal_area: Rect, screen_area: Rect) -> Layout {
     );
     Layout {
         announcement: Rect::default(),
-        top_statusline: header,
         session: chat.session,
         input: chat.input,
     }
 }
 
-pub(super) fn header_rows(area: Rect) -> u16 {
-    area.height.saturating_sub(8).min(2)
-}
-
 pub(in crate::app) struct Layout {
     pub(in crate::app) announcement: Rect,
-    pub(in crate::app) top_statusline: Rect,
     pub(in crate::app) session: SessionAreas,
     pub(in crate::app) input: Rect,
 }

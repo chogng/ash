@@ -67,6 +67,8 @@ pub(crate) enum CommandPanelBody<'a> {
     KeyCapture(&'a KeyCapture),
     Status(&'a StatusPanel),
     Context(&'a crate::context::Panel),
+    Usage(&'a crate::usage::Panel),
+    Diff(&'a crate::diff::Panel),
     Shortcuts(&'a super::help::Shortcuts),
 }
 
@@ -75,6 +77,7 @@ pub(super) enum CommandPanelPointerTarget {
     Provider(crate::config::provider::Target),
     Effort(crate::models::EffortSelectorTarget),
     Memories(crate::memories::Target),
+    UsageQuota(list_selection::ListSelectionPointerTarget),
     List(list_selection::ListSelectionPointerTarget),
 }
 
@@ -84,6 +87,8 @@ impl CommandPanelBody<'_> {
             Self::Selection(_)
             | Self::Effort(_)
             | Self::Context(_)
+            | Self::Usage(_)
+            | Self::Diff(_)
             | Self::Status(_)
             | Self::Shortcuts(_)
             | Self::Details { .. } => true,
@@ -142,6 +147,35 @@ impl<A: Clone> PanelContent for ListSelection<A> {
     }
 }
 
+impl PanelContent for crate::diff::Panel {
+    fn body(&self) -> CommandPanelBody<'_> {
+        match self.files() {
+            Some(files) => CommandPanelBody::Selection(files),
+            None => CommandPanelBody::Diff(self),
+        }
+    }
+
+    fn key_hints(&self) -> &crate::widgets::key_hint::KeyHints {
+        self.key_hints()
+    }
+
+    fn selection_mut(&mut self) -> Option<&mut ListSelectionState> {
+        self.files_mut()
+    }
+
+    fn localize(&mut self, language: crate::nls::Language) {
+        self.localize(language);
+    }
+
+    fn parent_title(&self) -> Option<&str> {
+        self.parent_title()
+    }
+
+    fn return_to_parent(&mut self) {
+        self.back();
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum CommandPanel {
     Loading(ListSelection<()>),
@@ -167,9 +201,10 @@ pub(crate) enum CommandPanel {
     Rewind(ListSelection<RewindSelectionAction>),
     Sessions(ListSelection<SessionSelectionAction>),
     Skills(ListSelection<SkillSelectionAction>),
-    Usage(ListSelection<()>),
+    Usage(Box<crate::usage::Panel>),
     Status(StatusPanel),
     Context(crate::context::Panel),
+    Diff(Box<crate::diff::Panel>),
     StatusLine(ListSelection<StatusLineSelectionAction>),
     Theme(ThemePicker),
 }
@@ -198,6 +233,8 @@ pub(crate) enum CommandPanelOutcome {
     Sessions(SessionSelectionAction),
     Skills(SkillSelectionAction),
     StatusLine(StatusLineSelectionAction),
+    Diff(crate::diff::Command),
+    ReadUsageQuotas,
     Theme(ThemePickerOutcome),
     Consumed,
     Dismiss,
@@ -229,9 +266,10 @@ impl CommandPanel {
             Self::Rewind(content) => content,
             Self::Sessions(content) => content,
             Self::Skills(content) => content,
-            Self::Usage(content) => content,
+            Self::Usage(content) => content.as_ref(),
             Self::Status(content) => content,
             Self::Context(content) => content,
+            Self::Diff(content) => content.as_ref(),
             Self::StatusLine(content) => content,
             Self::Theme(content) => content,
         }
@@ -262,9 +300,10 @@ impl CommandPanel {
             Self::Rewind(content) => content,
             Self::Sessions(content) => content,
             Self::Skills(content) => content,
-            Self::Usage(content) => content,
+            Self::Usage(content) => content.as_mut(),
             Self::Status(content) => content,
             Self::Context(content) => content,
+            Self::Diff(content) => content.as_mut(),
             Self::StatusLine(content) => content,
             Self::Theme(content) => content,
         }
@@ -328,6 +367,18 @@ impl CommandPanel {
             CommandPanelBody::Context(panel) => panel
                 .pointer_target_at(body, position)
                 .map(CommandPanelPointerTarget::List),
+            CommandPanelBody::Usage(panel) => panel
+                .tab_at(tabs, position)
+                .map(|index| {
+                    CommandPanelPointerTarget::List(
+                        list_selection::ListSelectionPointerTarget::Tab(index),
+                    )
+                })
+                .or_else(|| {
+                    panel
+                        .quota_target_at(body, position)
+                        .map(CommandPanelPointerTarget::UsageQuota)
+                }),
             CommandPanelBody::Status(panel) => panel
                 .pointer_target_at(tabs, body, position)
                 .map(CommandPanelPointerTarget::List),
@@ -362,6 +413,12 @@ impl CommandPanel {
                 }
                 _ => CommandPanelOutcome::Consumed,
             },
+            CommandPanelPointerTarget::UsageQuota(target) => {
+                if let Self::Usage(panel) = self {
+                    panel.click_quota(&target);
+                }
+                CommandPanelOutcome::Consumed
+            }
             CommandPanelPointerTarget::List(target) => self.handle_click(&target, area, click),
         }
     }
@@ -454,10 +511,6 @@ impl CommandPanel {
         Self::Status(panel)
     }
 
-    pub(crate) fn usage(model: crate::widgets::list_selection::ListSelectionModel) -> Self {
-        Self::Usage(ListSelection::new(model, BTreeMap::new()))
-    }
-
     pub(crate) fn apply_memory_diagnostics(&mut self, status: crate::memory::Status) {
         if let Self::Status(panel) = self {
             panel.apply_memory_diagnostics(status);
@@ -485,9 +538,8 @@ impl CommandPanel {
         let previous = self.extension_tab();
         let outcome = match self {
             Self::Shortcuts(content) => content.handle_key(key, area),
-            Self::Help(content) | Self::Loading(content) | Self::Usage(content) => {
-                map_read_only(content.handle_key(key))
-            }
+            Self::Help(content) | Self::Loading(content) => map_read_only(content.handle_key(key)),
+            Self::Usage(panel) => usage_outcome(panel.handle_key(key, area)),
             Self::Dirs(content) => {
                 map_selection(content.handle_key(key), CommandPanelOutcome::Dirs)
             }
@@ -535,8 +587,15 @@ impl CommandPanel {
                 map_selection(content.handle_key(key), CommandPanelOutcome::Skills)
             }
             Self::Context(content) => match content.handle_key(key, area) {
-                crate::context::Outcome::Consumed => CommandPanelOutcome::Consumed,
+                crate::context::Outcome::Consumed | crate::context::Outcome::FocusPrevious => {
+                    CommandPanelOutcome::Consumed
+                }
                 crate::context::Outcome::Dismiss => CommandPanelOutcome::Dismiss,
+            },
+            Self::Diff(content) => match content.handle_key(key, area) {
+                crate::diff::Outcome::Load(command) => CommandPanelOutcome::Diff(command),
+                crate::diff::Outcome::Consumed => CommandPanelOutcome::Consumed,
+                crate::diff::Outcome::Dismiss => CommandPanelOutcome::Dismiss,
             },
             Self::Status(content) => match content.handle_key(key, area) {
                 StatusPanelOutcome::Consumed => CommandPanelOutcome::Consumed,
@@ -578,9 +637,16 @@ impl CommandPanel {
         area: Rect,
         click: list_selection::ListSelectionClick,
     ) -> CommandPanelOutcome {
+        if let Self::Usage(panel) = self
+            && let list_selection::ListSelectionPointerTarget::Tab(index) = target
+        {
+            return usage_outcome(panel.click_tab(*index));
+        }
         if let Self::Context(panel) = self {
             return match panel.handle_click(target, area) {
-                crate::context::Outcome::Consumed => CommandPanelOutcome::Consumed,
+                crate::context::Outcome::Consumed | crate::context::Outcome::FocusPrevious => {
+                    CommandPanelOutcome::Consumed
+                }
                 crate::context::Outcome::Dismiss => CommandPanelOutcome::Dismiss,
             };
         }
@@ -832,6 +898,14 @@ fn map_read_only(outcome: ListSelectionOutcome<()>) -> CommandPanelOutcome {
     }
 }
 
+fn usage_outcome(outcome: crate::usage::Outcome) -> CommandPanelOutcome {
+    match outcome {
+        crate::usage::Outcome::ReadQuotas => CommandPanelOutcome::ReadUsageQuotas,
+        crate::usage::Outcome::Consumed => CommandPanelOutcome::Consumed,
+        crate::usage::Outcome::Dismiss => CommandPanelOutcome::Dismiss,
+    }
+}
+
 fn map_selection<A>(
     outcome: ListSelectionOutcome<A>,
     activate: impl FnOnce(A) -> CommandPanelOutcome,
@@ -860,6 +934,8 @@ impl<'a> CommandPanelBody<'a> {
             Self::Provider(_) => "Custom provider",
             Self::KeyCapture(capture) => capture.title(),
             Self::Context(panel) => panel.title(),
+            Self::Usage(_) => "Usage",
+            Self::Diff(panel) => return std::borrow::Cow::Borrowed(panel.title()),
             Self::Status(panel) => panel.title(),
         };
         crate::nls::localize(language, title)
@@ -869,7 +945,8 @@ impl<'a> CommandPanelBody<'a> {
         match self {
             Self::Details { .. } | Self::Shortcuts(_) => 0,
             Self::Selection(selection) => selection.tab_rows(width),
-            Self::Context(_) => 0,
+            Self::Context(_) | Self::Diff(_) => 0,
+            Self::Usage(panel) => panel.tab_rows(width),
             Self::Status(panel) => panel.tab_rows(width),
             Self::Memories(panel) => panel.tab_rows(width),
             Self::Effort(_)
@@ -895,6 +972,8 @@ impl<'a> CommandPanelBody<'a> {
             Self::Dialog(dialog) => dialog.body_rows(width),
             Self::KeyCapture(capture) => capture.desired_height(),
             Self::Context(panel) => panel.body_rows(width),
+            Self::Usage(panel) => panel.body_rows(width),
+            Self::Diff(panel) => panel.body_rows(),
             Self::Status(panel) => panel.body_rows(width),
             Self::Provider(panel) => panel.body_rows(),
         }
@@ -911,6 +990,8 @@ impl<'a> CommandPanelBody<'a> {
             | Self::Dialog(_)
             | Self::KeyCapture(_)
             | Self::Context(_)
+            | Self::Usage(_)
+            | Self::Diff(_)
             | Self::Status(_)
             | Self::Provider(_) => None,
         }
@@ -928,7 +1009,8 @@ impl<'a> CommandPanelBody<'a> {
             Self::Selection(selection) => {
                 list_selection::draw_tabs(frame, area, selection, hovered_tab, pressed_tab, context)
             }
-            Self::Context(_) => {}
+            Self::Context(_) | Self::Diff(_) => {}
+            Self::Usage(panel) => panel.draw_tabs(frame, area, hovered_tab, pressed_tab, context),
             Self::Status(panel) => panel.draw_tabs(frame, area, hovered_tab, pressed_tab, context),
             Self::Memories(panel) => {
                 panel.draw_tabs(frame, area, hovered_tab, pressed_tab, context)
@@ -1024,6 +1106,18 @@ impl<'a> CommandPanelBody<'a> {
             Self::Context(panel) => {
                 panel.draw_body(frame, area, list(hovered), list(pressed), context)
             }
+            Self::Usage(panel) => {
+                fn quota(
+                    target: Option<&CommandPanelPointerTarget>,
+                ) -> Option<&list_selection::ListSelectionPointerTarget> {
+                    match target {
+                        Some(CommandPanelPointerTarget::UsageQuota(target)) => Some(target),
+                        _ => None,
+                    }
+                }
+                panel.draw_body(frame, area, quota(hovered), quota(pressed), context);
+            }
+            Self::Diff(panel) => panel.draw(frame, area, context),
             Self::Status(panel) => {
                 panel.draw_body(frame, area, list(hovered), list(pressed), context)
             }

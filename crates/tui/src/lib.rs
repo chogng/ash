@@ -5,6 +5,7 @@ mod client;
 mod config;
 mod connectors;
 mod context;
+mod diff;
 mod dirs;
 mod extension_packages;
 mod extensions;

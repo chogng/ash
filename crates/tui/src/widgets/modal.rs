@@ -32,6 +32,11 @@ impl ModalLayout {
             width,
             height,
         );
+        Self::from_surface(surface)
+    }
+
+    pub(crate) fn from_surface(surface: Rect) -> Self {
+        let Rect { width, height, .. } = surface;
         let inset = 3.min(width);
         let content_x = surface.x + inset;
         let content_width = width.saturating_sub(inset.saturating_add(2));

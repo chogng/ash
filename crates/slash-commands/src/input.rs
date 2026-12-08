@@ -17,11 +17,12 @@ pub struct SlashCommandCompletion {
     pub replacement: String,
 }
 
-/// Complete recognized Slash Command and its trimmed argument range.
+/// A recognized command, retaining the spelling and trimmed arguments in the draft.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SlashCommandInvocation {
     pub command: SlashCommandDefinition,
     pub origin: SlashCommandOrigin,
+    pub command_range: Range<usize>,
     pub arguments_range: Range<usize>,
 }
 
@@ -94,6 +95,7 @@ impl<'a, 'c> SlashCommandInput<'a, 'c> {
         Some(SlashCommandInvocation {
             command,
             origin,
+            command_range,
             arguments_range,
         })
     }

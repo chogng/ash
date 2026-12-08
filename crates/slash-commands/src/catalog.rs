@@ -22,6 +22,8 @@ pub enum SlashCommandOrigin {
 pub struct SlashCommandCatalog {
     commands: Vec<SlashCommandDefinition>,
     origins: BTreeMap<String, SlashCommandOrigin>,
+    completion_prefixes: BTreeMap<String, String>,
+    aliases: BTreeMap<String, String>,
 }
 
 impl Default for SlashCommandCatalog {
@@ -98,7 +100,44 @@ impl SlashCommandCatalog {
             server,
             SlashCommandOrigin::Server,
         )?;
-        Ok(Self { commands, origins })
+        Ok(Self {
+            commands,
+            origins,
+            completion_prefixes: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+        })
+    }
+
+    /// Adds alternate spellings for a local command without adding default completion rows.
+    pub fn with_local_aliases(
+        mut self,
+        name: &str,
+        aliases: &[&str],
+    ) -> Result<Self, SlashCommandCatalogError> {
+        if self.origins.get(name) != Some(&SlashCommandOrigin::Local) {
+            return Err(SlashCommandCatalogError(format!(
+                "unknown local slash command '{name}'"
+            )));
+        }
+        for &alias in aliases {
+            validate_name(alias)?;
+            if self.origins.contains_key(alias) || self.aliases.contains_key(alias) {
+                return Err(SlashCommandCatalogError(format!(
+                    "duplicate slash command name '{alias}'"
+                )));
+            }
+            self.aliases.insert(alias.into(), name.into());
+        }
+        Ok(self)
+    }
+
+    /// Restricts a local command's completion visibility without changing exact submission.
+    pub fn with_local_completion_prefix(mut self, name: &str, prefix: &str) -> Self {
+        if self.origin(name) == Some(SlashCommandOrigin::Local) {
+            assert!(!prefix.is_empty() && name.starts_with(prefix));
+            self.completion_prefixes.insert(name.into(), prefix.into());
+        }
+        self
     }
 
     pub fn commands(&self) -> &[SlashCommandDefinition] {
@@ -106,6 +145,7 @@ impl SlashCommandCatalog {
     }
 
     pub fn command_named(&self, name: &str) -> Option<&SlashCommandDefinition> {
+        let name = self.canonical_name(name);
         self.commands.iter().find(|command| command.name == name)
     }
 
@@ -127,13 +167,22 @@ impl SlashCommandCatalog {
     }
 
     pub fn origin(&self, name: &str) -> Option<SlashCommandOrigin> {
-        self.origins.get(name).copied()
+        self.origins.get(self.canonical_name(name)).copied()
+    }
+
+    fn canonical_name<'a>(&'a self, name: &'a str) -> &'a str {
+        self.aliases.get(name).map_or(name, String::as_str)
     }
 
     /// Orders name matches before description matches, retaining catalog order for ties.
     pub fn matching(&self, query: &str) -> Vec<SlashCommandDefinition> {
         if query.is_empty() {
-            return self.commands.clone();
+            return self
+                .commands
+                .iter()
+                .filter(|command| !self.completion_prefixes.contains_key(&command.name))
+                .cloned()
+                .collect();
         }
         let query = query.to_lowercase();
         let mut matcher = FuzzyMatcher::new(&query);
@@ -141,10 +190,29 @@ impl SlashCommandCatalog {
             .commands
             .iter()
             .enumerate()
+            .filter(|(_, command)| {
+                self.completion_prefixes
+                    .get(&command.name)
+                    .is_none_or(|prefix| query.starts_with(prefix))
+            })
             .filter_map(|(index, command)| {
-                command_match_score(&command.name, &query, &mut matcher)
+                let canonical = command_match_score(&command.name, &query, &mut matcher)
                     .or_else(|| description_match_score(&command.description, &query, &mut matcher))
-                    .map(|score| (score, index, command.clone()))
+                    .map(|score| (score, &command.name));
+                let alias = self
+                    .aliases
+                    .iter()
+                    .filter(|(alias, name)| *name == &command.name && alias.starts_with(&query))
+                    .filter_map(|(alias, _)| {
+                        command_match_score(alias, &query, &mut matcher).map(|score| (score, alias))
+                    });
+                let (score, name) = canonical
+                    .into_iter()
+                    .chain(alias)
+                    .min_by_key(|(score, _)| *score)?;
+                let mut command = command.clone();
+                command.name.clone_from(name);
+                Some((score, index, command))
             })
             .collect::<Vec<_>>();
         matches.sort_by_key(|(score, index, _)| (*score, *index));
@@ -300,22 +368,26 @@ fn append_commands(
 }
 
 fn validate_command(command: &SlashCommandDefinition) -> Result<(), SlashCommandCatalogError> {
-    if command.name.is_empty()
-        || command.name.starts_with('-')
-        || command.name.ends_with('-')
-        || !command.name.chars().all(|character| {
-            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
-        })
-    {
-        return Err(SlashCommandCatalogError(format!(
-            "invalid slash command name '{}': use lowercase ASCII letters, digits, and interior hyphens",
-            command.name
-        )));
-    }
+    validate_name(&command.name)?;
     if command.description.trim().is_empty() {
         return Err(SlashCommandCatalogError(format!(
             "slash command '{}' must have a description",
             command.name
+        )));
+    }
+    Ok(())
+}
+
+fn validate_name(name: &str) -> Result<(), SlashCommandCatalogError> {
+    if name.is_empty()
+        || name.starts_with('-')
+        || name.ends_with('-')
+        || !name.chars().all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+        })
+    {
+        return Err(SlashCommandCatalogError(format!(
+            "invalid slash command name '{name}': use lowercase ASCII letters, digits, and interior hyphens"
         )));
     }
     Ok(())

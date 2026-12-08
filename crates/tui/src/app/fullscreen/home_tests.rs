@@ -63,7 +63,7 @@ fn worktree_choices(selected: Option<&str>) -> crate::git::WorktreeChoices {
 }
 
 #[test]
-fn home_dashboard_header_opens_the_session_manager() {
+fn home_dashboard_statusline_opens_the_session_manager() {
     for keyboard in [false, true] {
         let mut app = unstarted_app();
         super::super::navigation::show_manager(&mut app);
@@ -76,12 +76,12 @@ fn home_dashboard_header_opens_the_session_manager() {
             app.handle_key(key(KeyCode::Enter))
         } else {
             let area = ratatui::layout::Rect::new(0, 0, 80, 24);
-            let header = super::super::layout(&app, area).top_statusline;
+            let statusline = super::super::layout(&app, area).session.footer.statusline;
             let position = (0..area.width)
-                .map(|column| ratatui::layout::Position::new(column, header.y))
+                .map(|column| ratatui::layout::Position::new(column, statusline.y))
                 .find(|position| {
-                    super::super::header::target_at(&app, header, *position)
-                        == Some(super::super::header::Target::Dashboard)
+                    super::super::statusline::target_at(&app, statusline, *position)
+                        == Some(super::super::statusline::Target::Dashboard)
                 })
                 .unwrap();
             super::super::pointer::activate_pointer_item(&mut app, area, position.x, position.y)
@@ -154,7 +154,7 @@ fn home_shift_tab_preserves_the_default_approach_and_moves_focus() {
     assert_eq!(app.fullscreen.home.selected, None);
     app.handle_key(key(KeyCode::Esc));
     app.handle_key(key(KeyCode::F(6)));
-    assert!(app.fullscreen.header.selected().is_some());
+    assert!(app.fullscreen.statusline.selected().is_some());
     app.handle_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT));
 }
 
@@ -240,7 +240,7 @@ fn home_help_localizes_the_complete_selection_model() {
 }
 
 #[test]
-fn first_character_clears_welcome_and_keeps_the_workspace_header() {
+fn first_character_clears_welcome_and_keeps_the_workspace_statusline() {
     let mut app = unstarted_app();
     app.open_home();
     assert!(app.fullscreen_welcome_visible());
@@ -255,7 +255,7 @@ fn first_character_clears_welcome_and_keeps_the_workspace_header() {
     assert_eq!(app.fullscreen.home.selected, None);
     assert!(app.chat_input_focused());
     let rendered = text(&render(&app, 80, 24));
-    assert!(rendered.lines().next().unwrap().contains("  ."));
+    assert!(rendered.lines().nth(22).unwrap().contains("  ."));
     assert!(!rendered.contains("Ash Code v"));
     assert!(!rendered.contains("Resume session"));
     assert!(rendered.contains("> x"));
@@ -430,7 +430,7 @@ fn home_slash_command_starts_a_new_session_from_the_initial_page() {
     assert!(app.fullscreen_home_visible());
     assert!(app.fullscreen_welcome_visible());
     let rendered = text(&render(&app, 80, 24));
-    assert!(rendered.lines().next().unwrap().contains("  ."));
+    assert!(rendered.lines().nth(22).unwrap().contains("  ."));
     assert!(rendered.contains("Ash Code v"));
     assert!(rendered.contains("Resume session"));
     crate::tui_assert_snapshot!(app = &app; "home_restored_by_slash_command", rendered);

@@ -2,8 +2,6 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: render(&app)
 ---
-  .                                  [Dashboard]  
-                                                  
 > /command                                        
  └─ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
     xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx            
@@ -13,8 +11,10 @@ expression: render(&app)
                                                   
                                                   
                                                   
+                                                  
+                                                  
   ──────────────────────────────────────────────  
   >                                               
   ───────────────────────────── Automatic model   
-                                                  
+  .                                  [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

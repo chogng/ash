@@ -578,6 +578,12 @@ python -B scripts/check_blob_size.py --head HEAD
 
 ### 历史测量与适用范围
 
+#### 2026-12-08 Code TUI 调试构建
+
+CodeLLDB 的 F5 准备任务在共享开发运行时可用后，只向 `ci-test` 的 Cargo 构建请求 `ash-cli --bin ash`。App Server、daemon 和 Code Mode 直接使用已发布的 `dev-small` 运行时产物，不再为 F5 请求第二套服务二进制。
+
+macOS arm64、Rust 1.99.1、同一已准备运行时下，仅触碰 TUI 源文件时间戳后，准备任务前后各一轮为 6.00 秒和 5.04 秒，两轮实际均只编译了 `ash-tui` 和 `ash-cli`。无改动重跑的热样本分别是 2.10／2.12 秒和 2.51／1.88 秒。测量不含调试器启动，未作冷构建或实际源码编辑的多轮对照，不能据此推断普遍提速。
+
 #### 2026-11-26 Desktop 后端协议依赖复用
 
 Desktop 开发构建将 App Server 和 Remote Server 放入同一个 Cargo 功能组，共用 daemon 和协议依赖。Cargo 继续按依赖判断各个程序是否需要重编译，音视频宿主仍分别构建。

@@ -3671,6 +3671,7 @@ dependencies = [
  "ash-client",
  "ash-config",
  "ash-core-plugins",
+ "ash-diff",
  "ash-features",
  "ash-file-access",
  "ash-file-search",

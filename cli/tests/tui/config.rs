@@ -473,8 +473,9 @@ fn actual_tui_switches_language_and_persists_it() {
     process.wait_for_screen("Screen mode");
     select_config_item(&mut process, "Language");
     process.enter();
-    process.wait_for_screen("ダッシュボード");
+    process.wait_for_screen("┌── 設定");
     process.escape();
+    process.wait_for_stable_screen("[ダッシュボード]");
     process.quit();
 
     assert!(fixture.config_source().contains("language = \"ja\""));

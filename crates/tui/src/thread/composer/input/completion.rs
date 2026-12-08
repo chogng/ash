@@ -4,10 +4,11 @@ mod mention;
 mod skill;
 mod view;
 
-use super::slash_commands::built_in_slash_command_definitions;
+use super::slash_commands::TuiSlashCommandAction;
 use super::state::ChatInput;
 use super::state::ChatInputItem;
 use super::state::ChatInputOutcome;
+use super::state::SlashCommandAvailability;
 use crate::keymap::KeyEvent;
 use ash_file_search::PathSearchSnapshot;
 use ash_protocol::SkillRef;
@@ -15,6 +16,7 @@ use ash_slash_commands::SlashCommandCatalog;
 use ash_slash_commands::SlashCommandDefinition;
 use ash_slash_commands::SlashCommandInput;
 use ash_slash_commands::SlashCommandInvocation;
+use ash_slash_commands::SlashCommandOrigin;
 use ash_slash_commands::SlashCommandsState;
 use ash_slash_commands::SlashCommandsView;
 use crossterm::event::KeyCode;
@@ -43,7 +45,7 @@ impl ChatInputCatalog {
         plugins: Vec<MentionPluginItem>,
     ) -> Self {
         Self {
-            slash_commands,
+            slash_commands: slash_commands.with_local_completion_prefix("debug-context", "debug"),
             skills,
             plugins,
         }
@@ -70,11 +72,8 @@ impl ChatInputCatalog {
 
 impl Default for ChatInputCatalog {
     fn default() -> Self {
-        let slash_commands = SlashCommandCatalog::with_local_and_server(
-            built_in_slash_command_definitions(),
-            std::iter::empty(),
-        )
-        .expect("the TUI built-in Slash Commands catalog is valid");
+        let slash_commands = crate::thread::composer::slash_command_registry(&[])
+            .expect("the TUI built-in Slash Commands catalog is valid");
         Self::with_slash_commands(slash_commands)
     }
 }
@@ -89,6 +88,7 @@ pub(super) struct CompletionState {
 #[derive(Debug)]
 pub(super) enum CompletionInputOutcome {
     Completed(CompletionEdit),
+    CompleteAndSubmit(CompletionEdit),
     Consumed,
     Unhandled,
 }
@@ -128,7 +128,7 @@ impl CompletionState {
         .with_catalog_entries(catalog.skills, catalog.plugins)
     }
 
-    pub(super) fn handle_key(&mut self, key: KeyEvent) -> CompletionInputOutcome {
+    fn handle_key(&mut self, key: KeyEvent, draft: &str) -> CompletionInputOutcome {
         if self.skills.view().is_some() {
             return match key.code {
                 KeyCode::Esc => {
@@ -218,9 +218,21 @@ impl CompletionState {
                     if command.name.eq_ignore_ascii_case(query) {
                         return CompletionInputOutcome::Unhandled;
                     }
-                    self.slash_edit(command)
-                        .map(CompletionInputOutcome::Completed)
-                        .unwrap_or(CompletionInputOutcome::Unhandled)
+                    let Some(edit) = self.slash_edit(command) else {
+                        return CompletionInputOutcome::Unhandled;
+                    };
+                    // Usage needs no argument entry. A suffix must stay in the draft; otherwise
+                    // completing the command could submit that suffix as an ordinary prompt.
+                    if self.slash_commands.catalog().origin(&command.name)
+                        == Some(SlashCommandOrigin::Local)
+                        && command.name.parse() == Ok(TuiSlashCommandAction::Usage)
+                        && matches!(&edit, CompletionEdit::Text { range, .. }
+                            if draft.get(range.end..).is_some_and(|suffix| suffix.trim().is_empty()))
+                    {
+                        CompletionInputOutcome::CompleteAndSubmit(edit)
+                    } else {
+                        CompletionInputOutcome::Completed(edit)
+                    }
                 }
                 _ => CompletionInputOutcome::Unhandled,
             };
@@ -262,23 +274,14 @@ impl CompletionState {
         self.mentions.replace_plugin_catalog(catalog.plugins);
     }
 
-    pub(super) fn activate(&mut self, index: usize) -> Option<CompletionInputOutcome> {
+    fn activate(&mut self, index: usize) -> Option<CompletionEdit> {
         match self.view()? {
             CompletionView::Slash(_) => {
                 let command = self.slash_commands.command_at(index)?.clone();
                 self.slash_edit(&command)
-                    .map(CompletionInputOutcome::Completed)
             }
-            CompletionView::Mention(_) => self
-                .mentions
-                .complete_at(index)
-                .map(mention_edit)
-                .map(CompletionInputOutcome::Completed),
-            CompletionView::Skill(_) => self
-                .skills
-                .complete_at(index)
-                .map(skill_edit)
-                .map(CompletionInputOutcome::Completed),
+            CompletionView::Mention(_) => self.mentions.complete_at(index).map(mention_edit),
+            CompletionView::Skill(_) => self.skills.complete_at(index).map(skill_edit),
         }
     }
 
@@ -388,13 +391,32 @@ impl ChatInput {
     }
 
     pub(crate) fn activate_completion(&mut self, index: usize) -> Option<ChatInputOutcome> {
-        let outcome = self.completion.activate(index)?;
-        self.apply_completion_outcome(outcome)
+        let edit = self.completion.activate(index)?;
+        self.apply_completion_edit(edit);
+        Some(ChatInputOutcome::Consumed)
     }
 
-    pub(super) fn handle_completion_key(&mut self, key: KeyEvent) -> Option<ChatInputOutcome> {
-        let outcome = self.completion.handle_key(key);
-        self.apply_completion_outcome(outcome)
+    pub(super) fn handle_completion_key(
+        &mut self,
+        key: KeyEvent,
+        availability: SlashCommandAvailability,
+    ) -> Option<ChatInputOutcome> {
+        match self.completion.handle_key(key, self.textarea.text()) {
+            CompletionInputOutcome::Completed(edit) => {
+                self.apply_completion_edit(edit);
+                Some(ChatInputOutcome::Consumed)
+            }
+            CompletionInputOutcome::CompleteAndSubmit(edit) => {
+                self.apply_completion_edit(edit);
+                Some(if self.accepts_submission_key() {
+                    self.submit_current(availability)
+                } else {
+                    ChatInputOutcome::Consumed
+                })
+            }
+            CompletionInputOutcome::Consumed => Some(ChatInputOutcome::Consumed),
+            CompletionInputOutcome::Unhandled => None,
+        }
     }
 
     pub(super) fn sync_completion(&mut self) {
@@ -417,20 +439,6 @@ impl ChatInput {
     pub(super) fn current_command(&self) -> Option<SlashCommandInvocation> {
         self.submission_display_text()
             .and_then(|text| self.completion.invocation(&text))
-    }
-
-    fn apply_completion_outcome(
-        &mut self,
-        outcome: CompletionInputOutcome,
-    ) -> Option<ChatInputOutcome> {
-        match outcome {
-            CompletionInputOutcome::Completed(edit) => {
-                self.apply_completion_edit(edit);
-                Some(ChatInputOutcome::Consumed)
-            }
-            CompletionInputOutcome::Consumed => Some(ChatInputOutcome::Consumed),
-            CompletionInputOutcome::Unhandled => None,
-        }
     }
 
     fn apply_completion_edit(&mut self, edit: CompletionEdit) {

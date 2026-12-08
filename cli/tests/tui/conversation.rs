@@ -87,6 +87,23 @@ fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
     let thread_id = changes["threadId"].as_str().unwrap();
     let mut process = TuiProcess::start(&fixture, &["resume", session_id, thread_id], LARGE_SIZE);
     process.wait_for_stable_screen("Fixture edit completed.");
+    process.submit("/diff");
+    process.wait_for_stable_screen("Diff");
+    process.wait_for_stable_screen("Modified · +1 −1");
+    let sidebar = process.screen();
+    assert!(sidebar.contains("Fixture edit completed."), "{sidebar}");
+    let file_row = sidebar
+        .lines()
+        .find(|line| line.contains("Modified · +1 −1"))
+        .unwrap();
+    let (before_path, _) = file_row.rsplit_once("checkpoint.txt").unwrap();
+    assert!(before_path.chars().count() >= 50, "{file_row}");
+    process.enter();
+    process.wait_for_stable_screen("+ agent change");
+    assert!(process.screen().contains("- baseline"));
+    process.escape();
+    process.wait_for_stable_screen("Modified · +1 −1");
+    process.escape();
     process.submit("/rewind");
     process.wait_for_stable_screen("/ to search");
     process.type_text("/Before user");
@@ -465,8 +482,13 @@ fn actual_tui_displays_git_branch_and_changes() {
 
     let mut process = TuiProcess::start(&fixture, &[], LARGE_SIZE);
     process.wait_for_stable_screen("1 change");
-    assert!(process.screen().lines().next().unwrap().contains("main"));
     process.wait_for_stable_screen("⏸ Manual");
+    let screen = process.screen();
+    let mut rows = screen.lines();
+    assert!(!rows.next().unwrap().contains("main"), "{screen}");
+    let statusline = rows.find(|row| row.contains("1 change")).unwrap();
+    assert!(statusline.contains("main"), "{statusline}");
+    assert!(statusline.contains("[Dashboard]"), "{statusline}");
     process.wait_for_screen_to_omit("Type a task to begin, or use Tab to choose an action.");
     process.assert_snapshot("real/08-git/00-branch-and-change");
     process.quit();

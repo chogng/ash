@@ -2,18 +2,18 @@
 source: crates/tui/src/app/session_manager_tests.rs
 expression: render(&app)
 ---
-  .                                                                                    [Dashboard]
-
 ─ Dashboard ───────────────────────────────────────────────────────────────────── Group: Status  g ─
-            ┌── Session details ──────────────────────────────────────────────────[✗]─┐
-    Sessions│                                                                         │
-  Idle (1) -│  Session:     Snapshot session                                          │
-> ○ Snapshot│  Session ID:  current                                                   │
+
+    Sessions                           Status           Updated   │ Session details
+  Idle (1) -┌── Session details ──────────────────────────────────────────────────[✗]─┐
+> ○ Snapshot│                                                                         │
+            │  Session:     Snapshot session                                          │
+  Archived (│  Session ID:  current                                                   │
             │  Lifecycle:   active                                                    │
-  Archived (│  Status:      idle                                                      │
-            │  Threads:     1                                                         │
+            │  Status:      idle                                                      │
+            │  Threads:     1                                                         │ected
             │  Total usage: 0 tokens                                                  │
-            │  Model calls: 0                                                         │ected
+            │  Model calls: 0                                                         │
             │  Thread:      Root · main · idle                                        │
             │  ID:          current                                                   │
             │  Lifecycle:   active                                                    │
@@ -31,6 +31,6 @@ expression: render(&app)
             └─────────────────────────────────────────────────────────────────────────┘
                                                                   │
                                                                   │
-                                                                  │
+
 
   ↑/↓ scroll  ·  Esc to close

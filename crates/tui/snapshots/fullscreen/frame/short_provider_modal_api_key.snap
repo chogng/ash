@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: next
 ---
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
             ┌── Config › Custom provider ─────────────────────────────────────────[✗]─┐             
             │                                                                         │             

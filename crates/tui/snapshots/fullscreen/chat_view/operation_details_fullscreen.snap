@@ -2,8 +2,6 @@
 source: crates/tui/src/app/chat_view_tests.rs
 expression: visible
 ---
-   branch-layout /work/ash                                             [— / —] [仪表盘]
-
 ● 思考摘要
  └─ 先检查 daemon 的启动逻辑，再搜索调用点。
 
@@ -47,8 +45,10 @@ expression: visible
 
 
 
+
+
   ──────────────────────────────────────────────────────────────────────────────────────
   >
   ───────────────────────────────────────────────────────────────── Shared model (high)
-
+   branch-layout /work/ash                                            [— / —]  [仪表盘]
   ⏸ 手动 · ← 仪表盘 · ? 查看快捷键

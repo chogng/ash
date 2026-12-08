@@ -2,7 +2,7 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
+
 
 
 
@@ -32,5 +32,5 @@ expression: screen
   ────────────────────────────────────────────────────────────────────────────────────────────────
   > KEEP-SUSPENDED-DRAFT
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ⏸ Manual

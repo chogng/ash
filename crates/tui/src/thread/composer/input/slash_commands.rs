@@ -18,7 +18,6 @@ use ash_slash_commands::SlashCommandCatalog;
 #[derive(Clone, Copy, Debug, EnumIter, Eq, IntoStaticStr, PartialEq)]
 #[strum(serialize_all = "kebab-case")]
 pub(crate) enum TuiSlashCommandAction {
-    Context,
     Status,
     Usage,
     #[strum(serialize = "statusline")]
@@ -27,12 +26,13 @@ pub(crate) enum TuiSlashCommandAction {
     Memories,
     Mcp,
     Hooks,
-    Btw,
+    Side,
     Resume,
     Archive,
     Connectors,
     Ide,
     Desktop,
+    Diff,
     Rewind,
     Config,
     Home,
@@ -95,9 +95,8 @@ impl TuiSlashCommandAction {
             Self::Pr => "ask the Agent to create or inspect a pull request",
             Self::Issue => "select issues to develop together",
             Self::Status => "show session state and thread totals",
-            Self::Context => "show context usage and available input capacity",
             Self::DebugContext => "Developer: inspect context tool estimates and full definitions",
-            Self::Usage => "show account quotas, balances, and reset times",
+            Self::Usage => "show context usage and account quotas",
             Self::StatusLine => "choose the items shown in the status line",
             Self::Dashboard => "open Dashboard",
             Self::Subagents => "focus the current Session Thread list",
@@ -108,10 +107,11 @@ impl TuiSlashCommandAction {
             Self::Skills => return ProductSlashCommand::Skills.definition(),
             Self::Mcp => "list configured MCP tools",
             Self::Hooks => "browse and manage Hooks",
-            Self::Btw => return ProductSlashCommand::Btw.definition(),
+            Self::Side => return ProductSlashCommand::Side.definition(),
             Self::Connectors => "show external service connections",
             Self::Ide => "turn Ash IDE context on or off",
             Self::Desktop => "continue this conversation in Ash desktop",
+            Self::Diff => "view file differences in the current conversation",
             Self::Resume => "list or resume a saved session",
             Self::Archive => "archive the current session and start a new chat",
             Self::Rewind => "return to an earlier message checkpoint",
@@ -266,11 +266,11 @@ pub(super) fn into_command_invocation(
     mut submission: ChatSubmission,
     parsed: ParsedSlashCommand,
 ) -> Result<SlashCommandInvocation, ChatSubmission> {
-    let command_prefix = format!("/{}", parsed.command.name);
+    let command_prefix = &submission.display_text[parsed.command_range];
     let Some(ChatInputItem::Text(first_text)) = submission.input.first_mut() else {
         return Err(submission);
     };
-    let Some(arguments) = first_text.strip_prefix(&command_prefix) else {
+    let Some(arguments) = first_text.strip_prefix(command_prefix) else {
         return Err(submission);
     };
     let arguments = arguments.trim_start().to_owned();
@@ -297,11 +297,8 @@ pub(crate) fn is_advisor_config_argument(argument: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) fn default_slash_command_catalog() -> SlashCommandCatalog {
-    SlashCommandCatalog::with_local_and_server(
-        built_in_slash_command_definitions(),
-        std::iter::empty(),
-    )
-    .expect("the TUI built-in Slash Commands catalog is valid")
+    crate::thread::composer::slash_command_registry(&[])
+        .expect("the TUI built-in Slash Commands catalog is valid")
 }
 
 #[cfg(test)]

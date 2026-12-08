@@ -332,8 +332,11 @@ mod slash {
     use super::description_height;
     use super::description_popup_layout;
     use super::draw_position;
+    use crate::render::InteractionState;
     use crate::render::RenderContext;
+    use crate::render::emphasized_selection_style;
     use crate::render::horizontal_margin;
+    use crate::render::interaction_style;
     use ash_slash_commands::matched_character_indices;
     use ratatui::Frame;
     use ratatui::layout::Rect;
@@ -394,13 +397,29 @@ mod slash {
         for (offset, height) in layout.list.item_heights.iter().copied().enumerate() {
             let index = layout.list.first_item + offset;
             let command = &popup.commands[index];
-            let command_style = super::item_style(
-                index,
-                popup.selected.unwrap_or(usize::MAX),
-                hovered,
-                pressed,
-                context,
-            );
+            let state = InteractionState {
+                selected: popup.selected == Some(index),
+                hovered: hovered == Some(index),
+                pressed: pressed == Some(index),
+                ..InteractionState::default()
+            };
+            let interactive = state.selected || state.hovered || state.pressed;
+            let command_style = if interactive {
+                let style = if state.selected && !state.pressed {
+                    emphasized_selection_style(context)
+                } else {
+                    interaction_style(context, state)
+                }
+                .remove_modifier(Modifier::BOLD);
+                // Paint the gaps and wrapped continuation rows, not just the text spans.
+                frame.buffer_mut().set_style(
+                    Rect::new(layout.list.area.x, y, layout.list.area.width, height),
+                    style,
+                );
+                style
+            } else {
+                Style::default().fg(context.muted())
+            };
             let command_width = COMMAND_COLUMN_DISPLAY_WIDTH.min(layout.list.area.width);
             let label = format!("/{:<width$}", command.name, width = COMMAND_COLUMN_WIDTH);
             frame.render_widget(
@@ -410,7 +429,7 @@ mod slash {
                     command_style,
                     context,
                     1,
-                    popup.selected == Some(index),
+                    interactive,
                 ))),
                 Rect::new(layout.list.area.x, y, command_width, 1),
             );
@@ -422,7 +441,7 @@ mod slash {
                     command_style,
                     context,
                     0,
-                    popup.selected == Some(index),
+                    interactive,
                 )))
                 .wrap(Wrap { trim: true }),
                 Rect::new(
@@ -559,7 +578,7 @@ mod slash {
         style: Style,
         context: RenderContext<'_>,
         prefix_chars: usize,
-        selected: bool,
+        interactive: bool,
     ) -> Vec<Span<'a>> {
         if query.is_empty() {
             return vec![Span::styled(text.to_owned(), style)];
@@ -573,7 +592,7 @@ mod slash {
             .enumerate()
             .map(|(index, character)| {
                 let style = if index >= prefix_chars && matched.contains(&(index - prefix_chars)) {
-                    (if selected {
+                    (if interactive {
                         style
                     } else {
                         style.fg(context.foreground())

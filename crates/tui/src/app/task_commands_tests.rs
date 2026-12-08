@@ -497,7 +497,6 @@ fn fullscreen_effort_drag_copy_keeps_tip_above_panel_and_hints_below() {
             let area = Rect::new(0, 0, width, height);
             let areas = super::fullscreen::layout(&app, area);
             assert_eq!(areas.session.tipline.height, 1);
-            assert!(areas.session.tipline.y >= areas.top_statusline.bottom());
             assert_eq!(areas.session.transcript.bottom(), areas.session.tipline.y);
             let mut terminal =
                 ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();

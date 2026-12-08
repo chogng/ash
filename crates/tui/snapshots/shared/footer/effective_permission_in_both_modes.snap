@@ -3,7 +3,7 @@ source: crates/tui/src/app/footer_tests.rs
 expression: "frames.join(\"\\n\\n\")"
 ---
 Fullscreen · running
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -15,11 +15,11 @@ Fullscreen · running
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts
 
 Fullscreen · idle
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -31,7 +31,7 @@ Fullscreen · idle
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ▶ Bypass permissions · ← Dashboard · ? for shortcuts
 
 Inline · running

@@ -2,8 +2,6 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
-
 > start a session before permission bypass
 
 ● BYPASS-SETUP-DONE
@@ -28,9 +26,11 @@ expression: screen
 
 
 
+
+
                                                                  /permission to change permissions
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ▶ Bypass permissions · ← Dashboard · ? for shortcuts

@@ -2,7 +2,7 @@
 source: crates/tui/src/app/chat_view_tests.rs
 expression: text(&before)
 ---
-   branch-layout /work/ash                                                    [— / —] [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -20,5 +20,5 @@ expression: text(&before)
   ────────────────────────────────────────────────────────────────────────────────────────────────  
   > keep this draft                                                                                 
   ─────────────────────────────────────────────────────────────────────────── Shared model (high)   
-                                                                                                    
+   branch-layout /work/ash                                                  [— / —]   [Dashboard]  
   ⏸ Manual

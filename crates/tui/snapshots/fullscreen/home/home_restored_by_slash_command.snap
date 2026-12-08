@@ -2,8 +2,6 @@
 source: crates/tui/src/app/fullscreen/home_tests.rs
 expression: rendered
 ---
-  .                                                                [Dashboard]  
-                                                                                
   ╭──────────────────────────────────────────────────────────────────────────╮  
   │                                                                          │  
   │    ▄  ▄      Ash Code v0.1.0                                             │  
@@ -20,9 +18,11 @@ expression: rendered
                                                                                 
                                                                                 
                                                                                 
+                                                                                
+                                                                                
                                     Type a new task · Tab actions · Esc return  
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

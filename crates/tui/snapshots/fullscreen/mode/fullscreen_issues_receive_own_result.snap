@@ -2,8 +2,6 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: render(&app)
 ---
-  .                                  [Dashboard]  
-                                                  
 ─ Issues ─────────────────────────────────────────
                                                   
    Open    Closed                                 
@@ -17,4 +15,6 @@ expression: render(&app)
                                                   
                                                   
                                                   
+                                                  
+  .                                  [Dashboard]  
   Tab state · Enter details · Esc close

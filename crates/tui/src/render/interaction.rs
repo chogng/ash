@@ -32,9 +32,13 @@ pub(crate) fn interaction_style(context: RenderContext<'_>, state: InteractionSt
     }
 
     let mut style = if state.pressed {
-        Style::default()
-            .fg(context.pressed_foreground())
-            .bg(context.pressed_background())
+        let foreground = context.pressed_foreground();
+        let background = context.pressed_background();
+        if background == context.background() || background == foreground {
+            reversed_surface_style(context)
+        } else {
+            Style::default().fg(foreground).bg(background)
+        }
     } else if state.selected {
         Style::default()
             .fg(context.selection_foreground())
@@ -64,6 +68,30 @@ pub(crate) fn interaction_style(context: RenderContext<'_>, state: InteractionSt
         };
     }
     style
+}
+
+pub(crate) fn emphasized_selection_style(context: RenderContext<'_>) -> Style {
+    let foreground = context.accent_surface_foreground();
+    let background = context.accent_surface_background();
+    // The first 16 colors are terminal-defined, even black and white. Reverse
+    // the terminal's default pair instead of guessing a readable indexed pair.
+    if !matches!(background, Color::Rgb(..) | Color::Indexed(16..=255)) {
+        return Style::default()
+            .fg(Color::Reset)
+            .bg(Color::Reset)
+            .add_modifier(Modifier::REVERSED);
+    }
+    if background == context.background() || background == foreground {
+        return reversed_surface_style(context);
+    }
+    Style::default().fg(foreground).bg(background)
+}
+
+fn reversed_surface_style(context: RenderContext<'_>) -> Style {
+    Style::default()
+        .fg(context.foreground())
+        .bg(context.background())
+        .add_modifier(Modifier::REVERSED)
 }
 
 pub(crate) fn action_style(context: RenderContext<'_>) -> Style {

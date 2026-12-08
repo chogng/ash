@@ -34,7 +34,11 @@ fn run_entry(mut dir_root: PathBuf, profile_root: PathBuf, entry: Entry) -> Resu
         return Err("interactive mode requires a TTY; use `ash ask` or `ash exec` instead".into());
     }
     let executable = crate::app_server::daemon_executable()
-        .map_err(|error| format!("could not resolve ash executable: {error}"))?;
+        .map_err(|error| format!("could not resolve App Server daemon: {error}"))?;
+    // During F5 the daemon can live in a different package than the CLI.
+    // Keep that generation available through worktree switches and reconnections.
+    let _runtime_lease = ash_package_store::acquire_package_lease_for_executable(&executable)
+        .map_err(|error| format!("could not lease App Server daemon: {error}"))?;
     let mut session = connect_or_reconnect(&executable, &dir_root, &profile_root)?;
     let announcement = crate::announcement::start()?;
     let (updater, notices) = match crate::update::AutomaticUpdater::start(session.client()) {

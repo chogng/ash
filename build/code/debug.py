@@ -10,63 +10,64 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from build.code.build import BINARY_PACKAGES  # noqa: E402
 from build.code.build import prepare_runtime_environment  # noqa: E402
-from build.lib.ripgrep import resolve_ripgrep  # noqa: E402
+from build.lib.package import LAYOUT  # noqa: E402
 from build.lib.targets import TARGETS, default_target  # noqa: E402
-from build.lib.tgrep import resolve_tgrep  # noqa: E402
 
 
 def main() -> int:
     status, environment = prepare_runtime_environment(ROOT)
     if status:
         return status
-    target = TARGETS[default_target()]
+    package = Path(environment["ASH_DEV_RUNTIME_ROOT"])
+    suffix = TARGETS[default_target()].executable_suffix
+    resources = package / LAYOUT["resourcesDir"]
     tools = {
-        "ASH_DEV_RUNTIME_ROOT": Path(environment["ASH_DEV_RUNTIME_ROOT"]),
-        "ASH_RG_PATH": resolve_ripgrep(
-            target,
-            ROOT / "third_party/ripgrep/runtime-lock.json",
-            ROOT / "third_party/.cache/ripgrep",
-        ).executable,
-        "ASH_TGREP_PATH": resolve_tgrep(
-            target,
-            ROOT / "third_party/tgrep/runtime-lock.json",
-            ROOT / "third_party/.cache/tgrep",
-        ).executable,
+        "ASH_APP_SERVER_PATH": package / LAYOUT["entrypoint"].format(exe=suffix),
+        "ASH_APP_SERVER_DAEMON_PATH": package
+        / LAYOUT["binaries"]["appServerDaemon"].format(exe=suffix),
+        "ASH_CODE_MODE_HOST_BIN": package
+        / LAYOUT["binaries"]["codeModeHost"].format(exe=suffix),
+        "ASH_RG_PATH": package / LAYOUT["pathDir"] / f"rg{suffix}",
+        "ASH_TGREP_PATH": resources / "tgrep" / f"tgrep{suffix}",
+        "ASH_PRODUCT_SERVICES_PATH": resources
+        / "product-services/product-services.json",
     }
-    command = [sys.executable, "-B", "scripts/cargo.py", "build"]
-    for name in [
+    for path in tools.values():
+        if not path.is_file():
+            raise FileNotFoundError(f"Incomplete Ash development runtime: {path}")
+
+    # The published runtime owns all service executables. Only the process that
+    # CodeLLDB debugs needs this profile and the CLI/TUI symbol overrides.
+    command = [
+        sys.executable,
+        "-B",
+        "scripts/cargo.py",
+        "build",
+        "-p",
+        "ash-cli",
+        "--bin",
         "ash",
-        "ash-app-server",
-        "ash-app-server-daemon",
-        "ash-code-mode-host",
-    ]:
-        command.extend(["-p", BINARY_PACKAGES[name], "--bin", name])
-    command.extend(
-        [
-            "--profile",
-            "ci-test",
-            "--config",
-            "profile.ci-test.package.ash-cli.debug=2",
-            "--config",
-            "profile.ci-test.package.ash-cli.opt-level=0",
-            "--config",
-            "profile.ci-test.package.ash-tui.debug=2",
-        ]
-    )
+        "--profile",
+        "ci-test",
+        "--config",
+        "profile.ci-test.package.ash-cli.debug=2",
+        "--config",
+        "profile.ci-test.package.ash-cli.opt-level=0",
+        "--config",
+        "profile.ci-test.package.ash-tui.debug=2",
+    ]
     result = subprocess.run(command, cwd=ROOT, check=False)
     if result.returncode:
         return result.returncode
-    # This target lives outside an immutable runtime package. CodeLLDB loads
-    # these literal environment values before the CLI starts its sibling server.
+    # CodeLLDB loads one runtime generation even though the debuggee lives in Cargo's output.
     output = ROOT / ".build/code/debug.env"
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".env.partial")
     temporary.write_text(
         "".join(
             f"{key}={json.dumps(path.resolve().as_posix(), ensure_ascii=False)}\n"
-            for key, path in tools.items()
+            for key, path in {"ASH_DEV_RUNTIME_ROOT": package, **tools}.items()
         ),
         encoding="utf-8",
     )

@@ -204,6 +204,18 @@ impl AppDriver {
                     origin,
                 );
             }
+            AppCommand::Diff(command) => {
+                if self.app.panels().generation() == origin.panel_generation {
+                    let mut client = self.client.clone();
+                    self.requests.spawn_presentation(
+                        request_key,
+                        "ash-tui-diff",
+                        move || Ok(crate::diff::execute(&mut client, command)),
+                        &mut self.app,
+                        origin,
+                    );
+                }
+            }
             AppCommand::Host(command) => self.execute_host_command(request_key, command, origin),
             AppCommand::Keymap(command) => {
                 let name = command.request_name();
@@ -359,8 +371,7 @@ impl AppDriver {
                     origin,
                 );
             }
-            AppCommand::Context(command) => {
-                let name = command.request_name();
+            AppCommand::Usage(crate::usage::Command::Open) => {
                 let mut client = self.client.clone();
                 let scope = self.conversation.as_ref().map(|current| {
                     (
@@ -370,7 +381,7 @@ impl AppDriver {
                 });
                 self.requests.spawn_presentation(
                     request_key,
-                    name,
+                    "ash-tui-open-usage",
                     move || {
                         let scope = scope.as_ref().map(|(session_id, thread_id)| {
                             crate::context::RequestScope {
@@ -378,17 +389,23 @@ impl AppDriver {
                                 thread_id,
                             }
                         });
-                        crate::context::load_panel(
-                            &mut client,
-                            scope,
-                            ash_app_server_protocol::protocol::model::ContextReadDetail::Usage,
-                        )
-                        .map(crate::context::Event::Opened)
-                        .map_err(|error| error.to_string())
+                        Ok(crate::usage::open(&mut client, scope))
                     },
                     &mut self.app,
                     origin,
                 );
+            }
+            AppCommand::Usage(crate::usage::Command::ReadQuotas) => {
+                if self.app.panels().generation() == origin.panel_generation {
+                    let mut client = self.client.clone();
+                    self.requests.spawn_presentation(
+                        Some(RequestKey::UsageQuotas(origin.panel_generation)),
+                        "ash-tui-read-account-quotas",
+                        move || Ok(crate::usage::read_quotas(&mut client)),
+                        &mut self.app,
+                        origin,
+                    );
+                }
             }
             AppCommand::Status(command) => {
                 let name = command.request_name();

@@ -2,9 +2,9 @@
 source: crates/tui/src/app/guardian_tests.rs
 expression: render(&app)
 ---
-  .                                                                   [仪 表 盘 ]  
+> /guardian setup                                                               
                                                                                 
-> /guard┌── Guardian ──────────────────────────────────────────────[✗]─┐        
+        ┌── Guardian ──────────────────────────────────────────────[✗]─┐        
         │                                                              │        
         │  /project                                                    │        
         │  扫 描 项 目 …                                                 + │        

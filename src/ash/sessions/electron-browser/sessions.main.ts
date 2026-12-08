@@ -326,7 +326,7 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'sessions.projectMaterialFiles',
 					'sessions.chat.copyActionRendering',
 					'chat.queuePickerRendering',
-					'workbench.contrib.btwSlashCommand',
+					'workbench.contrib.sideChatSlashCommand',
 					'workbench.contrib.chatSideChat',
 					'workbench.contrib.chatInputSessionLinks',
 					'workbench.contrib.policyTelemetry',

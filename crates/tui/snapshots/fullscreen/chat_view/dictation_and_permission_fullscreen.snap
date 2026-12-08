@@ -2,9 +2,9 @@
 source: crates/tui/src/app/chat_view_tests.rs
 expression: text(&buffer)
 ---
-   branch-layo… /work/ash                                 [— / —] [Dashboard]  
-                                                                                
 > /voice                                                                        
+                                                                                
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -18,5 +18,5 @@ expression: text(&buffer)
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────── Shared model (high)   
-                                                                                
+   branch-layout /work/ash                              [— / —]   [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

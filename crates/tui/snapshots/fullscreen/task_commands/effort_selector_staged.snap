@@ -2,9 +2,9 @@
 source: crates/tui/src/app/task_commands_tests.rs
 expression: render_effort(&app)
 ---
-  .                                                                [Dashboard]
-
 ● Conversation remains visible
+
+
 
 
 

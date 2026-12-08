@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/app/diff_tests.rs
+expression: screen
+---
+> /diff
+
+        ┌── Diff ──────────────────────────────────────────────────[✗]─┐
+        │                                                              │
+        │> app: src/main.rs  ·  Modified · +1 −1                       │
+        │  tools: src/main.rs  ·  Modified · +1 −1                     │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+        │                                                              │
+  ──────└──────────────────────────────────────────────────────────────┘──────
+  > Build anything
+  ─────────────────────────────────────────────────────────── Automatic model
+
+  Enter/→ to open  ·  Esc to close

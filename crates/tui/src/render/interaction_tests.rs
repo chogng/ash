@@ -1,5 +1,6 @@
 use super::InteractionState;
 use super::InteractionTarget;
+use super::emphasized_selection_style;
 use super::interaction_style;
 use super::selection_marker;
 use crate::render::RenderContext;
@@ -83,6 +84,49 @@ fn pressed_feedback_overrides_selection_without_losing_selection_state() {
     assert_eq!(style.fg, Some(context.pressed_foreground()));
     assert_eq!(style.bg, Some(context.pressed_background()));
     assert!(style.add_modifier.contains(Modifier::BOLD));
+}
+
+#[test]
+fn pressed_feedback_reverses_a_collapsed_palette_pair() {
+    let mut palette = ThemePalette::light();
+    palette.pressed_background = palette.background;
+    let theme = RenderTheme::from_palette(palette, ColorLevel::TrueColor);
+    let context = RenderContext::new(&theme, 0);
+    let style = interaction_style(
+        context,
+        InteractionState {
+            pressed: true,
+            ..InteractionState::default()
+        },
+    );
+
+    assert_eq!(style.fg, Some(context.foreground()));
+    assert_eq!(style.bg, Some(context.background()));
+    assert!(style.add_modifier.contains(Modifier::REVERSED));
+}
+
+#[test]
+fn emphasized_selection_preserves_extended_ansi_colors() {
+    let theme = RenderTheme::from_palette(ThemePalette::light(), ColorLevel::Ansi256);
+    let context = RenderContext::new(&theme, 0);
+    let style = emphasized_selection_style(context);
+
+    assert_eq!(style.fg, Some(context.accent_surface_foreground()));
+    assert_eq!(style.bg, Some(context.accent_surface_background()));
+    assert!(!style.add_modifier.contains(Modifier::REVERSED));
+}
+
+#[test]
+fn emphasized_selection_uses_terminal_defaults_instead_of_ansi_black_and_white() {
+    let theme = RenderTheme::from_palette(ThemePalette::light(), ColorLevel::Ansi16);
+    let context = RenderContext::new(&theme, 0);
+    assert_ne!(context.background(), Color::Reset);
+
+    let style = emphasized_selection_style(context);
+
+    assert_eq!(style.fg, Some(Color::Reset));
+    assert_eq!(style.bg, Some(Color::Reset));
+    assert!(style.add_modifier.contains(Modifier::REVERSED));
 }
 
 #[test]

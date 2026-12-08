@@ -10,6 +10,9 @@ mod completion;
 #[cfg(all(test, feature = "in-process-tests"))]
 #[path = "app/conversation_flow_tests.rs"]
 mod conversation_flow_tests;
+#[cfg(test)]
+#[path = "app/diff_tests.rs"]
+mod diff_tests;
 mod dispatch;
 mod driver;
 mod escape;

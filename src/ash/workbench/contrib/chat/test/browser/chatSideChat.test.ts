@@ -13,7 +13,7 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { IChatWidgetService, type IChatWidget } from '../../browser/chat.js';
 import { captureSideChatSelection } from '../../browser/chatSideChat.js';
 import { ChatSideChatProvider } from '../../browser/chatSideChatProvider.js';
-import { BtwSlashCommandContribution } from '../../browser/btwSlashCommand.js';
+import { SideChatSlashCommandContribution } from '../../browser/sideChatSlashCommand.js';
 import { IChatSideChatService, ChatSideChatService, type IChatSideChatOrigin, type IChatSideChatProvider } from '../../common/chatSideChatService.js';
 import { IChatSlashCommandService, ChatSlashCommandService } from '../../common/participants/chatSlashCommands.js';
 import { LocalChatSessionUri } from '../../common/model/chatUri.js';
@@ -45,18 +45,18 @@ function fixture(openToSide = false, commandInterpretation?: 'literal', defaultT
 	services.registerInstance(IChatSideChatService, sideChats);
 	services.registerInstance(IChatSlashCommandService, commands);
 	const provider = lifetime.add(services.createInstance(ChatSideChatProvider));
-	lifetime.add(services.createInstance(BtwSlashCommandContribution));
+	lifetime.add(services.createInstance(SideChatSlashCommandContribution));
 	return { commands, sideChats, provider, chat, widget, widgets, model, state, changed, threads, calls, resource: LocalChatSessionUri.forSession('session', 'source'), [Symbol.dispose]: () => { lifetime.dispose(); domNode.remove(); } };
 }
 
-test('/btw is a registered client command and submits to the captured source with its model and attachments', async () => {
+for (const name of ['side', 'btw']) test(`/${name} submits to the captured source with its model and attachments`, async () => {
 	using f = fixture(false, undefined, 'ask');
 	// Agents keeps a hidden Code widget alongside the visible Cowork widget for the same Thread.
 	f.widgets.unshift({ ...f.widget, visible: false } as IChatWidget);
-	assert.deepEqual(f.commands.getCommands().map(command => [command.command, command.executeDuringRequest]), [['btw', true]]);
-	await assert.rejects(f.commands.executeCommand('btw', '  ', f.resource), /Enter a question/);
+	assert.deepEqual(f.commands.getCommands().map(command => [command.command, command.aliases, command.executeDuringRequest]), [['side', ['btw'], true]]);
+	await assert.rejects(f.commands.executeCommand(name, '  ', f.resource), /Enter a question after \/side/);
 	assert.equal(f.calls.create.length, 0);
-	await f.commands.executeCommand('btw', 'Question\nsecond line', f.resource, { attachedContext: [{ id: 'context', kind: 'context', name: 'frozen', resolve: async () => ({ name: 'frozen', content: 'captured bytes' }) }] });
+	await f.commands.executeCommand(name, 'Question\nsecond line', f.resource, { attachedContext: [{ id: 'context', kind: 'context', name: 'frozen', resolve: async () => ({ name: 'frozen', content: 'captured bytes' }) }] });
 	assert.deepEqual(f.calls.create.map(value => { const { commandId, ...options } = value as Record<string, unknown>; assert.equal(typeof commandId, 'string'); return options; }), [{ sessionId: 'session', threadId: 'source', sourceTurnId: 'turn-source', title: 'Side question: Question second line' }]);
 	assert.equal(f.calls.start.length, 1);
 	assert.deepEqual(f.calls.start[0], { sessionId: 'session', threadId: 'side', commandId: (f.calls.start[0] as { commandId: string; }).commandId, expectedSequence: 4, text: '/ask Question\nsecond line', model: f.state.selectedModel, reasoningEffort: 'high', approvalMode: 'manual', contexts: [{ name: 'frozen', content: 'captured bytes' }], signal: undefined });
@@ -258,9 +258,11 @@ test('Side Chat provider disposal invalidates observed origins and retires the s
 	registration.dispose();
 	assert.deepEqual(observed, [true, false]);
 	assert.equal(service.canAskInSideChat(URI.parse('test:source')), false);
-	const command = commands.registerSlashCommand({ command: 'btw', detail: 'Side question' }, async () => { });
+	const command = commands.registerSlashCommand({ command: 'side', aliases: ['btw'], detail: 'Side question' }, async () => { });
+	assert.throws(() => commands.registerSlashCommand({ command: 'btw', detail: 'Side question' }, async () => { }), /duplicate/);
 	command.dispose();
-	await assert.rejects(commands.executeCommand('btw', 'question', URI.parse('test:source')), /Unknown client/);
+	assert.equal(commands.getCommands().length, 0);
+	for (const name of ['side', 'btw']) await assert.rejects(commands.executeCommand(name, 'question', URI.parse('test:source')), /Unknown client/);
 });
 
 test('Chat resources preserve both opaque IDs and reject malformed external resources', () => {

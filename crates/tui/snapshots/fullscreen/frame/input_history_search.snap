@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "render(&app, 100, 20)"
 ---
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -20,5 +20,5 @@ expression: "render(&app, 100, 20)"
   ──History search: find · ↑/↓ browse · Enter edit · Esc cancel───────────────────────────────────  
   > find the input history owner                                                                    
   ─────────────────────────────────────────────────────────────────────────────── Automatic model   
-                                                                                                    
+  .                                                                                    [Dashboard]  
   ⏸ Manual

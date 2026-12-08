@@ -605,7 +605,7 @@ fn assert_base_pointer_targets(app: &mut App, area: Rect) {
                 ratatui::layout::Position::new(column, row)
             ));
             match super::target_at(app, area, column, row) {
-                Some(PointerTarget::Header(_))
+                Some(PointerTarget::StatusLine(_))
                 | Some(PointerTarget::Composer(ChatComposerPointerTarget::Input)) => {}
                 None => assert_eq!(activate_pointer_item(app, area, column, row), None),
                 target => panic!("unexpected base pointer target: {target:?}"),

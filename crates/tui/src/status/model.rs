@@ -35,8 +35,8 @@ pub(crate) struct StatusLineRuntime {
 #[derive(Clone, Copy)]
 enum StatusLineLocation {
     Footer,
-    Header,
-    FullscreenFooter,
+    GitChanges,
+    FullscreenStatistics,
 }
 
 impl StatusLineRuntime {
@@ -349,30 +349,30 @@ impl StatusLineModel {
             .process_resources
     }
 
-    pub(super) fn header_segments_for_width(
+    pub(super) fn git_changes_segments_for_width(
         &self,
         width: usize,
         runtime: StatusLineRuntime,
     ) -> Vec<StatusLineSegment> {
-        self.top_layout_for_width(width, runtime, StatusLineLocation::Header)
+        self.top_layout_for_width(width, runtime, StatusLineLocation::GitChanges)
             .segments
     }
 
-    pub(super) fn fullscreen_footer_segments_for_width(
+    pub(super) fn fullscreen_statistics_segments_for_width(
         &self,
         width: usize,
         runtime: StatusLineRuntime,
     ) -> Vec<StatusLineSegment> {
-        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenFooter)
+        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenStatistics)
             .segments
     }
 
-    pub(crate) fn fullscreen_footer_process_resources(
+    pub(crate) fn fullscreen_statistics_process_resources(
         &self,
         width: usize,
         runtime: StatusLineRuntime,
     ) -> Option<ProcessResourceMetrics> {
-        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenFooter)
+        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenStatistics)
             .process_resources
     }
 
@@ -383,7 +383,7 @@ impl StatusLineModel {
         location: StatusLineLocation,
     ) -> StatusLineLayout {
         let mut values = Vec::new();
-        if !matches!(location, StatusLineLocation::Header) {
+        if !matches!(location, StatusLineLocation::GitChanges) {
             if self.ide_context {
                 values.push(DisplayValue::plain(
                     crate::nls::localize(runtime.language, "IDE context"),
@@ -446,8 +446,8 @@ impl StatusLineModel {
         for item in self.settings.items() {
             let visible_here = match location {
                 StatusLineLocation::Footer => true,
-                StatusLineLocation::Header => matches!(item, StatusLineItem::GitChanges),
-                StatusLineLocation::FullscreenFooter => matches!(
+                StatusLineLocation::GitChanges => matches!(item, StatusLineItem::GitChanges),
+                StatusLineLocation::FullscreenStatistics => matches!(
                     item,
                     StatusLineItem::CacheHitRate
                         | StatusLineItem::ReferenceCost
@@ -508,7 +508,7 @@ impl StatusLineModel {
         }
     }
 
-    pub(super) fn context_header_segments(
+    pub(super) fn context_action_segments(
         &self,
         progress: bool,
         language: crate::nls::Language,

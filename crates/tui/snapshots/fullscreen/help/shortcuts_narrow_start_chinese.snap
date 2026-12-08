@@ -2,7 +2,7 @@
 source: crates/tui/src/app/help_tests.rs
 expression: "text(&render(&app, narrow))"
 ---
-  .                               [仪表盘]
+
   ┌── 键盘快捷键 ────────────────────[✗]─┐
   │                                      │
   │  输入                                │

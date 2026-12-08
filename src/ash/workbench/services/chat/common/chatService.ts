@@ -109,7 +109,7 @@ export interface SlashCommandDefinition {
 }
 
 /** Shared product metadata; execution bindings remain with each client. */
-export const ProductSlashCommands: Readonly<Record<keyof typeof PRODUCT_SLASH_COMMANDS, SlashCommandDefinition>> = PRODUCT_SLASH_COMMANDS;
+export const ProductSlashCommands: Readonly<Record<keyof typeof PRODUCT_SLASH_COMMANDS, SlashCommandDefinition & { readonly aliases?: readonly string[]; }>> = PRODUCT_SLASH_COMMANDS;
 
 export function isTaskSlashCommandName(name: string): boolean {
 	return TASK_SLASH_COMMAND_NAMES.some(command => command === name);

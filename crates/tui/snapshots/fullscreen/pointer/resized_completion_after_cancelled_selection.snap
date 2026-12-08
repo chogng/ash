@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/pointer_tests.rs
 expression: text
 ---
-  .                        [Dashboard]  
+                                        
                                         
                                         
                                         
@@ -12,5 +12,5 @@ expression: text
   ────────────────────────────────────  
   > /q                                  
   ─────────────────── Automatic model   
-                                        
+  .                        [Dashboard]  
   ⏸ Manual

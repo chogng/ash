@@ -540,17 +540,11 @@
 			"request": "launch",
 			"program": "${workspaceFolder}/.build/cargo/ci-test/ash",
 			"windows": {
-				"program": "${workspaceFolder}/.build/cargo/ci-test/ash.exe",
-				"env": {
-					"ASH_APP_SERVER_PATH": "${workspaceFolder}/.build/cargo/ci-test/ash-app-server.exe",
-					"ASH_CODE_MODE_HOST_BIN": "${workspaceFolder}/.build/cargo/ci-test/ash-code-mode-host.exe",
-					"ASH_PRODUCT_SERVICES_PATH": "${workspaceFolder}/resources/product-services/product-services.json"
-				}
+				"program": "${workspaceFolder}/.build/cargo/ci-test/ash.exe"
 			},
 			"env": {
-				"ASH_APP_SERVER_PATH": "${workspaceFolder}/.build/cargo/ci-test/ash-app-server",
-				"ASH_CODE_MODE_HOST_BIN": "${workspaceFolder}/.build/cargo/ci-test/ash-code-mode-host",
-				"ASH_PRODUCT_SERVICES_PATH": "${workspaceFolder}/resources/product-services/product-services.json"
+				// The integrated terminal supports RGB even when LLDB omits the shell's environment.
+				"COLORTERM": "truecolor"
 			},
 			"args": [],
 			"terminal": "integrated",

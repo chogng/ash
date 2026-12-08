@@ -2,21 +2,21 @@
 source: crates/tui/src/app/fullscreen/modal_tests.rs
 expression: frame_text(&app)
 ---
-  .                                                                                    [Dashboard]  
-                                                                                                    
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮  
-  │         ┌── Memories › Rust decision 0 ───────────────────────────────────────[✗]─┐          │  
-  │    ▄  ▄ │                                                                         │          │  
-  │  ▗█▛██▜█│  Personal memories                                                      │          │  
+  │                                                                                              │  
+  │    ▄  ▄      Ash Code v0.1.0                                                                 │  
+  │  ▗█▛██▜█┌── Memories › Rust decision 0 ───────────────────────────────────────[✗]─┐          │  
   │  ▝▜████▛│                                                                         │          │  
-  │    ▝  ▘ │  User maintained · 2023-11-14 22:13 UTC · r3                            │          │  
+  │    ▝  ▘ │  Personal memories                                                      │          │  
+  │         │                                                                         │          │  
+  │         │  User maintained · 2023-11-14 22:13 UTC · r3                            │          │  
   │         │                                                                         │          │  
   │         │  Keep shared behavior in Rust.                                          │          │  
   │         │                                                                         │          │  
   │         │  Use the App Server contract from every client.                         │          │  
-  │         │                                                                         │          │  
-  │         │                                                                         │          │  
   ╰─────────│                                                                         │──────────╯  
+            │                                                                         │             
+            │                                                                         │             
             │                                                                         │             
             │                                                                         │             
             │                                                                         │             

@@ -2,8 +2,6 @@
 source: crates/tui/src/app/fullscreen/home_tests.rs
 expression: "text(&render(&app, 80, 24))"
 ---
-  .                                                                [Dashboard]  
-                                                                                
 ─ Dashboard ───────────────────────────────────────────────── Group: Status  g ─
                                                                                 
 > Archived (0)                                                                  
@@ -25,4 +23,6 @@ expression: "text(&render(&app, 80, 24))"
                                                                                 
                                                                                 
                                                                                 
+                                                                                
+  .                                                                [Dashboard]  
   Enter/→ to expand · g to group · Esc to return

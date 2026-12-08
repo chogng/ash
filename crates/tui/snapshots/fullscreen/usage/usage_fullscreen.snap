@@ -2,10 +2,16 @@
 source: crates/tui/src/app/usage_tests.rs
 expression: "render(&app, 80, 28)"
 ---
-  .                                                                [Dashboard]
-
 > /usage
+
+
+
+
+
+
         ┌── Usage ─────────────────────────────────────────────────[✗]─┐
+        │                                                              │
+        │   Context    Account quotas                                  │
         │                                                              │
         │> ChatGPT plan  ·  pro                                        │
         │                                                              │
@@ -15,18 +21,12 @@ expression: "render(&app, 80, 28)"
         │  7d window  ·  20% left (80% used)                           │
         │  Resets  ·  2033-05-23 22:26 UTC                             │
         │  Credits  ·  10.25                                           │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-  ──────└──────────────────────────────────────────────────────────────┘──────
+        └──────────────────────────────────────────────────────────────┘
+
+
+
+  ────────────────────────────────────────────────────────────────────────────
   > Build anything
   ─────────────────────────────────────────────────────────── Automatic model
 
-  Esc to close  ·  Run /usage to refresh
+  Tab tabs · ↑/↓ scroll · Esc close

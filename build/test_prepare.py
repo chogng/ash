@@ -148,6 +148,7 @@ class PrepareTests(unittest.TestCase):
             for directory in (
                 "crates",
                 "crates/terminal",
+                "crates/tui/src",
                 "cli",
                 "crates/mermaid",
                 "src/ash/workbench",
@@ -169,6 +170,8 @@ class PrepareTests(unittest.TestCase):
             editor_backend.write_text("first")
             cli_source = root / "cli/cli.rs"
             cli_source.write_text("first")
+            tui_source = root / "crates/tui/src/lib.rs"
+            tui_source.write_text("first")
             code_backend = root / "crates/mermaid/mermaid.rs"
             code_backend.write_text("first")
             code_signer = root / "build/code/update-sign/sign.py"
@@ -189,6 +192,7 @@ class PrepareTests(unittest.TestCase):
                     editor_backend,
                     code_backend,
                     cli_source,
+                    tui_source,
                     code_signer,
                 ):
                     unrelated.write_text("second content")
@@ -206,9 +210,13 @@ class PrepareTests(unittest.TestCase):
                 )
                 (root / "Cargo.lock").write_text("updated lock")
                 after_lock = prepare.development_source_digest(root, args, "target", {})
+                after_protocol = prepare.development_source_digest(
+                    root, args, "target", {"schemaHash": "updated"}
+                )
             self.assertNotEqual(original, after_backend)
             self.assertNotEqual(after_backend, after_resource)
             self.assertNotEqual(after_resource, after_lock)
+            self.assertNotEqual(after_lock, after_protocol)
 
     def test_development_source_digest_ignores_unrelated_git_commit_and_path(
         self,

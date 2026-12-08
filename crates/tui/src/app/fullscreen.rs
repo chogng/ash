@@ -3,13 +3,13 @@
 mod composer;
 mod conversation;
 mod footer;
-pub(super) mod header;
 mod home;
 mod layout;
 mod modal;
 pub(super) mod navigation;
 pub(super) mod pointer;
 pub(super) mod selection;
+pub(super) mod statusline;
 
 pub(super) use layout::layout;
 
@@ -19,7 +19,7 @@ enum Focus {
     #[default]
     Input,
     Page,
-    Header,
+    StatusLine,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -44,7 +44,7 @@ use selection::ScreenSelection;
 /// Owns interaction state that exists only while the full-screen page is active.
 #[derive(Debug)]
 pub(super) struct Fullscreen {
-    pub(super) header: header::State,
+    pub(super) statusline: statusline::State,
     pub(super) sessions: crate::sessions::SessionNavigation,
     pub(super) issues: crate::issues::Manager,
     pub(super) agent_thread_switcher: crate::thread::AgentThreadSwitcher,
@@ -63,7 +63,7 @@ pub(super) struct Fullscreen {
 impl Fullscreen {
     pub(super) fn new(thread: ash_protocol::ThreadId) -> Self {
         Self {
-            header: Default::default(),
+            statusline: Default::default(),
             sessions: Default::default(),
             issues: Default::default(),
             agent_thread_switcher: Default::default(),
@@ -102,7 +102,7 @@ impl Fullscreen {
 
     pub(super) fn focus_input(&mut self) {
         self.focus = Focus::Input;
-        self.header.clear();
+        self.statusline.clear();
     }
 
     pub(in crate::app) fn focus_home_input_for_paste(&mut self) {
@@ -114,20 +114,20 @@ impl Fullscreen {
 
     pub(super) fn focus_page(&mut self) {
         self.focus = Focus::Page;
-        self.header.clear();
+        self.statusline.clear();
     }
 
-    pub(super) fn focus_header(&mut self, target: header::Target) {
-        self.focus = Focus::Header;
-        self.header.select(target);
+    pub(super) fn focus_statusline(&mut self, target: statusline::Target) {
+        self.focus = Focus::StatusLine;
+        self.statusline.select(target);
     }
 
     pub(super) fn input_focused(&self) -> bool {
         self.focus == Focus::Input
     }
 
-    pub(super) fn header_focused(&self) -> bool {
-        self.focus == Focus::Header
+    pub(super) fn statusline_focused(&self) -> bool {
+        self.focus == Focus::StatusLine
     }
 
     pub(super) fn modal_alert_active(&self) -> bool {
@@ -137,12 +137,12 @@ impl Fullscreen {
 }
 
 pub(super) fn reconcile_status_line_focus(app: &mut App) {
-    // Settings can remove a focused header action while its page is inactive.
+    // Settings can remove a focused statusline action while its page is inactive.
     app.fullscreen.pointer.clear();
-    if let Some(target) = app.fullscreen.header.selected()
-        && !header::keyboard_targets(app).contains(&target)
+    if let Some(target) = app.fullscreen.statusline.selected()
+        && !statusline::target_enabled(app, target)
     {
-        app.fullscreen.focus_input();
+        navigation::focus_input(app);
     }
 }
 
@@ -162,7 +162,6 @@ pub(super) fn draw(
     );
     let areas = layout(app, frame.area());
     crate::app::announcement::draw(frame, app, areas.announcement);
-    header::draw(frame, areas.top_statusline, app, context);
     let hovered = app.fullscreen.pointer.hovered();
     let pressed = app.fullscreen.pointer.pressed();
     if app.fullscreen.welcome_visible() {

@@ -52,8 +52,8 @@ pub(in crate::app) fn handle_key(
         focus_input(app);
         return None;
     }
-    if app.fullscreen.header_focused() {
-        return handle_header_key(app, key).flatten();
+    if app.fullscreen.statusline_focused() {
+        return handle_statusline_key(app, key, terminal_area).flatten();
     }
     if key.kind == KeyEventKind::Press
         && key.code == KeyCode::F(6)
@@ -62,9 +62,10 @@ pub(in crate::app) fn handle_key(
         && app.query_view().is_none()
         && app.command_panel().is_none()
     {
-        let targets = super::header::keyboard_targets(app);
+        let area = super::layout(app, terminal_area).session.footer.statusline;
+        let targets = super::statusline::keyboard_targets(app, area);
         if let Some(target) = targets.last().copied() {
-            app.fullscreen.focus_header(target);
+            app.fullscreen.focus_statusline(target);
         }
         return None;
     }
@@ -223,30 +224,40 @@ pub(in crate::app) fn handle_key(
     app.handle_chat_composer_outcome(outcome, now)
 }
 
-fn handle_header_key(app: &mut App, key: KeyEvent) -> Option<Option<AppCommand>> {
+fn handle_statusline_key(
+    app: &mut App,
+    key: KeyEvent,
+    terminal_area: Rect,
+) -> Option<Option<AppCommand>> {
     if key.kind != KeyEventKind::Press {
         return Some(None);
     }
-    let targets = super::header::keyboard_targets(app);
-    let selected = app.fullscreen.header.selected()?;
-    let index = targets
-        .iter()
-        .position(|target| *target == selected)
-        .unwrap_or(0);
+    let area = super::layout(app, terminal_area).session.footer.statusline;
+    let targets = super::statusline::keyboard_targets(app, area);
+    if targets.is_empty() {
+        focus_input(app);
+        return Some(None);
+    }
+    let selected = app.fullscreen.statusline.selected()?;
+    let Some(index) = targets.iter().position(|target| *target == selected) else {
+        // A resize can hide an action between focus and activation.
+        app.fullscreen.focus_statusline(targets[0]);
+        return Some(None);
+    };
     match key.code {
         KeyCode::Left => {
             let next = index
                 .checked_sub(1)
                 .unwrap_or(targets.len().saturating_sub(1));
-            app.fullscreen.focus_header(targets[next]);
+            app.fullscreen.focus_statusline(targets[next]);
             Some(None)
         }
         KeyCode::Right => {
             app.fullscreen
-                .focus_header(targets[(index + 1) % targets.len()]);
+                .focus_statusline(targets[(index + 1) % targets.len()]);
             Some(None)
         }
-        KeyCode::Enter => Some(activate_header_target(app, selected)),
+        KeyCode::Enter => Some(activate_statusline_target(app, selected)),
         KeyCode::Tab | KeyCode::BackTab => {
             focus_input(app);
             Some(None)
@@ -255,11 +266,11 @@ fn handle_header_key(app: &mut App, key: KeyEvent) -> Option<Option<AppCommand>>
     }
 }
 
-pub(in crate::app) fn activate_header_target(
+pub(in crate::app) fn activate_statusline_target(
     app: &mut App,
-    target: super::header::Target,
+    target: super::statusline::Target,
 ) -> Option<AppCommand> {
-    use super::header::Target;
+    use super::statusline::Target;
     match target {
         Target::Branch => {
             app.open_command_panel(CommandPanel::loading("Switch branch", "Loading branches…"));
@@ -273,8 +284,8 @@ pub(in crate::app) fn activate_header_target(
             Some(crate::projects::Command::OpenRoots.into())
         }
         Target::Context => {
-            app.open_command_panel(CommandPanel::loading("Context", "Loading context…"));
-            Some(crate::context::Command::OpenPanel.into())
+            app.open_command_panel(CommandPanel::loading("Usage", "Loading context…"));
+            Some(crate::usage::Command::Open.into())
         }
         Target::Dashboard => {
             if app.session_manager_view().is_some() {

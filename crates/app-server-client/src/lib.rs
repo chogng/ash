@@ -170,6 +170,8 @@ use ash_app_server_protocol::protocol::turn_changes::TurnChangesReadFileParams;
 use ash_app_server_protocol::protocol::turn_changes::TurnChangesReadFileResult;
 use ash_app_server_protocol::protocol::turn_changes::TurnChangesReadParams;
 use ash_app_server_protocol::protocol::turn_changes::TurnChangesReadResult;
+use ash_app_server_protocol::protocol::turn_changes::TurnChangesSummaryFileParams;
+use ash_app_server_protocol::protocol::turn_changes::TurnChangesSummaryResult;
 use ash_app_server_protocol::rpc::{JsonRpcId, JsonRpcRequest, JsonRpcResponse};
 use serde::Serialize;
 use serde::Serializer;
@@ -777,6 +779,20 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
         params: TurnChangesListParams,
     ) -> Result<TurnChangesListResult, ClientError> {
         self.call(ClientMethod::TurnChangesList, params)
+    }
+
+    pub fn summarize_thread_changes(
+        &mut self,
+        params: TurnChangesListParams,
+    ) -> Result<TurnChangesSummaryResult, ClientError> {
+        self.call(ClientMethod::TurnChangesSummary, params)
+    }
+
+    pub fn read_thread_change_file(
+        &mut self,
+        params: TurnChangesSummaryFileParams,
+    ) -> Result<TurnChangesReadFileResult, ClientError> {
+        self.call(ClientMethod::TurnChangesSummaryFile, params)
     }
 
     pub fn read_turn_changes(

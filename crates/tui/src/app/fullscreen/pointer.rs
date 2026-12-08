@@ -106,7 +106,7 @@ impl<T: PartialEq> PointerInteraction<T> {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PointerTarget {
-    Header(super::header::Target),
+    StatusLine(super::statusline::Target),
     HomeAction(super::home::Action),
     Issues(crate::issues::PointerTarget),
     SessionManager(crate::sessions::SessionManagerTarget),
@@ -174,9 +174,10 @@ pub(crate) fn target_at(
     }
     if app.approval_view().is_none()
         && app.query_view().is_none()
-        && let Some(target) = super::header::target_at(app, areas.top_statusline, position)
+        && let Some(target) =
+            super::statusline::target_at(app, areas.session.footer.statusline, position)
     {
-        return Some(PointerTarget::Header(target));
+        return Some(PointerTarget::StatusLine(target));
     }
     if app.completion_visible() && overlay_contains(app, terminal_area, position) {
         return chat_composer::pointer_target_at(
@@ -387,6 +388,20 @@ pub(in crate::app) fn handle_mouse(
                 let body = app.command_panel().map(|panel| {
                     super::modal::body_area(panel, super::modal::layout_for(app, area).content)
                 });
+                if let Some(super::super::command_panel::CommandPanel::Usage(panel)) =
+                    app.fullscreen.panels.command_mut()
+                {
+                    if let Some(body) = body.filter(|body| body.contains(position)) {
+                        use crate::widgets::navigation::Navigation;
+                        let direction = if mouse.kind == MouseEventKind::ScrollUp {
+                            Navigation::Previous
+                        } else {
+                            Navigation::Next
+                        };
+                        panel.scroll(direction, body);
+                    }
+                    return MouseAction::Selection(None);
+                }
                 if let Some(super::super::command_panel::CommandPanel::Memories(panel)) =
                     app.fullscreen.panels.command_mut()
                 {
@@ -534,7 +549,7 @@ pub(in crate::app) fn handle_mouse(
         if !input.is_empty() && app.approval_view().is_none() && app.query_view().is_none() {
             match target_at(app, area, mouse.column, mouse.row) {
                 Some(PointerTarget::Composer(_)) => super::navigation::focus_input(app),
-                Some(PointerTarget::Header(target)) => app.fullscreen.focus_header(target),
+                Some(PointerTarget::StatusLine(target)) => app.fullscreen.focus_statusline(target),
                 Some(PointerTarget::HomeAction(_)) => {}
                 Some(_) => app.fullscreen.focus_page(),
                 None if app.fullscreen.home_visible() => super::navigation::focus_input(app),
@@ -639,7 +654,9 @@ pub(super) fn activate_pointer_item(
 ) -> Option<AppCommand> {
     let target = target_at(app, area, column, row)?;
     match target {
-        PointerTarget::Header(target) => super::navigation::activate_header_target(app, target),
+        PointerTarget::StatusLine(target) => {
+            super::navigation::activate_statusline_target(app, target)
+        }
         PointerTarget::HomeAction(action) => super::home::activate(app, action),
         PointerTarget::Issues(target) => app
             .fullscreen

@@ -3,7 +3,7 @@ source: crates/tui/src/app/session_manager_tests.rs
 expression: "snapshots.join(\"\\n\\n\")"
 ---
 Fullscreen · home=false
-  .                                                                                    [Dashboard]
+
 
 
 
@@ -33,11 +33,11 @@ Fullscreen · home=false
   ────────────────────────────────────────────────────────────────────────────────────────────────
   > [Image #1]
   ─────────────────────────────────────────────────────────────────────────────── Automatic model
-
+  .                                                                                    [Dashboard]
   ⏸ Manual
 
 Fullscreen · home=true
-  .                                                                                    [Dashboard]
+
 
 
 
@@ -67,7 +67,7 @@ Fullscreen · home=true
   ────────────────────────────────────────────────────────────────────────────────────────────────
   > [Image #1]
   ─────────────────────────────────────────────────────────────────────────────── Automatic model
-
+  .                                                                                    [Dashboard]
   ⏸ Manual
 
 Inline · home=false

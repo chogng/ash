@@ -2,8 +2,6 @@
 source: crates/tui/src/app/fullscreen/home_tests.rs
 expression: text(&buffer)
 ---
-  .                                                                                                                            [Dashboard]  
-                                                                                                                                            
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  
   │                                                                                                                                      │  
   │    ▄  ▄      Ash Code v0.1.0                                                                                                         │  
@@ -26,9 +24,11 @@ expression: text(&buffer)
                                                                                                                                             
                                                                                                                                             
                                                                                                                                             
+                                                                                                                                            
+                                                                                                                                            
                                                                                      Type a task to begin, or use Tab to choose an action.  
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  
   > Build anything                                                                                                                          
   ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Automatic model   
-                                                                                                                                            
+  .                                                                                                                            [Dashboard]  
   Enter select  ·  ↑↓ actions  ·  Esc input

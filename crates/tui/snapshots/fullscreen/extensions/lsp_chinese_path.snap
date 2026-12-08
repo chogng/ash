@@ -2,7 +2,7 @@
 source: crates/tui/src/app/extensions_tests.rs
 expression: screen(&app)
 ---
-  .                                                                                       [仪 表 盘 ]  
+                                                                                                    
                                                                                                     
                                                                                                     
             ┌── 语 言 服 务 器 程 序  ───────────────────────────────────────────────────[✗]─┐             

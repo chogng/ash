@@ -2,7 +2,7 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
+
 
 
 
@@ -32,5 +32,5 @@ expression: screen
   ────────────────────────────────────────────────────────────────────────────────────────────────
   > BOUND-DRAFT
   ──────────────────────────────────────────────────────────────────────────────── Luna 6 (xhigh)
-
+  <FIXTURE>/workspace         [Dashboard]
   ⏸ Manual

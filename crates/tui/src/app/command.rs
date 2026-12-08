@@ -28,7 +28,8 @@ pub(crate) enum AppCommand {
     Sessions(crate::sessions::Command),
     Skills(crate::skills::Command),
     Status(crate::status::Command),
-    Context(crate::context::Command),
+    Usage(crate::usage::Command),
+    Diff(crate::diff::Command),
     Theme(crate::theme::Command),
     Thread(crate::thread::Command),
     OpenWorkspace { path: PathBuf },
@@ -45,7 +46,7 @@ impl AppCommand {
             Self::Git(crate::git::Command::OpenWorktrees) => Some("Project worktrees"),
             Self::Projects(crate::projects::Command::OpenRoots) => Some("Switch project folder"),
             Self::Projects(crate::projects::Command::OpenAddRoot) => Some("Add project folder"),
-            Self::Context(_) => Some("Context"),
+            Self::Usage(crate::usage::Command::Open) => Some("Usage"),
             Self::Keymap(crate::keymap_setup::Command::OpenEditor) => Some("Shortcuts"),
             Self::Status(crate::status::Command::OpenLineEditor) => Some("Status line"),
             Self::Theme(crate::theme::Command::OpenPicker) => Some("Theme"),
@@ -70,7 +71,6 @@ impl AppCommand {
                     TuiSlashCommandAction::Hooks => Some("Hooks"),
                     TuiSlashCommandAction::Connectors => Some("Connectors"),
                     TuiSlashCommandAction::Ide => Some("Ash IDE"),
-                    TuiSlashCommandAction::Context => Some("Context"),
                     TuiSlashCommandAction::DebugContext => Some("Developer: Context diagnostics"),
                     TuiSlashCommandAction::Status => Some("Session status"),
                     TuiSlashCommandAction::Usage => Some("Usage"),
@@ -119,4 +119,5 @@ app_command_from!(crate::memories::Command, Memories);
 
 app_command_from!(crate::guardian::Command, Guardian);
 
-app_command_from!(crate::context::Command, Context);
+app_command_from!(crate::usage::Command, Usage);
+app_command_from!(crate::diff::Command, Diff);

@@ -2,7 +2,7 @@
 source: crates/tui/src/app/guardian_tests.rs
 expression: frame
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Guardian ──────────────────────────────────────────────[✗]─┐        
         │                                                              │        

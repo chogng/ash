@@ -4,7 +4,7 @@ expression: text
 ---
   Announcement: A newer Ash version is          
   available. Run ash update to upgrade.         
-  .                                [Dashboard]  
+                                                
                                                 
                                                 
                                                 
@@ -20,5 +20,5 @@ expression: text
   ────────────────────────────────────────────  
   > Keep this draft                             
   ─────────────────────────── Automatic model   
-                                                
+  .                                [Dashboard]  
   ⏸ Manual

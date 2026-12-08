@@ -2,13 +2,17 @@
 source: crates/tui/src/app/usage_tests.rs
 expression: zai_screen
 ---
-  .                                                                [Dashboard]
+
+
+
+
 
 
         ┌── Usage ─────────────────────────────────────────────────[✗]─┐
         │                                                              │
-        │   BigModel    Z.AI                                           │
+        │   Context    Account quotas                                  │
         │                                                              │
+        │   BigModel    Z.AI                                           │
         │> Z.AI plan  ·  Not reported                                  │
         │                                                              │
         │  Weekly limit ────────────────────────────────────────────── │
@@ -18,15 +22,11 @@ expression: zai_screen
         │  MCP limit ───────────────────────────────────────────────── │
         │  Window  ·  98% left (2% used)                               │
         │  Resets  ·  Not reported                                     │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-  ──────└──────────────────────────────────────────────────────────────┘──────
+        └──────────────────────────────────────────────────────────────┘
+
+
+  ────────────────────────────────────────────────────────────────────────────
   > Build anything
   ─────────────────────────────────────────────────────────── Automatic model
 
-  Tab/Shift+Tab to switch  ·  Esc to close  ·  Run /usage to refresh
+  Tab tabs · ←/→ providers · ↑/↓ scroll · Esc close

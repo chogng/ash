@@ -2,8 +2,6 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: render(&app)
 ---
-  .                                  [Dashboard]  
-                                                  
 ─ Dashboard ─────────────────── Group: Status  g ─
                                                   
   Idle (2) -                                      
@@ -17,4 +15,6 @@ expression: render(&app)
                                                   
                                                   
                                                   
+                                                  
+  .                                  [Dashboard]  
   Enter/→ to open · Esc to return

@@ -152,6 +152,18 @@ pub(crate) fn desired_height<T: TabListItem>(tabs: &[T], width: u16) -> u16 {
         .min(u16::MAX as usize) as u16
 }
 
+pub(crate) fn localized_desired_height<T: TabListItem>(
+    tabs: &[T],
+    width: u16,
+    language: crate::nls::Language,
+) -> u16 {
+    localized_tab_positions(tabs, width, language)
+        .last()
+        .map_or(0, |position| {
+            (position.row + 1).min(usize::from(u16::MAX)) as u16
+        })
+}
+
 pub(crate) fn index_at<T: TabListItem>(
     tabs: &[T],
     area: Rect,

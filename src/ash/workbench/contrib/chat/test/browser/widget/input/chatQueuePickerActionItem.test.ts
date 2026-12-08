@@ -52,7 +52,7 @@ suite('Chat follow-up picker', () => {
 		});
 	}
 
-	for (const locale of ['en', 'zh-CN']) for (const surface of ['code', 'cowork']) test(`Side Chat menu and registered /btw submit the same question in ${locale} ${surface}`, async () => {
+	for (const locale of ['en', 'zh-CN']) for (const surface of ['code', 'cowork']) test(`Side Chat menu, /side and /btw use the same action in ${locale} ${surface}`, async () => {
 		const { page } = browserTests;
 		await page.goto(`/chatInput.html?inlineCode&sideChat&hostInputCompletions&locale=${locale}&surface=${surface}`);
 		await page.evaluate(() => { window.ashChatInputIntegration.showModels(); window.ashChatInputIntegration.setRunning(true); });
@@ -61,16 +61,22 @@ suite('Chat follow-up picker', () => {
 		await page.getByRole('button', { name: locale === 'en' ? 'More Send Options' : '更多发送选项' }).click();
 		const side = page.getByRole('menuitem', { name: locale === 'en' ? 'Ask in Side Chat' : '在旁支对话中提问', exact: true });
 		await expect(side).toBeVisible();
-		await expect(page.locator('.ash-action-widget')).toContainText(locale === 'en' ? 'Ask a side question without adding it to this conversation' : '另开旁支提问，不将问题加入当前对话');
+		await expect(page.locator('.ash-action-widget')).toContainText(locale === 'en' ? 'Open a side conversation without adding to the current chat' : '打开旁支对话，不写入当前对话');
 		await page.screenshot({ path: browserTests.info.outputPath(`side-chat-menu-${locale}.png`) });
 		await side.click();
-		await editor.pressSequentially('/bt');
+		await editor.pressSequentially('/');
+		await expect(page.getByRole('option').filter({ hasText: '/side' })).toBeVisible();
+		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toHaveCount(0);
+		await editor.pressSequentially('bt');
 		await expect(page.getByRole('option').filter({ hasText: '/btw' })).toBeVisible();
 		await editor.press('Tab');
 		await editor.pressSequentially('Slash question');
 		await editor.press('Escape');
 		await editor.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([{ kind: 'sideChat', query: 'Menu question' }, { kind: 'sideChat', query: 'Slash question' }]);
+		await editor.pressSequentially('/side Side question');
+		await editor.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([{ kind: 'sideChat', query: 'Menu question' }, { kind: 'sideChat', query: 'Slash question' }, { kind: 'sideChat', query: 'Side question' }]);
 	});
 
 	test('configuration, Alt, Enter and stop choices reach the composer', async () => {

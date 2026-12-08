@@ -2,13 +2,17 @@
 source: crates/tui/src/app/usage_tests.rs
 expression: screen
 ---
-  .                                                                [Dashboard]
+
+
+
+
 
 
         ┌── Usage ─────────────────────────────────────────────────[✗]─┐
         │                                                              │
-        │   ChatGPT    xAI                                             │
+        │   Context    Account quotas                                  │
         │                                                              │
+        │   ChatGPT    xAI                                             │
         │> xAI plan  ·  Not reported                                   │
         │  Access  ·  Unavailable                                      │
         │  Credits used  ·  105.125%                                   │
@@ -17,16 +21,12 @@ expression: screen
         │  Prepaid  ·  Not reported                                    │
         │  On-demand used  ·  Not reported                             │
         │  On-demand cap  ·  Not reported                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-  ──────└──────────────────────────────────────────────────────────────┘──────
+        └──────────────────────────────────────────────────────────────┘
+
+
+
+  ────────────────────────────────────────────────────────────────────────────
   > Build anything
   ─────────────────────────────────────────────────────────── Automatic model
 
-  Tab/Shift+Tab to switch  ·  Esc to close  ·  Run /usage to refresh
+  Tab tabs · ←/→ providers · ↑/↓ scroll · Esc close

@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "render(&app, 90, 20)"
 ---
-  .                                                                          [Dashboard]  
+                                                                                          
                                                                                           
            ┌── Ash IDE ──────────────────────────────────────────────────[✗]─┐            
            │                                                                 │            

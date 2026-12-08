@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: rendered
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@ expression: rendered
   ────────────────────────────────────────────────────────────────────────────  
   > /cofig                                                                      
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual

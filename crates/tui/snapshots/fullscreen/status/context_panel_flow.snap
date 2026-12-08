@@ -3,7 +3,7 @@ source: crates/tui/src/app/status_tests.rs
 expression: text
 ---
 Overview
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -31,7 +31,7 @@ Overview
   ↑/↓ select · Esc close                                                        
 
 Categories remain collapsed
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -59,7 +59,7 @@ Categories remain collapsed
   ↑/↓ select · Esc close                                                        
 
 Closed · input restored
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -83,5 +83,5 @@ Closed · input restored
   ────────────────────────────────────────────────────────────────────────────  
   > draft to preserve!                                                          
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual

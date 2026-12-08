@@ -2,7 +2,7 @@
 source: crates/tui/src/app/chat_view_tests.rs
 expression: text(&buffer)
 ---
-  /work/ash                                                        [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -18,5 +18,5 @@ expression: text(&buffer)
   ────────────────────────────────────────────────────────────────────────────  
   > keep this draft                                                             
   ────────────────────────────────────────────────────────────────────────────  
-  cache hit 75.0% · cost $0.01008                                               
+  /work/ash cache hit 75.0% · cost $0.01008                        [Dashboard]  
   ⏸ Manual

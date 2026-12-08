@@ -248,7 +248,14 @@ fn generated_product_slash_commands() -> String {
 
     let definitions = ProductSlashCommand::ALL
         .into_iter()
-        .map(|command| (command, command.definition()))
+        .map(|command| {
+            let mut definition =
+                serde_json::to_value(command.definition()).expect("product definition serializes");
+            if !command.aliases().is_empty() {
+                definition["aliases"] = serde_json::json!(command.aliases());
+            }
+            (command, definition)
+        })
         .collect::<BTreeMap<_, _>>();
     let definitions =
         serde_json::to_string_pretty(&definitions).expect("product command definitions serialize");
@@ -257,7 +264,7 @@ fn generated_product_slash_commands() -> String {
     format!(
         "{GENERATED_TYPESCRIPT_HEADER}\
          import type {{ SlashCommandDefinition }} from './types/SlashCommandDefinition.js';\n\n\
-         export const PRODUCT_SLASH_COMMANDS = {definitions} as const satisfies Readonly<Record<string, SlashCommandDefinition>>;\n\
+         export const PRODUCT_SLASH_COMMANDS = {definitions} as const satisfies Readonly<Record<string, SlashCommandDefinition & {{ readonly aliases?: readonly string[] }}>>;\n\
          export const TASK_SLASH_COMMAND_NAMES = {task_commands} as const;\n"
     )
 }

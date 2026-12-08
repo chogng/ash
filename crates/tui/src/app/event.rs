@@ -31,6 +31,7 @@ pub(crate) enum AppEvent {
     Skills(crate::skills::Event),
     Status(crate::status::Event),
     Context(crate::context::Event),
+    Diff(crate::diff::Event),
     Usage(crate::usage::Event),
     Theme(crate::theme::Event),
     Thread(crate::thread::Event),
@@ -76,3 +77,4 @@ app_event_from!(crate::memories::Event, Memories);
 app_event_from!(crate::guardian::Event, Guardian);
 
 app_event_from!(crate::context::Event, Context);
+app_event_from!(crate::diff::Event, Diff);

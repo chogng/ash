@@ -2,7 +2,7 @@
 source: crates/tui/src/app/state_tests.rs
 expression: rendered
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Config › Advisor ──────────────────────────────────────[✗]─┐        
         │                                                              │        

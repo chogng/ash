@@ -2,9 +2,9 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: rendered
 ---
-  .                                                                [Dashboard]  
+● Conversation remains visible.                                                 
                                                                                 
-● Conver┌── Help ──────────────────────────────────────────────────[✗]─┐        
+        ┌── Help ──────────────────────────────────────────────────[✗]─┐        
         │                                                              │        
         │   Commands    Keys                                           │        
         │                                                              │        

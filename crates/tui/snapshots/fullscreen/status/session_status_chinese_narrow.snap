@@ -3,7 +3,7 @@ source: crates/tui/src/app/status_tests.rs
 expression: text
 ---
 Session
-  .                           [仪表盘]  
+                                        
   ┌── 会话状态 ──────────────────[✗]─┐  
   │                                  │  
   │   会话    诊断                   │  
@@ -19,7 +19,7 @@ Session
   Tab 标签页 · ↑/↓ 滚动 · Esc 关闭      
 
 Session · bottom
-  .                           [仪表盘]  
+                                        
   ┌── 会话状态 ──────────────────[✗]─┐  
   │                                  │  
   │   会话    诊断                   │  
@@ -35,7 +35,7 @@ Session · bottom
   Tab 标签页 · ↑/↓ 滚动 · Esc 关闭      
 
 Thread totals
-  .                           [仪表盘]  
+                                        
   ┌── 会话状态 ──────────────────[✗]─┐  
   │                                  │  
   │   会话    诊断                   │  
@@ -51,7 +51,7 @@ Thread totals
   Tab 标签页 · ↑/↓ 滚动 · Esc 关闭      
 
 Diagnostics
-  .                           [仪表盘]  
+                                        
   ┌── 会话状态 ──────────────────[✗]─┐  
   │                                  │  
   │   会话    诊断                   │  
@@ -67,7 +67,7 @@ Diagnostics
   Tab 标签页 · ↑/↓ 滚动 · Esc 关闭      
 
 Closed
-  .                           [仪表盘]  
+                                        
                                         
                                         
                                         
@@ -79,5 +79,5 @@ Closed
   ────────────────────────────────────  
   > status draft!                       
   ────────────────────────── 自动模型   
-                                        
+  .                           [仪表盘]  
   ⏸ 手动

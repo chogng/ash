@@ -250,7 +250,6 @@ fn exercise_narrow_states(mode: ScreenMode) -> String {
 fn context_status_and_usage_commands_have_distinct_titles_in_both_modes() {
     for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
         for (command, title) in [
-            ("/context", "Context"),
             ("/debug-context", "Developer: Context diagnostics"),
             ("/status", "Session status"),
             ("/usage", "Usage"),
@@ -768,6 +767,22 @@ fn debug_context_submission_follows_build_registration_in_both_modes() {
                 "Unknown command: /debug-context."
             );
             assert!(app.command_panel().is_none());
+        }
+    }
+}
+
+#[test]
+fn debug_context_completion_requires_an_explicit_debug_prefix() {
+    for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
+        for query in ["/", "/diff", "/debu", "/debug"] {
+            let mut app = app(mode, Language::English);
+            app.insert_text(query);
+            let screen = frame(&app, 100, 24).1;
+            assert_eq!(
+                screen.contains("/debug-context"),
+                cfg!(debug_assertions) && query == "/debug",
+                "{screen}"
+            );
         }
     }
 }

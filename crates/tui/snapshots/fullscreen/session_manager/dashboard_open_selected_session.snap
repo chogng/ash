@@ -3,8 +3,6 @@ source: crates/tui/src/app/session_manager_tests.rs
 expression: "format!(\"Dashboard\\n{before}\\n\\nOpened selected conversation\\n{}\",\nrender(&app))"
 ---
 Dashboard
-  .                                                                                       [仪 表 盘 ]
-
 ─ 仪 表 盘  ─────────────────────────────────────────────────────────────────────────── 分 组 : 状 态   g ─
 
     会 话                                状 态              更 新 时 间   │ 会 话 详 情
@@ -33,11 +31,13 @@ Dashboard
                                                                   │
                                                                   │
                                                                   │
+                                                                  │
 
+  .                                                                                       [仪 表 盘 ]
   Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
 
 Opened selected conversation
-  .                                                                                       [仪 表 盘 ]
+
 
 
 
@@ -67,5 +67,5 @@ Opened selected conversation
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ────────────────────────────────────────────────────────────────────────────────────── 自 动 模 型
-
+  .                                                                                       [仪 表 盘 ]
   ⏸ 手 动  · ← 仪 表 盘  · ? 查 看 快 捷 键

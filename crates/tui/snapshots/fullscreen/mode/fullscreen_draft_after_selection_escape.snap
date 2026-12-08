@@ -2,8 +2,8 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: render(&app)
 ---
-  .                                  [Dashboard]  
                                                   
+● focus message 04                                
                                                   
 ● focus message 05                                
                                                   
@@ -16,5 +16,5 @@ expression: render(&app)
   ──────────────────────────────────────────────  
   > x                                             
   ───────────────────────────── Automatic model   
-                                                  
+  .                                  [Dashboard]  
   ⏸ Manual

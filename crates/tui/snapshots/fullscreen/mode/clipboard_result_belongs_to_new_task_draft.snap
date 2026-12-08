@@ -2,7 +2,7 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: render(&app)
 ---
-  .                                  [Dashboard]  
+                                                  
                                                   
                                                   
                                                   
@@ -16,5 +16,5 @@ expression: render(&app)
   ──────────────────────────────────────────────  
   > new task [Image #1]                           
   ───────────────────────────── Automatic model   
-                                                  
+  .                                  [Dashboard]  
   ⏸ Manual

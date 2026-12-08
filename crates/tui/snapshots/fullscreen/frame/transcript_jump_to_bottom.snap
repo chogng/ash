@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "render(&app, 50, 16)"
 ---
-  .                                  [Dashboard]  
+● Model invocation failed 1                       
                                                   
 ● Model invocation failed 2                       
                                                   
@@ -16,5 +16,5 @@ expression: "render(&app, 50, 16)"
   ──────────────────────────────────────────────  
   >                                               
   ───────────────────────────── Automatic model   
-                                                  
+  .                                  [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/home_tests.rs
 expression: "text(&render(&app, 80, 24))"
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -24,5 +24,5 @@ expression: "text(&render(&app, 80, 24))"
   ────────────────────────────────────────────────────────────────────────────  
   > [Pasted Content 1500 chars]                                                 
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual

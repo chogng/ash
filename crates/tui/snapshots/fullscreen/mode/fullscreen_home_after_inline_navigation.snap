@@ -2,19 +2,19 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: render(&app)
 ---
-  .                                  [Dashboard]  
-                                                  
   ╭────────────────────────────────────────────╮  
   │                                            │  
   │  Ash Code v0.1.0                           │  
+  │                                            │  
+  │  Start a task below, or continue a previou │  
+  │                                            │  
   │  New worktree                              │  
   │  Resume session                            │  
   │  Settings                                  │  
-  │  Help and shortcuts                        │  
   ╰────────────────────────────────────────────╯  
       Type a new task · Tab actions · Esc return  
   ──────────────────────────────────────────────  
   >                                               
   ───────────────────────────── Automatic model   
-                                                  
+  .                                  [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

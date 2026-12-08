@@ -2,10 +2,15 @@
 source: crates/tui/src/app/usage_tests.rs
 expression: screen
 ---
-  .                                                                [Dashboard]
+
+
+
+
 
 
         ┌── Usage ─────────────────────────────────────────────────[✗]─┐
+        │                                                              │
+        │   Context    Account quotas                                  │
         │                                                              │
         │> Kimi plan  ·  Allegro                                       │
         │                                                              │
@@ -16,17 +21,12 @@ expression: screen
         │  Monthly limit ───────────────────────────────────────────── │
         │  Window  ·  99% left (1% used)                               │
         │  Resets  ·  Not reported                                     │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-        │                                                              │
-  ──────└──────────────────────────────────────────────────────────────┘──────
+        └──────────────────────────────────────────────────────────────┘
+
+
+
+  ────────────────────────────────────────────────────────────────────────────
   > Build anything
   ─────────────────────────────────────────────────────────── Automatic model
 
-  Esc to close  ·  Run /usage to refresh
+  Tab tabs · ↑/↓ scroll · Esc close

@@ -13,9 +13,9 @@ expression: "render(&app, 80, 24)"
 
 
 
-
 ─ Usage ────────────────────────────────────────────────────────────────────────
 
+   Context    Account quotas
 > ChatGPT plan  ·  pro
 
   Codex quota ────────────────────────────────────────────────────────────────
@@ -25,4 +25,4 @@ expression: "render(&app, 80, 24)"
   Resets  ·  2033-05-23 22:26 UTC
   Credits  ·  10.25
 
-  Esc to close  ·  Run /usage to refresh
+  Tab tabs · ↑/↓ scroll · Esc close

@@ -306,7 +306,7 @@ impl ChatInput {
             self.apply_history_effect(RecallEffect::Restore);
             return ChatInputOutcome::Consumed;
         }
-        if let Some(outcome) = self.handle_completion_key(key) {
+        if let Some(outcome) = self.handle_completion_key(key, availability) {
             return outcome;
         }
         if self.input_mode == ChatInputMode::Vim

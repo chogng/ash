@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/home_tests.rs
 expression: "text(&render(&app, terminal.width, terminal.height))"
 ---
-  .                                                                                                                            [Dashboard]  
+                                                                                                                                            
                                                                                                                                             
                                                                                                                                             
                                                                                                                                             
@@ -30,5 +30,5 @@ expression: "text(&render(&app, terminal.width, terminal.height))"
   ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────  
   > 检 查 项 目 结 构                                                                                                                             
   ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Automatic model   
-                                                                                                                                            
+  .                                                                                                                            [Dashboard]  
   ⏸ Manual

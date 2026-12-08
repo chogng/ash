@@ -2,7 +2,7 @@
 source: crates/tui/src/app/mode_tests.rs
 expression: "render_at_size(&app, 100, 30)"
 ---
-  .                                                                                       [仪 表 盘 ]  
+                                                                                                    
                                                                                                     
                                                                                                     
             ┌── 配 置  ─────────────────────────────────────────────────────────────[✗]─┐             

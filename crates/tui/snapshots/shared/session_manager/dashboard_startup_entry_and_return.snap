@@ -3,8 +3,6 @@ source: crates/tui/src/app/session_manager_tests.rs
 expression: "frames.join(\"\\n\\n\")"
 ---
 Fullscreen initial page
-  .                                                                                    [Dashboard]
-
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
   │                                                                                              │
   │    ▄  ▄      Ash Code v0.1.0                                                                 │
@@ -29,16 +27,16 @@ Fullscreen initial page
 
 
 
+
+
                                              Type a task to begin, or use Tab to choose an action.
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ─────────────────────────────────────────────────────────────────────────────── Automatic model
-
+  .                                                                                    [Dashboard]
   ⏸ Manual · ← Dashboard · ? for shortcuts
 
 Fullscreen after Escape
-  .                                                                                    [Dashboard]
-
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
   │                                                                                              │
   │    ▄  ▄      Ash Code v0.1.0                                                                 │
@@ -63,11 +61,13 @@ Fullscreen after Escape
 
 
 
+
+
                                              Type a task to begin, or use Tab to choose an action.
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ─────────────────────────────────────────────────────────────────────────────── Automatic model
-
+  .                                                                                    [Dashboard]
   ⏸ Manual · ← Dashboard · ? for shortcuts
 
 Inline initial page

@@ -2,7 +2,7 @@
 source: crates/tui/src/app/session_manager_tests.rs
 expression: render(&app)
 ---
-  .                                                                                    [Dashboard]
+● Conversation message 08: content stays readable in preview.
 
 ● Conversation message 09: content stays readable in preview.
 
@@ -29,8 +29,8 @@ expression: render(&app)
 ● Conversation message 20: content stays readable in preview.
 
 ● Conversation message 21: content stays readable in preview.
-
                                       Jump to bottom (click) ↓
 
   Preview · Snapshot session · read only
+  .                                                                                    [Dashboard]
   Esc to close

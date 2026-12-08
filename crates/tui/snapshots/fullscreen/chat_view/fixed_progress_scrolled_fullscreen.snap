@@ -2,8 +2,6 @@
 source: crates/tui/src/app/chat_view_tests.rs
 expression: text(&scrolled)
 ---
-   branch-layo… /work/ash                                 [— / —] [Dashboard]  
-                                                                                
 ● History entry 0                                                               
                                                                                 
 ● History entry 1                                                               
@@ -14,11 +12,13 @@ expression: text(&scrolled)
                                                                                 
 ● History entry 4                                                               
                                                                                 
+● History entry 5                                                               
+                                                                                
                             Jump to bottom (click) ↓                            
 ⠋ Working... · 0s · esc to interrupt                                            
                                                                                 
   ────────────────────────────────────────────────────────────────────────────  
   > keep this draft                                                             
   ─────────────────────────────────────────────────────── Shared model (high)   
-                                                                                
+   branch-layout /work/ash                              [— / —]   [Dashboard]  
   ⏸ Manual

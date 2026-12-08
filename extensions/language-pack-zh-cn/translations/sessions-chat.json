@@ -229,7 +229,7 @@
     "sessions.history.draft": "草稿",
     "sessions.history.thread": "分支 {0}",
     "sessions.conversation.editorName": "会话",
-    "sessions.chat.nativeInputHelp": "聊天输入\nEnter 发送，Shift+Enter 换行。使用 + 按钮添加 UTF-8 文本或图片，也可粘贴或拖入图片；可以只发送附件。附件位于输入卡片左侧；模型、模型选项、听写和发送位于右侧。Tab 和 Shift+Tab 进入工具栏，方向键在工具栏内选择操作。Enter 或空格打开选择器，Escape 返回。输入 /btw 和问题可开启旁支对话。回复期间，可以在“更多发送选项”中选择“在旁支对话中提问”。原回复会继续。“返回原对话”可回到来源轮次。使用 $ 选择技能，使用 @ 或 # 附加上下文。审批请求会列出操作和准确目标。使用 Tab 到达“拒绝”、“批准一次”或可用的会话和保存规则选项，再按 Enter 或空格。会话批准仅复用同一操作；保存的批准保留精确目标和参数。权限上限仍然生效。",
+    "sessions.chat.nativeInputHelp": "聊天输入\nEnter 发送，Shift+Enter 换行。使用 + 按钮添加 UTF-8 文本或图片，也可粘贴或拖入图片；可以只发送附件。附件位于输入卡片左侧；模型、模型选项、听写和发送位于右侧。Tab 和 Shift+Tab 进入工具栏，方向键在工具栏内选择操作。Enter 或空格打开选择器，Escape 返回。输入 /side 和问题可开启旁支对话。回复期间，可以在“更多发送选项”中选择“在旁支对话中提问”。原回复会继续。“返回原对话”可回到来源轮次。使用 $ 选择技能，使用 @ 或 # 附加上下文。审批请求会列出操作和准确目标。使用 Tab 到达“拒绝”、“批准一次”或可用的会话和保存规则选项，再按 Enter 或空格。会话批准仅复用同一操作；保存的批准保留精确目标和参数。权限上限仍然生效。",
     "sessions.chat.defaultModel.invalid": "默认聊天模型必须是字符串。",
     "sessions.chat.defaultModel.title": "默认聊天模型",
     "sessions.chat.defaultModel.description": "新 Ash 聊天使用的模型。填写 auto 或 provider/model 标识。",

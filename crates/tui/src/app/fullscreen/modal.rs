@@ -37,7 +37,9 @@ pub(super) fn layout(available: Rect) -> ModalLayout {
 }
 
 pub(super) fn layout_for(app: &App, available: Rect) -> ModalLayout {
-    let header_rows = super::layout::header_rows(available);
+    if let Some(sidebar) = super::layout::diff_sidebar(app, available) {
+        return ModalLayout::from_surface(sidebar);
+    }
     let available = Rect {
         height: super::layout::modal_hintline(app, available)
             .y
@@ -57,8 +59,9 @@ pub(super) fn layout_for(app: &App, available: Rect) -> ModalLayout {
         return ModalLayout::new(available, width, height);
     }
     if app.overlay().is_none()
-        && let Some(panel @ (CommandPanel::Status(_) | CommandPanel::Context(_))) =
-            app.command_panel()
+        && let Some(
+            panel @ (CommandPanel::Status(_) | CommandPanel::Context(_) | CommandPanel::Usage(_)),
+        ) = app.command_panel()
     {
         let width = (available.width.saturating_mul(3) / 4).clamp(64, 100);
         let content_width = ModalLayout::new(available, width, available.height)
@@ -80,7 +83,7 @@ pub(super) fn layout_for(app: &App, available: Rect) -> ModalLayout {
         let height = body_rows
             .saturating_add(chrome_rows)
             // The dock replaces the input and bottom chrome, but keeps feedback above it.
-            .min(available.height.saturating_sub(header_rows + 1));
+            .min(available.height.saturating_sub(1));
         let surface = Rect::new(
             available.x,
             available.bottom() - height,

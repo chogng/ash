@@ -41,6 +41,7 @@ use ratatui::widgets::Wrap;
 pub(crate) enum Outcome {
     Consumed,
     Dismiss,
+    FocusPrevious,
 }
 
 #[derive(Debug)]
@@ -78,9 +79,8 @@ impl Panel {
         match self.pages.handle_key(key) {
             ListSelectionInputOutcome::Activate(_) => self.pages.toggle_selected_details(),
             ListSelectionInputOutcome::Dismiss => return Outcome::Dismiss,
-            ListSelectionInputOutcome::Adjust(_, _)
-            | ListSelectionInputOutcome::Consumed
-            | ListSelectionInputOutcome::FocusPrevious => {}
+            ListSelectionInputOutcome::FocusPrevious => return Outcome::FocusPrevious,
+            ListSelectionInputOutcome::Adjust(_, _) | ListSelectionInputOutcome::Consumed => {}
         }
         Outcome::Consumed
     }
@@ -603,15 +603,6 @@ fn build_panel(
 
 pub(crate) enum Event {
     Opened(Panel),
-}
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Command {
-    OpenPanel,
-}
-impl Command {
-    pub(crate) const fn request_name(&self) -> &'static str {
-        "ash-tui-read-context"
-    }
 }
 pub(crate) struct RequestScope<'a> {
     pub(crate) session_id: &'a SessionId,

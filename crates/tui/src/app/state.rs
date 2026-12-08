@@ -938,6 +938,8 @@ impl App {
                 Some(ExtensionsCommand::browse(Some(ExtensionsCapabilityKindDto::Connector)).into())
             }
             CommandPanelOutcome::Consumed => None,
+            CommandPanelOutcome::Diff(command) => Some(command.into()),
+            CommandPanelOutcome::ReadUsageQuotas => Some(crate::usage::Command::ReadQuotas.into()),
             CommandPanelOutcome::Dismiss => {
                 self.close_command_panel();
                 None
@@ -1705,6 +1707,16 @@ impl App {
                 self.session_navigation().screen(),
                 Some(SessionScreen::Home)
             )
+    }
+
+    fn diff_scope(&self) -> Option<crate::diff::Scope> {
+        if self.starts_new_session() {
+            return None;
+        }
+        Some(crate::diff::Scope {
+            session_id: self.sessions.active_session_id()?.clone(),
+            thread_id: self.thread_presentations.active_id().clone(),
+        })
     }
 
     pub(super) fn input_state(&self) -> &crate::thread::composer::ChatInput {
@@ -2815,8 +2827,21 @@ impl App {
                 self.open_command_panel(CommandPanel::Context(panel))
             }
             AppEvent::Status(event) => self.apply_status_event(event),
-            AppEvent::Usage(crate::usage::Event::Opened(model)) => {
-                self.open_command_panel(CommandPanel::usage(model));
+            AppEvent::Diff(event) => {
+                let scope = self.diff_scope();
+                if let Some(CommandPanel::Diff(panel)) = self.panels_mut().command_mut()
+                    && panel.scope() == scope.as_ref()
+                {
+                    panel.finish(event);
+                }
+            }
+            AppEvent::Usage(crate::usage::Event::Opened(panel)) => {
+                self.open_command_panel(CommandPanel::Usage(panel));
+            }
+            AppEvent::Usage(crate::usage::Event::QuotasLoaded(model)) => {
+                if let Some(CommandPanel::Usage(panel)) = self.panels_mut().command_mut() {
+                    panel.finish(model);
+                }
             }
             AppEvent::Ide(event) => match event {
                 crate::ide::Event::Opened(view) => self.open_command_panel(CommandPanel::ide(view)),
@@ -3022,6 +3047,7 @@ impl App {
             | AppEvent::Models(ModelEvent::PickerOpened(_) | ModelEvent::PickerUpdated(_))
             | AppEvent::Status(StatusEvent::PanelOpened(_))
             | AppEvent::Context(_)
+            | AppEvent::Diff(_)
             | AppEvent::Usage(_)
             | AppEvent::Sessions(SessionEvent::PickerOpened(_))
             | AppEvent::Connectors(
@@ -3097,6 +3123,9 @@ impl App {
                 let context_changed = self.sessions.active_session_id() != Some(&session_id)
                     || self.sessions.remembered_thread(&session_id) != Some(&thread_id);
                 if context_changed {
+                    if matches!(self.command_panel(), Some(CommandPanel::Diff(_))) {
+                        self.close_command_panel();
+                    }
                     if let Some(previews) = self.mermaid_previews.as_mut() {
                         previews.reset_message_revisions();
                     }
@@ -3789,7 +3818,7 @@ impl App {
             && !matches!(
                 action,
                 TuiSlashCommandAction::Quit
-                    | TuiSlashCommandAction::Btw
+                    | TuiSlashCommandAction::Side
                     | TuiSlashCommandAction::Permission
                     | TuiSlashCommandAction::Effort
             )
@@ -3859,6 +3888,13 @@ impl App {
                     );
                 }
                 Some(TuiSlashCommandAction::Issue) => return self.open_issues(),
+                Some(TuiSlashCommandAction::Diff) => {
+                    let scope = self.diff_scope();
+                    self.open_command_panel(CommandPanel::Diff(Box::new(crate::diff::Panel::new(
+                        scope.clone(),
+                    ))));
+                    return scope.map(|scope| crate::diff::Command::Load(scope).into());
+                }
                 Some(TuiSlashCommandAction::Dashboard) => {
                     self.show_session_manager();
                     return None;
@@ -3887,7 +3923,7 @@ impl App {
             && !matches!(
                 local,
                 Some(
-                    TuiSlashCommandAction::Btw
+                    TuiSlashCommandAction::Side
                         | TuiSlashCommandAction::Export
                         | TuiSlashCommandAction::Voice
                 )
@@ -3900,9 +3936,9 @@ impl App {
             return None;
         }
         match (invocation.origin, local) {
-            (SlashCommandOrigin::Local, Some(TuiSlashCommandAction::Btw)) => {
+            (SlashCommandOrigin::Local, Some(TuiSlashCommandAction::Side)) => {
                 let error = if invocation.display_arguments.trim().is_empty() {
-                    Some("Enter a question after /btw.")
+                    Some("Enter a question after /side.")
                 } else if self.starts_new_session() {
                     Some("Send a message in this conversation before starting a side chat.")
                 } else {

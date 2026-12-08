@@ -92,7 +92,7 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.pdfPreview.backup',
 					'sessions.chat.copyActionRendering',
 					'chat.queuePickerRendering',
-					'workbench.contrib.btwSlashCommand',
+					'workbench.contrib.sideChatSlashCommand',
 					'workbench.contrib.chatSideChat',
 					'workbench.contrib.chatInputSessionLinks',
 					'workbench.contrib.policyTelemetry',

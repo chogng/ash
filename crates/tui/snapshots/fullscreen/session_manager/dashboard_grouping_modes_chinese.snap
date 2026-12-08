@@ -2,8 +2,6 @@
 source: crates/tui/src/app/session_manager_tests.rs
 expression: "screens.join(\"\\n\\n\")"
 ---
-  .                                                                                       [仪 表 盘 ]
-
 ─ 仪 表 盘  ─────────────────────────────────────────────────────────────────────────── 分 组 : 模 型   g ─
 
     会 话                                状 态              更 新 时 间   │ 会 话 详 情
@@ -32,10 +30,10 @@ expression: "screens.join(\"\\n\\n\")"
                                                                   │
                                                                   │
                                                                   │
-
-  Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
+                                                                  │
 
   .                                                                                       [仪 表 盘 ]
+  Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
 
 ─ 仪 表 盘  ─────────────────────────────────────────────────────────────────────────── 分 组 : 项 目   g ─
 
@@ -65,10 +63,10 @@ expression: "screens.join(\"\\n\\n\")"
                                                                   │
                                                                   │
                                                                   │
-
-  Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
+                                                                  │
 
   .                                                                                       [仪 表 盘 ]
+  Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
 
 ─ 仪 表 盘  ─────────────────────────────────────────────────────────────────────────── 分 组 : 状 态   g ─
 
@@ -98,10 +96,10 @@ expression: "screens.join(\"\\n\\n\")"
                                                                   │
                                                                   │
                                                                   │
-
-  Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
+                                                                  │
 
   .                                                                                       [仪 表 盘 ]
+  Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回
 
 ─ 仪 表 盘  ─────────────────────────────────────────────────────────────────────────── 分 组 : 状 态   g ─
 
@@ -115,6 +113,7 @@ expression: "screens.join(\"\\n\\n\")"
                                                                   │ 模 型 : openai/test-model
                                                                   │
                                                                   │ 线 程 : 1
+                                                                  │
                                                                   │
                                                                   │
                                                                   │
@@ -132,4 +131,5 @@ expression: "screens.join(\"\\n\\n\")"
                                                                   │
                                                                   │
                                                          无 法 保 存 仪 表 盘 分 组 方 式 ： read-only profile
+  .                                                                                       [仪 表 盘 ]
   Enter/→ 打 开  · Space 预 览  · Ctrl+X 归 档  · i 详 情  · g 切 换 分 组  · Esc 返 回

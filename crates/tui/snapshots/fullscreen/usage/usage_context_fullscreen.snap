@@ -1,0 +1,32 @@
+---
+source: crates/tui/src/app/usage_tests.rs
+expression: context
+---
+> /usage
+
+
+
+
+
+
+
+
+        ┌── Usage ─────────────────────────────────────────────────[✗]─┐
+        │                                                              │
+        │   Context    Account quotas                                  │
+        │                                                              │
+        │  Automatic model                             400 tokens used │
+        │                                                              │
+        │> Context window                               Not reported   │
+        └──────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+  ────────────────────────────────────────────────────────────────────────────
+  > Build anything
+  ─────────────────────────────────────────────────────────── Automatic model
+
+  Tab tabs · ↑/↓ scroll · Esc close

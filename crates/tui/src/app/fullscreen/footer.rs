@@ -12,6 +12,9 @@ pub(super) fn draw(
     context: crate::render::RenderContext<'_>,
 ) {
     if super::modal::is_open(app) {
+        if super::layout::diff_sidebar(app, frame.area()).is_some() {
+            super::statusline::draw(frame, areas.session.footer.statusline, app, context);
+        }
         crate::app::footer::draw_modal(frame, areas.session.footer.hintline, app, context);
     } else {
         crate::app::footer::draw(frame, areas.session.footer, app, context);

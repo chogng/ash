@@ -62,24 +62,18 @@ enum BottomContent<'a> {
 }
 
 pub(super) fn draw(frame: &mut Frame<'_>, areas: Layout, app: &App, context: RenderContext<'_>) {
-    if chat_visible(app) {
-        let statusline = horizontal_margin(areas.statusline, 2);
-        match app.screen_mode() {
-            ScreenMode::Fullscreen => crate::status::draw_fullscreen_info(
-                frame,
-                statusline,
-                app.status_line(),
-                app.status_line_runtime(),
-                context,
-            ),
-            ScreenMode::Inline => crate::status::draw_info(
-                frame,
-                statusline,
-                app.status_line(),
-                app.status_line_runtime(),
-                context,
-            ),
+    match app.screen_mode() {
+        ScreenMode::Fullscreen => {
+            super::fullscreen::statusline::draw(frame, areas.statusline, app, context);
         }
+        ScreenMode::Inline if chat_visible(app) => crate::status::draw_info(
+            frame,
+            horizontal_margin(areas.statusline, 2),
+            app.status_line(),
+            app.status_line_runtime(),
+            context,
+        ),
+        ScreenMode::Inline => {}
     }
     let area = areas.hintline;
     let content = horizontal_margin(
@@ -145,9 +139,9 @@ pub(super) fn process_resource_demand(app: &App, areas: Layout) -> ProcessResour
     }
     let runtime = app.status_line_runtime();
     let resources = match app.screen_mode() {
-        ScreenMode::Fullscreen => app
-            .status_line()
-            .fullscreen_footer_process_resources(statusline.width.into(), runtime),
+        ScreenMode::Fullscreen => {
+            super::fullscreen::statusline::visible_process_resources(app, areas.statusline)
+        }
         ScreenMode::Inline => app
             .status_line()
             .visible_process_resources(statusline.width.into(), runtime),
@@ -224,7 +218,7 @@ pub(super) fn draw_tip(
 }
 
 fn input_hints(app: &App) -> KeyHints {
-    if app.screen_mode() == ScreenMode::Fullscreen && app.fullscreen.header_focused() {
+    if app.screen_mode() == ScreenMode::Fullscreen && app.fullscreen.statusline_focused() {
         let mut hints = KeyHints::new()
             .with_compact_action("←→", "select")
             .with_compact_action("Enter", "open")
@@ -236,7 +230,7 @@ fn input_hints(app: &App) -> KeyHints {
                     "input"
                 },
             );
-        if let Some(target) = app.fullscreen.header.selected() {
+        if let Some(target) = app.fullscreen.statusline.selected() {
             hints = hints.with_note(target.label());
         }
         return hints;
@@ -289,7 +283,7 @@ fn bottom_content(app: &App) -> BottomContent<'_> {
     if app.session_preview().is_some() {
         return BottomContent::Keys(&bindings::CLOSE_HINTS);
     }
-    if app.screen_mode() == ScreenMode::Fullscreen && app.fullscreen.header_focused() {
+    if app.screen_mode() == ScreenMode::Fullscreen && app.fullscreen.statusline_focused() {
         return BottomContent::InputHints;
     }
     if app.session_manager_view().is_some() {

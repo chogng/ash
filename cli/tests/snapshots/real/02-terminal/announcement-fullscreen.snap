@@ -3,7 +3,7 @@ source: cli/tests/support/tui_process.rs
 expression: screen
 ---
   Announcement: Run ash update for ANNOUNCEMENT-PTY.
-  <FIXTURE…>                                                …                          [Dashboard]
+
 
 
 
@@ -32,5 +32,5 @@ expression: screen
   ────────────────────────────────────────────────────────────────────────────────────────────────
   > Keep this draft
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ⏸ Manual

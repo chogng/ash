@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "render(&app, terminal_area.width, terminal_area.height)"
 ---
-  .                                                                [Dashboard]  
+content underlying transcript content underlying transcript content             
                                                                                 
 ● Model invocation failed 8 underlying transcript content underlying transcript 
 content underlying transcript content underlying transcript content             
@@ -10,15 +10,15 @@ content underlying transcript content underlying transcript content
 ● Model invocation failed 9 underlying transcript content underlying transcript 
 content underlying transcript content underlying transcript content             
                                                                                 
-  ────────────────────────────────────────────────────────────────────── 1/41   
-  /context                   show context usage and available input capacity   ┃
-  /status                    show session state and thread totals              │
-  /usage                     show account quotas, balances, and reset times    │
+  ────────────────────────────────────────────────────────────────────── 1/40   
+  /status                    show session state and thread totals              ┃
+  /usage                     show context usage and account quotas             │
   /statusline                choose the items shown in the status line         │
   /skills                    browse and manage skills                          │
   /memories                  manage memories, reading consent and model saving │
+  /mcp                       list configured MCP tools                         │
   ────────────────────────────────────────────────────────────────────────────  
   > /                                                                           
   ────────────────────────────────────────────────────── Claude Sonnet (high)   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual

@@ -79,6 +79,29 @@ impl ChatInputHarness {
 }
 
 #[test]
+fn usage_completion_keeps_tab_and_existing_text_in_the_draft() {
+    let mut chat_input = ChatInputHarness::new();
+    chat_input.insert_text("/us");
+    assert_eq!(
+        chat_input.handle_key(key(KeyCode::Tab)),
+        ChatInputOutcome::Consumed
+    );
+    assert_eq!(chat_input.text(), "/usage ");
+
+    let mut chat_input = ChatInputHarness::new();
+    chat_input.insert_text("/us notes");
+    chat_input.handle_key(key(KeyCode::Home));
+    for _ in 0.."/us".len() {
+        chat_input.handle_key(key(KeyCode::Right));
+    }
+    assert_eq!(
+        chat_input.handle_key(key(KeyCode::Enter)),
+        ChatInputOutcome::Consumed
+    );
+    assert_eq!(chat_input.text(), "/usage notes");
+}
+
+#[test]
 fn cursor_aware_completion_preserves_an_existing_argument_tail() {
     let mut chat_input = ChatInputHarness::new();
     chat_input.insert_text("/mod provider/model");

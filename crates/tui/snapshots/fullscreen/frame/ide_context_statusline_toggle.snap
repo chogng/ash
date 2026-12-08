@@ -3,7 +3,7 @@ source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "format!(\"Connected\\n{connected}\\n\\nDisconnected\\n{disconnected}\")"
 ---
 Connected
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -21,11 +21,11 @@ Connected
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-  IDE context                                                                   
+  . IDE context                                                    [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts                                      
 
 Disconnected
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -43,5 +43,5 @@ Disconnected
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

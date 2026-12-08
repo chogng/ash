@@ -161,7 +161,7 @@ fn pull_request_command_submits_an_ordinary_agent_task() {
 #[test]
 fn conversation_chrome_keeps_home_and_input_visible_without_a_welcome_message() {
     let rendered = render(&App::new(), 80, 20);
-    assert!(rendered.lines().next().unwrap().contains("."));
+    assert!(rendered.lines().rev().nth(1).unwrap().contains("  ."));
     assert!(!rendered.contains("Ash Code v"));
     assert!(rendered.contains("Automatic model"));
     assert!(
@@ -722,7 +722,7 @@ fn manager_uses_the_page_body_for_grouped_three_column_status_rows() {
         .find(|line| line.contains("working"))
         .unwrap();
     assert!(!rendered.lines().any(|line| line.contains("done")));
-    assert!(rendered.lines().next().unwrap().contains("."));
+    assert!(rendered.lines().rev().nth(1).unwrap().contains("  ."));
     assert!(rendered.contains("Needs input"));
     assert!(rendered.contains("Working"));
     assert!(rendered.contains("Archived (1)"));
@@ -903,7 +903,7 @@ fn permission_uses_a_distinct_color_for_each_approval_mode() {
 }
 
 #[test]
-fn workspace_header_stays_fixed_while_scrolling_conversation_history() {
+fn workspace_statusline_stays_fixed_while_scrolling_conversation_history() {
     let mut app = App::for_dir(Path::new("/work/ash"));
 
     let empty = render(&app, 80, 20);
@@ -1409,7 +1409,8 @@ fn modal_covers_the_page_and_restores_its_transcript_and_draft() {
     let rendered = render(&app, 80, 24);
     assert!(rendered.contains("Help"));
     assert!(rendered.contains("Search commands and shortcuts"));
-    assert!(!rendered.contains("Conversation remains visible."));
+    // Without a workspace header, the first transcript row is above the modal.
+    assert!(rendered.contains("Conversation remains visible."));
     assert_eq!(layout(&app, area).input, composer);
     assert_eq!(app.input(), "draft");
     crate::tui_assert_snapshot!(app = &app; "help_modal", rendered);
@@ -1627,9 +1628,9 @@ fn bare_slash_renders_the_first_command_window() {
     assert!(rendered.contains("/statusline"));
     assert!(rendered.contains("/skills"));
     assert!(rendered.contains("/memories"));
-    assert!(rendered.contains("/context"));
-    assert!(!rendered.contains("/mcp"));
     assert!(rendered.contains("/usage"));
+    assert!(rendered.contains("/mcp"));
+    assert!(!rendered.contains("/context"));
     assert!(!rendered.contains("/resume"));
     assert!(!rendered.contains("/archive-thread"));
     assert!(!rendered.contains("/archive-session"));
@@ -1769,50 +1770,113 @@ fn slash_popup_clears_covered_transcript_rows_edge_to_edge() {
 }
 
 #[test]
-fn slash_popup_uses_focus_colored_text_without_a_selection_surface() {
-    let mut app = App::new();
-    app.insert_text("/");
+fn slash_popup_highlights_the_entire_selection_and_moves_it_with_the_keyboard() {
+    use crate::render::RenderTheme;
+    use crate::render::ThemePalette;
+    use ash_terminal_detection::ColorLevel;
 
-    let terminal_area = Rect::new(0, 0, 80, 20);
-    let popup_top = layout(&app, terminal_area).input.y - 6;
-    let buffer = render_buffer(&app, terminal_area.width, terminal_area.height);
-    let selected = &buffer[(2, popup_top)];
-    let unselected = &buffer[(2, popup_top + 1)];
-    let surface_background = test_context().background();
+    let row_for = |app: &App, name: &str| {
+        render(app, 80, 20)
+            .lines()
+            .position(|line| line.contains(name))
+            .unwrap() as u16
+    };
+    let luminance = |color| {
+        let Color::Rgb(r, g, b) = color else {
+            panic!("truecolor theme returned {color:?}");
+        };
+        let linear = |channel| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    };
+    let contrast = |a, b| {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    };
+    for palette in [
+        ThemePalette::light(),
+        ThemePalette::dark(),
+        ThemePalette::colorblind_light(),
+        ThemePalette::colorblind_dark(),
+    ] {
+        let mut app = App::new();
+        app.update(crate::theme::Event::RenderChanged(
+            RenderTheme::from_palette(palette, ColorLevel::TrueColor),
+        ));
+        app.insert_text("/sta");
 
-    assert_eq!(selected.fg, test_context().focus());
-    assert_eq!(selected.bg, surface_background);
-    assert_eq!(selected.symbol(), "/");
-    assert!(!selected.modifier.contains(Modifier::BOLD));
-    assert_eq!(unselected.fg, test_context().muted());
-    assert_eq!(unselected.bg, surface_background);
-    assert_eq!(unselected.symbol(), "/");
-    assert!(!unselected.modifier.contains(Modifier::BOLD));
+        let terminal_area = Rect::new(0, 0, 80, 20);
+        let status = row_for(&app, "/status ");
+        let statusline = row_for(&app, "/statusline ");
+        let buffer = render_buffer(&app, terminal_area.width, terminal_area.height);
+        let surface = app.render_context().background();
+        let highlight = app.render_context().accent_surface_background();
+        let selected_text = app.render_context().accent_surface_foreground();
+        assert!(contrast(highlight, surface) >= 3.0);
+        assert!(contrast(highlight, selected_text) >= 4.5);
+        assert!((2..78).all(|x| buffer[(x, status)].bg == highlight));
+        assert_eq!(buffer[(2, status)].symbol(), "/");
+        assert_eq!(buffer[(2, status)].fg, selected_text);
+        assert!(buffer[(3, status)].modifier.contains(Modifier::BOLD));
+        assert_eq!(buffer[(2, statusline)].bg, surface);
+        assert_eq!(buffer[(2, statusline)].fg, app.render_context().muted());
 
-    app.fullscreen
-        .pointer
-        .update_hover(Some(PointerTarget::Composer(
-            ChatComposerPointerTarget::CompletionItem(2),
-        )));
-    let hovered_buffer = render_buffer(&app, terminal_area.width, terminal_area.height);
-    let hovered = &hovered_buffer[(2, popup_top + 2)];
-    assert_eq!(hovered.fg, test_context().focus());
-    assert_eq!(hovered.bg, surface_background);
-    assert!(!hovered.modifier.contains(Modifier::BOLD));
+        app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        let status = row_for(&app, "/status ");
+        let statusline = row_for(&app, "/statusline ");
+        let moved = render_buffer(&app, terminal_area.width, terminal_area.height);
+        assert_eq!(moved[(2, status)].bg, surface);
+        assert!((2..78).all(|x| moved[(x, statusline)].bg == highlight));
 
-    let mut prefix_app = App::new();
-    prefix_app.insert_text("/confi");
-    let command_row = render(&prefix_app, 80, 20)
-        .lines()
-        .position(|line| line.contains("/config"))
-        .unwrap() as u16;
-    let prefix_buffer = render_buffer(&prefix_app, 80, 20);
-    assert_eq!(prefix_buffer[(3, command_row)].fg, test_context().focus());
-    assert!(
-        prefix_buffer[(3, command_row)]
-            .modifier
-            .contains(Modifier::BOLD)
-    );
+        app.fullscreen
+            .pointer
+            .update_hover(Some(PointerTarget::Composer(
+                ChatComposerPointerTarget::CompletionItem(0),
+            )));
+        let hovered = render_buffer(&app, terminal_area.width, terminal_area.height);
+        assert_eq!(hovered[(2, statusline)].bg, highlight);
+        assert_eq!(
+            hovered[(2, status)].bg,
+            app.render_context().hover_background()
+        );
+    }
+}
+
+#[test]
+fn slash_popup_reverses_surface_colors_in_monochrome_and_ansi16() {
+    use crate::render::RenderTheme;
+    use crate::render::ThemePalette;
+    use ash_terminal_detection::ColorLevel;
+
+    for palette in [ThemePalette::light(), ThemePalette::dark()] {
+        for capability in [ColorLevel::Monochrome, ColorLevel::Ansi16] {
+            let mut app = App::new();
+            app.update(crate::theme::Event::RenderChanged(
+                RenderTheme::from_palette(palette, capability).with_terminal_defaults(),
+            ));
+            app.insert_text("/");
+            let terminal_area = Rect::new(0, 0, 80, 20);
+            let popup_top = layout(&app, terminal_area).input.y - 6;
+            let buffer = render_buffer(&app, terminal_area.width, terminal_area.height);
+            for x in [2, 29, 77] {
+                let selected = &buffer[(x, popup_top)];
+                assert_eq!(selected.bg, Color::Reset);
+                assert_eq!(selected.fg, Color::Reset);
+                assert!(selected.modifier.contains(Modifier::REVERSED));
+            }
+            assert!(
+                !buffer[(2, popup_top + 1)]
+                    .modifier
+                    .contains(Modifier::REVERSED)
+            );
+        }
+    }
 }
 
 #[test]
@@ -1859,7 +1923,7 @@ fn slash_popup_hit_testing_maps_visible_rows_and_rejects_outside_clicks() {
     }
     assert_eq!(
         input_overlay_index_at(&app, terminal_area, 2, popup_top),
-        Some(2)
+        Some(3)
     );
     assert_eq!(
         input_overlay_index_at(&app, terminal_area, 2, popup_bottom - 1),
@@ -1913,6 +1977,12 @@ fn slash_popup_wraps_descriptions_to_two_clickable_lines_and_truncates_the_rest(
     assert!(rows[usize::from(popup_top)].contains("one two three four"));
     assert!(rows[usize::from(popup_top + 1)].contains("five six seven"));
     assert!(!rendered.contains("eight"));
+    let buffer = render_buffer(&app, terminal_area.width, terminal_area.height);
+    for y in [popup_top, popup_top + 1] {
+        assert!(
+            (2..48).all(|x| buffer[(x, y)].bg == app.render_context().accent_surface_background())
+        );
+    }
     assert_eq!(
         input_overlay_index_at(&app, terminal_area, 29, popup_top),
         Some(0)

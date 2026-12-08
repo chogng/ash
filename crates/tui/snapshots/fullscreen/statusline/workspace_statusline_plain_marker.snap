@@ -1,8 +1,8 @@
 ---
-source: crates/tui/src/app/fullscreen/header_tests.rs
+source: crates/tui/src/app/fullscreen/statusline_tests.rs
 expression: text
 ---
-  git main /work/ash                                       [— / —] [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@ expression: text
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  git main /work/ash                                     [— / —]   [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

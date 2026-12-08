@@ -80,6 +80,34 @@ fn suggestion_requires_one_unambiguous_edit() {
 }
 
 #[test]
+fn a_local_alias_resolves_to_the_primary_and_only_completes_by_prefix() {
+    let catalog = SlashCommandCatalog::with_local_and_server([command("side")], []).unwrap();
+    let catalog = catalog.with_local_aliases("side", &["btw"]).unwrap();
+    assert_eq!(catalog.command_named("btw"), catalog.command_named("side"));
+    assert_eq!(catalog.origin("btw"), Some(SlashCommandOrigin::Local));
+    let names = |query| {
+        catalog
+            .matching(query)
+            .into_iter()
+            .map(|command| command.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(""), ["side"]);
+    assert_eq!(names("si"), ["side"]);
+    assert_eq!(names("bt"), ["btw"]);
+    assert_eq!(names("btw"), ["btw"]);
+    assert!(names("tw").is_empty());
+}
+
+#[test]
+fn a_local_alias_cannot_shadow_an_advertised_command() {
+    let catalog =
+        SlashCommandCatalog::with_local_and_server([command("side")], [command("btw")]).unwrap();
+    let error = catalog.with_local_aliases("side", &["btw"]).unwrap_err();
+    assert_eq!(error.to_string(), "duplicate slash command name 'btw'");
+}
+
+#[test]
 fn matching_ranks_exact_prefix_word_and_missing_character_candidates() {
     let catalog = SlashCommandCatalog::new([
         command("update-config"),

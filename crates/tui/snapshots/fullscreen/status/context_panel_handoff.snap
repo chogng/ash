@@ -3,7 +3,7 @@ source: crates/tui/src/app/status_tests.rs
 expression: text
 ---
 Context usage
-  .                                                                                       [仪表盘]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -31,7 +31,7 @@ Context usage
   ↑/↓ 选择 · Esc 关闭                                                                               
 
 Developer diagnostics
-  .                                                                                       [仪表盘]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     

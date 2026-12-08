@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/frame_tests.rs
 expression: "render(&app, 80, 20)"
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
         ┌── Hooks › user:hook:review ──────────────────────────────[✗]─┐        
         │                                                              │        

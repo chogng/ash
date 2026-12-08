@@ -2,7 +2,7 @@
 source: crates/tui/src/app/fullscreen/composer_tests.rs
 expression: text(&buffer)
 ---
-  .                                                                [Dashboard]  
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -20,5 +20,5 @@ expression: text(&buffer)
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-                                                                                
+  .                                                                [Dashboard]  
   ⏸ Manual · ← Dashboard · ? for shortcuts

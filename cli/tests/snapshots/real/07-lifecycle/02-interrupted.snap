@@ -2,11 +2,11 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
-
 > 请保持流式输出，直到我取消
 
 ● turn interrupted
+
+
 
 
 
@@ -32,5 +32,5 @@ expression: screen
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ⏸ Manual · ← Dashboard · ? for shortcuts

@@ -248,10 +248,7 @@ fn statusline_items_keep_their_configured_locations_and_switches_in_both_modes()
         };
         assert!(row(&before, model_row).contains("Shared model (high)"));
         assert!(!row(&before, model_row).contains("Plan"));
-        let environment_row = match mode {
-            ScreenMode::Fullscreen => crate::app::fullscreen::layout(&app, area).top_statusline.y,
-            ScreenMode::Inline => regions.footer.statusline.y,
-        };
+        let environment_row = regions.footer.statusline.y;
         assert!(row(&before, environment_row).contains("branch-layout"));
         assert_eq!(text(&before).matches("Shared model (high)").count(), 1);
         assert_eq!(text(&before).matches("branch-layout").count(), 1);
@@ -373,14 +370,26 @@ fn permission_does_not_reduce_the_statistics_sampling_budget_in_either_mode() {
                 matches!(item, StatusLineItem::Permissions | StatusLineItem::Memory),
             );
         }
-        app.update(crate::status::Event::LineSettingsReceived(settings));
+        app.update(crate::status::Event::LineSettingsReceived(settings.clone()));
         assert_eq!(
             crate::app::frame::process_resource_demand(&app, Rect::new(0, 0, 80, 18)),
             ProcessResourceDemand::Summary(ProcessResourceMetrics::Memory)
         );
+        let narrow = Rect::new(0, 0, 15, 18);
+        let demand = crate::app::frame::process_resource_demand(&app, narrow);
         assert_eq!(
-            crate::app::frame::process_resource_demand(&app, Rect::new(0, 0, 15, 18)),
-            ProcessResourceDemand::Summary(ProcessResourceMetrics::Memory)
+            demand,
+            match mode {
+                ScreenMode::Fullscreen => ProcessResourceDemand::Disabled,
+                ScreenMode::Inline =>
+                    ProcessResourceDemand::Summary(ProcessResourceMetrics::Memory),
+            }
+        );
+        settings.set(StatusLineItem::Permissions, false);
+        app.update(crate::status::Event::LineSettingsReceived(settings));
+        assert_eq!(
+            crate::app::frame::process_resource_demand(&app, narrow),
+            demand
         );
         assert_eq!(
             crate::app::frame::process_resource_demand(&app, Rect::new(0, 0, 80, 1)),

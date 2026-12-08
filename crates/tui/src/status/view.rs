@@ -30,20 +30,16 @@ pub(crate) fn draw_info(
     );
 }
 
-pub(crate) fn draw_fullscreen_info(
-    frame: &mut Frame<'_>,
-    area: Rect,
+pub(crate) fn fullscreen_statistics_line(
+    width: usize,
     status_line: &StatusLineModel,
     runtime: StatusLineRuntime,
     context: RenderContext<'_>,
-) {
-    frame.render_widget(
-        Paragraph::new(top_line(
-            status_line.fullscreen_footer_segments_for_width(area.width.into(), runtime),
-            context,
-        )),
-        area,
-    );
+) -> Line<'static> {
+    top_line(
+        status_line.fullscreen_statistics_segments_for_width(width, runtime),
+        context,
+    )
 }
 
 fn top_line(segments: Vec<StatusLineSegment>, context: RenderContext<'_>) -> Line<'static> {
@@ -72,27 +68,27 @@ fn styled_segments(
     )
 }
 
-pub(crate) fn context_header_line(
+pub(crate) fn context_action_line(
     status_line: &StatusLineModel,
     progress: bool,
     context: RenderContext<'_>,
     surface: Style,
 ) -> Line<'static> {
     styled_segments(
-        status_line.context_header_segments(progress, context.language()),
+        status_line.context_action_segments(progress, context.language()),
         context,
         surface,
     )
 }
 
-pub(crate) fn header_line(
+pub(crate) fn git_changes_line(
     status_line: &StatusLineModel,
     width: usize,
     runtime: StatusLineRuntime,
     context: RenderContext<'_>,
 ) -> Line<'static> {
     top_line(
-        status_line.header_segments_for_width(width, runtime),
+        status_line.git_changes_segments_for_width(width, runtime),
         context,
     )
 }

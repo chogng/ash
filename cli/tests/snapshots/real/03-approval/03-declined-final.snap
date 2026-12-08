@@ -2,8 +2,6 @@
 source: cli/tests/support/tui_process.rs
 expression: screen
 ---
-  <FIXTURE…>                                                …                          [Dashboard]
-
 > 请尝试创建 declined-by-tui.txt
 
 ● Failed to update file declined-by-tui.txt
@@ -28,9 +26,11 @@ expression: screen
 
 
 
+
+
                                                                  /permission to change permissions
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-
+  <FIXTURE>/workspace         [Dashboard]
   ⏸ Manual · ← Dashboard · ? for shortcuts

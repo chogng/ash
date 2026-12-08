@@ -17,7 +17,7 @@ export type SlashCommandBinding =
 export type SlashCommandInput =
 	| { readonly kind: 'message'; readonly text: string; }
 	| { readonly kind: 'unknown'; readonly name: string; }
-	| { readonly kind: 'command'; readonly command: SlashCommandDefinition; readonly binding: SlashCommandBinding; readonly argumentsText: string; };
+	| { readonly kind: 'command'; readonly command: SlashCommandDefinition; readonly invokedName: string; readonly binding: SlashCommandBinding; readonly argumentsText: string; };
 
 /** Registers one canonical definition with its Desktop-only execution binding. */
 export interface LocalSlashCommandRegistration {
@@ -29,6 +29,7 @@ export interface LocalSlashCommandRegistration {
 interface CatalogEntry {
 	readonly command: SlashCommandDefinition;
 	readonly binding: SlashCommandBinding;
+	readonly aliases: readonly string[];
 }
 
 /** Owns the current validated Slash Commands snapshot shared by parsing and completion. */
@@ -69,11 +70,14 @@ export class SlashCommandCatalog {
 	private rebuild(): void {
 		const entriesByName = new Map<string, CatalogEntry>();
 		const commands: SlashCommandDefinition[] = [];
-		const append = (command: SlashCommandDefinition, binding: SlashCommandBinding, suggest = true): void => {
+		const append = (command: SlashCommandDefinition, binding: SlashCommandBinding, suggest = true, aliases: readonly string[] = []): void => {
 			const normalized = validateDefinition(command);
-			if (entriesByName.has(normalized.name)) throw new RangeError(`Duplicate Slash Command name: /${normalized.name}`);
-			const entry = Object.freeze({ command: normalized, binding });
-			entriesByName.set(normalized.name, entry);
+			const entry = Object.freeze({ command: normalized, binding, aliases });
+			for (const name of [normalized.name, ...aliases]) {
+				validateName(name);
+				if (entriesByName.has(name)) throw new RangeError(`Duplicate Slash Command name: /${name}`);
+				entriesByName.set(name, entry);
+			}
 			if (suggest) {
 				commands.push(normalized);
 			}
@@ -84,7 +88,7 @@ export class SlashCommandCatalog {
 		}
 		for (const command of this.client) {
 			append({ name: command.command, description: command.detail, argumentMode: 'optional', argumentHint: command.argumentHint },
-				Object.freeze({ origin: 'client', executeDuringRequest: command.executeDuringRequest === true }));
+				Object.freeze({ origin: 'client', executeDuringRequest: command.executeDuringRequest === true }), true, command.aliases);
 		}
 		for (const command of this.server) {
 			const delivery = isTaskSlashCommandName(command.name) ? 'message' : 'command';
@@ -107,8 +111,18 @@ export class SlashCommandCatalog {
 		const normalizedQuery = query.replace(/[A-Z]/g, character => character.toLowerCase());
 		return this.commands
 			.flatMap((command, index) => {
-				const score = commandMatchScore(command.name, normalizedQuery) ?? descriptionMatchScore(command.description, normalizedQuery);
-				return score ? [{ command, index, score }] : [];
+				let name = command.name;
+				let score = commandMatchScore(name, normalizedQuery) ?? descriptionMatchScore(command.description, normalizedQuery);
+				// Show a matching alias only when it was typed, never as a second row for the same action.
+				for (const alias of this.entriesByName.get(name)?.aliases ?? []) {
+					if (!alias.startsWith(normalizedQuery)) continue;
+					const aliasScore = commandMatchScore(alias, normalizedQuery);
+					if (aliasScore && (!score || compareMatchScores(aliasScore, score) < 0)) {
+						name = alias;
+						score = aliasScore;
+					}
+				}
+				return score ? [{ command: name === command.name ? command : Object.freeze({ ...command, name }), index, score }] : [];
 			})
 			.sort((left, right) => compareMatchScores(left.score, right.score) || left.index - right.index)
 			.map(match => match.command);
@@ -204,7 +218,7 @@ export function matchedCharacterIndices(text: string, query: string): readonly n
 	return best?.indices ?? [];
 }
 
-const productActions: Record<Exclude<keyof typeof ProductSlashCommands, 'btw'>, string> = {
+const productActions: Record<Exclude<keyof typeof ProductSlashCommands, 'side'>, string> = {
 	extensions: OPEN_EXTENSIONS_COMMAND_ID,
 	plugins: OPEN_INSTALLED_EXTENSIONS_COMMAND_ID,
 	skills: 'workbench.action.chat.configure.skills',
@@ -246,7 +260,7 @@ export function parseSlashCommandInput(value: string, catalog: SlashCommandCatal
 	if (!command || !binding) return { kind: 'unknown', name };
 	const argumentsText = separator === -1 ? '' : body.slice(separator).trimStart();
 	if (argumentsText && command.argumentMode === 'none') return { kind: 'unknown', name };
-	return { kind: 'command', command, binding, argumentsText };
+	return { kind: 'command', command, invokedName: name, binding, argumentsText };
 }
 
 function localCommand(name: string, description: string, actionId: string): LocalSlashCommandRegistration {

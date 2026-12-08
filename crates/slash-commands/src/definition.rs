@@ -96,7 +96,7 @@ pub enum ProductSlashCommand {
     Lsp,
     Permission,
     Guardian,
-    Btw,
+    Side,
 }
 
 impl ProductSlashCommand {
@@ -107,8 +107,20 @@ impl ProductSlashCommand {
         Self::Lsp,
         Self::Permission,
         Self::Guardian,
-        Self::Btw,
+        Self::Side,
     ];
+
+    pub const fn aliases(self) -> &'static [&'static str] {
+        match self {
+            Self::Side => &["btw"],
+            Self::Extensions
+            | Self::Plugins
+            | Self::Skills
+            | Self::Lsp
+            | Self::Permission
+            | Self::Guardian => &[],
+        }
+    }
 
     pub fn definition(self) -> SlashCommandDefinition {
         let (name, description, argument_hint) = match self {
@@ -138,9 +150,9 @@ impl ProductSlashCommand {
                 "prepare and review project background for Guardian",
                 Some("[setup]"),
             ),
-            Self::Btw => (
-                "btw",
-                "Ask a side question without adding it to this conversation",
+            Self::Side => (
+                "side",
+                "Open a side conversation without adding to the current chat",
                 Some("<question>"),
             ),
         };
@@ -148,7 +160,7 @@ impl ProductSlashCommand {
             name: name.into(),
             description: description.into(),
             argument_mode: match self {
-                Self::Extensions | Self::Lsp | Self::Permission | Self::Guardian | Self::Btw => {
+                Self::Extensions | Self::Lsp | Self::Permission | Self::Guardian | Self::Side => {
                     SlashCommandArgumentMode::Optional
                 }
                 Self::Plugins | Self::Skills => SlashCommandArgumentMode::None,

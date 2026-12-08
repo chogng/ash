@@ -3,7 +3,7 @@ source: crates/tui/src/app/status_tests.rs
 expression: text
 ---
 Diagnostics overview
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -49,7 +49,7 @@ Diagnostics overview
   ↑/↓ select · Enter details · Esc close                                                            
 
 Expanded memory source
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -95,7 +95,7 @@ Expanded memory source
   ↑/↓ select · Enter details · Esc close                                                            
 
 Expanded skill count
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -141,7 +141,7 @@ Expanded skill count
   ↑/↓ select · Enter details · Esc close                                                            
 
 Expanded tool definition
-  .                                                                                    [Dashboard]  
+                                                                                                    
             ┌── Developer: Context diagnostics ───────────────────────────────────[✗]─┐             
             │                                                                         │             
             │  Test model                                 12.3k / 100k tokens (12.3%) │             
@@ -187,7 +187,7 @@ Expanded tool definition
   ↑/↓ select · Enter details · Esc close                                                            
 
 Closed · draft restored
-  .                                                                                    [Dashboard]  
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -229,5 +229,5 @@ Closed · draft restored
   ────────────────────────────────────────────────────────────────────────────────────────────────  
   > diagnostic draft                                                                                
   ─────────────────────────────────────────────────────────────────────────────── Automatic model   
-                                                                                                    
+  .                                                                                    [Dashboard]  
   ⏸ Manual
