@@ -889,6 +889,7 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
         verify_workspace_comparisons(&supervisor, &client, language);
         verify_batched_workspace_comparisons(&supervisor, &client);
         verify_binary_comparisons(&supervisor, &client);
+        client.configuration.lock().unwrap()["openDiffOnClick"] = json!(false);
         for cancellable in [false, true] {
             client.configuration.lock().unwrap()["supportCancellation"] = json!(cancellable);
             // A configuration change resets the client's cursor; editor-only changes do not.
@@ -911,6 +912,12 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
         let mut status = client.status();
         status["revision"] = json!(client.revision.fetch_add(1, Ordering::Relaxed) + 1);
         status["integration"] = json!({"operation":"rebase","version":"a".repeat(64)});
+        status["changes"] = json!([
+            {"path":"staged-link","indexStatus":"typeChanged","worktreeStatus":"unmodified","conflicted":false,
+             "submodule":{"isSubmodule":false,"commitChanged":false,"trackedChanges":false,"untrackedChanges":false}},
+            {"path":"unstaged-link","indexStatus":"unmodified","worktreeStatus":"typeChanged","conflicted":false,
+             "submodule":{"isSubmodule":false,"commitChanged":false,"trackedChanges":false,"untrackedChanges":false}}
+        ]);
         *client.status_override.lock().unwrap() = Some(status);
         execute(
             &supervisor,
@@ -940,6 +947,47 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
             } else {
                 "Rebase in progress · 0 unresolved files"
             }
+        );
+        let groups = provider["groups"].as_array().unwrap();
+        let tooltip = if language == "zh-CN" {
+            "类型已更改"
+        } else {
+            "Type changed"
+        };
+        let before = client.requests.lock().unwrap().len();
+        for (id, path) in [("staged", "staged-link"), ("changes", "unstaged-link")] {
+            let group = groups.iter().find(|group| group["id"] == id).unwrap();
+            let resources = group["resources"].as_array().unwrap();
+            assert_eq!(resources.len(), 1);
+            assert_eq!(resources[0]["path"], path);
+            assert_eq!(
+                resources[0]["decorations"],
+                json!({"badge":"T","kind":"typeChanged","tooltip":tooltip})
+            );
+            execute(
+                &supervisor,
+                &client,
+                invocation(
+                    "ash.scm",
+                    "scm",
+                    json!({"method":"open","providerId":"root","resourceId":resources[0]["id"]}),
+                ),
+            );
+            let requests = client.editor_requests.lock().unwrap();
+            let opened = requests
+                .iter()
+                .rev()
+                .find(|request| request["method"] == "open")
+                .unwrap();
+            assert_eq!(
+                opened["input"],
+                json!({"resource":resources[0]["sourceUri"],"label":path})
+            );
+        }
+        assert!(
+            client.requests.lock().unwrap()[before..]
+                .iter()
+                .all(|(method, _)| method != "changeFile")
         );
         supervisor.shutdown().unwrap();
         let reads = client.requests.lock().unwrap().len();

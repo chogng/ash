@@ -44,6 +44,7 @@ pub fn decoration(api: &Api, repository: &Repository, change: &Change, staged: b
         "deleted" => ("D", "git.status.deleted", "deleted"),
         "renamed" => ("R", "git.status.renamed", "renamed"),
         "copied" => ("C", "git.status.copied", "added"),
+        "typeChanged" => ("T", "git.status.typeChanged", "typeChanged"),
         "untracked" => ("U", "git.status.untracked", "untracked"),
         "unmerged" => ("!", "git.status.conflicted", "conflicting"),
         _ => ("M", "git.status.modified", "modified"),

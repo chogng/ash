@@ -101,15 +101,13 @@ impl GitRuntime {
             .iter()
             .find(|change| change.path == path)
             .ok_or_else(|| invalid("Git change was removed"))?;
-        let input = if change.conflicted {
-            if repository.configuration.boolean("mergeEditor", false) {
-                json!({"kind":"merge","resource":format!("git-merge:/{}/{}",repository.descriptor.id,path),"resultResource":file_uri(&repository.root_uri,&change.path)?,"label":path,"repositoryId":repository.descriptor.id,"path":path})
-            } else {
-                json!({"resource":file_uri(&repository.root_uri,&change.path)?,"label":path})
-            }
-        } else if group != "staged" && change.worktree_status == "untracked" {
-            // Untracked files have no index baseline. Open the live file rather
-            // than presenting every line as an insertion against an empty file.
+        let input = if change.conflicted && repository.configuration.boolean("mergeEditor", false) {
+            json!({"kind":"merge","resource":format!("git-merge:/{}/{}",repository.descriptor.id,path),"resultResource":file_uri(&repository.root_uri,&change.path)?,"label":path,"repositoryId":repository.descriptor.id,"path":path})
+        } else if change.conflicted
+            || !repository.configuration.boolean("openDiffOnClick", true)
+            || (group != "staged" && change.worktree_status == "untracked")
+        {
+            // A direct file open only needs its URI, even when Git cannot read a comparison.
             json!({"resource":file_uri(&repository.root_uri,&change.path)?,"label":path})
         } else {
             let comparison = if group == "staged" {
@@ -117,9 +115,7 @@ impl GitRuntime {
             } else {
                 Comparison::Unstaged
             };
-            if repository.configuration.boolean("openDiffOnClick", true)
-                && payload["sideBySide"] != true
-            {
+            if payload["sideBySide"] != true {
                 let (original, modified, _) =
                     change_resources(repository, status, change, comparison)?;
                 let mut modified_resources = vec![modified];
@@ -164,19 +160,15 @@ impl GitRuntime {
                 modified =
                     json!({"resource":file_uri(&repository.root_uri,&change.path)?,"label":path});
             }
-            if repository.configuration.boolean("openDiffOnClick", true) {
-                let name = path.rsplit('/').next().unwrap_or(path);
-                let title = self.api.text(
-                    match comparison {
-                        Comparison::Staged => "git.diff.indexTitle",
-                        Comparison::Unstaged => "git.diff.workingTreeTitle",
-                    },
-                    &[name],
-                );
-                diff_input(original, modified, &title)
-            } else {
-                json!({"resource":file_uri(&repository.root_uri,&change.path)?,"label":path})
-            }
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let title = self.api.text(
+                match comparison {
+                    Comparison::Staged => "git.diff.indexTitle",
+                    Comparison::Unstaged => "git.diff.workingTreeTitle",
+                },
+                &[name],
+            );
+            diff_input(original, modified, &title)
         };
         self.api.editor(json!({"method":"open","input":input,"options":payload["options"],"sideBySide":payload["sideBySide"]==true}),Some(token))
     }
