@@ -15,8 +15,8 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { InstantiationType } from '../../../../../platform/instantiation/common/extensions.js';
 import { IUserDataProfileService } from '../../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { UserDataProfileService } from '../../../../../workbench/services/userDataProfile/browser/userDataProfileService.js';
-import { ArtifactCatalogService } from '../../../../services/artifactCatalog/browser/artifactCatalogService.js';
-import { IArtifactCatalogService } from '../../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { ArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/browser/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { DocsService } from '../../browser/docsService.js';
 import { IDocsService } from '../../common/docsService.js';
 

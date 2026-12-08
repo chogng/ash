@@ -11,7 +11,7 @@ import { IAgentHostCanvasCollection } from '../../../../workbench/contrib/canvas
 import type { ICanvasOwner } from '../../../../workbench/common/canvasReference.js';
 import { MainThreadCanvases } from '../../../../workbench/api/browser/mainThreadCanvases.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
-import { parseSessionIdentity, sessionIdentity } from '../../../../workbench/contrib/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity, sessionIdentity } from '../../../../workbench/services/sessions/common/session.js';
 import { remoteAgentHostProviderId } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { getNLSLanguage } from '../../../../nls.js';
 

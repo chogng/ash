@@ -1,4 +1,4 @@
-import type { SessionExecutionTarget } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionExecutionTarget } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { hasDevelopmentPermissions } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { ISessionFolderAuthorizationService } from '../../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';

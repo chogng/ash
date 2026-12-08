@@ -17,7 +17,7 @@ import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../platform/codebase/common/codebaseService.js';
 import { IContentSearchConfigurationService, type ContentSearchEngine } from '../../../platform/search/common/search.js';
 import { ILanguageServerService, type LanguageServerEnablement } from '../../../platform/language/common/languageServerService.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient } from '../../../workbench/contrib/chat/browser/speechToText/voiceCodeTranscriptionClient.js';

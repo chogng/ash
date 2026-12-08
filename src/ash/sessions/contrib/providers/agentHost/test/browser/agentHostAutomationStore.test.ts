@@ -7,7 +7,7 @@ import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../../base/common/observable.js';
 import type { Automation, AutomationRun, AutomationRunResult, IAutomationBackendService } from '../../../../../../platform/automations/common/automation.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
-import { AgentHostAutomationStore } from '../../browser/agentHostAutomationStore.js';
+import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 
 function fixture() {
 	const resources = new DisposableStore();

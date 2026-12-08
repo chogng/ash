@@ -10,8 +10,8 @@ import { IAgentHostFileSystemService } from '../../../../../workbench/services/a
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
 import { sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IArtifactCatalogService } from '../../../../services/artifactCatalog/common/artifactCatalogService.js';
-import { AppServerSessionsProvider, type AppServerSessionsProviderHost } from '../../agentHost/browser/appServerSessionsProvider.js';
+import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
+import { AppServerSessionsProvider, type AppServerSessionsProviderHost } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
 
 interface IRemoteSessionsProviderHost extends AppServerSessionsProviderHost {
 	readonly root: URI;

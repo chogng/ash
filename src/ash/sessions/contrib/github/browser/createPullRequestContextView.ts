@@ -16,7 +16,7 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../platform/qu
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { sessionWorkspaceUri, chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { URI } from '../../../../base/common/uri.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { ISessionPullRequestCreation, ISessionPullRequestOptions, SessionPullRequestMergeMethod } from '../common/pullRequestCreation.js';

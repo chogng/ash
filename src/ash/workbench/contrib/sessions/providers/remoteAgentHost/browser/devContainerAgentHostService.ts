@@ -1,15 +1,15 @@
-import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { disposableTimeout, raceCancellationError, timeout } from '../../../../../base/common/async.js';
-import { canceled } from '../../../../../base/common/errors.js';
-import type { Event } from '../../../../../base/common/event.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { autorun, observableValue, type IObservable } from '../../../../../base/common/observable.js';
-import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
-import { type SessionRuntimeRequest, type SessionRuntimeResult } from '../../../../../platform/agentHost/common/agent.js';
-import { localize } from '../../../../../nls.js';
-import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import type { IAgentHostSessionsProvider } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import type { SessionExecutionTarget } from '../../../../../workbench/services/sessions/common/session.js';
+import { CancellationToken, CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
+import { disposableTimeout, raceCancellationError, timeout } from '../../../../../../base/common/async.js';
+import { canceled } from '../../../../../../base/common/errors.js';
+import type { Event } from '../../../../../../base/common/event.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { autorun, observableValue, type IObservable } from '../../../../../../base/common/observable.js';
+import { IAgentSessionService } from '../../../../../../platform/agentHost/common/agentService.js';
+import { type SessionRuntimeRequest, type SessionRuntimeResult } from '../../../../../../platform/agentHost/common/agent.js';
+import { localize } from '../../../../../../nls.js';
+import { IDevContainerAgentHostService } from '../../../common/devContainerAgentHostService.js';
+import type { IAgentHostSessionsProvider } from '../../../common/agentHostSessionsProvider.js';
+import type { SessionExecutionTarget } from '../../../../../services/sessions/common/workspaceSelection.js';
 
 export class DevContainerAgentHostService extends Disposable implements IDevContainerAgentHostService {
 	declare readonly _serviceBrand: undefined;

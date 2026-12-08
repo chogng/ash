@@ -9,7 +9,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { sessionWorkspaceUri, type ISessionWorkspace, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';

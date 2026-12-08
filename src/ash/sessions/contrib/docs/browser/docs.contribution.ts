@@ -7,7 +7,7 @@ import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keyb
 import { Schemas } from '../../../../base/common/network.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { IArtifactCatalogService } from '../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { isRetainedDocsInput } from './docsArtifactCatalog.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';

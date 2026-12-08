@@ -24,7 +24,7 @@ import { buildOpenSessionLinkUri, parseOpenSessionLinkUri } from '../../../../..
 import type { ISessionsService } from '../../browser/sessionsService.js';
 import { SessionFileSystemContribution } from '../../../../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';
 import type { IAgentHostFileSystemService } from '../../../../../workbench/services/agentHost/common/agentHostFileSystemService.js';
-import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -41,12 +41,11 @@ import { ILanguageModelsService } from '../../../../../workbench/contrib/chat/co
 import { IPromptsService } from '../../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ISessionProviderScopeService, SessionProviderServices, SessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { SessionsChatService } from '../../../../browser/agentHost/sessionsChatService.js';
-import { SessionsSearchService } from '../../../../contrib/providers/agentHost/browser/sessionsSearchService.js';
+import { ISessionProviderScopeService, SessionProviderServices, SessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { SessionsChatService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
+import { SessionsSearchService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { sessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import type { IWorkspace } from '../../../../../platform/workspace/common/workspace.js';
 import type { ThreadGoalUpdate } from '../../../../../platform/agentHost/common/agent.js';
 import { SessionsAgentThreadService } from '../../../../browser/agentHost/sessionsAgentThreadService.js';

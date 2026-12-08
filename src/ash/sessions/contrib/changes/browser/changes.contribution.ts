@@ -11,7 +11,7 @@ import { getSessionsChangesAccessibilityProviders } from './sessionsChangesAcces
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { IChangesViewService } from '../common/changesViewService.js';
 import { ChangesViewService } from './changesViewService.js';
-import { ISessionChangesService } from '../common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from './sessionChangesService.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';

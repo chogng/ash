@@ -15,7 +15,7 @@ import { observeResize } from '../../../base/browser/observer.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { Part } from '../../../workbench/browser/part.js';
 import type { SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
-import type { SessionRecencyEntry } from '../../services/sessions/browser/sessionsRecencyHistory.js';
+import type { SessionRecencyEntry } from '../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { sessionViewSelectionKey } from '../../services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../../contrib/chatWindow/browser/sessionsChatWindowProvider.js';

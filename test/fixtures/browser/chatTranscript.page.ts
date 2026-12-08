@@ -1,7 +1,7 @@
 import { BaseSecretStorageService, ISecretStorageService } from '../../../src/ash/platform/secrets/common/secrets.js';
 import { IProjectService } from '../../../src/ash/platform/projects/common/projectService.js';
 import { IProgressService } from '../../../src/ash/platform/progress/common/progress.js';
-import { IArtifactCatalogService } from '../../../src/ash/sessions/services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../src/ash/workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../src/ash/sessions/test/common/testArtifactCatalogService.js';
 import { IUserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/common/userDataProfile.js';
 import { UserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/browser/userDataProfileService.js';
@@ -54,7 +54,7 @@ import { DictationModelState, ILocalTranscriptionBackendService, ILocalTranscrip
 import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient } from '../../../src/ash/workbench/contrib/chat/browser/speechToText/voiceCodeTranscriptionClient.js';
 import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instantiation/common/extensions.js';
 import { IDevContainerAgentHostService } from '../../../src/ash/workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { DevContainerAgentHostService } from '../../../src/ash/sessions/contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../../src/ash/workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 import { IAgentSessionActionsService, IAgentSessionsService } from '../../../src/ash/workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IViewsService } from '../../../src/ash/workbench/services/views/common/viewsService.js';
 import { InstantiationService } from '../../../src/ash/platform/instantiation/common/instantiationService.js';
@@ -184,7 +184,7 @@ import { type AgentSession } from '../../../src/ash/platform/agentHost/common/ag
 import { IAgentModelsService } from '../../../src/ash/platform/models/common/agentModels.js';
 import { IAppServerApi, IServerEventApi } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import { SessionsChatCopyActionRendering } from '../../../src/ash/sessions/contrib/chat/browser/chatCopyActionRendering.js';
-import { AppServerSessionsProvider } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/appServerSessionsProvider.js';
+import { AppServerSessionsProvider } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
 import { AppServerTeamsProvider } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/appServerTeamsProvider.js';
 import { TeamsManagementService } from '../../../src/ash/sessions/services/teams/browser/teamsManagementService.js';
 import { ITeamsManagementService } from '../../../src/ash/workbench/services/teams/common/teamsManagement.js';

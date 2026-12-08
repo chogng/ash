@@ -13,7 +13,6 @@ import { DisposableStore, MutableDisposable, toDisposable } from '../../../../ba
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
-import { basename } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
@@ -35,7 +34,8 @@ import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import { sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
+import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
+import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
 import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -407,12 +407,10 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			let branch: string | undefined;
 			if (selection?.kind === 'session') {
 				const { session, threadId } = selection.active;
-				const chatWorkspace = session.chats.find(chat => chat.threadId === threadId)?.workspace;
-				const location = chatWorkspace === undefined ? session.workspace : chatWorkspace;
-				if (location) {
-					path = location.root;
-					label = basename(sessionWorkspaceUri(location)) || path;
-				}
+				const workspace = chatExecutionWorkspace(session, session.chats.find(chat => chat.threadId === threadId));
+				const display = getSessionWorkspaceDisplayInfo(workspace);
+				label = display?.label;
+				path = display?.workingDirectoryPath;
 			} else if (selection?.kind === 'untitled') {
 				const target = selection.session.workspace;
 				branch = selection.session.branchName;
@@ -424,9 +422,9 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 					label = target.folders.map(folder => folder.label).join(', ');
 					path = target.folders.map(folder => folder.target.root).join(' · ');
 				} else {
-					const location = buildAgentHostSessionWorkspace(target)!;
-					path = location.root;
-					label = basename(sessionWorkspaceUri(location)) || path;
+					const display = getSessionWorkspaceDisplayInfo(buildAgentHostSessionWorkspace(target));
+					label = display?.label;
+					path = display?.workingDirectoryPath;
 				}
 			}
 			const workspaceLabel = label || localize('sessions.titlebar.noWorkspace', 'No project folder');

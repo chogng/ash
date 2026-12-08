@@ -7,7 +7,7 @@ import { flattenArtifactCanvasShapes, type ArtifactCanvasShape } from '../../con
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
 import { IAssetService } from '../../../platform/assets/common/assetService.js';
-import { IArtifactCatalogService, type ArtifactResource } from '../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService, type ArtifactResource } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { parseOpenSessionLinkUri } from '../../../platform/agentHost/common/openSessionLink.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';

@@ -13,7 +13,7 @@ import { WorkingCopyBackupTracker } from '../../../../workbench/services/working
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { IWorkingCopyService, type IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { IArtifactCatalogService } from '../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createArkdownDocsInput } from './docsEditorInput.js';
 
 /** Profile-owned Docs recovery remains independent of the selected conversation workspace. */

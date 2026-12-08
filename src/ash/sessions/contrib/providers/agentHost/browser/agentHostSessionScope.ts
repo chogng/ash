@@ -17,7 +17,7 @@ import { AppServerAccountService } from '../../../../../workbench/services/accou
 import { ChatService } from '../../../../../workbench/services/chat/browser/chatService.js';
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { DevContainerAgentHostService } from '../../remoteAgentHost/browser/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 
 /** The host scope borrows UI services and owns every service that retains backend subscriptions. */
 export function createAgentHostSessionScope(parent: IInstantiationService, api: IAgentConnection, lifetime: DisposableStore): IInstantiationService {

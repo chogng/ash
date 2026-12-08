@@ -32,7 +32,7 @@ import { MenuService } from '../../../../../../platform/actions/common/menuServi
 import { IChangesViewService } from '../../../common/changesViewService.js';
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
 import { ChangesViewService } from '../../../browser/changesViewService.js';
-import { ISessionChangesService } from '../../../common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../../browser/sessionChangesService.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorGroupsService } from '../../../../../../workbench/services/editor/common/editorGroupsService.js';
@@ -83,7 +83,7 @@ import { IChecksOperationService } from '../../../../github/common/checksOperati
 import { ChecksOperationService } from '../../../../github/browser/checksOperationService.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { CustomViewService, ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
 import { SessionInfoRail } from '../../../../../browser/parts/sessionInfoRail.js';
 import type { ChatWidgetModel } from '../../../../../browser/chatWidgetModel.js';

@@ -1,10 +1,10 @@
-import { IArtifactCatalogService } from '../../../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
 import { IChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/widget/chatWidgetService.js';
-import { ISessionProviderScopeService } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { remoteAgentHostRoot } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { URI } from '../../../../../../base/common/uri.js';
@@ -69,7 +69,7 @@ import { ISessionsProvidersService, SessionsProvidersService } from '../../../..
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
 import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';
-import { AgentHostAutomationStore } from '../../../../providers/agentHost/browser/agentHostAutomationStore.js';
+import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 
 const parameters = new URLSearchParams(location.search);
 

@@ -2,7 +2,7 @@ import type { CancellationToken } from '../../../../base/common/cancellation.js'
 import type { Event } from '../../../../base/common/event.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
-import type { SessionExecutionTarget } from '../../../services/sessions/common/session.js';
+import type { SessionExecutionTarget } from '../../../services/sessions/common/workspaceSelection.js';
 import type { IAgentHostSessionsProvider } from './agentHostSessionsProvider.js';
 
 /** Provisioning belongs to the shared backend's optional Docker Provider. */

@@ -116,7 +116,7 @@ import { SessionChangesEditorInput } from '../../../src/ash/sessions/contrib/cha
 import { EditorInputSerializers } from '../../../src/ash/workbench/services/editor/common/editorInputSerializer.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { constObservable } from '../../../src/ash/base/common/observable.js';
-import { ISessionChangesService } from '../../../src/ash/sessions/contrib/changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../src/ash/workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesService.js';
 import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
 import { IChangesViewService } from '../../../src/ash/sessions/contrib/changes/common/changesViewService.js';

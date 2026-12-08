@@ -8,7 +8,7 @@ import { observableValue } from '../../../base/common/observable.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
 import { type SessionRuntimeResult } from '../../../platform/agentHost/common/agent.js';
-import { DevContainerAgentHostService } from '../../contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 
 test('The window keeps one engine observation across consumers and cancels it on disposal', async () => {
 	using services = new InstantiationService();

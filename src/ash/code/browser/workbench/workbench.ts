@@ -35,7 +35,6 @@ try {
 	await import('../../../sessions/common/configuration.js');
 	await import('../../../sessions/services/configuration/common/editorConfiguration.js');
 	await import('../../../sessions/common/theme.js');
-	await import('../../../sessions/contrib/providers/agentHost/browser/workbenchSessionsService.contribution.js');
 	await import('../../../sessions/browser/workbenchChat.contribution.js');
 	await import('../../../sessions/contrib/changes/browser/changesMultiDiffSourceResolver.js');
 	const entryUrl = new URL(window.location.href);

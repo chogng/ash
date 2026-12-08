@@ -15,7 +15,7 @@ import { IChatEntitlementService } from '../../../workbench/services/chat/common
 import { IAgentConnection } from '../../../platform/agentHost/common/agentService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
-import { IArtifactCatalogService } from '../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';
 import type { IChatWidgetViewOptions } from '../../../workbench/contrib/chat/browser/chat.js';
 import { IWorkspacesService } from '../../../platform/workspaces/common/workspaces.js';
@@ -40,7 +40,7 @@ import { emptyEditorGroupsService } from '../../../workbench/test/common/testWor
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { ISearchService } from '../../../workbench/services/search/common/search.js';
 import { IFileDialogService } from '../../../platform/dialogs/common/dialogs.js';
-import { ISessionChangesService } from '../../contrib/changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../workbench/services/sessions/common/sessionChangesService.js';
 import { IRemoteConnectionService, RemoteConnectionService, UnavailableRemoteConnectionApi } from '../../../platform/remote/common/remoteConnectionService.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 
@@ -156,11 +156,11 @@ import { Registry } from '../../../platform/registry/common/platform.js';
 import { ModelCatalogConfiguration } from '../../../workbench/contrib/chat/common/languageModelsConfiguration.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { TestSessionsManagementService as BaseSessionsManagementService } from '../../services/sessions/test/browser/testSessionsManagementService.js';
-import { AppServerSessionsProvider } from '../../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
+import { AppServerSessionsProvider } from '../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IDevContainerAgentHostService } from '../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { DevContainerAgentHostService } from '../../contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { ViewsService } from '../../../workbench/services/views/browser/viewsService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -184,7 +184,7 @@ import { ChatTipService, IChatTipService } from '../../../workbench/contrib/chat
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISCMService } from '../../../workbench/contrib/scm/common/scm.js';
 import { SCMService } from '../../../workbench/contrib/scm/common/scmService.js';
 import { QuickChatService } from '../../../workbench/contrib/chat/browser/widgetHosts/chatQuick.js';

@@ -22,12 +22,13 @@ import { IAgentModelsService } from '../../../../../platform/models/common/agent
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { isUntitledSession } from '../../browser/sessionGridState.js';
 import { TestSessionsManagementService as SessionsManagementService } from './testSessionsManagementService.js';
-import { AppServerSessionsProvider } from '../../../../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
-import type { IUntitledChatSession, ModelRef, SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
+import { AppServerSessionsProvider } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
+import type { IUntitledChatSession, ModelRef } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { DevContainerAgentHostService } from '../../../../contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 import { createSshRemoteWorkspaceUri } from '../../../../../platform/remote/common/remote.js';
-import { IArtifactCatalogService } from '../../../artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../../../../test/common/testArtifactCatalogService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { BotAgentRole } from '../../../../../workbench/contrib/sessions/common/agentBot.js';

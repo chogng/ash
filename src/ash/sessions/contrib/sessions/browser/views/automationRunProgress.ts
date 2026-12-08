@@ -1,6 +1,6 @@
 import type { IChatWidget } from '../../../../../workbench/contrib/chat/browser/chat.js';
 import type { IAutomationRun } from '../../../../../workbench/services/automation/common/automation.js';
-import type { ISessionProviderScope } from '../../../../browser/agentHost/sessionProviderScopeService.js';
+import type { ISessionProviderScope } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 /** A retained Chat can report in-flight progress before the automation history refreshes. */
 export function automationRunWithLocalProgress(

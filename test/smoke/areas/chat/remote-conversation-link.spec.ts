@@ -5,7 +5,8 @@ import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/ele
 import { buildOpenSessionLinkUri } from '../../../../src/ash/platform/agentHost/common/openSessionLink.js';
 import { developmentAshPackagePath } from '../../../../src/ash/platform/environment/node/developmentArtifacts.js';
 import { createSshRemoteWorkspaceUri } from '../../../../src/ash/platform/remote/common/remote.js';
-import { sessionIdentity, sessionProviderAuthority, threadIdentity } from '../../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
+import { sessionIdentity, threadIdentity } from '../../../../src/ash/workbench/services/sessions/common/session.js';
+import { sessionProviderAuthority } from '../../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
 import { APP_SERVER_METHODS as methods } from '../../../../.build/protocol/typescript/index.js';
 import { directoryPermissionPrompt } from '../../../automation/dialogs.js';
 import { launchElectron } from '../../../automation/playwrightElectron.js';

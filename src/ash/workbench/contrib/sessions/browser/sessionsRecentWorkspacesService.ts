@@ -2,8 +2,9 @@ import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { buildAgentHostSessionWorkspace, selectionFromResource } from '../common/agentHostSessionWorkspace.js';
-import { sessionWorkspaceUri, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace } from '../common/agentHostSessionWorkspace.js';
+import { selectionFromResource, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
+import { sessionWorkspaceUri } from '../../../services/sessions/common/session.js';
 
 /** The last folder selected for each provider, scoped to the current profile. */
 export interface ISessionsRecentWorkspacesService {

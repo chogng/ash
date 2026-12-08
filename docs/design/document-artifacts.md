@@ -10,7 +10,7 @@
 | Profile 持久目录、资源身份、来源去重和账户可见范围查询 | `crates/artifact-catalog`                 |
 | 通用完成事件与待交付快照的原子提交                     | `crates/state` 的 Thread store            |
 | 授权、领域 RPC 转换、完成事件调度                      | App Server                                |
-| Renderer 目录投影与 Provider 活跃账户范围              | `sessions/services/artifactCatalog`       |
+| Renderer 目录投影与 Provider 活跃账户范围              | `workbench/services/artifactCatalog`      |
 | Markdown 导入、首次文件写入、导入回执恢复              | `sessions/contrib/docs` 的 `IDocsService` |
 | 文件读写、编辑模型、保存冲突、备份                     | FileService、TextModel、WorkingCopy       |
 | 会话内产物引用                                         | Provider 的 `ISession.artifacts`          |

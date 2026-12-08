@@ -2,7 +2,7 @@ import type { RemoteConnectionDefinition } from '../../../../platform/remote/com
 import type { IObservable } from '../../../../base/common/observable.js';
 import type { ISessionsProvider } from './sessionsProvider.js';
 import type { URI } from '../../../../base/common/uri.js';
-import type { SessionExecutionTarget } from '../../../services/sessions/common/session.js';
+import type { SessionExecutionTarget } from '../../../services/sessions/common/workspaceSelection.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Event } from '../../../../base/common/event.js';
 import { agentHostConnectionAddress, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';

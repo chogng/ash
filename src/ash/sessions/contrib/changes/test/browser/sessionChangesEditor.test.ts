@@ -20,12 +20,12 @@ import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { SessionsConfiguration } from '../../../../common/configuration.js';
-import { ISessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { GitSessionComparisonSnapshot } from '../../../../../platform/git/common/localGitService.js';
 import { ChangesCanPreviewCommitContext, SessionChangesEditor } from '../../browser/sessionChangesEditor.js';
 import { URI } from '../../../../../base/common/uri.js';
 import '../../browser/changes.contribution.js';
-import { ISessionChangesService } from '../../common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../browser/sessionChangesService.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';

@@ -8,9 +8,9 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import type { AgentVoiceSessionState, AgentVoiceTaskRequest } from '../../../../../platform/agentHost/common/agent.js';
 import type { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
-import type { ISessionProviderScope, SessionProviderServices } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { createSessionVoiceService } from '../../../../browser/agentHost/sessionScopedVoiceService.js';
-import { parseSessionIdentity, sessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
+import type { ISessionProviderScope, SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { createSessionVoiceService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionScopedVoiceService.js';
+import { parseSessionIdentity, sessionIdentity } from '../../../../../workbench/services/sessions/common/session.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 

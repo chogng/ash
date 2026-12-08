@@ -11,7 +11,7 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import { IEditorService, type EditorOpenTarget } from '../../../../../workbench/services/editor/common/editorService.js';
 import { EditorInputCapabilities, type IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
-import { ISessionChangesService } from '../../../changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
 import { DesktopDockedTabsCoordinator } from '../../browser/desktop/desktopDockedTabsCoordinator.js';
 

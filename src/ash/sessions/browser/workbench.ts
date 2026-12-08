@@ -11,7 +11,7 @@ import { AppServerCollabService } from '../../workbench/services/collab/browser/
 import { IDiffEditorCommandsService } from '../../workbench/browser/parts/editor/diffEditorCommandsService.js';
 import { SessionsDiffEditorCommandsService } from '../contrib/editor/browser/diffEditor.sessions.contribution.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../contrib/editor/browser/editor.contribution.js';
-import { ISessionSectionOrderService, SessionSectionOrderService } from '../services/sessions/browser/sessionSectionOrderService.js';
+import { ISessionSectionOrderService, SessionSectionOrderService } from '../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
 import { ISymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
@@ -29,17 +29,17 @@ import { SessionsAgentSessionService } from './agentHost/sessionsAgentSessionSer
 import type { Position } from '../../workbench/services/layout/browser/layoutService.js';
 import { SessionConversationLinks } from './agentHost/sessionConversationLinks.js';
 import { SessionsAgentThreadService } from './agentHost/sessionsAgentThreadService.js';
-import { SessionsSearchService } from '../contrib/providers/agentHost/browser/sessionsSearchService.js';
+import { SessionsSearchService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 import { SessionFileSystemContribution } from '../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';
 import { hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
-import { sessionWorkspaceUri, type IUntitledChatSession, type SessionWorkspaceSelection } from '../../workbench/services/sessions/common/session.js';
+import { sessionIdentity, sessionWorkspaceUri, type IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
-import { ISessionProviderScopeService, ISessionPrimaryProviderServices, SessionProviderScopeService, SessionProviderServices, captureInstructionImports, type ISessionProviderScope } from './agentHost/sessionProviderScopeService.js';
-import { SessionsChatService } from './agentHost/sessionsChatService.js';
+import { ISessionProviderScopeService, ISessionPrimaryProviderServices, SessionProviderScopeService, SessionProviderServices, captureInstructionImports, type ISessionProviderScope } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { SessionsChatService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import { SessionsLanguageModelsService } from './agentHost/sessionsLanguageModelsService.js';
 import { SessionsPromptsService } from './agentHost/sessionsPromptsService.js';
 import { SessionsExecutionSettingsService } from './agentHost/sessionsExecutionSettingsService.js';
-import { sessionIdentity } from '../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { IDefaultLogLevelsService } from '../../workbench/services/log/common/defaultLogLevels.js';
 import { IBrowserPasswordService, UnavailableBrowserPasswordService } from '../../platform/browserView/common/browserPasswordService.js';
 import { IDocumentEditorTextModelService } from '../../workbench/services/documentEditor/common/documentTypes.js';
@@ -162,7 +162,7 @@ import { CustomViewGridPart } from './parts/customViewGridPart.js';
 import { ICustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewGridPartService } from '../services/customView/browser/customViewGridPartService.js';
 import { ISessionsProvidersService } from '../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import '../services/sessions/browser/sessionsCoreServices.registration.js';
+import '../../workbench/contrib/sessions/browser/sessionsCoreServices.registration.js';
 import { IChatSessionNavigationService } from '../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAutomationDialogService } from '../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import '../../workbench/contrib/quickaccess/browser/quickAccess.contribution.js';
@@ -295,9 +295,9 @@ import { IViewDescriptorService } from '../../workbench/common/views.js';
 import { ViewDescriptorService } from '../../workbench/services/views/browser/viewDescriptorService.js';
 import { IViewsService } from '../../workbench/services/views/common/viewsService.js';
 import { ViewsService } from '../../workbench/services/views/browser/viewsService.js';
-import { WorkspacePicker } from '../contrib/chat/browser/sessionWorkspacePicker.js';
+import { SessionWorkspaceFolderPicker } from '../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { IDevContainerAgentHostService } from '../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { DevContainerAgentHostService } from '../contrib/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../workbench/contrib/sessions/providers/remoteAgentHost/browser/devContainerAgentHostService.js';
 import { logSessionsInteraction } from '../../workbench/contrib/sessions/common/sessionsTelemetry.js';
 import '../../workbench/services/workspaces/browser/workspacesService.js';
 import type { Part } from '../../workbench/browser/part.js';
@@ -351,7 +351,7 @@ import { IWorkbenchHostService } from '../../workbench/services/host/common/work
 import { WorkbenchThemeService } from '../../workbench/services/themes/browser/workbenchThemeService.js';
 import { FileIconThemeData } from '../../workbench/services/themes/browser/fileIconThemeData.js';
 import { IHostColorSchemeService } from '../../workbench/services/themes/common/hostColorSchemeService.js';
-import { AppServerSessionsProvider, type AppServerSessionsProviderHost } from '../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
+import { AppServerSessionsProvider, type AppServerSessionsProviderHost } from '../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
 import { AppServerTeamsProvider } from '../contrib/providers/agentHost/browser/appServerTeamsProvider.js';
 import { TeamsManagementService } from '../services/teams/browser/teamsManagementService.js';
 import { ITeamsManagementService } from '../../workbench/services/teams/common/teamsManagement.js';
@@ -755,7 +755,7 @@ export abstract class Workbench extends Disposable {
 				onTrustDeclined,
 			}),
 			selectWorkspace: async folders => {
-				using selection = services.createInstance(WorkspacePicker, {});
+				using selection = services.createInstance(SessionWorkspaceFolderPicker);
 				return await selection.pick(folders);
 			},
 		} satisfies AppServerSessionsProviderHost));

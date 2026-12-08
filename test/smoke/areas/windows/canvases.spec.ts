@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { createSshFixture } from '../../../automation/ssh.js';
 import { developmentAshPackagePath } from '../../../../src/ash/platform/environment/node/developmentArtifacts.js';
-import { threadIdentity } from '../../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
+import { threadIdentity } from '../../../../src/ash/workbench/services/sessions/common/session.js';
 import { appServerRequest } from '../../../../src/ash/platform/agentHost/browser/appServerRequest.js';
 import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 import type { ElectronApplication, Page } from '@playwright/test';

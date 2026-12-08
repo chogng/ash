@@ -1,5 +1,5 @@
 import { IDocsService } from '../../docs/common/docsService.js';
-import { IArtifactCatalogService } from '../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { expandChatRichContentForCopy } from '../../../../workbench/contrib/chat/browser/widget/chatMarkdownRichContent.js';
 import { ChatTimelineStorage, type ChatTimeline, type ChatTimelineTask } from './chatTimelineStorage.js';
 import { equals as arrayEquals } from '../../../../base/common/arrays.js';

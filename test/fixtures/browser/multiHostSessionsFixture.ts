@@ -10,7 +10,7 @@ import { IAgentExecutionSettingsService } from '../../../src/ash/platform/agentH
 import { IStorageService, StorageScope, StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
 import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench/browser/workbenchServiceContributions.js';
 import { observableValue } from '../../../src/ash/base/common/observable.js';
-import { AgentHostAutomationStore } from '../../../src/ash/sessions/contrib/providers/agentHost/browser/agentHostAutomationStore.js';
+import { AgentHostAutomationStore } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';
 import { IChatService, type ChatAgent, type ThreadRead, type Thread, type StartTurnOptions, type ModelCatalogEntry } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
@@ -21,12 +21,13 @@ import { ISessionsProvidersService } from '../../../src/ash/workbench/contrib/se
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
 import type { ISessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/sessionsProvider.js';
-import type { AgentTreeNode, ISession, ISessionGitBranch, SessionGitBranch, SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/session.js';
+import { sessionIdentity, threadIdentity, type AgentTreeNode, type ISession, type ISessionGitBranch, type SessionGitBranch } from '../../../src/ash/workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/workspaceSelection.js';
 import { saveSessionGridState } from '../../../src/ash/sessions/services/sessions/browser/sessionGridState.js';
 import { referenceForSelection } from '../../../src/ash/sessions/services/sessions/browser/visibleSessions.js';
 import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
 import { buildOpenSessionLinkUri } from '../../../src/ash/platform/agentHost/common/openSessionLink.js';
-import { sessionIdentity, sessionProviderAuthority, threadIdentity } from '../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
+import { sessionProviderAuthority } from '../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
 import type { InstantiationService } from '../../../src/ash/platform/instantiation/common/instantiationService.js';
 
 const builtInBotRoles = ['code-review', 'advisor', 'issue'].map(name => ({

@@ -36,9 +36,10 @@ import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../wo
 import { ISessionsService, SessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
-import type { IActiveSessionThread, ISession, IUntitledChatSession, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
+import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';
-import { ISessionChangesService } from '../../../changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 
 const { IEditorPart } = await import('../../../../../workbench/browser/parts/editor/editorPart.js');
 const { DesktopLayoutController } = await import('../../browser/desktopLayoutController.js');

@@ -2,7 +2,7 @@ import type { CancellationToken } from '../../../../base/common/cancellation.js'
 import { basename, extUri } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { sessionWorkspaceUri, type IActiveSessionThread, type ISessionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 
 export const IWorkspaceFolderLabelService = createServiceIdentifier<IWorkspaceFolderLabelService>('sessionsWorkspaceFolderLabelService');

@@ -34,12 +34,13 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/s
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISession, IUntitledChatSession, SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
+import type { ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { ISessionWorktreeQueryOptions } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { getSessionsChatAccessibilityHelp } from '../../browser/sessionsChatAccessibilityHelp.js';
 import { SessionWorkspacePicker } from '../../browser/sessionWorkspacePicker.js';
 
-function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.file('/project').fsPath }, catalog: readonly ISession[] = [], additionalRecents: readonly IRecent[] = [], worktrees?: readonly { readonly label: string; readonly target: SessionExecutionTarget; readonly repository: SessionExecutionTarget; }[], windowFolder?: { readonly name: string; readonly uri: URI; }, gates?: { readonly worktrees: Promise<void>; readonly sourceWorktrees?: Promise<void>; readonly container: Promise<boolean>; readonly history: Promise<void>; }, authorize: ISessionFolderAuthorizationService['authorize'] = async () => true, isTrusted: ISessionFolderAuthorizationService['isTrusted'] = async () => true, project?: Project, watcher?: Emitter<GitWorktreeWatchEvent>) {
+function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.file('/project').fsPath }, catalog: readonly ISession[] = [], additionalRecents: readonly IRecent[] = [], worktrees?: readonly { readonly label: string; readonly target: SessionExecutionTarget; readonly repository: SessionExecutionTarget; }[], windowFolder?: { readonly name: string; readonly uri: URI; }, gates?: { readonly worktrees: Promise<void>; readonly sourceWorktrees?: Promise<void>; readonly container: Promise<boolean>; readonly history: Promise<void>; }, authorize: ISessionFolderAuthorizationService['authorize'] = async () => true, isTrusted: ISessionFolderAuthorizationService['isTrusted'] = async () => true, project?: Project, watcher?: Emitter<GitWorktreeWatchEvent>, initialWorkspace: SessionWorkspaceSelection = target) {
 	const lifetime = new DisposableStore();
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	lifetime.add(toDisposable(() => dom.window.close()));
@@ -93,7 +94,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	} as ILocalGitService);
 	let inputOptions: IInputOptions | undefined;
 	let drafts: readonly IUntitledChatSession[] = ['first', 'second'].map(id => ({
-		untitledSessionId: id, title: id, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, model: undefined, agent: undefined, workspace: target,
+		untitledSessionId: id, title: id, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, model: undefined, agent: undefined, workspace: initialWorkspace,
 	}));
 	let items: readonly IActionListItem<IAction>[] = [];
 	let delegate: IActionListDelegate<IAction> | undefined;
@@ -112,7 +113,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	services.registerInstance(ISessionsManagementService, {
 		get untitledSessions() { return drafts; }, sessions: catalog, onDidChange: changed.event,
 		setUntitledSessionWorkspace(id: string, workspace: SessionWorkspaceSelection, options?: Parameters<ISessionsManagementService['setUntitledSessionWorkspace']>[2]) {
-			drafts = drafts.map(draft => draft.untitledSessionId === id ? { ...draft, workspace, ...options } : draft);
+			drafts = drafts.map(draft => draft.untitledSessionId === id ? { ...draft, workspace, ...options, devContainer: options?.devContainer === true } : draft);
 			changed.fire();
 		},
 	} as unknown as ISessionsManagementService);
@@ -792,6 +793,18 @@ test('New worktree toggles the draft without prompting and retains the selected 
 	await f.open();
 	await f.choose('New worktree');
 	assert.equal(f.items.find(item => item.label === 'New worktree')?.standaloneToggle?.checked, false);
+	assert.equal(f.drafts[0]?.branchName, undefined);
+});
+
+test('Enabling a worktree binds the inferred folder without closing the picker', async () => {
+	const uri = URI.file('/project');
+	using f = fixture(undefined, [], [], undefined, { name: 'project', uri }, undefined, undefined, undefined, undefined, undefined, { type: 'current' });
+	await f.open();
+	await f.choose('New worktree');
+	assert.deepEqual(f.drafts[0]?.workspace, { type: 'local', root: uri.fsPath });
+	assert.equal(f.button.getAttribute('aria-expanded'), 'true');
+	assert.equal(f.items.find(item => item.label === 'New worktree')?.standaloneToggle?.checked, true);
+	await f.choose('New worktree');
 	assert.equal(f.drafts[0]?.branchName, undefined);
 });
 

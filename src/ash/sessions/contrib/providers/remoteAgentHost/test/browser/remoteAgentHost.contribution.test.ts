@@ -12,7 +12,7 @@ import { IRemoteAgentHostService } from '../../../../../../platform/agentHost/co
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
 import type { FileInvalidation } from '../../../../../../platform/files/common/fileApi.js';
 import { SessionFileSystemContribution } from '../../../agentHost/browser/sessionFileSystemContribution.js';
-import { ISessionProviderScopeService } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { projectSession } from '../../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { WSLAgentHostContribution } from '../../browser/wslAgentHost.contribution.js';
@@ -60,7 +60,7 @@ import { TestNotificationService } from '../../../../../../workbench/services/no
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ProviderAutomationService } from '../../../../automations/browser/providerAutomationService.js';
 import { SSHAgentHostContribution } from '../../browser/sshAgentHost.contribution.js';
-import { IArtifactCatalogService } from '../../../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
 
 // Initialize the shared browser test window before tracking fixture-owned disposables.

@@ -3,7 +3,7 @@ import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../
 import { isModelReasoningEffort, modelReasoningEfforts, type ModelReasoningEffort, type ModelRef } from '../../platform/models/common/agentModels.js';
 import { Registry } from '../../platform/registry/common/platform.js';
 import { agentHostSessionWorkspaceKey, buildAgentHostSessionWorkspace } from '../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/workspaceSelection.js';
 
 export interface CodeConversationModel {
 	readonly model: ModelRef | null;

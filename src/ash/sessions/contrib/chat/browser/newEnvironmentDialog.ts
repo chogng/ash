@@ -1,4 +1,4 @@
-import { parseSessionEnvironment } from '../../../../workbench/contrib/sessions/common/sessionEnvironment.js';
+import { parseEnvFile } from '../../../../base/common/envfile.js';
 import './media/newEnvironmentDialog.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
@@ -13,7 +13,7 @@ import type { IActionWidgetService } from '../../../../platform/actionWidget/bro
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { SessionExecutionTarget } from '../../../../workbench/services/sessions/common/session.js';
+import type { SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 
 interface EnvironmentHost {
 	readonly label: string;
@@ -381,7 +381,7 @@ export class NewEnvironmentDialog extends Disposable {
 		}), 'primary');
 		button(editorActions, localize('sessions.environment.back', 'Back'), () => switchPage(false));
 		button(editorActions, localize('sessions.environment.done', 'Done'), () => {
-			const parsed = parseSessionEnvironment(textarea.value);
+			const parsed = parseEnvFile(textarea.value);
 			if ('invalidLine' in parsed) {
 				error.textContent = localize('sessions.environment.invalidVariable', 'Invalid .env entry on line {0}.', parsed.invalidLine);
 				textarea.focus();

@@ -1,7 +1,7 @@
 import type { IAgentHostSessionsProvider } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { trackChatInputPickerFocus } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
-import { parseSessionEnvironment } from '../../../../workbench/contrib/sessions/common/sessionEnvironment.js';
+import { parseEnvFile } from '../../../../base/common/envfile.js';
 import { isSessionEnvironmentSelection } from '../../../services/sessions/browser/sessionGridState.js';
 import { NewEnvironmentDialog } from './newEnvironmentDialog.js';
 import { projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
@@ -13,8 +13,9 @@ import { createUuid } from '../../../../base/common/uuid.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { buildAgentHostSessionWorkspace, selectionFromResource } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { sessionWorkspaceUri, type SessionExecutionTarget, type SessionEnvironmentSelection, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { selectionFromResource, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { sessionWorkspaceUri, type SessionEnvironmentSelection, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { listSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
@@ -469,7 +470,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			worktrees: async (providerId, target) => await this.providers.getProvider(providerId)?.getWorktrees?.(target, CancellationToken.None) ?? [],
 			create: async (name, providerId, folders, variables) => {
 				const key = 'sessions.environment.profile.' + createUuid();
-				const parsed = parseSessionEnvironment(variables);
+				const parsed = parseEnvFile(variables);
 				const environment = {
 					id: key, name, folders: folders.map(folder => folder.worktree ?? folder.target),
 					hasVariables: 'variables' in parsed && Object.keys(parsed.variables).length > 0,

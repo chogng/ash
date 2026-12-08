@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
 import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { EditorInputSerializers, requireRecord, requireString } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
-import type { ISessionChangesEditorOptions } from '../common/sessionChangesService.js';
+import type { ISessionChangesEditorOptions } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import './media/sessionChangesEditorInput.css';
 
 /** Session identity persists independently of the resolved diff documents. */

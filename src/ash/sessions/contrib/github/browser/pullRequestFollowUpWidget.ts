@@ -13,7 +13,7 @@ import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/
 import { localize } from '../../../../nls.js';
 import type { AgentMergePolicy, Automation, IAutomationBackendService } from '../../../../platform/automations/common/automation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
 import { IGitHubService } from './githubService.js';

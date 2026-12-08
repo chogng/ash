@@ -5,7 +5,7 @@ import type { Event } from '../../../../base/common/event.js';
 import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from './sessionSectionOrderService.js';
+import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../../../../workbench/services/sessions/common/sessionsListStorage.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 
 type SessionListIdentity = Pick<ISession, 'sessionId' | 'source'>;

@@ -2,10 +2,10 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { IMultiDiffEditorOptions } from '../../../../editor/common/multiDiffEditor.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { EditorOpenTarget } from '../../../../workbench/services/editor/common/editorService.js';
-import type { IEditorGroup } from '../../../../workbench/services/editor/common/editorGroupsService.js';
+import type { EditorOpenTarget } from '../../editor/common/editorService.js';
+import type { IEditorGroup } from '../../editor/common/editorGroupsService.js';
 import type { TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
-import type { ISessionChangeset, ISessionFileChange } from '../../../../workbench/services/sessions/common/session.js';
+import type { ISessionChangeset, ISessionFileChange } from './session.js';
 
 export interface ISessionChangesEditorOptions extends IMultiDiffEditorOptions {
 	readonly changesetSelection?:

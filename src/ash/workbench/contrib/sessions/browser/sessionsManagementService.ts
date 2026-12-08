@@ -8,7 +8,7 @@ import { IProjectService } from '../../../../platform/projects/common/projectSer
 import { ITeamsManagementService } from '../../../services/teams/common/teamsManagement.js';
 import { agentBotRole, agentRoleKey, chatAgentForRole, type AgentBot, type ProjectMemberBot, type RoleBot } from '../common/agentBot.js';
 import type { TeamMember } from '../../../services/teams/common/team.js';
-import { parseSessionEnvironment } from '../common/sessionEnvironment.js';
+import { parseEnvFile } from '../../../../base/common/envfile.js';
 import { raceCancellationError, runWhenGlobalIdle } from '../../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter } from '../../../../base/common/event.js';
@@ -16,16 +16,28 @@ import { canceled, isCancellationError } from '../../../../base/common/errors.js
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { observableValue } from '../../../../base/common/observable.js';
-import { type IActiveSessionThread, type IUntitledChatSession, type ISession, type SessionManagementInfo, type ModelRef, type SessionId, type SessionWorkspaceSelection, type SessionExecutionTarget, type ThreadId, sessionWorkspaceUri } from '../../../services/sessions/common/session.js';
+import {
+	parseSessionIdentity,
+	sessionIdentity,
+	sessionWorkspaceUri,
+	threadIdentity,
+	type IActiveSessionThread,
+	type ISession,
+	type IUntitledChatSession,
+	type ModelRef,
+	type SessionId,
+	type SessionManagementInfo,
+	type ThreadId,
+} from '../../../services/sessions/common/session.js';
+import { type SessionExecutionTarget, type SessionWorkspaceSelection, selectionFromResource } from '../../../services/sessions/common/workspaceSelection.js';
 import type { ISessionsManagementService, IThreadRequestHandler, SessionsManagementState } from '../common/sessionsManagement.js';
 import type { ISessionCreateOptions, ISessionsProvider } from '../common/sessionsProvider.js';
 import type { ChatAgent, Thread } from '../../../services/chat/common/chatService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../common/agentHostSessionsProvider.js';
 import { localize } from '../../../../nls.js';
-import { selectionFromResource } from '../common/agentHostSessionWorkspace.js';
 import { writePendingCreationKind } from '../common/newChatDraftState.js';
 import { ISessionsProvidersService } from './sessionsProvidersService.js';
-import { backendSession, parseSessionIdentity, projectSession, sessionIdentity, threadIdentity } from '../common/sessionIdentity.js';
+import { backendSession, projectSession } from '../common/sessionIdentity.js';
 
 /** Keeps the rendered Session list and drafts; App Server owns durable Session data. */
 export class SessionsManagementService extends Disposable implements ISessionsManagementService {
@@ -568,7 +580,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 						if (legacy === undefined || !profiles?.saveEnvironmentProfile) {
 							throw new Error(localize('sessions.environment.variablesMissing', 'The saved environment variables are unavailable.'));
 						}
-						const parsed = parseSessionEnvironment(legacy);
+						const parsed = parseEnvFile(legacy);
 						if ('invalidLine' in parsed) {
 							throw new Error(localize('sessions.environment.invalidVariable', 'Invalid .env entry on line {0}.', parsed.invalidLine));
 						}

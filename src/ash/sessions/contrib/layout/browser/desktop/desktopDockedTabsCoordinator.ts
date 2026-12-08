@@ -6,7 +6,7 @@ import { EditorInputCapabilities, type IResourceEditorInput } from '../../../../
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
 import { DockedEditorInput } from '../../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
-import { ISessionChangesService } from '../../../changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import type { IEditorGroupView } from '../../../../../workbench/browser/parts/editor/editor.js';
 
 /** Reconciles retained Changes tabs without creating editors for empty sessions. */

@@ -11,7 +11,7 @@ import type { IDialogService } from '../../../platform/dialogs/common/dialogs.js
 import type { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { ExecutionSettingsModel } from '../../contrib/preferences/browser/executionSettingsModel.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
-import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../browser/agentHost/sessionProviderScopeService.js';
+import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 function createModel(execution: IAgentExecutionSettingsService, workspaceTrust: IWorkspaceTrustApi, agentCapabilities: IAgentCapabilitiesService, _remote: IAppServerRemoteAgentService, dialogs: IDialogService, localization: ILocalizationService): ExecutionSettingsModel {
 	const base = createDisconnectedRendererApi();

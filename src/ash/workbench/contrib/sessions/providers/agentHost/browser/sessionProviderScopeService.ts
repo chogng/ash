@@ -1,27 +1,26 @@
-import { localize } from '../../../nls.js';
-import { IMcpServerManagementService } from '../../../platform/mcp/common/mcpServerManagementService.js';
-import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
-import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService, IAgentConnection } from '../../../platform/agentHost/common/agentService.js';
-import { IInstructionService, type IInstructionImports } from '../../../platform/instructions/common/instructionService.js';
-import { buildAgentHostSessionWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { sessionWorkspaceUri } from '../../../workbench/services/sessions/common/session.js';
+import { localize } from '../../../../../../nls.js';
+import { IMcpServerManagementService } from '../../../../../../platform/mcp/common/mcpServerManagementService.js';
+import { ILanguageModelToolsService } from '../../../../chat/common/tools/languageModelToolsService.js';
+import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService, IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
+import { IInstructionService, type IInstructionImports } from '../../../../../../platform/instructions/common/instructionService.js';
+import { buildAgentHostSessionWorkspace } from '../../../common/agentHostSessionWorkspace.js';
+import { parseSessionIdentity, sessionIdentity, sessionWorkspaceUri } from '../../../../../services/sessions/common/session.js';
 import { createSessionVoiceService } from './sessionScopedVoiceService.js';
 import { createSessionThreadService } from './sessionScopedThreadService.js';
-import { Emitter } from '../../../base/common/event.js';
-import { canceled } from '../../../base/common/errors.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
-import { createServiceIdentifier } from '../../../platform/instantiation/common/instantiation.js';
-import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
-import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
-import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import type { ISessionsProvider } from '../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import type { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
+import { Emitter } from '../../../../../../base/common/event.js';
+import { canceled } from '../../../../../../base/common/errors.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { createServiceIdentifier } from '../../../../../../platform/instantiation/common/instantiation.js';
+import { IAgentExecutionSettingsService } from '../../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
+import { IChatService } from '../../../../../services/chat/common/chatService.js';
+import { ILanguageModelsService } from '../../../../chat/common/languageModels.js';
+import { IPromptsService } from '../../../../chat/common/promptSyntax/service/promptsService.js';
+import { ISessionsManagementService } from '../../../common/sessionsManagement.js';
+import { ISessionsProvidersService } from '../../../browser/sessionsProvidersService.js';
+import type { ISessionsProvider } from '../../../common/sessionsProvider.js';
+import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+import type { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { SessionScopedPromptsService } from './sessionScopedPromptsService.js';
-import { parseSessionIdentity, sessionIdentity } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 /** Captured at host-scope composition, before the window installs its routing facades. */
 export class SessionProviderServices extends Disposable {
@@ -46,8 +45,8 @@ export interface ISessionProviderScope {
 }
 
 export interface ISessionProviderScopeService {
-	readonly onDidChange: import('../../../base/common/event.js').Event<void>;
-	readonly onDidChangeScopes: import('../../../base/common/event.js').Event<void>;
+	readonly onDidChange: import('../../../../../../base/common/event.js').Event<void>;
+	readonly onDidChangeScopes: import('../../../../../../base/common/event.js').Event<void>;
 	getScopes(): readonly ISessionProviderScope[];
 	createScope(sessionId?: string, providerId?: string): InstantiationService;
 	getScope(sessionId?: string): ISessionProviderScope;

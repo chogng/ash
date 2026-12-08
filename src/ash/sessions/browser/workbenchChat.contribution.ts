@@ -4,7 +4,7 @@ import { SavedSSHConversationHost } from './agentHost/savedSSHConversationHost.j
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import type { OpenSessionLink } from '../../platform/agentHost/common/openSessionLink.js';
 import { SessionConversationLinks } from './agentHost/sessionConversationLinks.js';
-import { parseSessionIdentity, sessionIdentity } from '../../workbench/contrib/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity, sessionIdentity } from '../../workbench/services/sessions/common/session.js';
 import { IAgentSessionActionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionActionsService } from './sessionActionsService.js';
 import { ChatViewPane } from '../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js';
@@ -32,7 +32,6 @@ import { registerChatSessionsActions } from '../../workbench/contrib/chat/browse
 import { ChatContextKeys } from '../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { registerAction2 } from '../../platform/actions/common/actions.js';
 import { ForkConversationAction } from '../../workbench/contrib/chat/browser/actions/chatForkActions.js';
-import '../services/artifactCatalog/browser/artifactCatalog.contribution.js';
 import '../services/artifactAutoSave/browser/artifactAutoSave.contribution.js';
 import '../../workbench/contrib/chatWindow/browser/chatWindow.contribution.js';
 import '../contrib/sessions/browser/sessionsActions.js';

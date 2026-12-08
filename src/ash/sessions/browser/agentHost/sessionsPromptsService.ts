@@ -1,8 +1,8 @@
 import { CancellationError } from '../../../base/common/errors.js';
 import { localize } from '../../../nls.js';
 import type { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { ISessionProviderScopeService } from './sessionProviderScopeService.js';
-import { SessionScopedPromptsService } from './sessionScopedPromptsService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { SessionScopedPromptsService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionScopedPromptsService.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';

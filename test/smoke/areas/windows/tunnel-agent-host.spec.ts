@@ -15,7 +15,7 @@ import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/worksp
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 import { AppServerRemoteError } from '../../../../src/ash/platform/agentHost/common/appServerError.js';
 import { Editor } from '../../../automation/editor.js';
-import { parseSessionIdentity } from '../../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity } from '../../../../src/ash/workbench/services/sessions/common/session.js';
 
 test('Tunnel connects a real published Session through an HTTP forward, reconnects and retires a revoked lease', { tag: ['@electron-app-server'] }, async ({ application, workbench, testWorkspace, target }, testInfo) => {
 	test.setTimeout(120_000);

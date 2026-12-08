@@ -1,32 +1,33 @@
-import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../platform/agentHost/common/agentService.js';
-import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../../platform/agentHost/common/agentService.js';
+import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
-import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, ThreadSubscription, TurnStatus } from '../../../../../platform/agentHost/common/agent.js';
-import { localize } from '../../../../../nls.js';
-import { Emitter, type Event } from '../../../../../base/common/event.js';
-import { canceled } from '../../../../../base/common/errors.js';
-import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
-import type { GitRepositoryContext, GitWorktreeWatchEvent } from '../../../../../platform/git/common/localGitService.js';
-import { raceCancellationError, TaskQueue } from '../../../../../base/common/async.js';
-import { createUuid } from '../../../../../base/common/uuid.js';
-import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
-import { findAgentNode, type AgentThreadExecutionStatus, type AgentTreeNode, type IActiveSessionThread, type ISession, type ISessionGitBranch, type ISessionWorkspace, type ModelRef, type SessionExecutionTarget, type SessionGitBranch, type SessionId, type SessionWorkspaceSelection, type ThreadId, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
-import { observableValue, type IObservable } from '../../../../../base/common/observable.js';
-import type { ISessionArtifact } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
-import { IArtifactCatalogService } from '../../../../services/artifactCatalog/common/artifactCatalogService.js';
-import { agentHostSessionArtifacts } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostSessionArtifacts.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import type { AppServerConnectionState } from '../../../../../platform/agentHost/common/appServerApi.js';
-import type { ChatAgent, DirectoryChatAgent } from '../../../../../workbench/services/chat/common/chatService.js';
-import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace, buildAgentHostSessionWorkspace } from '../../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { getSessionApplication } from '../../../../../workbench/services/sessions/common/sessionApplication.js';
-import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import type { URI } from '../../../../../base/common/uri.js';
-import type { ISessionCreateOptions, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
+import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, ThreadSubscription, TurnStatus } from '../../../../../../platform/agentHost/common/agent.js';
+import { localize } from '../../../../../../nls.js';
+import { Emitter, type Event } from '../../../../../../base/common/event.js';
+import { canceled } from '../../../../../../base/common/errors.js';
+import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
+import type { GitRepositoryContext, GitWorktreeWatchEvent } from '../../../../../../platform/git/common/localGitService.js';
+import { raceCancellationError, TaskQueue } from '../../../../../../base/common/async.js';
+import { createUuid } from '../../../../../../base/common/uuid.js';
+import { IAppServerApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
+import { IAgentModelsService } from '../../../../../../platform/models/common/agentModels.js';
+import { findAgentNode, type AgentThreadExecutionStatus, type AgentTreeNode, type IActiveSessionThread, type ISession, type ISessionGitBranch, type ISessionWorkspace, type ModelRef, type SessionGitBranch, type SessionId, type ThreadId, sessionWorkspaceUri } from '../../../../../services/sessions/common/session.js';
+import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../../../services/sessions/common/workspaceSelection.js';
+import { observableValue, type IObservable } from '../../../../../../base/common/observable.js';
+import type { ISessionArtifact } from '../../../../../../platform/agentHost/common/sessionArtifacts.js';
+import { IArtifactCatalogService } from '../../../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { agentHostSessionArtifacts } from './agentHostSessionArtifacts.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '../../../common/agentHostSessionsProvider.js';
+import type { AppServerConnectionState } from '../../../../../../platform/agentHost/common/appServerApi.js';
+import type { ChatAgent, DirectoryChatAgent } from '../../../../../services/chat/common/chatService.js';
+import { agentHostSessionWorkspaceKey, buildAgentHostChatWorkspace, buildAgentHostSessionWorkspace } from '../../../common/agentHostSessionWorkspace.js';
+import { getSessionApplication } from '../../../../../services/sessions/common/sessionApplication.js';
+import { CancellationToken, CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
+import type { URI } from '../../../../../../base/common/uri.js';
+import type { ISessionCreateOptions, ISessionWorktree, ISessionWorktreeQueryOptions } from '../../../common/sessionsProvider.js';
+import { IDevContainerAgentHostService } from '../../../common/devContainerAgentHostService.js';
 import { devContainerSourcePath } from '../../remoteAgentHost/browser/devContainerSource.js';
-import { extUri } from '../../../../../base/common/resources.js';
+import { extUri } from '../../../../../../base/common/resources.js';
 
 export interface AppServerSessionsProviderHost {
 	readonly id?: string;
@@ -45,7 +46,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	public get instantiationService(): IInstantiationService { return this.instantiation; }
 	private automationStore: AgentHostAutomationStore | undefined;
 	public get automations(): AgentHostAutomationStore | undefined {
-		if (!this.rendererHost.automation) return undefined;
+		if (!this.agentConnection.automation) return undefined;
 		return this.automationStore ??= this._register(this.instantiation.createInstance(AgentHostAutomationStore, this.id, this.connectionStatus));
 	}
 	public readonly connectionStatus = observableValue<'connecting' | 'connected' | 'disconnected'>(this, 'connecting');
@@ -66,7 +67,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	private readonly _onDidChangeSession = this._register(new Emitter<{ sessionId: SessionId; detailChanged: boolean; }>());
 	readonly onDidChangeSession = this._onDidChangeSession.event;
 	readonly onDidChangeDevContainerAvailability: Event<void> = (listener, thisArgs, disposables) => {
-		const stream = this.rendererHost.events?.subscribe(event => {
+		const stream = this.agentConnection.events?.subscribe(event => {
 			if (event.method === 'extensions/changed') listener.call(thisArgs);
 		});
 		const subscription = toDisposable(() => stream?.dispose());
@@ -81,7 +82,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		@IAgentSessionService private readonly sessionApi: IAgentSessionService,
 		@IAgentModelsService private readonly modelApi: IAgentModelsService,
 		@IAgentTurnService private readonly turnApi: IAgentTurnService,
-		@IAgentConnection private readonly rendererHost: IAgentConnection,
+		@IAgentConnection private readonly agentConnection: IAgentConnection,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IDevContainerAgentHostService private readonly containers: IDevContainerAgentHostService,
 		@IArtifactCatalogService private readonly artifactCatalog: IArtifactCatalogService,
@@ -119,7 +120,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			this.pruneGitBranches(new Set(), sessionId);
 			this._onDidChangeSession.fire({ sessionId, detailChanged: false });
 		}));
-		const gitEvents = rendererHost.events?.subscribe(({ method, params }) => {
+		const gitEvents = agentConnection.events?.subscribe(({ method, params }) => {
 			if (method === 'git/statusChanged') {
 				const { repositoryId, head } = params.status;
 				for (const [, branch] of this.gitBranches) branch.updateHead(repositoryId, head.type, 'name' in head ? head.name : undefined);
@@ -278,7 +279,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 
 	public watchWorktrees(workspace: SessionExecutionTarget, listener: (event: GitWorktreeWatchEvent) => void): IDisposable | undefined {
 		if (workspace.type !== 'local' || !this.ownsSourceAuthority('local')) { return undefined; }
-		return this.rendererHost.localGit.watchWorktrees?.(workspace.root, listener);
+		return this.agentConnection.localGit.watchWorktrees?.(workspace.root, listener);
 	}
 
 	public async getWorktrees(workspace: SessionExecutionTarget, token: CancellationToken, options?: ISessionWorktreeQueryOptions): Promise<readonly ISessionWorktree[]> {
@@ -286,7 +287,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		if (!this.ownsSourceAuthority(source.authorityId)) { return []; }
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		const git = this.rendererHost.localGit;
+		const git = this.agentConnection.localGit;
 		const includeOtherRepositories = options?.includeOtherRepositories === true;
 		const checkCurrent = (): void => {
 			this.assertCurrentConnection(generation, epoch);
@@ -390,20 +391,20 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	}
 
 	canMoveChat(): boolean {
-		return this.rendererHost.thread.canMoveThreadToSession?.() === true;
+		return this.agentConnection.thread.canMoveThreadToSession?.() === true;
 	}
 
 	async moveChat(sessionId: SessionId, threadId: ThreadId, destinationSessionId: SessionId, commandId: string): Promise<void> {
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		await this.rendererHost.thread.moveThreadToSession!({ sessionId, threadId, destinationSessionId, commandId });
+		await this.agentConnection.thread.moveThreadToSession!({ sessionId, threadId, destinationSessionId, commandId });
 		this.assertCurrentConnection(generation, epoch);
 	}
 
 	async forkChat(sessionId: SessionId, threadId: ThreadId, title: string, creationId: string): Promise<IActiveSessionThread> {
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		const target = await this.rendererHost.thread.fork({ sessionId, threadId, title, commandId: creationId, target: 'thread' });
+		const target = await this.agentConnection.thread.fork({ sessionId, threadId, title, commandId: creationId, target: 'thread' });
 		this.assertCurrentConnection(generation, epoch);
 		if (target.sessionId !== sessionId) throw new Error(localize('sessions.nestedChat.unavailable', 'The new conversation is unavailable.'));
 		const result = await this.sessionApi.read({ sessionId });
@@ -593,11 +594,11 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 			}
 			const gitBranch = existing?.sessionId === sessionId && existing.matches(sourceKey, workspace) ? existing
 				: this.gitBranches.set(threadId, new AgentHostSessionGitBranch(sessionId, sourceKey, workspace, this.gitBranchReads, async token => {
-					const directory = workspace ?? buildAgentHostChatWorkspace((await raceCancellationError(this.rendererHost.thread.read({
+					const directory = workspace ?? buildAgentHostChatWorkspace((await raceCancellationError(this.agentConnection.thread.read({
 						sessionId, threadId, history: { type: 'latest', turnLimit: 1 },
 					}), token)).directory);
 					if (!directory || token.isCancellationRequested) return undefined;
-					const repositories = await this.rendererHost.localGit.readRepositoryContexts({ sessionId, path: directory.root }, token);
+					const repositories = await this.agentConnection.localGit.readRepositoryContexts({ sessionId, path: directory.root }, token);
 					return { directory, repository: repositories.length === 1 ? repositories[0] : undefined };
 				}));
 			return { ...chat, gitBranch };

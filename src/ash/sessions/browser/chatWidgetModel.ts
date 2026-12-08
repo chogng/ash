@@ -20,8 +20,10 @@ import { localize } from '../../nls.js';
 import type { SkillReference } from '../../platform/agentHost/common/appServerApi.js';
 import type { ResolvedChatContext } from '../../workbench/services/chat/common/chatContextService.js';
 import type { SessionHistoryBindingDiagnostic } from '../services/sessions/browser/sessionOpenTelemetryService.js';
-import { chatExecutionWorkspace, findAgentNode, type IActiveSessionThread, type ISession, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId, type ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
-import { parseSessionIdentity } from '../../workbench/contrib/sessions/common/sessionIdentity.js';
+import {
+	chatExecutionWorkspace, findAgentNode, parseSessionIdentity, type ChatCreationKind,
+	type IActiveSessionThread, type ISession, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId,
+} from '../../workbench/services/sessions/common/session.js';
 import { type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { chatQueuedMessageListItems, chatStreamingResponseUpdate, chatTranscriptListItems, type ChatStreamingResponseUpdate, type IChatListItem } from '../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { withSessionSubagentActivities } from './sessionSubagentActivity.js';

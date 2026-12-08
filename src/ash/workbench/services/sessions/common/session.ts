@@ -1,5 +1,5 @@
-import type { ISessionApplication } from './sessionApplication.js';
-import type { SessionCreateParams, SessionKind } from '../../../../platform/agentHost/common/agent.js';
+import type { SessionExecutionTarget, SessionWorkspaceSelection } from './workspaceSelection.js';
+import type { SessionKind } from '../../../../platform/agentHost/common/agent.js';
 import type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 export type { AgentSessionActivity as SessionManagementInfo } from '../../../../platform/agentHost/common/agent.js';
 import type { ApprovalMode, ChatAgent, ModelRef, SessionId, ThreadId } from '../../chat/common/chatService.js';
@@ -175,13 +175,6 @@ export function canOpenThreadInCode(session: ISession, chat: IChat): boolean {
 }
 
 export type SessionStatus = 'active' | 'archived';
-export type SessionExecutionTarget = NonNullable<SessionCreateParams['executionTarget']>;
-
-export type SessionWorkspaceSelection =
-	| SessionExecutionTarget
-	| { readonly type: 'current'; }
-	| { readonly type: 'multiple'; readonly folders: readonly { readonly label: string; readonly target: SessionExecutionTarget; }[]; };
-
 /** Execution directory supplied by the Session or hydrated Thread domain snapshot. */
 export interface ISessionWorkspace {
 	/** Local sentinel or canonical remote URI authority, never a bare SSH alias. */
@@ -194,6 +187,33 @@ export interface ISessionWorkspace {
 export function sessionWorkspaceUri(workspace: ISessionWorkspace): URI {
 	if (workspace.authorityId === 'local') { return URI.file(workspace.root); }
 	return withRemoteWorkspacePath(URI.from({ scheme: ASH_REMOTE_SCHEME, authority: workspace.authorityId }), workspace.root);
+}
+
+const qualifiedSessionPrefix = 'ash-session:';
+
+/** Window identities isolate identical backend identifiers without changing protocol identities. */
+export function sessionIdentity(providerId: string, backendSessionId: string, defaultProviderId: string): string {
+	return providerId === defaultProviderId ? backendSessionId : `${qualifiedSessionPrefix}${encodeURIComponent(providerId)}/${encodeURIComponent(backendSessionId)}`;
+}
+
+export function parseSessionIdentity(sessionId: string, defaultProviderId: string): { readonly providerId: string; readonly backendSessionId: string; } {
+	if (!sessionId.startsWith(qualifiedSessionPrefix)) return { providerId: defaultProviderId, backendSessionId: sessionId };
+	const separator = sessionId.indexOf('/', qualifiedSessionPrefix.length);
+	if (separator < 0) throw new Error('Invalid qualified Session identity');
+	const providerId = decodeURIComponent(sessionId.slice(qualifiedSessionPrefix.length, separator));
+	const backendSessionId = decodeURIComponent(sessionId.slice(separator + 1));
+	if (!providerId || !backendSessionId || sessionIdentity(providerId, backendSessionId, defaultProviderId) !== sessionId) throw new Error('Invalid qualified Session identity');
+	return { providerId, backendSessionId };
+}
+
+export function threadIdentity(providerId: string, threadId: string, defaultProviderId: string): string {
+	return sessionIdentity(providerId, threadId, defaultProviderId);
+}
+
+/** Application reported for the Session, independent of its execution authority. */
+export interface ISessionApplication {
+	readonly id: string;
+	readonly label: string;
 }
 
 /** Frontend product model for one App Server Session tree. */

@@ -8,9 +8,9 @@ import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import type { AgentHostInputCompletionRequest, AgentHostInputCompletionItem } from '../../../../../../platform/agentHost/common/agent.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { SessionsSearchService } from '../../browser/sessionsSearchService.js';
+import { SessionsSearchService } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsSearchService.js';
 
 test('completion routing captures provider identities and directories and cancels when that host retires', async () => {
 	using resources = new DisposableStore();

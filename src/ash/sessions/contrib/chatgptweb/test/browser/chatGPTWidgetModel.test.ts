@@ -17,8 +17,8 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import { artifactSourceKey, type ArtifactResource } from '../../../../../platform/artifactCatalog/common/artifactCatalog.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { IArtifactCatalogService } from '../../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IChatGPTService, type ChatGPTState } from '../../browser/chatGPTService.js';
 import type { ChatGPTMessage } from '../../browser/chatGPTClient.js';
 import { ChatGPTWidgetModel } from '../../electron-browser/chatGPTWidgetModel.js';

@@ -33,7 +33,8 @@ import { SessionsManagementService } from '../../../../../workbench/contrib/sess
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { URI } from '../../../../../base/common/uri.js';
-import type { SessionEnvironmentSelection, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionEnvironmentSelection } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 
 async function flush(): Promise<void> {
 	await new Promise<void>(resolve => setImmediate(resolve));

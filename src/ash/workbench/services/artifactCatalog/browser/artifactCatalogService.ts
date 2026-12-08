@@ -8,7 +8,7 @@ import { IAgentConnection } from '../../../../platform/agentHost/common/agentSer
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { artifactSourceKey, type ArtifactResource, type ArtifactRegistration, type ArtifactSource, type IArtifactCatalog } from '../../../../platform/artifactCatalog/common/artifactCatalog.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import type { IArtifactCatalogService } from '../common/artifactCatalogService.js';
 
 const noSessionFiles: readonly ArtifactResource[] = Object.freeze([]);

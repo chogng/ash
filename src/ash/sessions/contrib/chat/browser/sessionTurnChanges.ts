@@ -10,7 +10,7 @@ import { IChatService } from '../../../../workbench/services/chat/common/chatSer
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
 import { readCapturedTurnFile } from '../../../browser/turnMultiDiffSource.js';
 import { createSessionFileChange } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionChangesService, type ISessionChangesEditorOptions } from '../../changes/common/sessionChangesService.js';
+import { ISessionChangesService, type ISessionChangesEditorOptions } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 
 interface CapturedFileDiff extends IEditSessionEntryDiff {
 	readonly presentation: ChatTurnFileChange;

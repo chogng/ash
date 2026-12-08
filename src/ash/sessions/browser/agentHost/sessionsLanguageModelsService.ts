@@ -1,7 +1,7 @@
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
 import type { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
-import { ISessionProviderScopeService } from './sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 /** Window model commands follow selection; each retained conversation borrows its own host catalog. */
 export class SessionsLanguageModelsService extends Disposable implements ILanguageModelsService {

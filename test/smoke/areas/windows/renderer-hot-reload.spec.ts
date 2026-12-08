@@ -123,7 +123,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const { IProjectService } = await import(moduleUrl('platform/projects/common/projectService.ts'));
 				const { IProjectDialogService } = await import(moduleUrl('sessions/contrib/projects/browser/projectDialogService.ts'));
 				const { IProjectsService, ProjectsService } = await import(moduleUrl('sessions/contrib/projects/browser/projectsService.ts'));
-				const { ISessionProviderScopeService } = await import(moduleUrl('sessions/browser/agentHost/sessionProviderScopeService.ts'));
+				const { ISessionProviderScopeService } = await import(moduleUrl('workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.ts'));
 				const { IAgentSessionActionsService } = await import(moduleUrl('workbench/contrib/chat/browser/agentSessions/agentSessionsService.ts'));
 				const { IStorageService } = await import(moduleUrl('platform/storage/common/storage.ts'));
 				const { writeNewChatDraftState } = await import(moduleUrl('workbench/contrib/sessions/common/newChatDraftState.ts'));

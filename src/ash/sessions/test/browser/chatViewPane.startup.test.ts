@@ -1,6 +1,6 @@
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
-import { ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import { IAgentSessionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { ChatHistoryModel } from '../../browser/chatHistoryModel.js';
@@ -26,7 +26,7 @@ import { IViewsService } from '../../../workbench/services/views/common/viewsSer
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
-import { IArtifactCatalogService } from '../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';

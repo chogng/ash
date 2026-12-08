@@ -45,7 +45,7 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/views/sessionsView.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { NewSessionDraftVisibleContext } from '../../../../common/contextkeys.js';
-import { ISessionChangesService } from '../../../changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionsEntryService, documentEntry } from '../../browser/sessionsEntryService.js';
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
 import type { ISessionsEntry } from '../../../../services/layout/common/sessionsEntryService.js';

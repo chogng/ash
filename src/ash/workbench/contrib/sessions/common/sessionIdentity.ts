@@ -1,25 +1,4 @@
-import type { ISession, AgentTreeNode, ThreadOrigin } from '../../../services/sessions/common/session.js';
-
-const prefix = 'ash-session:';
-
-/** Window identities isolate identical backend identifiers without changing protocol identities. */
-export function sessionIdentity(providerId: string, backendSessionId: string, defaultProviderId: string): string {
-	return providerId === defaultProviderId ? backendSessionId : `${prefix}${encodeURIComponent(providerId)}/${encodeURIComponent(backendSessionId)}`;
-}
-
-export function parseSessionIdentity(sessionId: string, defaultProviderId: string): { readonly providerId: string; readonly backendSessionId: string; } {
-	if (!sessionId.startsWith(prefix)) return { providerId: defaultProviderId, backendSessionId: sessionId };
-	const separator = sessionId.indexOf('/', prefix.length);
-	if (separator < 0) throw new Error('Invalid qualified Session identity');
-	const providerId = decodeURIComponent(sessionId.slice(prefix.length, separator));
-	const backendSessionId = decodeURIComponent(sessionId.slice(separator + 1));
-	if (!providerId || !backendSessionId || sessionIdentity(providerId, backendSessionId, defaultProviderId) !== sessionId) throw new Error('Invalid qualified Session identity');
-	return { providerId, backendSessionId };
-}
-
-export function threadIdentity(providerId: string, threadId: string, defaultProviderId: string): string {
-	return sessionIdentity(providerId, threadId, defaultProviderId);
-}
+import { parseSessionIdentity, sessionIdentity, threadIdentity, type ISession, type AgentTreeNode, type ThreadOrigin } from '../../../services/sessions/common/session.js';
 
 function mapOrigin(origin: ThreadOrigin, map: (value: string) => string): ThreadOrigin {
 	return origin.type === 'root' ? origin : { ...origin, parentThreadId: map(origin.parentThreadId) };

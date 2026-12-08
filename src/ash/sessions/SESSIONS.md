@@ -90,9 +90,11 @@ The registry:
 
 It does not aggregate sessions, choose a provider for an operation, or own UI state.
 
-Each host registers and disposes its App Server provider. Session management
-resolves providers through the registry, including the default provider for
-unqualified IDs. Registry registrations borrow providers. Optional
+The [editor contribution](../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.ts)
+owns the regular Workbench registration and unregisters the provider before
+disposing it. Agent Window composition owns its own provider instance. Session
+management resolves providers through the registry, including the default
+provider for unqualified IDs. Registry registrations borrow providers. Optional
 `ISessionsProvider.automations` implements the shared Chat automation contract.
 `ProviderAutomationService` aggregates those observable catalogues and routes
 mutations by the owning provider. The shared contract lives in

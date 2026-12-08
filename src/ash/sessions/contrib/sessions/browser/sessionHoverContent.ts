@@ -11,7 +11,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { IHoverService, IManagedHover } from '../../../../platform/hover/browser/hoverService.js';
 import type { ThreadChangesSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
-import type { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import type { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, type IChat, type ISession, type ISessionGitBranch, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';

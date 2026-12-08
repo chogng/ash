@@ -11,7 +11,7 @@ import { WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_S
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { SSH_REMOTE_INITIALIZE_TIMEOUT_MS } from '../../../../src/ash/platform/remote/common/remote.js';
-import { parseSessionIdentity } from '../../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
+import { parseSessionIdentity } from '../../../../src/ash/workbench/services/sessions/common/session.js';
 
 const run = promisify(execFile);
 

@@ -11,8 +11,8 @@ import { BrowserStorageService } from '../../../../../workbench/services/storage
 import { SessionsRecentWorkspacesService } from '../../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { SessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { sessionIdentity, parseSessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
-import type { ISession, IActiveSessionThread, SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/session.js';
+import { sessionIdentity, type ISession, type IActiveSessionThread } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -245,12 +245,6 @@ test('a late catalog from a removed provider cannot reinsert its Sessions', asyn
 	await loading;
 	await management.initialize();
 	assert.deepEqual(management.sessions.map(session => session.sessionId), ['same']);
-});
-
-test('qualified identity round-trips opaque backend IDs and rejects noncanonical aliases', () => {
-	const id = sessionIdentity('ssh:host/one', 'opaque:/会话%id', 'primary');
-	assert.deepEqual(parseSessionIdentity(id, 'primary'), { providerId: 'ssh:host/one', backendSessionId: 'opaque:/会话%id' });
-	assert.throws(() => parseSessionIdentity('ash-session:%72emote/same', 'primary'));
 });
 
 test('removing the default provider retires bare IDs and keeps the remaining provider qualified', async () => {

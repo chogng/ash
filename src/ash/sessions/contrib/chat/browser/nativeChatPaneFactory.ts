@@ -1,4 +1,4 @@
-import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ScopedSessionConversationPane } from '../../../browser/parts/scopedSessionConversationPane.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
 import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';

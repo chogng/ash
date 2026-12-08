@@ -32,7 +32,6 @@ try {
 		await import('../../../sessions/services/configuration/common/editorConfiguration.js');
 		await import('../../../sessions/common/theme.js');
 		await import('../../../sessions/contrib/openAgentsWindow/electron-browser/openAgentsWindow.contribution.js');
-		await import('../../../sessions/contrib/providers/agentHost/browser/workbenchSessionsService.contribution.js');
 		await import('../../../sessions/browser/workbenchChat.contribution.js');
 		await import('../../../sessions/contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js');
 		await import('../../../sessions/contrib/changes/browser/changesMultiDiffSourceResolver.js');

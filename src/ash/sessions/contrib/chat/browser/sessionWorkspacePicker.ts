@@ -1,5 +1,6 @@
 import { trackChatInputPickerFocus } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
+import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from './sessionWorkspaceFallback.js';
 import { projectFolders, projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
@@ -8,8 +9,7 @@ import { createUuid } from '../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { autorun, observableValue, type IObservable, type ISettableObservable } from '../../../../base/common/observable.js';
 import { disposableTimeout, raceCancellation, RunOnceScheduler } from '../../../../base/common/async.js';
-import { IWorkspacesService, type IRecentlyOpened } from '../../../../platform/workspaces/common/workspaces.js';
-import { isRemoteResource } from '../../../../platform/remote/common/remote.js';
+import { IWorkspacesService } from '../../../../platform/workspaces/common/workspaces.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -36,8 +36,9 @@ import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID, type IAgentHostSessionsProvider } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { buildAgentHostSessionWorkspace, selectionFromResource, selectionFromWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { sessionWorkspaceUri, type IUntitledChatSession, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { selectionFromResource, selectionFromWorkspace, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { sessionWorkspaceUri, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -98,6 +99,7 @@ interface IWorkspaceModeItem {
 /** Edits the owning draft; container startup remains part of first-send preparation. */
 export class SessionWorkspacePicker extends Disposable {
 	private readonly picker: WorkspacePicker;
+	private readonly folderPicker: SessionWorkspaceFolderPicker;
 	private readonly host: HTMLElement;
 	private readonly workspaceFallback: SessionWorkspaceFallback;
 	private readonly presentationChanged = this._register(new Emitter<void>());
@@ -139,6 +141,7 @@ export class SessionWorkspacePicker extends Disposable {
 	) {
 		super();
 		const owner = this;
+		this.folderPicker = this._register(instantiation.createInstance(SessionWorkspaceFolderPicker));
 		this.workspaceFallback = instantiation.createInstance(SessionWorkspaceFallback);
 		this.picker = this._register(instantiation.createInstance(WorkspacePicker, {
 			trigger: {
@@ -313,7 +316,7 @@ export class SessionWorkspacePicker extends Disposable {
 		const refresh = () => {
 			const generation = ++request;
 			loading = true;
-			void this.picker.getRecentFolders([], () => true).then(folders => this.trustedFolders(folders)).catch(() => []).then(folders => {
+			void this.folderPicker.getRecentFolders([], () => true).then(folders => this.trustedFolders(folders)).catch(() => []).then(folders => {
 				if (lifetime.isDisposed || generation !== request) return;
 				loading = false;
 				history = folders;
@@ -360,7 +363,7 @@ export class SessionWorkspacePicker extends Disposable {
 		if (!this.enabled || this.pendingDraftId && this.pendingDraftId !== draft?.untitledSessionId) { this.pending.clear(); }
 		if (this.pickerDraft && (this.pickerDraft.untitledSessionId !== draft?.untitledSessionId || this.pickerDraft.workspace !== draft?.workspace
 			|| this.pickerDraft.providerId !== draft?.providerId || this.pickerDraft.projectId !== draft?.projectId
-			|| this.pickerDraft.devContainer !== draft?.devContainer)) {
+			|| !!this.pickerDraft.devContainer !== !!draft?.devContainer)) {
 			this.picker.hide();
 		}
 		this.prepareWorktrees(this.visible ? draft : undefined);
@@ -586,8 +589,9 @@ export class SessionWorkspacePicker extends Disposable {
 	}
 
 	private openPicker(): void {
-		const draft = this.draft;
-		if (!draft || !this.enabled || !this.visible) { return; }
+		const initialDraft = this.draft;
+		if (!initialDraft || !this.enabled || !this.visible) { return; }
+		let draft = initialDraft;
 		this.pending.clear();
 		this.pickerDraft = draft;
 		const source = this.workspaceSource(draft);
@@ -699,12 +703,18 @@ export class SessionWorkspacePicker extends Disposable {
 							const current = this.draft!;
 							// Keep the generated name in the draft so first-send retries use the same branch.
 							const workspace = current.workspace.type === 'current' ? source : current.workspace;
+							const previous = draft;
+							// Binding the inferred folder is part of this toggle, not an external selection.
+							draft = this.pickerDraft = { ...current, workspace };
 							try {
 								this.sessions.setUntitledSessionWorkspace(current.untitledSessionId, workspace, {
+									projectId: current.projectId,
 									devContainer: current.devContainer,
 									branchName: checked ? current.branchName ?? `ash/${createUuid()}` : undefined,
 								});
 							} catch (error) {
+								if (this.pickerDraft === draft) this.pickerDraft = previous;
+								draft = previous;
 								this.notifications.error(getErrorMessage(error));
 							}
 						},
@@ -792,7 +802,7 @@ export class SessionWorkspacePicker extends Disposable {
 					candidates = result;
 					if (candidates.length) update();
 				}),
-				!usesProjects && this.picker.getRecentFolders(windowFolders, accepts).catch(() => []).then(async history => {
+				!usesProjects && this.folderPicker.getRecentFolders(windowFolders, accepts).catch(() => []).then(async history => {
 					if (token.isCancellationRequested || !isCurrent()) return;
 					const known = new Set([...windowFolders, ...history].map(({ target }) => folderUri(target).toString()));
 					const sessionFolders = this.workspaceFallback.getWorkspaces(draft.providerId, known, accepts);
@@ -984,17 +994,13 @@ function cloneFolderName(input: string): string | undefined {
 		&& !name.toLowerCase().endsWith('.code-workspace') ? name : undefined;
 }
 
-/** Owns Sessions workspace triggers, folder history and the cancellation scope of each selection. */
+/** Owns the composer workspace trigger and its action list. */
 export class WorkspacePicker extends Disposable {
-	private readonly pending = this._register(new MutableDisposable<DisposableStore>());
-
 	private readonly renderDisposables = this._register(new DisposableStore());
 	private dropdown: ActionWidgetDropdown | undefined;
 
 	constructor(
 		private readonly options: { readonly trigger?: { readonly actionWidget: IActionWidgetService; readonly action: IAction; readonly onDidChange: Event<void>; readonly placeholder: string; }; },
-		@IQuickInputService private readonly quickInput: IQuickInputService,
-		@IWorkspacesService private readonly workspaces: IWorkspacesService,
 		@INotificationService private readonly notifications: INotificationService,
 	) { super(); }
 
@@ -1087,72 +1093,5 @@ export class WorkspacePicker extends Disposable {
 		if (!this.isDisposed && !isCancellationError(error)) {
 			this.notifications.error(error instanceof Error ? error : String(error));
 		}
-	}
-
-	public async getRecentFolders(
-		folders: readonly { readonly label: string; readonly target: SessionExecutionTarget; }[],
-		accepts: (target: SessionExecutionTarget) => boolean,
-	): Promise<readonly { readonly label: string; readonly target: SessionExecutionTarget; }[]> {
-		const known = new Set(folders.map(({ target }) => sessionWorkspaceUri(buildAgentHostSessionWorkspace(target)!).toString()));
-		return this.resolveRecentFolders(await this.workspaces.getRecentlyOpened(), known, accepts);
-	}
-
-	private resolveRecentFolders(history: IRecentlyOpened, known: Set<string>, accepts: (target: SessionExecutionTarget) => boolean) {
-		return history.workspaces.flatMap(recent => {
-			if (!('folderUri' in recent) || known.has(recent.folderUri.toString()) || (recent.folderUri.scheme !== 'file' && !isRemoteResource(recent.folderUri))) { return []; }
-			let target: SessionExecutionTarget;
-			try { target = selectionFromResource(recent.folderUri); }
-			catch { return []; }
-			if (!accepts(target)) { return []; }
-			known.add(recent.folderUri.toString());
-			const label = recent.label && recent.label !== recent.folderUri.path && recent.label !== target.root
-				? recent.label : basename(recent.folderUri) || target.root;
-			return [{ label, target }];
-		});
-	}
-
-	public pick(folders: readonly { readonly label: string; readonly target: SessionExecutionTarget; }[], accepts: (target: SessionExecutionTarget) => boolean = () => true): Promise<SessionExecutionTarget | undefined> {
-		this.pending.clear();
-		if (this.isDisposed) { return Promise.resolve(undefined); }
-		const lifetime = new DisposableStore();
-		this.pending.value = lifetime;
-		const picker = lifetime.add(this.quickInput.createQuickPick<{ label: string; description: string; folderUri: URI; target: SessionExecutionTarget; }>());
-		picker.items = folders.filter(folder => accepts(folder.target)).map(folder => ({
-			label: folder.label, description: folder.target.root,
-			folderUri: sessionWorkspaceUri(buildAgentHostSessionWorkspace(folder.target)!), target: folder.target,
-		}));
-		picker.placeholder = localize('sessions.selectExecutionFolder', 'Select a folder for this session');
-		picker.ariaLabel = picker.placeholder;
-		picker.busy = true;
-		return new Promise(resolve => {
-			let settled = false;
-			const finish = (target: SessionExecutionTarget | undefined): void => {
-				if (settled) { return; }
-				settled = true;
-				resolve(target);
-				lifetime.dispose();
-			};
-			lifetime.add(toDisposable(() => finish(undefined)));
-			lifetime.add(picker.onDidAccept(() => {
-				const item = picker.selectedItems[0];
-				if (!item) { return; }
-				finish(item.target);
-			}));
-			lifetime.add(picker.onDidHide(() => finish(undefined)));
-			picker.show();
-			void this.workspaces.getRecentlyOpened().then(history => {
-				if (settled) { return; }
-				const known = new Set(picker.items.flatMap(item => 'folderUri' in item ? [item.folderUri.toString()] : []));
-				const recents = this.resolveRecentFolders(history, known, accepts).map(({ label, target }) => ({
-					label, description: target.root, folderUri: sessionWorkspaceUri(buildAgentHostSessionWorkspace(target)!),
-					target,
-				}));
-				picker.items = [...picker.items, ...recents];
-				picker.busy = false;
-			}, () => {
-				if (settled) { return; }
-				picker.busy = false;
-			});
-		});
 	}
 }

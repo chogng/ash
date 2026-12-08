@@ -1,30 +1,31 @@
 import { Lazy } from '../../../../../base/common/lazy.js';
-import '../../../../services/sessions/browser/sessionsCoreServices.registration.js';
+import '../sessionsCoreServices.registration.js';
+import '../../../../services/artifactCatalog/browser/artifactCatalog.contribution.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { IAgentExecutionSettingsService } from '../../../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
-import { ChatService } from '../../../../../workbench/services/chat/browser/chatService.js';
-import { ILanguageModelsService } from '../../../../../workbench/contrib/chat/common/languageModels.js';
-import { IPromptsService } from '../../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { ILanguageModelToolsService } from '../../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService, SessionProviderScopeService, SessionProviderServices } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { SessionsChatService } from '../../../../browser/agentHost/sessionsChatService.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { IChatService } from '../../../../services/chat/common/chatService.js';
+import { ChatService } from '../../../../services/chat/browser/chatService.js';
+import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
+import { IPromptsService } from '../../../chat/common/promptSyntax/service/promptsService.js';
+import { ILanguageModelToolsService } from '../../../chat/common/tools/languageModelToolsService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, SessionProviderScopeService, SessionProviderServices } from '../../providers/agentHost/browser/sessionProviderScopeService.js';
+import { SessionsChatService } from '../../providers/agentHost/browser/sessionsChatService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../common/agentHostSessionsProvider.js';
+import { ISessionsProvidersService } from '../sessionsProvidersService.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { InstantiationType, registerSingleton } from '../../../../../platform/instantiation/common/extensions.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../../workbench/common/contributions.js';
-import { SessionsManagementService } from '../../../../../workbench/contrib/sessions/browser/sessionsManagementService.js';
-import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { AppServerSessionsProvider, type AppServerSessionsProviderHost } from './appServerSessionsProvider.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
+import { SessionsManagementService } from '../sessionsManagementService.js';
+import { ISessionsManagementService } from '../../common/sessionsManagement.js';
+import { AppServerSessionsProvider, type AppServerSessionsProviderHost } from '../../providers/agentHost/browser/appServerSessionsProvider.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
-import { selectionFromWorkspace } from '../../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { WorkspacePicker } from '../../../chat/browser/sessionWorkspacePicker.js';
-import { IDevContainerAgentHostService } from '../../../../../workbench/contrib/sessions/common/devContainerAgentHostService.js';
-import { DevContainerAgentHostService } from '../../remoteAgentHost/browser/devContainerAgentHostService.js';
-import { SessionsSearchService } from './sessionsSearchService.js';
+import { selectionFromWorkspace } from '../../../../services/sessions/common/workspaceSelection.js';
+import { SessionWorkspaceFolderPicker } from '../chat/sessionWorkspacePicker.js';
+import { IDevContainerAgentHostService } from '../../common/devContainerAgentHostService.js';
+import { DevContainerAgentHostService } from '../../providers/remoteAgentHost/browser/devContainerAgentHostService.js';
+import { SessionsSearchService } from '../../providers/agentHost/browser/sessionsSearchService.js';
 
 class WorkbenchSessionsManagementService extends SessionsManagementService {
 	constructor(@ISessionsProvidersService providers: ISessionsProvidersService) {
@@ -33,7 +34,7 @@ class WorkbenchSessionsManagementService extends SessionsManagementService {
 }
 
 /** Retires the provider while the window's service scope can still handle its removal. */
-class WorkbenchSessionsStartupContribution extends Disposable {
+class EditorWindowSessionsContribution extends Disposable {
 	constructor(
 		@IWorkspaceContextService workspace: IWorkspaceContextService,
 		@IInstantiationService instantiationService: IInstantiationService,
@@ -44,7 +45,7 @@ class WorkbenchSessionsStartupContribution extends Disposable {
 		const provider = instantiationService.createInstance(AppServerSessionsProvider, {
 			workspace: () => selectionFromWorkspace(workspace.getWorkspace()),
 			selectWorkspace: async folders => {
-				using selection = instantiationService.createInstance(WorkspacePicker, {});
+				using selection = instantiationService.createInstance(SessionWorkspaceFolderPicker);
 				return await selection.pick(folders);
 			},
 		} satisfies AppServerSessionsProviderHost);
@@ -94,4 +95,4 @@ registerSingleton(IChatService, SessionsChatService, InstantiationType.Delayed);
 registerSingleton(ISessionsManagementService, WorkbenchSessionsManagementService, InstantiationType.Delayed);
 registerSingleton(IDevContainerAgentHostService, DevContainerAgentHostService, InstantiationType.Delayed);
 registerWorkbenchContribution('sessions.contrib.workbenchStartup', WorkbenchPhase.BlockRestore,
-	accessor => accessor.get(IInstantiationService).createInstance(WorkbenchSessionsStartupContribution));
+	accessor => accessor.get(IInstantiationService).createInstance(EditorWindowSessionsContribution));

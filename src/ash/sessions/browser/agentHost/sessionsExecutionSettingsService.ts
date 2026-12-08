@@ -1,7 +1,7 @@
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
 import type { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import { ISessionProviderScopeService } from './sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 /** Backend defaults belong to the host selected by the conversation, independently of directory trust. */
 export class SessionsExecutionSettingsService extends Disposable implements IAgentExecutionSettingsService {

@@ -1,15 +1,14 @@
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsService } from '../../contrib/projects/browser/projectsService.js';
-import { sessionIdentity } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
-import type { ISession, SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
-import { SessionSectionOrderService } from '../../services/sessions/browser/sessionSectionOrderService.js';
+import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
+import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { contextMenuTargetClass, showContextMenuTarget, type IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
 import { NotificationService } from '../../../workbench/services/notification/common/notificationService.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import type { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
-import type { ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import type { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import type { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';

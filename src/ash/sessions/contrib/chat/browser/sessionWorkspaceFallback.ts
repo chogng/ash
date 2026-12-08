@@ -1,6 +1,6 @@
 import { basename } from '../../../../base/common/resources.js';
-import { selectionFromResource } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { sessionWorkspaceUri, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/session.js';
+import { selectionFromResource, type SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 /** Supplies workspace choices from the current host's active Session catalog. */

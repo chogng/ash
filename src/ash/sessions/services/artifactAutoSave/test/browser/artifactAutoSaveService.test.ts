@@ -23,7 +23,7 @@ import { BrowserStorageService } from '../../../../../workbench/services/storage
 import { BrowserWorkingCopyService } from '../../../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
 import { IWorkingCopyService, type IWorkingCopy } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { ArtifactAutoSaveService } from '../../browser/artifactAutoSaveService.js';
-import { IArtifactCatalogService } from '../../../artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 
 class TestWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly backupKind = 'text';

@@ -8,7 +8,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { SaveReason } from '../../../../workbench/common/editor.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IWorkingCopyService, type IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
-import { IArtifactCatalogService } from '../../artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IArtifactAutoSaveService } from '../common/artifactAutoSaveService.js';
 import type { URI } from '../../../../base/common/uri.js';
 

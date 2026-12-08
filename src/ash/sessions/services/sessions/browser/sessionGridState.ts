@@ -4,7 +4,8 @@ import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.
 import { isRecord } from '../../../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isModelReasoningEffort, type ModelRef, type ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
-import { type IUntitledChatSession, type SessionEnvironmentSelection, type SessionWorkspaceSelection, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { type IUntitledChatSession, type SessionEnvironmentSelection, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { visibilityKey, type SessionsViewReference } from './visibleSessions.js';
 
 const storageKey = 'sessions.viewState';

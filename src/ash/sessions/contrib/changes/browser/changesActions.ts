@@ -16,7 +16,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { sessionWorkspaceUri, SessionChangesetOperationStatus } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChangesCanPreviewCommitContext, ChangesHasWorkspaceContext, ChangesScopeContext, SessionChangesEditor } from './sessionChangesEditor.js';
-import { ISessionChangesService } from '../common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 
 registerDiffEditorViewMenu(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID));
 

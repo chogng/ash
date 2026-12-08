@@ -1,18 +1,18 @@
-import { Event } from '../../../../../base/common/event.js';
-import type { IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
-import type { AgentHostInputCompletionRequest, AgentHostInputCompletionItem } from '../../../../../platform/agentHost/common/agent.js';
-import { raceCancellationError } from '../../../../../base/common/async.js';
-import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { canceled } from '../../../../../base/common/errors.js';
-import { extUri } from '../../../../../base/common/resources.js';
-import { BrowserContentSearchService } from '../../../../../platform/search/browser/searchService.js';
-import type { FileSearchDirectory, IFileSearchService } from '../../../../../platform/search/common/fileSearch.js';
-import type { IContentSearchService } from '../../../../../platform/search/common/search.js';
-import type { IWorkspace } from '../../../../../platform/workspace/common/workspace.js';
-import { sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
-import { buildAgentHostSessionWorkspace } from '../../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../browser/agentHost/sessionProviderScopeService.js';
-import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { Event } from '../../../../../../base/common/event.js';
+import type { IAgentHostInputCompletionService } from '../../../../../../platform/agentHost/common/agentService.js';
+import type { AgentHostInputCompletionRequest, AgentHostInputCompletionItem } from '../../../../../../platform/agentHost/common/agent.js';
+import { raceCancellationError } from '../../../../../../base/common/async.js';
+import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { canceled } from '../../../../../../base/common/errors.js';
+import { extUri } from '../../../../../../base/common/resources.js';
+import { BrowserContentSearchService } from '../../../../../../platform/search/browser/searchService.js';
+import type { FileSearchDirectory, IFileSearchService } from '../../../../../../platform/search/common/fileSearch.js';
+import type { IContentSearchService } from '../../../../../../platform/search/common/search.js';
+import type { IWorkspace } from '../../../../../../platform/workspace/common/workspace.js';
+import { sessionWorkspaceUri } from '../../../../../services/sessions/common/session.js';
+import { buildAgentHostSessionWorkspace } from '../../../common/agentHostSessionWorkspace.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from './sessionProviderScopeService.js';
+import { ISessionsProvidersService } from '../../../browser/sessionsProvidersService.js';
 
 /** Host discovery captures the exact provider, independent of later navigation and equal backend IDs. */
 export class SessionsSearchService implements IFileSearchService, IContentSearchService, IAgentHostInputCompletionService {

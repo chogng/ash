@@ -3,9 +3,10 @@ import { toDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
 import type { IChatSessionConnection, IPreparedChatConversation } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import type { OpenSessionLink } from '../../../platform/agentHost/common/openSessionLink.js';
-import { ISessionProviderScopeService } from './sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
-import { sessionIdentity, sessionProviderAuthority, parseSessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
+import { sessionIdentity } from '../../../workbench/services/sessions/common/session.js';
+import { sessionProviderAuthority, parseSessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 /** Backend coordinates stay short and host-owned; window identities never enter copied links. */
 export class SessionConversationLinks {

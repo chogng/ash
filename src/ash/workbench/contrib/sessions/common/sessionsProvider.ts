@@ -1,7 +1,8 @@
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
-import type { IActiveSessionThread, ISession, ModelRef, SessionExecutionTarget, SessionId, SessionWorkspaceSelection, ThreadId } from '../../../services/sessions/common/session.js';
+import type { IActiveSessionThread, ISession, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
+import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/common/chatService.js';
 import type { IAutomationStore } from '../../../services/automation/common/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';

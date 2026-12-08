@@ -1,9 +1,9 @@
-import { Emitter, type Event } from '../../../base/common/event.js';
-import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
-import { localize } from '../../../nls.js';
-import type { IChatService, SessionId, ThreadId, ThreadRead, Thread, ThreadGoal } from '../../../workbench/services/chat/common/chatService.js';
-import type { ResolvedChatContext } from '../../../workbench/services/chat/common/chatContextService.js';
-import type { AgentInteractionOffer } from '../../../platform/agentHost/common/agent.js';
+import { Emitter, type Event } from '../../../../../../base/common/event.js';
+import { Disposable, DisposableStore } from '../../../../../../base/common/lifecycle.js';
+import { localize } from '../../../../../../nls.js';
+import type { IChatService, SessionId, ThreadId, ThreadRead, Thread, ThreadGoal } from '../../../../../services/chat/common/chatService.js';
+import type { ResolvedChatContext } from '../../../../../services/chat/common/chatContextService.js';
+import type { AgentInteractionOffer } from '../../../../../../platform/agentHost/common/agent.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from './sessionProviderScopeService.js';
 
 type EventValue<T> = T extends Event<infer V> ? V : never;

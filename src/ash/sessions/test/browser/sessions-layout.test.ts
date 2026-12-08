@@ -1321,7 +1321,7 @@ test('session working sets reuse live groups and preserve hidden entry geometry 
 	const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
 	const { ISessionsService } = await import('../../services/sessions/browser/sessionsService.js');
 	const { ISessionsManagementService } = await import('../../../workbench/contrib/sessions/common/sessionsManagement.js');
-	const { ISessionChangesService } = await import('../../contrib/changes/common/sessionChangesService.js');
+	const { ISessionChangesService } = await import('../../../workbench/services/sessions/common/sessionChangesService.js');
 	const { IPaneCompositePartService } = await import('../../../workbench/services/panecomposite/browser/panecomposite.js');
 	const { ILifecycleService } = await import('../../../workbench/services/lifecycle/common/lifecycle.js');
 	const { DesktopLayoutController } = await import('../../contrib/layout/browser/desktopLayoutController.js');
@@ -1347,7 +1347,7 @@ test('session working sets reuse live groups and preserve hidden entry geometry 
 	services.registerInstance(IEditorService, {} as import('../../../workbench/services/editor/common/editorService.js').IEditorService);
 	services.registerInstance(ISessionsService, { activeSelection: undefined, getSelection: () => ({ activeSelection: undefined }) } as unknown as import('../../services/sessions/browser/sessionsService.js').ISessionsService);
 	services.registerInstance(ISessionsManagementService, {} as import('../../../workbench/contrib/sessions/common/sessionsManagement.js').ISessionsManagementService);
-	services.registerInstance(ISessionChangesService, {} as import('../../contrib/changes/common/sessionChangesService.js').ISessionChangesService);
+	services.registerInstance(ISessionChangesService, {} as import('../../../workbench/services/sessions/common/sessionChangesService.js').ISessionChangesService);
 	services.registerInstance(IPaneCompositePartService, {} as import('../../../workbench/services/panecomposite/browser/panecomposite.js').IPaneCompositePartService);
 	services.registerInstance(ILifecycleService, {} as import('../../../workbench/services/lifecycle/common/lifecycle.js').ILifecycleService);
 	services.registerInstance(ILayoutService, {} as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);

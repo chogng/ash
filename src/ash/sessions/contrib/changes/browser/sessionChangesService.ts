@@ -20,7 +20,7 @@ import {
 } from '../../../../workbench/services/sessions/common/session.js';
 import { createTurnCommitPreviewInput } from '../../../browser/turnMultiDiffSource.js';
 import { getCapturedTurnIds } from '../common/changes.js';
-import type { ISessionChangesEditorOptions, ISessionChangesService, SessionCommitCandidate } from '../common/sessionChangesService.js';
+import type { ISessionChangesEditorOptions, ISessionChangesService, SessionCommitCandidate } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 
 /** Editor preferences and tab counts are presentation state; captures are always read from ChatService. */

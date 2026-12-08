@@ -35,7 +35,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sess
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
-import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/session.js';
+import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { IChatListCatalog, type CatalogProjectDetails } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';

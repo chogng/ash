@@ -1,7 +1,7 @@
 import type { ISessionProviderScope } from './sessionProviderScopeService.js';
-import { isRecord } from '../../../base/common/types.js';
-import { parseAgentTracePage, parseAgentTraceDiagnostics, parseAgentTraceGraph, type AgentTrace, type AgentTraceDiagnostics, type AgentTraceGraph } from '../../../workbench/contrib/chat/common/chatDebugEvents.js';
-import type { SessionTraceReadResult } from '../../../platform/agentHost/common/agent.js';
+import { isRecord } from '../../../../../../base/common/types.js';
+import { parseAgentTracePage, parseAgentTraceDiagnostics, parseAgentTraceGraph, type AgentTrace, type AgentTraceDiagnostics, type AgentTraceGraph } from '../../../../chat/common/chatDebugEvents.js';
+import type { SessionTraceReadResult } from '../../../../../../platform/agentHost/common/agent.js';
 
 /** Project only presentation identities; payload bodies, event keys and graph edges remain evidence. */
 function graph(scope: ISessionProviderScope, value: AgentTraceGraph): AgentTraceGraph {

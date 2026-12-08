@@ -3,7 +3,7 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { ModelRef } from '../../../../../platform/models/common/agentModels.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { ISessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { ChatCreationKind } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';

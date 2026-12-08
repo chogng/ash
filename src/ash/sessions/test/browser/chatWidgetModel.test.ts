@@ -18,8 +18,8 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/comm
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../browser/chatWidgetModel.js';
 import { AshChatModel } from '../../contrib/chat/browser/ashChatModel.js';
 import { codeConversationWorkspaceKey } from '../../common/codeConversationDefaults.js';
-import { SessionsChatService } from '../../browser/agentHost/sessionsChatService.js';
-import type { ISessionProviderScope, ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
+import type { ISessionProviderScope, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ChatService } from '../../../workbench/services/chat/browser/chatService.js';
 import { createDisconnectedAgentSessionService, createDisconnectedAgentThreadService } from '../../../platform/agentHost/browser/appServerAgentService.js';
 import type { IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';

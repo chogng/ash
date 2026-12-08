@@ -7,7 +7,7 @@ import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/m
 import { ISessionsChatViewStateService } from './chatViewStateService.js';
 import { Disposable, toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
-import { ISessionProviderScopeService } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
 import { SessionInfoRail } from '../../../browser/parts/sessionInfoRail.js';
 import type { ISessionChatView, ISessionsConversationPane } from '../../../browser/parts/sessionView.js';

@@ -1,4 +1,4 @@
-import { ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from '../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
 import { QueryBuilder } from '../../../workbench/services/search/common/queryBuilder.js';
 import { SearchService } from '../../../workbench/services/search/common/searchService.js';

@@ -24,10 +24,10 @@ import { computePullRequestIcon } from '../../../../../workbench/common/chatPull
 import { LinkPresentationService } from '../../../../../workbench/services/dataChannel/browser/dataChannelService.js';
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
-import { sessionIdentity, sessionProviderAuthority } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
+import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import { sessionProviderAuthority } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IGitHubService } from '../../../github/browser/githubService.js';
 import type { IResolvedSessionPullRequest } from '../../../github/common/types.js';

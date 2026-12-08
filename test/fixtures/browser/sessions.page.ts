@@ -18,7 +18,7 @@ import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common
 import { ExtensionIdentifier } from '../../../src/ash/platform/extensions/common/extensions.js';
 import { IRemoteAgentHostService, isSSHAgentHost, NullRemoteAgentHostService, remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../src/ash/platform/agentHost/common/remoteAgentHostService.js';
 import { IRemoteConnectionService, UnavailableRemoteConnectionApi } from '../../../src/ash/platform/remote/common/remoteConnectionService.js';
-import { sessionIdentity } from '../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
+import { sessionIdentity } from '../../../src/ash/workbench/services/sessions/common/session.js';
 import { installMultiHostSessionsFixture } from './multiHostSessionsFixture.js';
 import { errorHandler } from '../../../src/ash/base/common/errors.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
@@ -33,7 +33,7 @@ import { getSingletonServiceDescriptors } from '../../../src/ash/platform/instan
 import { SyncDescriptor } from '../../../src/ash/platform/instantiation/common/descriptors.js';
 import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browser/rendererApi.js';
 import type { ArtifactResource } from '../../../src/ash/platform/artifactCatalog/common/artifactCatalog.js';
-import { IArtifactCatalogService } from '../../../src/ash/sessions/services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../src/ash/workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import type { } from '../../../src/ash/workbench/browser/web.api.js';
 import { codeSessionsProfile } from '../../../src/ash/code/common/codeSessionsProfile.js';
 import { setNlsMessages } from '../../../src/ash/nls.js';

@@ -7,6 +7,7 @@ import './contrib/logs/common/logs.contribution.js';
 import './contrib/debug/browser/debugAdapterManager.js';
 import '../platform/uriIdentity/common/uriIdentityService.js';
 import './contrib/chat/browser/chat.shared.contribution.js';
+import './contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js';
 import './contrib/advisor/browser/advisor.contribution.js';
 import './contrib/codebase/browser/codebase.contribution.js';
 import './contrib/terminal/terminal.all.js';
@@ -33,7 +34,7 @@ import './contrib/localHistory/browser/localHistory.contribution.js';
  *
  * Host-specific services and contributions belong in `workbench.web.main.ts`
  * or `workbench.desktop.main.ts`. Product entries initialize localization
- * before loading this bundle and keep Sessions composition outside Workbench.
+ * before loading this bundle. Agent Window composition stays in its own entry point.
  */
 import './browser/workbench.contribution.js';
 import './contrib/speech/browser/speech.contribution.js';

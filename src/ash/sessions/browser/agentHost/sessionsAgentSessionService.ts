@@ -2,7 +2,7 @@ import type { IAgentSessionService } from '../../../platform/agentHost/common/ag
 import type { AgentSessionChange, SessionResult } from '../../../platform/agentHost/common/agent.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from './sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { mapAgentSession, mapAgentExecutionNode, mapAgentThreadRead } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 /** Shared Session commands and notifications use each provider's backend scope. */

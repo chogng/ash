@@ -1,7 +1,7 @@
 import type { IAgentThreadService } from '../../../platform/agentHost/common/agentService.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
-import { ISessionProviderScopeService } from './sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 type EventValue<T> = T extends Event<infer V> ? V : never;
 

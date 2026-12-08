@@ -17,7 +17,7 @@ import { IAgentHostCanvasCollection, type ICanvasProvider } from '../../../../..
 import { IBrowserViewWorkbenchService } from '../../../../../workbench/contrib/browserView/common/browserView.js';
 import { IExtensionService } from '../../../../../workbench/services/extensions/common/extensionService.js';
 import { RemoteCanvasHostContribution } from '../../electron-browser/remoteCanvasHost.js';
-import { sessionIdentity } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
+import { sessionIdentity } from '../../../../../workbench/services/sessions/common/session.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 

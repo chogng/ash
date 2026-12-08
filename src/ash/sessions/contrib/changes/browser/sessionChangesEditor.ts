@@ -23,7 +23,7 @@ import { CancellationTokenSource, throwIfCancelled } from '../../../../base/comm
 import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
-import { ISessionChangesService, type SessionCommitCandidate } from '../common/sessionChangesService.js';
+import { ISessionChangesService, type SessionCommitCandidate } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 import { createGitComparisonEditorInput } from './gitComparisonEditorInput.js';
 import { getChangesViewMode, getCapturedTurnIds, type IChangesThreadFileItem } from '../common/changes.js';
@@ -36,7 +36,7 @@ import type { DiffEditorWidget } from '../../../../editor/browser/widget/diffEdi
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { SessionsConfiguration } from '../../../common/configuration.js';
 import type { GitRepositoryContext, GitSessionComparison } from '../../../../platform/git/common/localGitService.js';
-import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 export type ChangesScope = 'all' | 'turn' | 'uncommitted' | 'branch';
 export const ChangesScopeContext = new RawContextKey<ChangesScope>('sessions.changes.scope', 'all');

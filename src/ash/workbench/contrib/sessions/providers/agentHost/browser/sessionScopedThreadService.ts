@@ -1,6 +1,6 @@
-import type { IAgentThreadService } from '../../../platform/agentHost/common/agentService.js';
+import type { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import type { ISessionProviderScope } from './sessionProviderScopeService.js';
-import { Event } from '../../../base/common/event.js';
+import { Event } from '../../../../../../base/common/event.js';
 
 /** Backend ports remain raw; scoped UI operations cannot accidentally use the ambient connection. */
 export function createSessionThreadService(scope: ISessionProviderScope): IAgentThreadService {

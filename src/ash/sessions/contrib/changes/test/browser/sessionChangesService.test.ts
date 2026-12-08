@@ -20,7 +20,7 @@ import type { IChatListItem } from '../../../../../workbench/contrib/chat/common
 import type { ChatWidgetModel } from '../../../../browser/chatWidgetModel.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { SessionChangesService } from '../../browser/sessionChangesService.js';
-import { ISessionChangesService } from '../../common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from '../../browser/sessionChangesEditorInput.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';

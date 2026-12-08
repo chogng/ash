@@ -8,9 +8,9 @@ import { Disposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import type { IAppServerSkillApi, SkillCatalog } from '../../../platform/agentHost/common/appServerApi.js';
 import { PromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsServiceImpl.js';
-import { SessionScopedPromptsService } from '../../browser/agentHost/sessionScopedPromptsService.js';
+import { SessionScopedPromptsService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionScopedPromptsService.js';
 import { SessionsPromptsService } from '../../browser/agentHost/sessionsPromptsService.js';
-import { captureInstructionImports, type ISessionProviderScope, type ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { captureInstructionImports, type ISessionProviderScope, type ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
 const catalog: SkillCatalog = { generation: 1, skills: [{ id: { source: 'user:cloned-source', name: 'review' }, contentDigest: `sha256:${'a'.repeat(64)}`, description: 'Review changes.', enabled: true, compatible: true }] };
 const content = '---\nname: review\ndescription: Review changes.\n---\n[Nested](references/checks.md)\n';

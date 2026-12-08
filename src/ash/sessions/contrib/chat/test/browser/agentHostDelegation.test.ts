@@ -13,7 +13,7 @@ import { ILogService, NullLoggerService } from '../../../../../platform/log/comm
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, QuickInputHideReason, type IQuickPick, type IQuickPickDidAcceptEvent, type IQuickInputHideEvent, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
-import { ISessionProviderScopeService } from '../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
 import { ISessionComparisonService, SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';

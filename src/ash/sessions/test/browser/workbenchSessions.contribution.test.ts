@@ -1,6 +1,6 @@
 import { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
-import { SessionsChatService } from '../../browser/agentHost/sessionsChatService.js';
+import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -9,7 +9,7 @@ import { ITurnChangesApi } from '../../../platform/agentHost/common/agentTurnCha
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
-import { ISessionPrimaryProviderServices, ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IAgentConnection, IAgentHostInputCompletionService } from '../../../platform/agentHost/common/agentService.js';
 import type { AgentHostInputCompletionRequest, AgentSession } from '../../../platform/agentHost/common/agent.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
@@ -55,9 +55,9 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { createTurnMultiDiffEditorInput } from '../../browser/turnMultiDiffSource.js';
 import { createThreadMultiDiffEditorInput, registerChatChangesActions } from '../../../workbench/contrib/chat/browser/chatEditing/chatEditingActions.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IArtifactCatalogService } from '../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../common/testArtifactCatalogService.js';
-import { AppServerSessionsProvider } from '../../contrib/providers/agentHost/browser/appServerSessionsProvider.js';
+import { AppServerSessionsProvider } from '../../../workbench/contrib/sessions/providers/agentHost/browser/appServerSessionsProvider.js';
 
 const browserEnvironment = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 for (const [name, value] of Object.entries({
@@ -70,7 +70,7 @@ for (const [name, value] of Object.entries({
 })) {
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
-await import('../../contrib/providers/agentHost/browser/workbenchSessionsService.contribution.js');
+await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
 await import('../../browser/workbenchChat.contribution.js');
 registerChatChangesActions();
 await import('../../contrib/changes/browser/changesMultiDiffSourceResolver.js');
@@ -131,7 +131,9 @@ test('Sessions Files contribution opens its editor through the invoking window',
 
 test('Sessions registers its regular Workbench service and starts its catalog', async () => {
 	let subscriptions = 0;
+	let subscriptionsDisposed = 0;
 	let catalogLoads = 0;
+	let catalogStops = 0;
 	const completionRequests: AgentHostInputCompletionRequest[] = [];
 	const api = {
 		...createDisconnectedRendererApi(),
@@ -142,9 +144,9 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 		},
 		session: {
 			...createDisconnectedRendererApi().session,
-			onDidChangeSession: () => { subscriptions++; return toDisposable(() => { }); },
+			onDidChangeSession: () => { subscriptions++; return toDisposable(() => { subscriptionsDisposed++; }); },
 			async subscribeCatalog() { catalogLoads++; return { sessions: [] }; },
-			async unsubscribeCatalog() { },
+			async unsubscribeCatalog() { catalogStops++; },
 		},
 		model: { async readModel() { return null; } },
 	} as unknown as IWorkbenchHost;
@@ -198,8 +200,15 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 	const request = { text: '$', offset: 1, directories: [] };
 	await completions.complete(request, new AbortController().signal);
 	assert.deepEqual(completionRequests, [request]);
+	let subscriptionsDisposedAtRemoval: number | undefined;
+	using removed = providers.onDidChangeProviders(event => {
+		if (event.removed.length) subscriptionsDisposedAtRemoval = subscriptionsDisposed;
+	});
 	contributions.dispose();
 	assert.deepEqual(providers.getProviders(), []);
+	assert.equal(subscriptionsDisposedAtRemoval, 0);
+	assert.equal(subscriptionsDisposed, 1);
+	assert.equal(catalogStops, 1);
 });
 
 test('Open in Agents uses the visible untitled chat instead of an older active session', () => {

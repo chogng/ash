@@ -10,7 +10,6 @@ import { TelemetryLevel, type ITelemetryService } from '../../../platform/teleme
 import { ChatLayoutContext, ChatLayoutPresentation, SESSIONS_LAYOUT_SCOPE_SETTING, type IChatLayoutOwner } from '../../common/chatLayout.js';
 import { agentHostSessionWorkspaceKey, buildAgentHostSessionWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { sessionWorkspaceUri } from '../../../workbench/services/sessions/common/session.js';
-import { getSessionApplication } from '../../../workbench/services/sessions/common/sessionApplication.js';
 import { logSessionsInteraction } from '../../../workbench/contrib/sessions/common/sessionsTelemetry.js';
 import '../../contrib/layout/common/sessionsLayoutConfiguration.js';
 
@@ -85,12 +84,6 @@ test('remote Session directories retain canonical Windows resource paths', () =>
 		assert.equal(resource.path, '/C:/source/project');
 		assert.equal(getRemoteWorkspacePath(resource), 'C:/source/project');
 	}
-});
-
-test('application labels preserve unknown identities and explicit names', () => {
-	assert.deepEqual(getSessionApplication('ash'), { id: 'ash', label: 'Ash' });
-	assert.deepEqual(getSessionApplication('__proto__'), { id: '__proto__', label: '__proto__' });
-	assert.deepEqual(getSessionApplication('other', ' My Editor '), { id: 'other', label: 'My Editor' });
 });
 
 test('Sessions usage hooks honor host policy and emit only classified control fields', () => {

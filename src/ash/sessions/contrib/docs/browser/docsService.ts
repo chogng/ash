@@ -7,7 +7,7 @@ import { FileKind, FileNotFoundError, FileSystemProviderErrorCode, IFileService,
 import { artifactSourceKey, type ArtifactResource, type ArtifactRegistration, type ArtifactSource } from '../../../../platform/artifactCatalog/common/artifactCatalog.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { IArtifactCatalogService } from '../../../services/artifactCatalog/common/artifactCatalogService.js';
+import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { IDocsService } from '../common/docsService.js';
 
 /** Imports Markdown once. The catalog retains metadata; working copies own later edits. */

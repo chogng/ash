@@ -15,7 +15,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IPathService } from '../../../../../platform/path/common/pathService.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
-import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { CustomizeSkillActions } from '../../browser/customizeSkillActions.js';
 

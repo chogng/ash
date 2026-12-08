@@ -1,10 +1,9 @@
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
-import type { IWorkspaceTrustApi } from '../../platform/workspace/common/workspaceTrust.js';
+import { authorizeSessionFolders } from '../../workbench/services/sessions/browser/worktreeTrust.js';
 import { createSessionFolderTrustRequestService } from '../contrib/workspace/browser/workspace.contribution.js';
 import { removePartsSplash } from '../../workbench/contrib/splash/browser/splash.js';
-import { structuralEquals } from '../../base/common/equals.js';
 import { registerBrowserNetworkHost } from '../../platform/browserView/electron-browser/browserNetworkHost.js';
 import { IAgentHostConnectionsService } from '../../platform/agentHost/common/agentHostConnectionsService.js';
 import { IWorkspaceContextService } from '../../platform/workspace/common/workspace.js';
@@ -36,7 +35,7 @@ import { registerLocalTranscriptionService } from '../../workbench/services/loca
 import { throwIfCancelled, type CancellationToken } from '../../base/common/cancellation.js';
 import { OPEN_IDE_EXTENSIONS_CHANNEL } from '../../platform/extensionManagement/common/extensionManagementService.js';
 import { createAppServerWorkspaceTrustApi } from '../../platform/workspace/browser/workspaceTrustApi.js';
-import { DEVELOPMENT_DIR_PERMISSIONS, hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
+import { hasDevelopmentPermissions } from '../../platform/workspace/common/workspaceTrust.js';
 import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
 import { WorkspaceTrustPrompt } from '../../workbench/contrib/workspace/browser/workspace.contribution.js';
 import { ElectronContextMenuService } from '../../workbench/services/contextmenu/electron-browser/contextMenuService.js';
@@ -69,7 +68,7 @@ import { WINDOW_FULLSCREEN_CHANGED_CHANNEL, WINDOW_OPERATION_CHANNEL, WINDOW_ZOO
 import { createWorkspaceContextApi } from '../../platform/workspace/electron-browser/workspaceContextApi.js';
 import { getWorkspaceRemoteAuthority, parseWorkspace } from '../../platform/workspace/common/workspace.js';
 import { getRemoteWorkspacePath } from '../../platform/remote/common/remote.js';
-import { selectionFromWorkspace } from '../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
+import { selectionFromWorkspace } from '../../workbench/services/sessions/common/workspaceSelection.js';
 import { NativeWorkbenchStorageService } from '../../workbench/services/storage/electron-browser/storageService.js';
 import { NativeLogService } from '../../workbench/services/log/electron-browser/logService.js';
 import { IPlaywrightService } from '../../platform/browserView/common/playwrightService.js';
@@ -505,47 +504,3 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 import { IWorkbenchEnvironmentService } from '../../workbench/services/environment/common/environmentService.js';
 import { ElectronWorkbenchEnvironmentService } from '../../workbench/services/environment/electron-browser/environmentService.js';
 import { sandboxProcess } from '../../base/parts/sandbox/electron-browser/globals.js';
-
-async function authorizeSessionFolders(
-	trust: IWorkspaceTrustApi,
-	onConnectionState: (listener: (state: string) => void) => IDisposable,
-	confirmFoldersTrust: (paths: readonly string[], signal: AbortSignal) => Promise<boolean>,
-	paths: readonly string[],
-	signal: AbortSignal,
-	options?: { readonly onTrustDeclined?: () => void; readonly explicitGrant?: boolean; },
-): Promise<boolean> {
-	const controller = new AbortController();
-	using selection = addDisposableListener(signal, 'abort', () => controller.abort(), { once: true });
-	using connection = onConnectionState(state => {
-		if (state !== 'ready') { controller.abort(); }
-	});
-	throwIfCancelled(signal);
-	const read = async (path: string) => {
-		const directory = await trust.readDirectory(path);
-		throwIfCancelled(controller.signal);
-		const permissions = directory.permissions ?? (options?.explicitGrant ? undefined : directory.inheritedWorkspacePermissions);
-		return { path, dir: directory.dir, permissions, trusted: hasDevelopmentPermissions(permissions) };
-	};
-	const existing = await Promise.all(paths.map(read));
-	const missing = existing.filter(folder => !folder.trusted);
-	if (!missing.length) return true;
-
-	const confirmed = await confirmFoldersTrust(missing.map(folder => folder.path), controller.signal);
-	throwIfCancelled(controller.signal);
-	if (!confirmed) {
-		options?.onTrustDeclined?.();
-		return false;
-	}
-	// Each write uses the latest revision. A retry can reuse grants saved before a later write failed.
-	for (const folder of existing) {
-		const grant = folder.trusted ? undefined : await trust.createGrant(folder.path, DEVELOPMENT_DIR_PERMISSIONS);
-		const current = await read(folder.path);
-		// A concurrent grant wins, but a moved alias or revoked grant requires a fresh decision.
-		if (current.dir !== folder.dir) return false;
-		if (current.trusted) continue;
-		if (!grant || !structuralEquals(current.permissions, folder.permissions)) return false;
-		await trust.persistGrant(folder.path, grant);
-		throwIfCancelled(controller.signal);
-	}
-	return true;
-}

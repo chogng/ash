@@ -1,7 +1,7 @@
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsService } from '../../../../projects/browser/projectsService.js';
 import { TerminalLocationConfigValue, TerminalSettingId } from '../../../../../../platform/terminal/common/terminal.js';
-import { SessionSectionOrderService } from '../../../../../services/sessions/browser/sessionSectionOrderService.js';
+import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
 import { createTestPathService } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';

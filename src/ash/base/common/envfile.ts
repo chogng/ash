@@ -1,5 +1,5 @@
 /** Parses .env assignments as data, without shell evaluation or variable expansion. */
-export function parseSessionEnvironment(source: string): { readonly variables: Readonly<Record<string, string>>; } | { readonly invalidLine: number; } {
+export function parseEnvFile(source: string): { readonly variables: Readonly<Record<string, string>>; } | { readonly invalidLine: number; } {
 	const lines = source.replace(/\r\n?/g, '\n').split('\n');
 	const variables: Record<string, string> = Object.create(null);
 	for (let index = 0; index < lines.length; index++) {

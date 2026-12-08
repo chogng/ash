@@ -1,7 +1,7 @@
 import { ILogService } from '../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../services/sessions/browser/sessionOpenTelemetryService.js';
 import { ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
-import { ISessionProviderScopeService } from './agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { ChatChangesStatistics } from '../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { ChatViewPane, type IChatViewPaneEntry } from '../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js';

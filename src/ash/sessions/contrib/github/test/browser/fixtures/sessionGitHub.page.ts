@@ -3,7 +3,7 @@ import { TestSessionsList } from '../../../../../test/browser/testSessionsList.j
 import { ProjectsService } from '../../../../projects/browser/projectsService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { ISessionContext } from '../../../../../services/sessions/browser/sessionContext.js';
-import { SessionSectionOrderService } from '../../../../../services/sessions/browser/sessionSectionOrderService.js';
+import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { AppServerAutomationService } from '../../../../../../platform/automations/browser/appServerAutomationService.js';
@@ -22,7 +22,7 @@ import { IGitHubService as IGitHubApi } from '../../../../../../platform/github/
 import { IGitHubService as ISessionGitHubService } from '../../../browser/githubService.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { constObservable, observableValue } from '../../../../../../base/common/observable.js';
 import { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
 import type { IMenuService } from '../../../../../../platform/actions/common/actions.js';

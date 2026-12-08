@@ -1,7 +1,7 @@
 import { createTestEditorServices } from '../../../common/testEditorServices.js';
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
 import { CustomViewService, ICustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
-import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../sessions/browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISCMService, ISCMViewService } from '../../../../contrib/scm/common/scm.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -24,7 +24,7 @@ import { IChangesViewService } from '../../../../../sessions/contrib/changes/com
 import { ChangesViewService } from '../../../../../sessions/contrib/changes/browser/changesViewService.js';
 import { IChecksOperationService } from '../../../../../sessions/contrib/github/common/checksOperationService.js';
 import { ChecksOperationService } from '../../../../../sessions/contrib/github/browser/checksOperationService.js';
-import type { ISessionChangesService } from '../../../../../sessions/contrib/changes/common/sessionChangesService.js';
+import type { ISessionChangesService } from '../../../../services/sessions/common/sessionChangesService.js';
 import '../../../../../base/browser/ui/styles.css';
 import '../../../../browser/media/style.css';
 import { Pane, PaneView } from '../../../../../base/browser/ui/splitview/paneview.js';

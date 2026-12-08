@@ -15,15 +15,12 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { WorkspacePicker } from '../../browser/sessionWorkspacePicker.js';
-import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
-import { IWorkspacesService } from '../../../../../platform/workspaces/common/workspaces.js';
 
 function fixture(useRealWidget = false) {
 	const lifetime = new DisposableStore();
 	const dom = new JSDOM('<!doctype html><body></body>');
 	lifetime.add(toDisposable(() => dom.window.close()));
 	const services = lifetime.add(new InstantiationService());
-	services.registerInstance(IQuickInputService, {} as IQuickInputService);
 	const changed = lifetime.add(new Emitter<void>());
 	let items: readonly IActionListItem<IAction>[] = [];
 	let delegate: IActionListDelegate<IAction> | undefined;
@@ -53,7 +50,6 @@ function fixture(useRealWidget = false) {
 	services.registerInstance(INotificationService, { error: (error: unknown) => errors.push(error) } as unknown as INotificationService);
 	const choices: IAction[] = [{ id: 'folder', label: 'Folder', tooltip: '/project', enabled: true, checked: true, run: () => { selected++; } }];
 	const action = { id: 'workspace', label: 'Project', tooltip: 'Workspace: Project', enabled: true, run: (): void => control.showPicker(choices) };
-	services.registerInstance(IWorkspacesService, { getRecentlyOpened: async () => ({ workspaces: [] }) } as unknown as IWorkspacesService);
 	const control: WorkspacePicker = lifetime.add(services.createInstance(WorkspacePicker, { trigger: { actionWidget, action, onDidChange: changed.event, placeholder: 'Choose a workspace' } }));
 	const slot = control.render(dom.window.document.body);
 	const button = slot.querySelector('button')!;

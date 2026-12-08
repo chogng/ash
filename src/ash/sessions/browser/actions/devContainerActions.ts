@@ -13,8 +13,8 @@ import { IDevContainerAgentHostService } from '../../../workbench/contrib/sessio
 import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
 import { SessionsCategories } from '../../../workbench/contrib/sessions/common/categories.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { selectionFromWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { WorkspacePicker } from '../../contrib/chat/browser/sessionWorkspacePicker.js';
+import { selectionFromWorkspace } from '../../../workbench/services/sessions/common/workspaceSelection.js';
+import { SessionWorkspaceFolderPicker } from '../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { CHAT_VIEW_ID } from '../../../workbench/contrib/chat/common/chat.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -35,7 +35,7 @@ registerAction2(class NewDevContainerSession extends Action2 {
 		const contextKeys = accessor.get(IContextKeyService);
 		if (contextKeys.getValue(SessionsWorkspaceModeContext.key) !== 'code') return;
 		const workspace = selectionFromWorkspace(accessor.get(IWorkspaceContextService).getWorkspace());
-		using selection = accessor.get(IInstantiationService).createInstance(WorkspacePicker, {});
+		using selection = accessor.get(IInstantiationService).createInstance(SessionWorkspaceFolderPicker);
 		const source = workspace.type === 'local' ? workspace
 			: workspace.type === 'provider' && workspace.providerId === 'ash.dev-containers' ? { type: 'local' as const, root: workspace.workspace }
 				: await selection.pick(workspace.type === 'multiple' ? workspace.folders : [], target => target.type === 'local');

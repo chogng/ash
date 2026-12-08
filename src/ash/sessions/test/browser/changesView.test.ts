@@ -3,7 +3,7 @@ import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } fro
 import { IChangesViewService } from '../../contrib/changes/common/changesViewService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { ChangesViewService } from '../../contrib/changes/browser/changesViewService.js';
-import { ISessionChangesService } from '../../contrib/changes/common/sessionChangesService.js';
+import { ISessionChangesService } from '../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../contrib/changes/browser/sessionChangesService.js';
 import { SessionChangesEditorInput } from '../../contrib/changes/browser/sessionChangesEditorInput.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -65,7 +65,7 @@ import { IAccessibilityService } from '../../../platform/accessibility/common/ac
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { AnimatedCounterWidget } from '../../../workbench/browser/animatedCounterWidget.js';
 import { observableValue } from '../../../base/common/observable.js';
-import { ISessionProviderScopeService } from '../../browser/agentHost/sessionProviderScopeService.js';
+import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ILogService, NullLoggerService } from '../../../platform/log/common/log.js';
 
