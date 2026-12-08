@@ -795,10 +795,17 @@ async fn checkpoint_summary_nets_renames_reversals_and_isolates_repository_paths
         before: ash_git::GitTreeId::new(before.clone()).unwrap(),
         after: ash_git::GitTreeId::new(tree.to_string()).unwrap(),
     };
-    let summary =
-        crate::summarize_checkpoints(3, vec![comparison("b", &after), comparison("a", &after)])
-            .await
-            .unwrap();
+    let inputs = crate::CheckpointComparisonSet::new(
+        3,
+        vec![comparison("b", &after), comparison("a", &after)],
+    );
+    let ordered = crate::CheckpointComparisonSet::new(
+        3,
+        vec![comparison("a", &after), comparison("b", &after)],
+    );
+    assert_eq!(inputs.revision(), ordered.revision());
+    let summary = inputs.summarize().await.unwrap();
+    assert_eq!(summary.revision, inputs.revision());
     assert_eq!(summary.repositories.len(), 2);
     for repository in &summary.repositories {
         assert_eq!(repository.files.len(), 2);
@@ -813,7 +820,8 @@ async fn checkpoint_summary_nets_renames_reversals_and_isolates_repository_paths
         assert_eq!(rename.before_mode.as_deref(), Some("100644"));
         assert_eq!(rename.after_mode.as_deref(), Some("100755"));
     }
-    let restored = crate::summarize_checkpoints(4, vec![comparison("a", &middle)])
+    let restored = crate::CheckpointComparisonSet::new(4, vec![comparison("a", &middle)])
+        .summarize()
         .await
         .unwrap();
     assert_eq!(
@@ -821,17 +829,11 @@ async fn checkpoint_summary_nets_renames_reversals_and_isolates_repository_paths
         PathBuf::from("note")
     );
     assert_eq!(restored.repositories[0].files.len(), 1);
-    let reversed = crate::summarize_checkpoints(5, vec![comparison("a", &before)])
+    let reversed = crate::CheckpointComparisonSet::new(5, vec![comparison("a", &before)])
+        .summarize()
         .await
         .unwrap();
     assert!(reversed.repositories[0].files.is_empty());
-    let aba = crate::summarize_checkpoints(6, vec![comparison("a", &before)])
-        .await
-        .unwrap();
-    assert_ne!(reversed.revision, aba.revision);
-    let ordered =
-        crate::summarize_checkpoints(3, vec![comparison("a", &after), comparison("b", &after)])
-            .await
-            .unwrap();
-    assert_eq!(summary.revision, ordered.revision);
+    let aba = crate::CheckpointComparisonSet::new(6, vec![comparison("a", &before)]);
+    assert_ne!(reversed.revision, aba.revision());
 }

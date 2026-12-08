@@ -429,6 +429,15 @@ contextWindow = 128000
         &self.workspace
     }
 
+    pub fn cli_command(&self) -> std::process::Command {
+        fs::create_dir_all(self.codex_home()).unwrap();
+        let mut command = std::process::Command::new(&self.ash);
+        command
+            .current_dir(&self.workspace)
+            .envs(self.environment());
+        command
+    }
+
     #[cfg(unix)]
     pub fn profile(&self) -> &Path {
         &self.profile

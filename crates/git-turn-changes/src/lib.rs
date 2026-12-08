@@ -23,7 +23,7 @@ pub use store::TurnChangeStore;
 pub use store::TurnChangeStoreError;
 pub use summary::CheckpointChanges;
 pub use summary::CheckpointComparison;
-pub use summary::summarize_checkpoints;
+pub use summary::CheckpointComparisonSet;
 
 #[cfg(test)]
 #[path = "turn_changes_tests.rs"]

@@ -413,6 +413,14 @@ fn git_and_directory_history_restore_files_and_keep_the_same_thread_after_restar
         if git {
             assert_eq!(original_summary["worktreePath"], read["directory"]["root"]);
             assert_ne!(directory, dunce::canonicalize(source.path()).unwrap());
+            let runtime = server.git_turn_changes.as_ref().unwrap();
+            let owner = ash_protocol::SessionId::new(&session_id).unwrap();
+            let thread = ash_protocol::ThreadId::new(&thread_id).unwrap();
+            let (summary, _) = runtime.checkpoint_summary(&owner, &thread, None).unwrap();
+            let (file_summary, _) = runtime
+                .checkpoint_summary(&owner, &thread, Some(&summary.revision))
+                .unwrap();
+            assert!(std::sync::Arc::ptr_eq(&summary, &file_summary));
         } else {
             assert!(original_summary.get("worktreePath").is_none());
         }

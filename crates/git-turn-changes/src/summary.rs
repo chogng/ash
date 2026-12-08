@@ -7,6 +7,7 @@ use sha2::Sha256;
 use std::path::PathBuf;
 
 /// Immutable endpoints selected by the Thread history owner, never by a client-supplied tree ID.
+#[derive(Clone, Eq, Hash, PartialEq)]
 pub struct CheckpointComparison {
     pub repository_id: String,
     pub git_directory: PathBuf,
@@ -27,41 +28,65 @@ pub struct CheckpointChanges {
     pub repositories: Vec<RepositoryChanges>,
 }
 
-/// Compares complete repository snapshots so repeated edits, renames and reversals are netted
-/// by Git. The history revision fences A-B-A navigation even when file contents are identical.
-pub async fn summarize_checkpoints(
+/// Canonical comparison inputs and the revision clients can validate before opening Git objects.
+#[derive(Eq, Hash, PartialEq)]
+pub struct CheckpointComparisonSet {
     sequence: u64,
-    mut comparisons: Vec<CheckpointComparison>,
-) -> Result<CheckpointChanges, ash_git::GitError> {
-    comparisons.sort_by(|a, b| a.repository_id.cmp(&b.repository_id));
-    let mut digest = Sha256::new();
-    digest.update(sequence.to_le_bytes());
-    let git = GitClient::system();
-    let mut repositories = Vec::new();
-    for comparison in comparisons {
-        for value in [
-            comparison.repository_id.as_str(),
-            comparison.before.as_str(),
-            comparison.after.as_str(),
-        ] {
-            digest.update((value.len() as u64).to_le_bytes());
-            digest.update(value.as_bytes());
+    revision: String,
+    comparisons: Vec<CheckpointComparison>,
+}
+
+impl CheckpointComparisonSet {
+    pub fn new(sequence: u64, mut comparisons: Vec<CheckpointComparison>) -> Self {
+        comparisons.sort_by(|a, b| a.repository_id.cmp(&b.repository_id));
+        // History sequence fences A-B-A navigation even when file contents are identical.
+        let mut digest = Sha256::new();
+        digest.update(sequence.to_le_bytes());
+        for comparison in &comparisons {
+            for value in [
+                comparison.repository_id.as_str(),
+                comparison.before.as_str(),
+                comparison.after.as_str(),
+            ] {
+                digest.update((value.len() as u64).to_le_bytes());
+                digest.update(value.as_bytes());
+            }
         }
-        let files = git
-            .diff_trees_at_git_dir(
-                &comparison.git_directory,
-                &comparison.before,
-                &comparison.after,
-            )
-            .await?
-            .into_iter()
-            .map(change_file)
-            .collect();
-        repositories.push(RepositoryChanges { comparison, files });
+        Self {
+            sequence,
+            revision: format!("{:x}", digest.finalize()),
+            comparisons,
+        }
     }
-    Ok(CheckpointChanges {
-        sequence,
-        revision: format!("{:x}", digest.finalize()),
-        repositories,
-    })
+
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    /// Compares complete repository snapshots so Git nets repeated edits, renames and reversals.
+    pub async fn summarize(&self) -> Result<CheckpointChanges, ash_git::GitError> {
+        let git = GitClient::system();
+        let mut repositories = Vec::with_capacity(self.comparisons.len());
+        for comparison in &self.comparisons {
+            let files = git
+                .diff_trees_at_git_dir(
+                    &comparison.git_directory,
+                    &comparison.before,
+                    &comparison.after,
+                )
+                .await?
+                .into_iter()
+                .map(change_file)
+                .collect();
+            repositories.push(RepositoryChanges {
+                comparison: comparison.clone(),
+                files,
+            });
+        }
+        Ok(CheckpointChanges {
+            sequence: self.sequence,
+            revision: self.revision.clone(),
+            repositories,
+        })
+    }
 }

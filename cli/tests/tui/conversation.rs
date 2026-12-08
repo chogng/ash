@@ -5,6 +5,7 @@ use crate::tui_process::Fixture;
 use crate::tui_process::LARGE_SIZE;
 use crate::tui_process::TuiProcess;
 use ash_app_server_protocol::protocol::session::SessionThreadReadParams;
+use ash_protocol::SessionExecutionTarget;
 use ash_protocol::TaskExecution;
 use ash_protocol::TurnKind;
 use ash_protocol::TurnStatus;
@@ -12,6 +13,122 @@ use std::fs;
 use std::process::Command;
 use std::time::Duration;
 use std::time::Instant;
+
+#[test]
+fn actual_tui_rewinds_files_after_cli_exports_turn_changes() {
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace();
+    let path = "checkpoint.txt";
+    fs::write(workspace.join(path), "baseline\n").unwrap();
+    for args in [
+        &["init", "-b", "main"][..],
+        &["add", "--", path],
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-m",
+            "Baseline",
+        ],
+    ] {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(workspace)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    let server = ScenarioServer::start([
+        HttpResponse::tool_call(
+            "read-checkpoint",
+            "read_file",
+            serde_json::json!({"path":path,"offset":null,"limit":null}),
+        ),
+        HttpResponse::tool_call(
+            "write-checkpoint",
+            "write_file",
+            serde_json::json!({"path":path,"content":"agent change\n"}),
+        ),
+        HttpResponse::streaming(["Fixture edit completed."], None),
+    ]);
+    fixture.write_config(&server.base_url());
+    let export = workspace.parent().unwrap().join("changes.json");
+    let output = fixture
+        .cli_command()
+        .args([
+            "exec",
+            "--dangerously-bypass-permissions",
+            "--changes-output",
+        ])
+        .arg(&export)
+        .arg("Update checkpoint file")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let changes: serde_json::Value = serde_json::from_slice(&fs::read(export).unwrap()).unwrap();
+    assert_eq!(changes["formatVersion"], 1);
+    assert_eq!(
+        changes["changeSets"][0]["summary"]["turnId"],
+        changes["turnId"]
+    );
+    let file = &changes["changeSets"][0]["files"][0];
+    assert_eq!(file["file"]["path"], path, "{changes}");
+    assert_eq!(file["content"]["before"], "baseline\n");
+    assert_eq!(file["content"]["after"], "agent change\n");
+
+    let session_id = changes["sessionId"].as_str().unwrap();
+    let thread_id = changes["threadId"].as_str().unwrap();
+    let mut process = TuiProcess::start(&fixture, &["resume", session_id, thread_id], LARGE_SIZE);
+    process.wait_for_stable_screen("Fixture edit completed.");
+    process.submit("/rewind");
+    process.wait_for_stable_screen("/ to search");
+    process.type_text("/Before user");
+    process.wait_for_stable_screen("Enter/Esc/Ctrl+C to return");
+    process.enter();
+    process.wait_for_stable_screen("> Before user: Update checkpoint file");
+    process.enter();
+    process.wait_for_stable_screen("Restored Before: user: Update checkpoint file");
+
+    let reopened = fixture.sessions();
+    let restored = reopened
+        .iter()
+        .flat_map(|session| session.threads.iter().map(move |thread| (session, thread)))
+        .find(|(_, thread)| thread.thread_id.as_str() != thread_id)
+        .unwrap();
+    let inspector = fixture.connect();
+    let restored = inspector
+        .client()
+        .read_session_thread(SessionThreadReadParams {
+            session_id: restored.0.session_id.clone(),
+            thread_id: restored.1.thread_id.clone(),
+            history: None,
+        })
+        .unwrap();
+    let Some(SessionExecutionTarget::Local { root }) = restored.directory else {
+        panic!(
+            "Rewind did not restore a local directory: {:?}",
+            restored.directory
+        );
+    };
+    assert_eq!(
+        fs::read_to_string(std::path::Path::new(&root).join(path)).unwrap(),
+        "baseline\n"
+    );
+    inspector.shutdown().unwrap();
+    process.quit();
+    assert_eq!(
+        server.request_count(),
+        3,
+        "Reopening and rewinding use saved checkpoints"
+    );
+}
 
 #[test]
 fn actual_tui_compact_waits_for_the_active_turn_without_sending_the_draft() {

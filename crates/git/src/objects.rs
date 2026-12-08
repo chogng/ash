@@ -46,7 +46,7 @@ impl GitTreeTextDiff {
 }
 
 /// Validated Git tree object identity.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct GitTreeId(String);
 

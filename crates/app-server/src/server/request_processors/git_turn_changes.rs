@@ -70,8 +70,8 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let params: TurnChangesListParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let (summary, warnings) = runtime
-            .checkpoint_summary(&params.session_id, &params.thread_id)
-            .map_err(operation_error)?;
+            .checkpoint_summary(&params.session_id, &params.thread_id, None)
+            .map_err(checkpoint_summary_error)?;
         let mut statistics = TurnChangeFileStatisticsDto {
             files: 0,
             additions: 0,
@@ -94,7 +94,7 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
             .collect();
         result(&TurnChangesSummaryResult {
             sequence: summary.sequence,
-            revision: summary.revision,
+            revision: summary.revision.clone(),
             worktree_path: runtime.readable_worktree_path(&params.thread_id),
             statistics,
             repositories,
@@ -106,11 +106,12 @@ impl<'a> GitTurnChangesRequestProcessor<'a> {
         let params: TurnChangesSummaryFileParams = decode(params)?;
         let runtime = self.git_turn_changes_runtime()?;
         let (summary, _) = runtime
-            .checkpoint_summary(&params.session_id, &params.thread_id)
-            .map_err(operation_error)?;
-        if summary.revision != params.revision {
-            return Err(revision_error());
-        }
+            .checkpoint_summary(
+                &params.session_id,
+                &params.thread_id,
+                Some(&params.revision),
+            )
+            .map_err(checkpoint_summary_error)?;
         let repository = summary
             .repositories
             .iter()
@@ -740,6 +741,16 @@ fn mutation_error(error: String) -> RpcError {
         revision_error()
     } else {
         operation_error(error)
+    }
+}
+
+fn checkpoint_summary_error(
+    error: super::git_turn_changes_runtime::CheckpointSummaryError,
+) -> RpcError {
+    use super::git_turn_changes_runtime::CheckpointSummaryError;
+    match error {
+        CheckpointSummaryError::Operation(detail) => operation_error(detail),
+        CheckpointSummaryError::RevisionChanged => revision_error(),
     }
 }
 
