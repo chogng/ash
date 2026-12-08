@@ -599,6 +599,7 @@
 		"--ash-sessions-sidebar-width",
 		"--ash-sessions-soft-shadow",
 		"--ash-sessions-titlebar-height",
+		"--ash-sessions-titlebar-leading-padding",
 		"--ash-shadow-lg",
 		"--ash-sidebar-base-background",
 		"--ash-sidebar-frame-border",

@@ -10,15 +10,30 @@
 }
 
 .ash-sessions-titlebar > .ash-workbench-part-content {
+	--ash-sessions-titlebar-leading-padding: var(--ash-spacing-size80);
 	display: flex;
 	width: 100%;
 	flex-direction: row;
 	align-items: center;
-	padding: 0 var(--ash-spacing-size40) 0 var(--ash-spacing-size80);
+	padding: 0 var(--ash-spacing-size40) 0
+		var(--ash-sessions-titlebar-leading-padding);
 
 	&:has(> .ash-sessions-titlebar-side-pane:not([hidden])) {
 		padding-right: var(--ash-spacing-size60);
 	}
+}
+
+:where(.ash-workbench[data-os="mac"])
+	.ash-sessions-titlebar.ash-electron-titlebar:not(.ash-sessions-fullscreen *)
+	> .ash-workbench-part-content {
+	/* At 100% zoom, the 85px button origin matches VS Code's visible gap
+	 * with Ash's native button position and larger sidebar hit target. */
+	--ash-sessions-titlebar-leading-padding: clamp(
+		0px,
+		85px * var(--ash-sessions-inverse-zoom-factor, 1) -
+			var(--ash-titlebar-controls-leftInset, 0px),
+		var(--ash-spacing-size80)
+	);
 }
 
 .ash-sessions-titlebar.has-editor-region
@@ -51,7 +66,7 @@
 	padding-right: calc(var(--ash-spacing-size80) + var(--ash-strokeThickness));
 	width: calc(
 		var(--ash-sessions-leading-region-width, 0px) -
-			var(--ash-spacing-size80) -
+			var(--ash-sessions-titlebar-leading-padding) -
 			var(--ash-titlebar-controls-leftInset, 0px)
 	);
 	flex: 0 1 auto;

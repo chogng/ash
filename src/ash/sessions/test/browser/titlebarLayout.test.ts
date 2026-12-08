@@ -643,7 +643,10 @@ suite('Sessions native titlebar layout', () => {
 			await page.goto(`/sessionsTitlebar.html?os=${os}`);
 			await page.waitForFunction(() => !!window.ashSessionsTitlebarFixture);
 			await page.setViewportSize({ width: 640, height: 720 });
-			for (const leftInset of os === 'mac' ? [90, 110, 0, 90] : [0]) {
+			const geometries: [leftInset: number, navigationX: number][] = os === 'mac'
+				? [[84, 85], [110, 110], [0, 8], [84, 85]]
+				: [[0, 8]];
+			for (const [leftInset, navigationX] of geometries) {
 				await page.evaluate(() => window.ashSessionsTitlebarFixture.setSidebarWidth(0));
 				await page.evaluate(left => window.ashSessionsTitlebarFixture.setInsets(left, 0), leftInset);
 				await expect.poll(() =>
@@ -656,7 +659,7 @@ suite('Sessions native titlebar layout', () => {
 				await page.evaluate(() => window.ashSessionsTitlebarFixture.setSidebarWidth(window.ashSessionsTitlebarFixture.minimumSidebarWidth));
 				const navigation = (await page.locator('.ash-titlebar-left-actions.ash-sessions-titlebar-actions').boundingBox())!;
 				const mode = (await page.locator('.ash-sessions-workspace-mode').boundingBox())!;
-				expect(navigation.x).toBeGreaterThanOrEqual(leftInset);
+				expect(navigation.x).toBe(navigationX);
 				expect(mode.x).toBeGreaterThanOrEqual(navigation.x + navigation.width);
 			}
 		});
@@ -666,8 +669,9 @@ suite('Sessions native titlebar layout', () => {
 			await page.goto(`/sessionsTitlebar.html?os=${os}`);
 			await page.waitForFunction(() => !!window.ashSessionsTitlebarFixture);
 			const button = page.getByRole('button', { name: 'Session information', exact: true });
-			const leftInset = os === 'mac' ? 90 : 0;
+			const leftInset = os === 'mac' ? 84 : 0;
 			const rightInset = os === 'windows' ? 140 : 0;
+			const navigation = page.locator('.ash-titlebar-left-actions.ash-sessions-titlebar-actions');
 			await page.evaluate(({ left, right }) => window.ashSessionsTitlebarFixture.setInsets(left, right), { left: leftInset, right: rightInset });
 			for (const width of [1280, 640]) {
 				await page.setViewportSize({ width, height: 720 });
@@ -693,11 +697,13 @@ suite('Sessions native titlebar layout', () => {
 			await page.evaluate(() => window.ashSessionsTitlebarFixture.setFullscreen(true));
 			await expect(page.locator('[data-part="titlebar"]')).toHaveCSS('padding-left', '0px');
 			await expect(page.locator('[data-part="titlebar"]')).toHaveCSS('padding-right', '0px');
+			expect((await navigation.boundingBox())!.x).toBe(8);
 			const bounds = (await button.boundingBox())!;
 			expect(bounds.x + bounds.width).toBeGreaterThan(640 - 40);
 			await page.evaluate(() => window.ashSessionsTitlebarFixture.setFullscreen(false));
 			await expect(page.locator('[data-part="titlebar"]')).toHaveCSS('padding-left', `${leftInset}px`);
 			await expect(page.locator('[data-part="titlebar"]')).toHaveCSS('padding-right', `${rightInset}px`);
+			expect((await navigation.boundingBox())!.x).toBe(os === 'mac' ? 85 : 8);
 		});
 	}
 });
