@@ -79,6 +79,7 @@ use ash_memory_diagnostics::ProcessResourceRequest;
 use ash_memory_diagnostics::ProcessResourceUsage;
 use ash_memory_diagnostics::ProcessResourcesReading;
 use ash_protocol::ContentDigest;
+use ash_protocol::DirectoryCapability;
 use ash_protocol::ItemId;
 use ash_protocol::Session;
 use ash_protocol::SessionId;
@@ -1790,7 +1791,10 @@ fn directory_permission_selection_emits_a_revision_bound_server_edit() {
         dirs: vec![SessionDirDto {
             contributions: Default::default(),
             path: "/dir/shared".into(),
-            permissions: vec![PermissionDto::ReadFiles, PermissionDto::WriteFiles],
+            permissions: vec![
+                PermissionDto::from(DirectoryCapability::ReadFiles),
+                PermissionDto::from(DirectoryCapability::WriteFiles),
+            ],
         }],
     };
     let mut app = App::new();
@@ -1806,7 +1810,7 @@ fn directory_permission_selection_emits_a_revision_bound_server_edit() {
         action,
         Some(AppCommand::Dirs(DirCommand::SetPermissions(params)))
             if params.expected_revision == 3
-                && params.permissions == vec![PermissionDto::WriteFiles]
+                && params.permissions == vec![PermissionDto::from(DirectoryCapability::WriteFiles)]
     ));
 }
 

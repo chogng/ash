@@ -6,6 +6,7 @@ use crate::widgets::list_selection::ListSelectionState;
 use ash_app_server_protocol::protocol::environment::PermissionDto;
 use ash_app_server_protocol::protocol::environment::SessionDirDto;
 use ash_app_server_protocol::protocol::environment::SessionDirListResult;
+use ash_protocol::DirectoryCapability;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyModifiers;
 use std::path::PathBuf;
@@ -342,10 +343,13 @@ fn panel_add_uses_server_paths_preserves_permissions_and_reports_missing_directo
             session_id: session.clone(),
             path: canonical.clone(),
             expected_revision: 1,
-            permissions: vec![PermissionDto::ReadFiles],
+            permissions: vec![PermissionDto::from(DirectoryCapability::ReadFiles)],
         })
         .unwrap();
-    assert_eq!(updated.dirs[0].permissions, vec![PermissionDto::ReadFiles]);
+    assert_eq!(
+        updated.dirs[0].permissions,
+        vec![PermissionDto::from(DirectoryCapability::ReadFiles)]
+    );
 
     let repeated = super::add(&mut client, session, "../extra  folder/.".into()).unwrap();
     assert_eq!(repeated.path, canonical);
@@ -358,7 +362,10 @@ fn panel_add_uses_server_paths_preserves_permissions_and_reports_missing_directo
         )
         .unwrap();
     assert_eq!(listed.dirs.len(), 1);
-    assert_eq!(listed.dirs[0].permissions, vec![PermissionDto::ReadFiles]);
+    assert_eq!(
+        listed.dirs[0].permissions,
+        vec![PermissionDto::from(DirectoryCapability::ReadFiles)]
+    );
     let super::Event::AddCompleted { result, .. } = super::execute(
         &mut client,
         session,
@@ -455,7 +462,7 @@ fn dir_view_maps_exact_paths_to_remove_actions() {
             dirs: vec![SessionDirDto {
                 contributions: Default::default(),
                 path: PathBuf::from("/dir/shared"),
-                permissions: vec![PermissionDto::ReadFiles],
+                permissions: vec![PermissionDto::from(DirectoryCapability::ReadFiles)],
             }],
         },
     );

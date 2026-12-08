@@ -66,9 +66,7 @@ impl<'a> ModelRequestProcessor<'a> {
                     detail: Some(error.to_string()),
                     ..RpcError::new(-32602, AppServerErrorName::InvalidParams)
                 },
-                ModelPreferencesError::Configuration(error) => {
-                    super::config_operations::config_operation_error(error)
-                }
+                ModelPreferencesError::Configuration(error) => error.into(),
             })?;
         result(&super::config_operations::config_command_result(outcome))
     }

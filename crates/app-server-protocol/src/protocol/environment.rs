@@ -1,32 +1,33 @@
 use crate::JsonSchema;
 use crate::TS;
 use ash_protocol::CommandId;
+use ash_protocol::DirectoryCapability;
 use ash_protocol::SessionId;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::PathBuf;
 
 /// Explicit directory permission transported by the App Server protocol.
+// Keep the registered wire name and schema while sharing the capability values.
 #[derive(
     Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,
 )]
-#[serde(rename_all = "camelCase")]
-pub enum PermissionDto {
-    ReadFiles,
-    WriteFiles,
-    ExecuteCommands,
-    WatchFiles,
-    BrowseFiles,
-    SearchFiles,
-    LoadInstructions,
-    LoadConfig,
-    DiscoverSkills,
-    DiscoverMcp,
-    UseLanguageServices,
-    DiscoverHooks,
-    DiscoverPlugins,
-    InspectRepository,
-    MutateRepository,
+pub struct PermissionDto(
+    #[schemars(schema_with = "DirectoryCapability::json_schema")]
+    #[ts(inline)]
+    DirectoryCapability,
+);
+
+impl From<DirectoryCapability> for PermissionDto {
+    fn from(capability: DirectoryCapability) -> Self {
+        Self(capability)
+    }
+}
+
+impl From<PermissionDto> for DirectoryCapability {
+    fn from(permission: PermissionDto) -> Self {
+        permission.0
+    }
 }
 
 /// Source of the grant attached while selecting an environment directory.

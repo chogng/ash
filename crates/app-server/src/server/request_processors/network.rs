@@ -1,6 +1,5 @@
 use super::RpcError;
 use super::config_operations::config_command_result;
-use super::config_operations::config_operation_error;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::account::AccountReadResult;
@@ -179,13 +178,11 @@ impl<'ctx, C: NetworkRequestProcessorContext + ?Sized> NetworkRequestProcessor<'
             HttpCompatibilityModeDto::Http1 => ash_config::HttpCompatibilityMode::Http1,
         };
         let store = self.config.as_ref().ok_or_else(unavailable)?;
-        let outcome = store
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::SetHttpCompatibilityMode { mode },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = store.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::SetHttpCompatibilityMode { mode },
+        })?;
         // Read the authority after persistence: an idempotent replay must not reapply an older mode.
         let current = store.read_snapshot().map_err(|_| unavailable())?;
         diagnostics.network.set_http_compatibility_mode(

@@ -1,7 +1,6 @@
 use super::ConnectionState;
 use super::RpcError;
 use super::config_operations::config_command_result;
-use super::config_operations::config_operation_error;
 use super::decode;
 use super::resources_processor::resource_rpc_error;
 use super::result;
@@ -100,16 +99,14 @@ impl<'a> SkillRequestProcessor<'a> {
             .config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-        let outcome = store
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::SetSkillEnablement {
-                    skill_id: params.skill_id,
-                    enablement: enablement_from_dto(params.enablement),
-                },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = store.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::SetSkillEnablement {
+                skill_id: params.skill_id,
+                enablement: enablement_from_dto(params.enablement),
+            },
+        })?;
         runtime
             .list(SkillCatalogReload::Cached)
             .map_err(skills_failed)?;

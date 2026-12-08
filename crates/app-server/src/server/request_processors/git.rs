@@ -2,13 +2,12 @@ use super::ConnectionState;
 use super::RpcError;
 use super::core_error;
 use super::decode;
-use super::directory_grants_protocol::DirectoryPathRequirement;
-use super::directory_grants_protocol::validate_path;
 use super::environment_runtime::session_directory_from_workspace_id;
 use super::git_runtime::GitDiscoveryOptions;
 use super::git_runtime::GitRuntime;
 use super::git_runtime::GitWatcher;
 use super::git_runtime::SessionGitScope;
+use super::require_absolute_path;
 use super::result;
 use super::update_broker::UpdateBroker;
 use crate::git_service::GitServiceError;
@@ -423,8 +422,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
                     .config
                     .as_ref()
                     .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
-                    .read_snapshot()
-                    .map_err(super::config_operations::config_error)?;
+                    .read_snapshot()?;
                 if snapshot.values.git.rebase_when_sync {
                     GitPullMode::Rebase
                 } else {
@@ -842,10 +840,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         use ash_file_access::Permission;
         let params: GitWorktreeChangesParams = decode(value)?;
         connection.require_directory_grants_host()?;
-        validate_path(
-            Path::new(&params.source_path),
-            DirectoryPathRequirement::Absolute,
-        )?;
+        require_absolute_path(Path::new(&params.source_path))?;
         if params.source_path.len() > 32_768 || params.source_path.contains('\0') {
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
@@ -967,7 +962,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             self.connection.replace_session_git_scope(None);
             return self.context.git_runtime_service();
         };
-        let scoped = (|| {
+        let scoped = (|| -> Result<_, RpcError> {
             let (session_id, path) = session_directory_from_workspace_id(Some(folder_id))
                 .ok()
                 .flatten()
@@ -1422,7 +1417,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         let params: GitWorktreeListParams = decode(value)?;
         if let Some(path) = params.source_path {
             connection.require_directory_grants_host()?;
-            validate_path(Path::new(&path), DirectoryPathRequirement::Absolute)?;
+            require_absolute_path(Path::new(&path))?;
             if params.repository_id.is_some() || path.len() > 32_768 || path.contains('\0') {
                 return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
             }
@@ -1464,7 +1459,7 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         let source = PathBuf::from(params.source_path);
-        validate_path(&source, DirectoryPathRequirement::Absolute)?;
+        require_absolute_path(&source)?;
         {
             let state = super::connection_state(self.connection);
             if state.closed

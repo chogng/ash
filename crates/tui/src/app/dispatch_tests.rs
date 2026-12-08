@@ -38,6 +38,7 @@ use ash_client::ClientResponse;
 use ash_client::OperationClient;
 use ash_protocol::ApprovalMode;
 use ash_protocol::CommandId;
+use ash_protocol::DirectoryCapability;
 use ash_protocol::ReasoningEffort;
 use ash_protocol::SessionStatus;
 use ash_protocol::Thread;
@@ -623,9 +624,9 @@ args = ["--check"]
             // Adding a directory also reconciles its execution consumers. The disabled Hook
             // keeps this fixture runtime-free while satisfying that existing host contract.
             permissions: vec![
-                PermissionDto::LoadConfig,
-                PermissionDto::DiscoverHooks,
-                PermissionDto::ExecuteCommands,
+                PermissionDto::from(DirectoryCapability::LoadConfig),
+                PermissionDto::from(DirectoryCapability::DiscoverHooks),
+                PermissionDto::from(DirectoryCapability::ExecuteCommands),
             ],
         })
         .unwrap();
@@ -646,7 +647,7 @@ args = ["--check"]
                 session_id: conversation.session_id().clone(),
                 path: workspace.clone(),
                 expected_revision: added.revision,
-                permissions: vec![PermissionDto::ReadFiles],
+                permissions: vec![PermissionDto::from(DirectoryCapability::ReadFiles)],
             },
         )
         .unwrap();
@@ -804,7 +805,7 @@ fn skills_enablement_uses_the_same_session_scope_as_selection() {
         .add_session_dir(SessionDirAddParams {
             session_id: conversation.session_id().clone(),
             path: workspace,
-            permissions: vec![PermissionDto::DiscoverSkills],
+            permissions: vec![PermissionDto::from(DirectoryCapability::DiscoverSkills)],
         })
         .unwrap();
 

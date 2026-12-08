@@ -1,6 +1,5 @@
 use super::RpcError;
 use super::config_operations::config_command_result;
-use super::config_operations::config_operation_error;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::config::HookActionDto;
@@ -69,45 +68,36 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
     pub(super) fn plugin_request_upsert(&self, params: &Value) -> Result<Value, RpcError> {
         let params: PluginRequestUpsertParams = decode(params)?;
         let request = plugin_request_from_dto(params.request)?;
-        let outcome = self
-            .config_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::UpsertPluginRequest { request },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::UpsertPluginRequest { request },
+        })?;
         result(&config_command_result(outcome))
     }
 
     pub(super) fn plugin_request_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: PluginRequestRemoveParams = decode(params)?;
         let plugin_id = PluginPackageId::new(params.plugin_id).map_err(invalid_params)?;
-        let outcome = self
-            .config_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::RemovePluginRequest { plugin_id },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::RemovePluginRequest { plugin_id },
+        })?;
         result(&config_command_result(outcome))
     }
 
     pub(super) fn plugin_request_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
         let params: PluginRequestSetEnablementParams = decode(params)?;
         let plugin_id = PluginPackageId::new(params.plugin_id).map_err(invalid_params)?;
-        let outcome = self
-            .config_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::SetPluginRequestEnablement {
-                    plugin_id,
-                    enablement: plugin_enablement_from_dto(params.enablement),
-                },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::SetPluginRequestEnablement {
+                plugin_id,
+                enablement: plugin_enablement_from_dto(params.enablement),
+            },
+        })?;
         result(&config_command_result(outcome))
     }
 
@@ -135,10 +125,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
                 .collect(),
         }];
         if let Some(session_id) = params.session_id {
-            let dirs = self
-                .context
-                .list_session_dirs(&session_id)
-                .map_err(super::environment_operations::environment_runtime_error)?;
+            let dirs = self.context.list_session_dirs(&session_id)?;
             for entry in dirs.dirs {
                 // A Session may expose a directory without granting configuration discovery.
                 if !entry.permissions.allows(Permission::LoadConfig)
@@ -148,8 +135,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
                 }
                 let dir = Dir::open_local(&entry.path)
                     .map_err(|_| RpcError::new(-32072, AppServerErrorName::EnvironmentFailed))?;
-                let document = super::environment_runtime::read_dir_config(&dir)
-                    .map_err(super::environment_operations::environment_runtime_error)?;
+                let document = super::environment_runtime::read_dir_config(&dir)?;
                 sources.push(HookSourceDto {
                     namespace: format!("dir:{}", dir.id()),
                     config_path: dir.canonical_path().join(".ash/config.toml"),
@@ -168,45 +154,36 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
     pub(super) fn hook_upsert(&self, params: &Value) -> Result<Value, RpcError> {
         let params: HookUpsertParams = decode(params)?;
         let hook = hook_config_from_dto(params.hook)?;
-        let outcome = self
-            .config_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::UpsertHook { hook },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::UpsertHook { hook },
+        })?;
         result(&config_command_result(outcome))
     }
 
     pub(super) fn hook_remove(&self, params: &Value) -> Result<Value, RpcError> {
         let params: HookRemoveParams = decode(params)?;
         let hook_id = HookId::new(params.hook_id).map_err(invalid_params)?;
-        let outcome = self
-            .config_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::RemoveHook { hook_id },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::RemoveHook { hook_id },
+        })?;
         result(&config_command_result(outcome))
     }
 
     pub(super) fn hook_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
         let params: HookSetEnablementParams = decode(params)?;
         let hook_id = HookId::new(params.hook_id).map_err(invalid_params)?;
-        let outcome = self
-            .config_store()?
-            .apply(ConfigCommandRequest {
-                command_id: params.command_id,
-                expected_revision: ConfigRevision::new(params.expected_revision),
-                command: UserConfigCommand::SetHookEnablement {
-                    hook_id,
-                    enablement: hook_enablement_from_dto(params.enablement),
-                },
-            })
-            .map_err(config_operation_error)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::SetHookEnablement {
+                hook_id,
+                enablement: hook_enablement_from_dto(params.enablement),
+            },
+        })?;
         result(&config_command_result(outcome))
     }
 

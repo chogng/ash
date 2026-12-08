@@ -222,20 +222,18 @@ impl<'a> ProviderRequestProcessor<'a> {
             });
         // Saving a credential does not choose the request route. Each model binding reads the
         // available connections and applies the subscription-first policy.
-        store
-            .apply(ash_config::ConfigCommandRequest {
-                command_id: ash_protocol::CommandId::new(format!(
-                    "connect-{connection}-{}",
-                    snapshot.revision.get()
-                ))
-                .expect("generated command ID"),
-                expected_revision: snapshot.revision,
-                command: ash_config::UserConfigCommand::SaveConnection {
-                    connection: connection.clone(),
-                    config,
-                },
-            })
-            .map_err(super::config_operations::config_operation_error)?;
+        store.apply(ash_config::ConfigCommandRequest {
+            command_id: ash_protocol::CommandId::new(format!(
+                "connect-{connection}-{}",
+                snapshot.revision.get()
+            ))
+            .expect("generated command ID"),
+            expected_revision: snapshot.revision,
+            command: ash_config::UserConfigCommand::SaveConnection {
+                connection: connection.clone(),
+                config,
+            },
+        })?;
         result(&ProviderApiKeySetResult {
             connection: connection.to_string(),
             api_key_configured: true,

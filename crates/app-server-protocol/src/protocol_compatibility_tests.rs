@@ -448,3 +448,19 @@ fn backup_move_contract_uses_revisions_and_rejects_unknown_fields() {
     let decoded: BackupMoveResult = serde_json::from_value(response.clone()).unwrap();
     assert_eq!(serde_json::to_value(decoded).unwrap(), response);
 }
+
+#[test]
+fn directory_permission_dto_uses_the_shared_capability_values() {
+    use crate::protocol::environment::PermissionDto;
+    use ash_protocol::DirectoryCapability;
+
+    for capability in DirectoryCapability::ALL {
+        let value = serde_json::to_value(capability).unwrap();
+        let decoded: PermissionDto = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(DirectoryCapability::from(decoded), capability);
+        assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+    }
+    assert!(
+        serde_json::from_value::<PermissionDto>(serde_json::json!("futurePermission")).is_err()
+    );
+}

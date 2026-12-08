@@ -241,6 +241,17 @@ impl EnvironmentRuntime {
         }
     }
 
+    /// Snapshot an active route without opening any caller-supplied path.
+    pub(super) fn directory_snapshot(&self, id: &str) -> Option<(PathBuf, Permissions)> {
+        let grant = &self.dirs.get(id)?.grant;
+        grant.is_active().then(|| {
+            (
+                grant.dir().canonical_path().to_path_buf(),
+                grant.permissions().clone(),
+            )
+        })
+    }
+
     fn schedule_grep_warmup(&mut self) {
         self.workspace.grep_warmup = None;
         self.workspace

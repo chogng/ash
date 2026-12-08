@@ -3703,6 +3703,26 @@ fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisi
         assert_eq!(invalid["error"]["code"], -32602);
         assert_eq!(config.read_snapshot().unwrap().revision.get(), revision);
     }
+    for (path, permissions) in [
+        (
+            dir.path.clone(),
+            serde_json::json!(["readFiles", "readFiles"]),
+        ),
+        (PathBuf::from("relative"), serde_json::json!(["readFiles"])),
+    ] {
+        let invalid = rpc(
+            &mut connection,
+            "env/dirs/set",
+            serde_json::json!({"dirs":[{
+                "id":"workspace", "path":path, "grant":{
+                    "type":"user", "commandId":"invalid-environment-grant",
+                    "expectedRevision":revision, "permissions":permissions
+                }
+            }]}),
+        );
+        assert_eq!(invalid["error"]["code"], -32602);
+        assert_eq!(config.read_snapshot().unwrap().revision.get(), revision);
+    }
     let permissions = serde_json::json!(["readFiles", "executeCommands", "useLanguageServices"]);
     let request = serde_json::json!({"commandId":"set-precise-grant","expectedRevision":revision,"path":dir.path,"permissions":permissions});
     let saved = rpc(

@@ -33,6 +33,7 @@ use ash_app_server_protocol::protocol::terminal::TerminalReadParams;
 use ash_app_server_protocol::protocol::terminal::TerminalResizeParams;
 use ash_app_server_protocol::protocol::terminal::TerminalWriteParams;
 use ash_protocol::CommandId;
+use ash_protocol::DirectoryCapability;
 use ash_protocol::SessionId;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -144,7 +145,10 @@ fn client_manages_session_dirs_through_typed_contracts() {
         .add_session_dir(SessionDirAddParams {
             session_id: session_id.clone(),
             path: "/tmp/extra".into(),
-            permissions: vec![PermissionDto::ReadFiles, PermissionDto::WriteFiles],
+            permissions: vec![
+                PermissionDto::from(DirectoryCapability::ReadFiles),
+                PermissionDto::from(DirectoryCapability::WriteFiles),
+            ],
         })
         .unwrap();
     assert_eq!(added.path, PathBuf::from("/tmp/extra"));
@@ -155,7 +159,7 @@ fn client_manages_session_dirs_through_typed_contracts() {
             session_id: session_id.clone(),
             path: "/tmp/extra".into(),
             expected_revision: 1,
-            permissions: vec![PermissionDto::ReadFiles],
+            permissions: vec![PermissionDto::from(DirectoryCapability::ReadFiles)],
         })
         .unwrap();
     assert_eq!(updated.mutation, SessionDirMutationDto::Updated);

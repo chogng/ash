@@ -18,7 +18,9 @@ use ash_app_server_protocol::protocol::environment::SessionDirListResult;
 use ash_app_server_protocol::protocol::environment::SessionDirMoveParams;
 use ash_app_server_protocol::protocol::environment::SessionDirMutationDto;
 use ash_app_server_protocol::protocol::environment::SessionDirectoryGrantSetParams;
+use ash_protocol::DirectoryCapability;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 /// A completed directory operation delivered to the TUI state owner.
@@ -259,19 +261,25 @@ fn choices_with_title(
                     .with_id(remove_id)
                     .with_description(dir.path.display().to_string()),
             ];
-            for permission in all_permissions() {
+            let permissions = dir
+                .permissions
+                .iter()
+                .copied()
+                .map(DirectoryCapability::from)
+                .collect::<BTreeSet<_>>();
+            for permission in DirectoryCapability::ALL {
                 let item_id = ListSelectionItemId::new(format!(
                     "dir-{index}-permission-{}",
                     permission_id(permission)
                 ));
-                let enabled = dir.permissions.contains(permission);
+                let enabled = permissions.contains(&permission);
                 actions.insert(
                     item_id.clone(),
                     DirSelectionAction::SetPermissions(SessionDirectoryGrantSetParams {
                         session_id: session_id.clone(),
                         path: dir.path.clone(),
                         expected_revision: result.revision,
-                        permissions: toggled_permissions(&dir.permissions, *permission),
+                        permissions: toggled_permissions(&permissions, permission),
                     }),
                 );
                 items.push(
@@ -305,113 +313,92 @@ fn choices_with_title(
     }
 }
 
-fn all_permissions() -> &'static [PermissionDto] {
-    use PermissionDto as Permission;
-    &[
-        Permission::ReadFiles,
-        Permission::WriteFiles,
-        Permission::ExecuteCommands,
-        Permission::WatchFiles,
-        Permission::BrowseFiles,
-        Permission::SearchFiles,
-        Permission::LoadInstructions,
-        Permission::LoadConfig,
-        Permission::DiscoverSkills,
-        Permission::DiscoverMcp,
-        Permission::UseLanguageServices,
-        Permission::DiscoverHooks,
-        Permission::DiscoverPlugins,
-        Permission::InspectRepository,
-        Permission::MutateRepository,
-    ]
-}
-
-fn toggled_permissions(current: &[PermissionDto], permission: PermissionDto) -> Vec<PermissionDto> {
-    let mut permissions = current
-        .iter()
-        .copied()
-        .collect::<std::collections::BTreeSet<_>>();
+fn toggled_permissions(
+    current: &BTreeSet<DirectoryCapability>,
+    permission: DirectoryCapability,
+) -> Vec<PermissionDto> {
+    let mut permissions = current.clone();
     if !permissions.remove(&permission) {
         permissions.insert(permission);
     }
-    permissions.into_iter().collect()
+    permissions.into_iter().map(PermissionDto::from).collect()
 }
 
-fn permission_id(permission: &PermissionDto) -> &'static str {
+fn permission_id(permission: DirectoryCapability) -> &'static str {
     match permission {
-        PermissionDto::ReadFiles => "read-files",
-        PermissionDto::WriteFiles => "write-files",
-        PermissionDto::ExecuteCommands => "execute-commands",
-        PermissionDto::WatchFiles => "watch-files",
-        PermissionDto::BrowseFiles => "browse-files",
-        PermissionDto::SearchFiles => "search-files",
-        PermissionDto::LoadInstructions => "load-instructions",
-        PermissionDto::LoadConfig => "load-config",
-        PermissionDto::DiscoverSkills => "skills",
-        PermissionDto::DiscoverMcp => "mcp",
-        PermissionDto::UseLanguageServices => "lsp",
-        PermissionDto::DiscoverHooks => "hooks",
-        PermissionDto::DiscoverPlugins => "plugins",
-        PermissionDto::InspectRepository => "inspect-repository",
-        PermissionDto::MutateRepository => "mutate-repository",
+        DirectoryCapability::ReadFiles => "read-files",
+        DirectoryCapability::WriteFiles => "write-files",
+        DirectoryCapability::ExecuteCommands => "execute-commands",
+        DirectoryCapability::WatchFiles => "watch-files",
+        DirectoryCapability::BrowseFiles => "browse-files",
+        DirectoryCapability::SearchFiles => "search-files",
+        DirectoryCapability::LoadInstructions => "load-instructions",
+        DirectoryCapability::LoadConfig => "load-config",
+        DirectoryCapability::DiscoverSkills => "skills",
+        DirectoryCapability::DiscoverMcp => "mcp",
+        DirectoryCapability::UseLanguageServices => "lsp",
+        DirectoryCapability::DiscoverHooks => "hooks",
+        DirectoryCapability::DiscoverPlugins => "plugins",
+        DirectoryCapability::InspectRepository => "inspect-repository",
+        DirectoryCapability::MutateRepository => "mutate-repository",
     }
 }
 
-fn permission_title(permission: &PermissionDto) -> &'static str {
+fn permission_title(permission: DirectoryCapability) -> &'static str {
     match permission {
-        PermissionDto::ReadFiles => "Read files",
-        PermissionDto::WriteFiles => "Modify files",
-        PermissionDto::ExecuteCommands => "Run commands",
-        PermissionDto::WatchFiles => "Watch file changes",
-        PermissionDto::BrowseFiles => "Browse files",
-        PermissionDto::SearchFiles => "Search files",
-        PermissionDto::LoadInstructions => "Load instructions",
-        PermissionDto::LoadConfig => "Load config",
-        PermissionDto::DiscoverSkills => "Skills",
-        PermissionDto::DiscoverMcp => "MCP",
-        PermissionDto::UseLanguageServices => "LSP",
-        PermissionDto::DiscoverHooks => "Hooks",
-        PermissionDto::DiscoverPlugins => "Plugins",
-        PermissionDto::InspectRepository => "Inspect repository",
-        PermissionDto::MutateRepository => "Mutate repository",
+        DirectoryCapability::ReadFiles => "Read files",
+        DirectoryCapability::WriteFiles => "Modify files",
+        DirectoryCapability::ExecuteCommands => "Run commands",
+        DirectoryCapability::WatchFiles => "Watch file changes",
+        DirectoryCapability::BrowseFiles => "Browse files",
+        DirectoryCapability::SearchFiles => "Search files",
+        DirectoryCapability::LoadInstructions => "Load instructions",
+        DirectoryCapability::LoadConfig => "Load config",
+        DirectoryCapability::DiscoverSkills => "Skills",
+        DirectoryCapability::DiscoverMcp => "MCP",
+        DirectoryCapability::UseLanguageServices => "LSP",
+        DirectoryCapability::DiscoverHooks => "Hooks",
+        DirectoryCapability::DiscoverPlugins => "Plugins",
+        DirectoryCapability::InspectRepository => "Inspect repository",
+        DirectoryCapability::MutateRepository => "Mutate repository",
     }
 }
 
 fn permission_description(
-    permission: &PermissionDto,
+    permission: DirectoryCapability,
     directory: &ash_app_server_protocol::protocol::environment::SessionDirDto,
 ) -> String {
     match permission {
-        PermissionDto::ReadFiles => "Allow read_file, grep and glob".into(),
-        PermissionDto::WriteFiles => "Allow file-writing tools and apply_patch".into(),
-        PermissionDto::ExecuteCommands => "Allow shell-command and Session terminals".into(),
-        PermissionDto::WatchFiles => "Watch this directory for file changes".into(),
-        PermissionDto::BrowseFiles => "Show this directory in file browsing surfaces".into(),
-        PermissionDto::SearchFiles => "Search file contents in this directory".into(),
-        PermissionDto::LoadInstructions => "Load .ash/instructions and .ash/agents".into(),
-        PermissionDto::LoadConfig => "Load configuration supplied by this directory".into(),
-        PermissionDto::DiscoverSkills => format!(
+        DirectoryCapability::ReadFiles => "Allow read_file, grep and glob".into(),
+        DirectoryCapability::WriteFiles => "Allow file-writing tools and apply_patch".into(),
+        DirectoryCapability::ExecuteCommands => "Allow shell-command and Session terminals".into(),
+        DirectoryCapability::WatchFiles => "Watch this directory for file changes".into(),
+        DirectoryCapability::BrowseFiles => "Show this directory in file browsing surfaces".into(),
+        DirectoryCapability::SearchFiles => "Search file contents in this directory".into(),
+        DirectoryCapability::LoadInstructions => "Load .ash/instructions and .ash/agents".into(),
+        DirectoryCapability::LoadConfig => "Load configuration supplied by this directory".into(),
+        DirectoryCapability::DiscoverSkills => format!(
             "Discover Skills from this directory ({} found); requires Read files",
             directory.contributions.skills.len()
         ),
-        PermissionDto::DiscoverMcp => format!(
+        DirectoryCapability::DiscoverMcp => format!(
             "Authorize MCP declarations ({} found); connect them separately",
             directory.contributions.mcp_servers.len()
         ),
-        PermissionDto::UseLanguageServices => {
+        DirectoryCapability::UseLanguageServices => {
             "Use language servers for this directory; starting them also requires Run commands"
                 .into()
         }
-        PermissionDto::DiscoverHooks => format!(
+        DirectoryCapability::DiscoverHooks => format!(
             "Discover Hooks ({} found); running them also requires Run commands",
             directory.contributions.hooks.len()
         ),
-        PermissionDto::DiscoverPlugins => format!(
+        DirectoryCapability::DiscoverPlugins => format!(
             "Authorize Plugin requests ({} found); installation stays separate",
             directory.contributions.plugins.len()
         ),
-        PermissionDto::InspectRepository => "Read repository metadata and status".into(),
-        PermissionDto::MutateRepository => "Change repository state".into(),
+        DirectoryCapability::InspectRepository => "Read repository metadata and status".into(),
+        DirectoryCapability::MutateRepository => "Change repository state".into(),
     }
 }
 

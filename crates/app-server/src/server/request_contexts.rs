@@ -163,6 +163,16 @@ impl super::debug_operations::DebugRequestProcessorContext for AppServer {
 }
 
 impl super::environment_operations::EnvironmentRequestProcessorContext for AppServer {
+    fn environment_directory(
+        &self,
+        id: &str,
+    ) -> Option<(std::path::PathBuf, ash_file_access::Permissions)> {
+        self.environment_runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .directory_snapshot(id)
+    }
+
     fn activate_local_dirs(
         &self,
         dirs: Vec<(String, ash_file_access::Grant)>,

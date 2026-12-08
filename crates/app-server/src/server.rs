@@ -137,7 +137,7 @@ mod dictation_operations;
 #[path = "server/request_processors/diff.rs"]
 mod diff_operations;
 mod dir_contributions;
-mod directory_grants_protocol;
+mod directory_permissions;
 #[path = "server/request_processors/environment.rs"]
 mod environment_operations;
 mod environment_runtime;
@@ -904,11 +904,7 @@ impl AppServer {
     fn environment_processor(
         &self,
     ) -> environment_operations::EnvironmentRequestProcessor<'_, Self> {
-        environment_operations::EnvironmentRequestProcessor::new(
-            self,
-            &self.environment_runtime,
-            self.config.as_deref(),
-        )
+        environment_operations::EnvironmentRequestProcessor::new(self, self.config.as_deref())
     }
     fn extension_config_processor(
         &self,
@@ -5391,9 +5387,61 @@ impl RpcError {
     }
 }
 
+impl From<ash_config::ConfigError> for RpcError {
+    fn from(_: ash_config::ConfigError) -> Self {
+        Self::new(-32030, AppServerErrorName::ConfigUnavailable)
+    }
+}
+
+impl From<ash_config::ConfigCommandError> for RpcError {
+    fn from(error: ash_config::ConfigCommandError) -> Self {
+        use ash_config::ConfigCommandError;
+
+        match error {
+            ConfigCommandError::CommandConflict => {
+                Self::new(-32004, AppServerErrorName::CommandConflict)
+            }
+            ConfigCommandError::RevisionConflict { .. } => {
+                Self::new(-32031, AppServerErrorName::ConfigRevisionConflict)
+            }
+            ConfigCommandError::Config(error) => error.into(),
+        }
+    }
+}
+
+impl From<environment_runtime::EnvironmentRuntimeError> for RpcError {
+    fn from(error: environment_runtime::EnvironmentRuntimeError) -> Self {
+        use environment_runtime::EnvironmentRuntimeError;
+
+        match error {
+            EnvironmentRuntimeError::Unavailable => {
+                Self::new(-32070, AppServerErrorName::EnvironmentUnavailable)
+            }
+            EnvironmentRuntimeError::Busy => Self::new(-32071, AppServerErrorName::EnvironmentBusy),
+            EnvironmentRuntimeError::AccessRevisionConflict => {
+                Self::new(-32074, AppServerErrorName::RevisionConflict)
+            }
+            EnvironmentRuntimeError::PermissionRequired => {
+                Self::new(-32073, AppServerErrorName::PermissionRequired)
+            }
+            EnvironmentRuntimeError::Failed(_) => {
+                Self::new(-32072, AppServerErrorName::EnvironmentFailed)
+            }
+        }
+    }
+}
+
 pub(super) fn decode<T: for<'a> Deserialize<'a>>(params: &Value) -> Result<T, RpcError> {
     serde_json::from_value(params.clone())
         .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))
+}
+
+fn require_absolute_path(path: &std::path::Path) -> Result<(), RpcError> {
+    if path.is_absolute() {
+        Ok(())
+    } else {
+        Err(RpcError::new(-32602, AppServerErrorName::InvalidParams))
+    }
 }
 
 pub(super) fn result<T: serde::Serialize>(value: &T) -> Result<Value, RpcError> {
