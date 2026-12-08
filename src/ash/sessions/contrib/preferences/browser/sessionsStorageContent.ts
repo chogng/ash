@@ -214,6 +214,8 @@ export class SessionsStorageContent extends Disposable {
 
 	private renderWorktrees(worktrees: readonly ProfileStorageWorktree[]): void {
 		const document = this.domNode.ownerDocument;
+		// A refreshed revision needs its own selection before it can be removed.
+		const selected = new Set(this.worktrees.filter(row => row.checkbox.checked).map(row => worktreeIdentity(row.worktree)));
 		this.worktreeControls.clear();
 		this.worktreeList.replaceChildren();
 		if (!worktrees.length) {
@@ -226,7 +228,7 @@ export class SessionsStorageContent extends Disposable {
 			const size = worktree.sizeBytes === null ? localize({ bundle: 'ash.sessions', key: 'sessions.storage.unmeasured' }, 'Size unavailable') : formatStorageBytes(worktree.sizeBytes);
 			const row = h(document, 'div', { className: 'ash-sessions-storage-worktree-row' });
 			const checkbox = this.worktreeControls.add(new Checkbox(row, {
-				...defaultCheckboxStyles, content: label,
+				...defaultCheckboxStyles, content: label, checked: selected.has(worktreeIdentity(worktree)),
 				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.selectWorktree' }, 'Select worktree {0} at {1}, {2}', worktree.title, worktree.path, size),
 				onChange: () => this.updateCleanupButton(),
 			}));
@@ -260,9 +262,10 @@ export class SessionsStorageContent extends Disposable {
 		this.updateCleanupButton();
 		this.cleanupStatus.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.storage.cleaning' }, 'Cleaning up selected worktrees…');
 		let cleaned = 0;
-		for (const { worktree } of selected) {
+		for (const { worktree, checkbox } of selected) {
 			try {
 				await this.storage.cleanWorktree(worktree);
+				checkbox.checked = false;
 				cleaned++;
 			} catch {
 				// A stale or dirty checkout must not stop cleanup of the rest of the selection.
@@ -325,6 +328,10 @@ export class SessionsStorageContent extends Disposable {
 			}
 		}
 	}
+}
+
+function worktreeIdentity({ sessionId, threadId, path, revision }: ProfileStorageWorktree): string {
+	return JSON.stringify([sessionId, threadId, path, revision]);
 }
 
 function storageDisclosureSummary(document: Document, label: string): HTMLElement {

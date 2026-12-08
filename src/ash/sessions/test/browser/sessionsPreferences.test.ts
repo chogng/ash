@@ -401,13 +401,25 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IFileService, {} as IFileService);
 	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), webviewExternalEndpoint: '' });
 	let storageReads = 0;
+	let archivedWorktrees = ['clean', 'dirty', 'replaced', 'unselected'].map(id => ({
+		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
+	}));
+	const cleanupRequests: string[] = [];
 	services.registerInstance(IProfileStorageService, {
 		_serviceBrand: undefined,
 		readOverview: async () => {
 			storageReads++;
-			return { profileRoot: '/profile', worktreeRoot: '/worktrees', desktopRoot: '/desktop', worktreeBytes: 0, sessionBytes: 0, otherBytes: 0, complete: true, worktrees: [] };
+			return { profileRoot: '/profile', worktreeRoot: '/worktrees', desktopRoot: '/desktop', worktreeBytes: 0, sessionBytes: 0, otherBytes: 0, complete: true, worktrees: archivedWorktrees };
 		},
-		cleanWorktree: async () => { throw new Error('Unexpected worktree cleanup'); },
+		cleanWorktree: async worktree => {
+			cleanupRequests.push(worktree.threadId);
+			if (worktree.threadId === 'dirty' && cleanupRequests.length === 2) throw new Error('Uncommitted changes');
+			if (worktree.threadId === 'replaced') {
+				archivedWorktrees = archivedWorktrees.map(value => value.threadId === 'replaced' ? { ...value, revision: 2 } : value);
+				throw new Error('Revision changed');
+			}
+			archivedWorktrees = archivedWorktrees.filter(value => value.threadId !== worktree.threadId);
+		},
 	});
 	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
 	const languagePacks = createEmptyTestLanguagePacks();
@@ -1036,6 +1048,22 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 				['chevron-right', 'chevron-down'],
 			);
 		}
+		const worktreeList = storagePanel.querySelector<HTMLElement>('.ash-sessions-storage-worktree-list')!;
+		const checkboxes = () => [...worktreeList.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+		const cleanSelection = async () => {
+			worktreeList.parentElement!.querySelector<HTMLButtonElement>('button')!.click();
+			const confirm = [...window.document.querySelectorAll<HTMLButtonElement>('dialog[open] .ash-dialog-actions button')].find(button => button.textContent === '清理');
+			assert.ok(confirm);
+			confirm.click();
+			await new Promise(resolve => setTimeout(resolve, 0));
+		};
+		worktreeList.closest('details')!.open = true;
+		for (const checkbox of checkboxes().slice(0, 3)) checkbox.click();
+		await cleanSelection();
+		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced']);
+		assert.deepEqual(checkboxes().map(checkbox => checkbox.checked), [true, false, false]);
+		await cleanSelection();
+		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced', 'dirty']);
 		storagePanel.dispatchEvent(new window.Event('cancel', { cancelable: true }));
 		await Promise.resolve();
 		assert.equal(window.document.querySelector('.ash-sessions-storage-dialog[open]'), null);
