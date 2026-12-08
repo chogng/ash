@@ -2337,15 +2337,24 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 				element.querySelector<HTMLButtonElement>('.ash-sessions-list-item')?.click();
 			}
 		}));
-		// Move real focus between the nested row buttons when navigating the hierarchy.
 		this._register(addDisposableListener(this.element, 'keydown', event => {
-			const button = event.target;
-			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-			if (!isHTMLElement(button) || !button.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle')) return;
-			const row = button.closest<HTMLElement>('[data-item], [data-section]');
+			const source = event.target;
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isHTMLElement(source)) return;
+			const forward = event.key === 'ArrowRight';
+			// Chromium sends accessibility expand/collapse to the requested row independently of keyboard focus.
+			if (source.matches('[role="treeitem"]') && source.dataset.treeId) {
+				const section = this.model.getNode(source.dataset.treeId);
+				if (!section?.collapsible || section.element.dataset.section === undefined || !source.contains(section.element)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				this.setRowCollapsed(section.id, !forward);
+				return;
+			}
+			// Keyboard navigation moves real focus between the nested row buttons.
+			if (!source.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle')) return;
+			const row = source.closest<HTMLElement>('[data-item], [data-section]');
 			const node = row && this.model.getNode(SessionsListTree.id(row));
 			if (!node) return;
-			const forward = event.key === 'ArrowRight';
 			const toggle = node.collapsible && node.collapsed === forward;
 			const target = forward ? node.children[0]?.element : this.model.getParent(node.id)?.element;
 			if (!toggle && !target) return;

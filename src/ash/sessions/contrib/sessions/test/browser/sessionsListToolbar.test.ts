@@ -104,7 +104,32 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				test('keeps Projects actions available when search finds no project', async () => {
+				test('expands and collapses the addressed section without moving focus', async () => {
+					const { page } = browser;
+					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
+					const projects = list.locator('[role="treeitem"][data-tree-id="section:projects"]');
+					const projectRow = list.locator('[data-project-id="search-project"]');
+					const more = page.locator('[data-part="sidebar"]').getByRole('button', { name: moreName, exact: true });
+					const tree = list.getByRole('tree');
+					await tree.press('End');
+					await more.focus();
+					await expect(projectRow).toBeVisible();
+					const activeRow = await tree.getAttribute('aria-activedescendant');
+					expect(activeRow).toBeTruthy();
+					expect(activeRow).not.toBe(await projects.getAttribute('id'));
+					await projects.dispatchEvent('keydown', { key: 'ArrowRight' });
+					await expect(tree).toHaveAttribute('aria-activedescendant', activeRow!);
+					for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowRight']) {
+						await projects.dispatchEvent('keydown', { key });
+						const expanded = key === 'ArrowRight';
+						await expect(projects).toHaveAttribute('aria-expanded', String(expanded));
+						if (expanded) await expect(projectRow).toBeVisible();
+						else await expect(projectRow).toHaveCount(0);
+						await expect(more).toBeFocused();
+					}
+				});
+
+				test('keeps title actions available when search finds no project', async () => {
 					const { page } = browser;
 					const list = page.locator(`.ash-sessions-list[data-mode="${mode}"]:visible`);
 					const projects = list.locator('[data-section="projects"]');
