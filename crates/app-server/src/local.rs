@@ -8,6 +8,7 @@ use crate::model_catalog::ModelCatalog;
 use crate::model_provider_error::map_model_provider_error;
 use crate::server::DirGrantPolicy;
 use crate::server::EnvironmentToolPorts;
+use crate::server::ProfileTurnChanges;
 use crate::server::update_broker::UpdateBroker;
 use crate::tool_composition::ToolPort;
 use ash_async_utils::CancellationToken;
@@ -900,7 +901,7 @@ struct LocalProfileStores {
     notes: Arc<history_notes::NotesStore>,
     workflows: Arc<workflows::Store>,
     issue_cache: Mutex<Option<Arc<ash_state::SqliteIssueCache>>>,
-    turn_changes: Mutex<Option<Arc<ash_state::SqliteTurnChangeStore>>>,
+    turn_changes: Mutex<Option<Arc<ProfileTurnChanges>>>,
     message_board: agent_message_board_host::MessageBoardStorage,
     task_delivery: Mutex<Option<Arc<task_delivery::Store>>>,
 }
@@ -2525,13 +2526,13 @@ pub fn open_app_server_with_codebase_providers(
     let integrations = StartupTrace::span("directory-workspace-integrations");
     if let Some(dir_root) = local_dir_root {
         let turn_changes = shared_store(&stores.turn_changes, || {
-            ash_state::SqliteTurnChangeStore::open(&database_path)
+            ProfileTurnChanges::open(&database_path)
         })?;
         server = server
             .with_local_dir_services(
                 &options.profile_root,
                 &dir_root,
-                turn_changes,
+                &turn_changes,
                 Arc::clone(&workflow_store),
                 stores.issue_cache(&state_runtime),
             )

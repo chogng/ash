@@ -29,6 +29,7 @@ export class TaskAgentModelFixture {
 	private referenceRead = false;
 	private outputCursor = 0;
 	private statusSamples = 0;
+	private sampleDependencyRun = false;
 	readonly exchanges: { name?: string; arguments?: unknown; result?: unknown; answer?: string; }[] = [];
 	readonly errors: string[] = [];
 
@@ -45,7 +46,7 @@ export class TaskAgentModelFixture {
 				if (!this.directory) throw new Error('Task fixture directory has not been selected');
 				if (this.sequence >= 256) throw new Error('Agent exceeded the bounded Task tool sequence');
 				// Use the latest authored action, since Core sends earlier turns too.
-				const action = body.input.filter(item => item.role === 'user').map(item => JSON.stringify(item).match(/TASK_FIXTURE_(RUN|CANCEL|RETRY|INSPECT)/)?.[1]).filter(Boolean).at(-1);
+				const action = body.input.filter(item => item.role === 'user').map(item => JSON.stringify(item).match(/TASK_FIXTURE_(RUN|CANCEL|RETRY|INSPECT|LIST)/)?.[1]).filter(Boolean).at(-1);
 				const cancel = action === 'CANCEL';
 				const inspect = action === 'INSPECT';
 				if (action !== this.action) {
@@ -78,6 +79,16 @@ export class TaskAgentModelFixture {
 				} else {
 					switch (call?.name) {
 						case 'tasks_list': {
+							if (action === 'LIST') {
+								answer = 'TASKS_LISTED';
+								break;
+							}
+							if (this.sampleDependencyRun && this.runId) {
+								if (result.runs.some((run: { terminalId: string; }) => run.terminalId)) this.sampleDependencyRun = false;
+								await delay(150);
+								next('tasks_status', target());
+								break;
+							}
 							const task = result.tasks.find((task: { label: string; }) => task.label === this.selectedLabel);
 							if (!task?.revision || task.unavailableReason) throw new Error('Existing Task unavailable: ' + JSON.stringify(result));
 							next('tasks_run', { directory: this.directory, task_id: task.taskId, revision: task.revision });
@@ -95,7 +106,9 @@ export class TaskAgentModelFixture {
 							if (result.runId !== this.runId) throw new Error('Status returned another Run');
 							if (this.expected === 'not-ready' && result.status === 'running' && result.terminalId) this.statusSamples++;
 							if (this.expected === 'not-ready' && result.ready) throw new Error('Background fixture became ready without an end pattern');
-							if (!cancel && this.expected === 'preparing' && result.status === 'running' && !result.terminalId && ++this.statusSamples >= 3) {
+							if (this.sampleDependencyRun && result.status === 'running' && !result.terminalId) {
+								next('tasks_list', { directory: this.directory });
+							} else if (!cancel && this.expected === 'preparing' && result.status === 'running' && !result.terminalId && ++this.statusSamples >= 3) {
 								answer = 'WAITING ' + this.runId;
 							} else if ((result.status === 'failed' || result.status === 'canceled' || result.status === 'succeeded') && (this.expected === 'failed' || inspect)) {
 								next('tasks_output', { ...target(), cursor: this.outputCursor, max_characters: 65536 });
@@ -159,6 +172,7 @@ export class TaskAgentModelFixture {
 	expectOutcome(outcome: 'running' | 'denied' | 'failed' | 'revoked' | 'ready' | 'succeeded' | 'preparing' | 'not-ready'): void { this.expected = outcome; }
 	beginFollowup(): void { this.followupStart = this.sequence + 1; this.statusSamples = 0; }
 	selectTask(label: string): void { this.selectedLabel = label; }
+	listRunsWhileWaiting(): void { this.sampleDependencyRun = true; }
 	readPages(size: number, staleCursor?: number): void { this.pageSize = size; this.outputCursor = staleCursor ?? 0; this.referenceRead = staleCursor !== undefined; }
 	inspectRun(runId: string): void { this.runId = runId; this.beginFollowup(); }
 

@@ -52,8 +52,16 @@ test('Chat restores the selected thread and Chat visibility alongside Welcome', 
 	}
 });
 
-for (const approvalMode of ['bypassPermissions', 'manual'] as const) test(`Chat presents real tool activity and independently readable input and output (${approvalMode})`, { tag: ['@electron-app-server'] }, async ({ application, webAppServer, workbench, testWorkspace }, testInfo) => {
+const toolActivityScenarios = {
+	bypassPermissions: 'Chat presents real tool activity and independently readable input and output (bypassPermissions)',
+	approve: 'Chat presents real tool activity and independently readable input and output (manual)',
+	decline: 'Chat declines a pending tool approval without starting the shell',
+	stop: 'Chat stops a Turn waiting for tool approval without starting the shell',
+};
+
+for (const action of ['bypassPermissions', 'approve', 'decline', 'stop'] as const) test(toolActivityScenarios[action], { tag: ['@electron-app-server'] }, async ({ application, webAppServer, workbench, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
+	const approvalMode = action === 'bypassPermissions' ? action : 'manual';
 	const page = workbench.page;
 	const connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 	try {
@@ -141,7 +149,12 @@ const timer = setInterval(() => {
 			}
 		};
 		if (approvalMode === 'manual') {
-			await expect.poll(async () => (await read()).turns.at(-1)?.status, { timeout: 30_000 }).toBe('waitingForApproval');
+			try {
+				await expect.poll(async () => (await read()).turns.at(-1)?.status, { timeout: 30_000 }).toBe('waitingForApproval');
+			} catch (error) {
+				await testInfo.attach('tool-evidence.json', { body: JSON.stringify((await read()).turns.at(-1), null, 2), contentType: 'application/json' });
+				throw error;
+			}
 			const waiting = (await read()).turns.at(-1)!;
 			expect(waiting.pendingInteraction?.kind).toBe('approval');
 			const call = waiting.items.find(item => item.type === 'toolCall');
@@ -152,6 +165,21 @@ const timer = setInterval(() => {
 			await reloadWindow(workbench);
 			await expect(chat).toHaveAttribute('data-thread-id', threadId);
 			await expect(summary).toContainText('Awaiting approval');
+			if (action === 'decline' || action === 'stop') {
+				if (action === 'decline') {
+					await chat.getByRole('button', { name: 'Decline', exact: true }).click();
+					await expect.poll(async () => (await read()).turns.at(-1)?.status).toMatch(/^(?:completed|failed)$/u);
+					expect((await read()).turns.at(-1)?.items.find(item => item.type === 'toolResult')).toMatchObject({ isError: true });
+				} else {
+					await chat.locator('[data-action-id="ash.chat.input.interrupt"] button').click();
+					await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('interrupted');
+				}
+				const ended = (await read()).turns.at(-1)!;
+				expect(ended.pendingInteraction ?? null).toBeNull();
+				expect(ended.startedToolCallIds ?? []).toEqual([]);
+				await testInfo.attach('tool-evidence.json', { body: JSON.stringify(ended, null, 2), contentType: 'application/json' });
+				return;
+			}
 			await chat.getByRole('button', { name: 'Approve once', exact: true }).click();
 		}
 		await expect.poll(async () => (await read()).turns.at(-1)?.startedToolCallIds?.length).toBe(1);

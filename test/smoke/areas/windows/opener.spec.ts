@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
+import { openTasksOutput } from '../tasks/taskOutputFixture.js';
 
 test('Output channels open from the product command palette', async ({ workbench }) => {
 	await workbench.quickaccess.runCommand('workbench.action.output.showChannels');
@@ -34,7 +35,7 @@ test('Output channels open from the product command palette', async ({ workbench
 	await expect(output.locator('.view-lines')).not.toContainText('Workbench restored');
 });
 
-test('Output task file links open the editor at their line and column from the keyboard', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, testWorkspace, workbench }) => {
+test('Output task file links open the editor at their line and column from the keyboard', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ testWorkspace, workbench }) => {
 	const taskLabel = 'Check src/link-target.ts:12:7 now';
 	await mkdir(join(testWorkspace.directory, 'src'), { recursive: true });
 	await mkdir(join(testWorkspace.directory, '.vscode'), { recursive: true });
@@ -46,13 +47,10 @@ test('Output task file links open the editor at their line and column from the k
 	}));
 	await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
 	await workbench.quickaccess.select(taskLabel);
-	await workbench.page.getByRole('tab', { name: 'Tasks', exact: true }).click();
-	await expect(workbench.page.locator('.ash-task-run')).toContainText(`${taskLabel} — succeeded (0)`);
-	await workbench.quickaccess.runCommand('workbench.action.output.showChannels');
-	await workbench.quickaccess.select('Tasks');
-	const output = workbench.page.locator('[data-view-id="ash.output"]');
+	await expect(workbench.terminal.activeInstance).toHaveAttribute('data-state', 'exited');
+	const output = await openTasksOutput(workbench);
 	const input = output.locator('.stanza-editor-input');
-	await expect(output.locator('.view-lines')).toContainText('src/link-target.ts:12:7');
+	await expect(output.locator('.view-lines')).toContainText(`Task '${taskLabel}' succeeded (exit code 0).`);
 	await input.focus();
 	await workbench.page.keyboard.press('ControlOrMeta+f');
 	const find = output.getByRole('textbox', { name: 'Find', exact: true });
@@ -63,7 +61,7 @@ test('Output task file links open the editor at their line and column from the k
 	const group = workbench.editors.groupAt(0);
 	await expect(group.tabs.filter({ hasText: 'link-target.ts' })).toBeVisible();
 	await expect(group.editor.input).toBeFocused();
-	await expect(group.content.locator('.stanza-editor-accessibility-status')).toContainText('Line 12, column 7');
+	await expect(group.editor.element.locator('.stanza-editor-accessibility-status')).toContainText('Line 12, column 7');
 	await workbench.quickaccess.runCommand('workbench.action.output.clear');
 	await expect(output.locator('.view-lines')).not.toContainText('src/link-target.ts:12:7');
 });

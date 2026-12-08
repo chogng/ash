@@ -97,7 +97,7 @@ export class SessionListPreview extends Disposable {
 	hide(): void { this.hover.value?.hide(); }
 }
 
-/** Builds the preview anew on each display and cancels its metadata reads when the hover closes. */
+/** Builds each preview and uses its token for reads owned by that preview. */
 export function createSessionPreviewHover(document: Document, preview: SessionListPreviewContent): (token: CancellationToken) => HTMLElement {
 	return token => {
 		const heading = h(document, 'div', { className: 'ash-sessions-list-preview-heading' }, h(document, 'strong', preview.title));
@@ -128,6 +128,7 @@ export function createSessionPreviewHover(document: Document, preview: SessionLi
 			case 'codeConversation': {
 				if (preview.projectName) insertDetail(detail(preview.projectName, 'project'));
 				if (preview.kind === 'codeConversation') {
+					if (!token.isCancellationRequested) preview.branch?.resolve({ allowHistoryRead: true });
 					const branch = preview.branch?.value.get();
 					if (branch) insertDetail(detail(branch.kind === 'target'
 						? localize('sessions.hover.targetBranch', 'Target branch: {0}', branch.name)

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { directoryPermissionPrompt } from '../../../automation/dialogs.js';
 import { expect, test } from '../../../automation/test.js';
@@ -61,12 +62,20 @@ test('Open Conversation in IDE opens the selected Code thread in its working fol
 	}
 });
 
-async function chooseWorkspaceProject(page: Page, directory: string): Promise<void> {
+async function chooseWorkspaceProject(page: Page, name: string): Promise<void> {
 	const chooser = page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker');
-	const folder = basename(directory);
 	await chooser.click();
-	await page.getByRole('menuitemradio', { name: folder, exact: true }).click();
-	await expect(chooser).toHaveText(folder);
+	await page.getByRole('menuitemradio', { name, exact: true }).click();
+	await expect(chooser).toHaveText(name);
+}
+
+async function createWorkspaceProject(client: Awaited<ReturnType<typeof connectProfile>>['client'], directory: string): Promise<string> {
+	const name = basename(directory);
+	const { project } = await client.request(APP_SERVER_METHODS['project/create'], {
+		commandId: 'lifecycle-workspace-project', projectId: 'lifecycle-workspace-project', scope: 'code', name, description: '',
+		materials: [{ kind: 'folder', name, path: pathToFileURL(directory).href }],
+	});
+	return project.name;
 }
 
 test('Ash Chat opens persisted fork Threads from its sidebar tree', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
@@ -179,6 +188,7 @@ for (const locale of ['en', 'zh-CN']) {
 		try {
 			connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
 			const { client } = connection;
+			const projectName = target.kind === 'electron' ? await createWorkspaceProject(client, testWorkspace.directory) : undefined;
 			const address = modelServer.address();
 			if (!address || typeof address === 'string') throw new Error('Lifecycle model fixture has no port');
 			const provider = 'custom-session-lifecycle-fixture';
@@ -207,7 +217,13 @@ for (const locale of ['en', 'zh-CN']) {
 			page = await agentsWorkbench.openAgentsWindow(target.kind);
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: copy.code, exact: true }).click();
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
-			await chooseWorkspaceProject(page, testWorkspace.directory);
+			if (projectName) {
+				await chooseWorkspaceProject(page, projectName);
+			} else {
+				// The connected Web workbench is bound to the workspace authorized by its host.
+				const chooser = page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker');
+				await expect.poll(() => chooser.getAttribute('aria-label')).toContain(testWorkspace.directory);
+			}
 			const active = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			const editor = new Editor(active());
 			await editor.waitForEditorFocus();
@@ -318,6 +334,7 @@ test('Agents title bar replaces the first-message preview and /recap saves a con
 	try {
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
 		const { client } = connection;
+		const projectName = await createWorkspaceProject(client, testWorkspace.directory);
 		const address = server.address();
 		if (!address || typeof address === 'string') throw new Error('Title model fixture has no port');
 		const config = await client.request(APP_SERVER_METHODS['config/read'], {});
@@ -338,7 +355,7 @@ test('Agents title bar replaces the first-message preview and /recap saves a con
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
-		await chooseWorkspaceProject(page, testWorkspace.directory);
+		await chooseWorkspaceProject(page, projectName);
 		const active = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		const editor = new Editor(active);
 		await editor.waitForEditorFocus();
@@ -346,10 +363,10 @@ test('Agents title bar replaces the first-message preview and /recap saves a con
 		await page.keyboard.press('Enter');
 		await expect(active).toHaveAttribute('data-thread-id', /.+/u);
 		const title = page.locator('.ash-sessions-titlebar-title');
-		await expect(title).toHaveText(firstMessage);
+		await expect(title).toHaveText(firstMessage, { useInnerText: true });
 		await expect.poll(() => invocations.filter(id => id === titleModel.model)).toHaveLength(1);
 		releaseTitle();
-		await expect(title).toHaveText(shortTitle);
+		await expect(title).toHaveText(shortTitle, { useInnerText: true });
 		const readSession = async () => (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(session => session.title === shortTitle);
 		const threadId = await active.getAttribute('data-thread-id');
 		await expect(active.getByText('Parser fixture complete', { exact: true })).toBeVisible();

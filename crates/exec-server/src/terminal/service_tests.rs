@@ -23,6 +23,57 @@ fn auto_replies_are_installed_before_startup_output_and_write_real_pty_input() {
     service.close(1, &created.terminal_id).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn auto_reply_updates_after_exit_preserve_final_output() {
+    let root = tempfile::tempdir().unwrap();
+    let service = terminal_service_for(root.path());
+    let mut request = terminal_request(TerminalLifecycle::ConnectionOwned);
+    request.execution = Some(TerminalExecution::Process {
+        program: "/bin/sh".into(),
+        args: TerminalArguments::Argv(vec!["-c".into(), "printf 'FINAL_OUTPUT\\n'".into()]),
+    });
+    let id = service.create(1, request).unwrap().terminal_id;
+    let state = service.sessions.lock().unwrap()[&id].state.clone();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !state.lock().unwrap().exited {
+        assert!(
+            Instant::now() < deadline,
+            "terminal did not finish draining"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    assert_eq!(
+        service.set_auto_replies(2, &id, Vec::new()),
+        Err(TerminalError::NotOwner)
+    );
+    service.set_auto_replies(1, &id, Vec::new()).unwrap();
+    service
+        .set_auto_replies(
+            1,
+            &id,
+            vec![TerminalAutoReply {
+                match_text: "FINAL_OUTPUT".into(),
+                reply: "yes\r".into(),
+            }],
+        )
+        .unwrap();
+    state
+        .lock()
+        .unwrap()
+        .auto_replies
+        .process(b"FINAL_OUTPUT", Instant::now(), |_| {
+            panic!("an exited terminal must not install new auto replies")
+        });
+
+    assert_eq!(
+        read_until(&service, &id, "FINAL_OUTPUT\r\n"),
+        b"FINAL_OUTPUT\r\n"
+    );
+    service.close(1, &id).unwrap();
+}
+
 #[test]
 fn auto_reply_rules_are_atomic_owned_and_revoked_at_each_handoff() {
     let root = tempfile::tempdir().unwrap();

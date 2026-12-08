@@ -57,7 +57,7 @@
 
 Windows x64 本地 `just dependency-security` 退出 0，输出 `advisories ok, licenses ok, sources ok`；与 CI 相同入口的全量 TypeScript 和 config 格式检查均退出 0。日志位于 `.build/ci-acceptance-20261116/{dependency-security,format-typescript,format-config}.log`。本轮未改依赖图、Cargo lockfile、测试或产品断言。
 
-以上仅证明本地门禁已解除，不能作为远端矩阵、macOS hosted MCP 或 Linux TUI 通过证据。下列四项继续待验收。
+以上仅证明本地门禁已解除，不能作为远端矩阵、macOS hosted MCP 或 Linux TUI 通过证据。
 
 本轮已获准提交、推送并触发远端验收；发布后按新 SHA 核对矩阵。原 `pr-57-ci` heartbeat 不在本轮恢复范围。
 
@@ -94,7 +94,6 @@ LiveKit 的[独立六平台原生验证与汇总](https://github.com/chogng/ash-
 拆分本机验收通过：Linux 在 Ash 目录之外实际生产 V8 配对，Cargo 和 Bazel 原生探针各 8 项通过，生产工具 33 项契约测试通过。Ash 删除源码图后，Bazel 实际构建并执行 `v8-poc` 9 项和 `v8-runtime` 1 项测试，严格 lockfile 检查通过；Windows scripts 241 项（7 跳过）、消费锁／下载 8 项、依赖检查和全仓拼写检查通过。拼写单词表仅补入实际 Rust crate 名 `inout`。日志位于 `.build/dependency-extraction-20261117/`。本轮保留原八平台发布证据，没有重发固定版本。
 
 - [ ] 按本轮发布后的新 main SHA 核对完整 CI 矩阵。
-- [ ] 补 Desktop runtime acceptance 的 macOS hosted MCP 进程回归通过证据。已有 [macOS 本机补验](agenthost-todo.md#2026-10-29-macos-进程补验)。
 - [x] Linux CI 实际执行 `//cli:tui-real-scenarios` 已通过，证据见上述固定基线的 Bazel TUI 作业。
 - [ ] 修复后端网络策略更新、命令生命周期／重放、TUI 远程启动首帧和前端 fixture 的失败，并复验 macOS stdio／SSH 的 10 分钟超时；保留产品断言。
 

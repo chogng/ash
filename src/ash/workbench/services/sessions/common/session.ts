@@ -155,8 +155,8 @@ export type SessionGitBranch = { readonly kind: 'current' | 'target'; readonly n
 
 export interface ISessionGitBranch {
 	readonly value: IObservable<SessionGitBranch | undefined>;
-	/** Starts loading metadata for a visible chat. Reading the value has no side effects. */
-	resolve(): void;
+	/** Loads branch metadata from a known directory. An opened preview may also resolve the directory from Thread history. */
+	resolve(options?: { readonly allowHistoryRead?: true; }): void;
 }
 
 /** Unhydrated chats inherit the session directory. An explicit null means the chat has no directory. */

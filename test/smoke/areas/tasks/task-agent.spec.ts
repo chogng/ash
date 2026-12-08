@@ -2,8 +2,9 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { AppServerProtocolClient } from '../../../../src/ash/platform/agentHost/browser/appServerProtocolClient.js';
+import type { TaskCatalog } from '../../../../src/ash/sessions/services/appTools/browser/appTools.js';
 import { expect, test as base } from '../../../automation/test.js';
-import { QuickAccess } from '../../../automation/quickaccess.js';
+import { Terminal } from '../../../automation/terminal.js';
 import { APP_SERVER_METHODS, type Thread, type Turn } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 import { TaskAgentModelFixture, taskLabel, taskMarker, taskModel } from './taskAgentModelFixture.js';
@@ -103,17 +104,18 @@ const test = base.extend<{ taskScenario: TaskScenario; taskKind: 'process' | 'sh
 
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Mock Agent Task Regression' }).click();
-			const active = page.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat)');
-			await active.locator('.ash-chat-input-model-action').press('ArrowDown');
-			const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
-			// Enable the fixture model through the window that owns picker preferences.
-			await picker.getByRole('button', { name: 'Open Settings', exact: true }).click();
-			const provider = page.locator(`[data-provider-id="${taskModel.provider}"]`);
+			await workbench.quickaccess.runCommand('workbench.action.openSettings2');
+			const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+			await settings.getByRole('button', { name: 'Models', exact: true }).click();
+			const provider = settings.locator(`[data-provider-id="${taskModel.provider}"] .ash-models-custom-declarations`);
+			await provider.locator('summary').click();
 			const enabled = provider.getByRole('switch', { name: `Enable ${taskModel.model}`, exact: true });
 			if (!await enabled.isChecked()) { await enabled.focus(); await enabled.press('Space'); }
 			await expect(enabled).toBeChecked();
-			await page.keyboard.press('Escape');
+			await settings.getByRole('button', { name: 'Close Dialog', exact: true }).click();
+			const active = page.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat)');
 			await active.locator('.ash-chat-input-model-action').press('ArrowDown');
+			const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
 			const auto = picker.getByRole('switch', { name: 'Auto', exact: true });
 			if (await auto.isChecked()) await auto.press('Space');
 			await picker.getByRole('combobox').fill(taskModel.model);
@@ -160,11 +162,20 @@ function toolEvidence(turn: Turn) {
 	});
 }
 
+function latestTaskCatalog(turn: Turn): TaskCatalog | undefined {
+	const call = turn.items.findLast(item => item.type === 'toolCall' && item.name === 'tasks_list');
+	if (call?.type !== 'toolCall') return undefined;
+	const result = turn.items.find(item => item.type === 'toolResult' && item.toolCallId === call.toolCallId);
+	if (result?.type !== 'toolResult') return undefined;
+	expect(result.isError, result.text).toBe(false);
+	return JSON.parse(result.text) as TaskCatalog;
+}
+
 async function submit(page: Page, text: string): Promise<void> {
 	const slot = page.locator('.ash-sessions-chat-slot.active:visible');
 	await slot.locator('.stanza-editor-input').first().focus();
 	await page.keyboard.insertText(text);
-	await slot.locator('[data-action-id="ash.chat.input.send"] button').click();
+	await page.keyboard.press('Enter');
 }
 
 async function completedTurn(page: Page, read: () => Promise<Thread>, count: number, approve: boolean | 'decline' | (() => Promise<void>), observe?: (turn: Turn) => Promise<void>): Promise<Turn> {
@@ -226,10 +237,16 @@ async function processExited(pid: number): Promise<void> {
 	}, { timeout: 15_000 }).toBe(false);
 }
 
-async function showTasks(page: Page): Promise<void> {
-	const panel = page.locator('[data-part="panel"]');
-	if (!await panel.isVisible()) await new QuickAccess(page).runCommand('ash.sessions.togglePanel');
-	await panel.getByRole('tab', { name: 'Tasks', exact: true }).click();
+function taskTerminal(page: Page, terminalId: string) {
+	return page.locator(`.ash-terminal-group-pane[data-instance-id=${JSON.stringify(terminalId)}] .ash-terminal-instance`);
+}
+
+async function listTaskRuns(session: TaskSession, turnCount: number): Promise<TaskCatalog['runs']> {
+	await submit(session.page, 'TASK_FIXTURE_LIST: List retained Task runs.');
+	const turn = await completedTurn(session.page, session.readThread, turnCount, false);
+	const catalog = latestTaskCatalog(turn);
+	if (!catalog) throw new Error('Missing Task catalog');
+	return catalog.runs;
 }
 
 async function runningTask(session: TaskSession): Promise<{ runId: string; terminalId: string; pid: number; }> {
@@ -265,22 +282,20 @@ for (const taskKind of ['process', 'shell'] as const) {
 			test.use({ taskScenario: 'dependency-failure' });
 			test('Mock Agent Task loop keeps the root unstarted when its dependency fails', { tag: '@electron-app-server' }, async ({ taskSession, mockModel }) => {
 				mockModel.expectOutcome('failed');
+				mockModel.listRunsWhileWaiting();
 				const { page, directory, readThread } = taskSession;
 				let childRunId: string | undefined;
 				await submit(page, 'TASK_FIXTURE_RUN: Run the existing Task and report a dependency failure.');
 				const evidence = toolEvidence(await completedTurn(page, readThread, 1, true, async turn => {
 					if (childRunId) return;
-					const waiting = toolEvidence(turn).find(item => item.name === 'tasks_status' && item.result.status === 'running' && !item.result.terminalId);
+					const child = latestTaskCatalog(turn)?.runs.find(run => run.label === 'Mock Agent Prepare' && run.status === 'running' && run.terminalId);
 					const children = await processStarts(directory, 'dependency-starts.jsonl');
-					if (!waiting || !children.length) return;
+					if (!child || !children.length) return;
 					expect(children).toHaveLength(1);
 					expect(() => process.kill(children[0]!.pid, 0)).not.toThrow();
 					expect(await processStarts(directory)).toEqual([]);
-					await showTasks(page);
-					const child = page.locator('[data-run-id]').filter({ hasText: 'Mock Agent Prepare — Running' });
-					await expect(child).toHaveCount(1);
-					childRunId = (await child.getAttribute('data-run-id'))!;
-					expect(childRunId).toBeTruthy();
+					await expect(taskTerminal(page, child.terminalId)).toContainText('DEPENDENCY_WAITING');
+					childRunId = child.runId;
 					await writeFile(join(directory, 'failure-release'), 'fail');
 				}));
 				const root = evidence.filter(item => item.name === 'tasks_status').at(-1)!.result;
@@ -288,7 +303,7 @@ for (const taskKind of ['process', 'shell'] as const) {
 				expect(evidence.filter(item => item.name === 'tasks_run')).toHaveLength(1);
 				expect(evidence.at(-1)!.result.text).toContain("Dependency 'Mock Agent Prepare'");
 				expect(evidence.at(-1)!.result.text).toContain('failed');
-				await expect(page.locator('[data-run-id="' + root.runId + '"]')).toContainText(taskLabel + ' — Failed');
+				await expect(new Terminal(page).activeInstance).toContainText('DEPENDENCY_FAILED_EXIT_17');
 				mockModel.inspectRun(childRunId!);
 				await submit(page, 'TASK_FIXTURE_INSPECT: Read dependency Run ID ' + childRunId + ' status and output.');
 				const failed = toolEvidence(await completedTurn(page, readThread, 2, false));
@@ -323,14 +338,19 @@ for (const taskKind of ['process', 'shell'] as const) {
 				for (const child of children) expect(() => process.kill(child.pid, 0)).not.toThrow();
 				expect(await processStarts(directory)).toEqual([]);
 				await expect(access(join(directory, 'middle-started'))).rejects.toMatchObject({ code: 'ENOENT' });
-				await showTasks(page);
-				await expect(page.locator('.ash-task-run.running [data-run-id]')).toHaveCount(3);
-				await expect(page.locator('[data-run-id="' + root.runId + '"]')).toContainText(taskLabel + ' — Running');
+				const terminal = new Terminal(page);
+				for (const child of children) {
+					await terminal.tabs.filter({ hasText: 'Mock Agent Leaf ' + child.leaf }).click();
+					await expect(terminal.activeInstance).toContainText('LEAF_' + child.leaf + ' pid=' + child.pid);
+				}
 				await cancelTask(taskSession, 2, root.runId, children[0]!.pid);
 				await processExited(children[1]!.pid);
-				await showTasks(page);
-				await expect(page.locator('.ash-task-run.running [data-run-id]')).toHaveCount(0);
-				await expect(page.locator('[data-run-id="' + root.runId + '"]')).toContainText(taskLabel + ' — Canceled');
+				const canceled = await listTaskRuns(taskSession, 3);
+				expect(canceled.filter(run => run.status === 'running')).toEqual([]);
+				expect(canceled).toEqual(expect.arrayContaining([
+					expect.objectContaining({ runId: root.runId, status: 'canceled' }),
+					...children.map(child => expect.objectContaining({ label: 'Mock Agent Leaf ' + child.leaf, status: 'canceled' })),
+				]));
 				expect(await processStarts(directory, 'dependency-starts.jsonl')).toEqual(children);
 				expect(await processStarts(directory)).toEqual([]);
 				await expect(access(join(directory, 'middle-started'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -359,8 +379,7 @@ for (const taskKind of ['process', 'shell'] as const) {
 				}
 				expect(inspected.at(-1)!.result.text).toContain('STILL_BUILDING pid=' + starts[0]!.pid);
 				expect(() => process.kill(starts[0]!.pid, 0)).not.toThrow();
-				await showTasks(page);
-				await expect(page.locator('[data-run-id="' + run.runId + '"]')).toContainText(taskLabel + ' — Running');
+				await expect(taskTerminal(page, run.terminalId)).toBeVisible();
 				await cancelTask(taskSession, 3, run.runId, starts[0]!.pid);
 				const canceled = toolEvidence((await readThread()).turns[2]!);
 				expect(canceled[1]!.result).toMatchObject({ status: 'canceled', ready: false });
@@ -458,9 +477,8 @@ for (const taskKind of ['process', 'shell'] as const) {
 				const [root] = await processStarts(directory);
 				expect(root).toBeDefined();
 				await expect(page.locator('.ash-terminal-instance:visible')).toContainText(taskMarker + ' pid=' + root!.pid);
-				await showTasks(page);
 				const status = evidence.find(item => item.name === 'tasks_status' && item.result.terminalId)!.result;
-				await expect(page.locator('[data-run-id="' + runId + '"]')).toHaveAttribute('data-terminal-id', status.terminalId);
+				await expect(taskTerminal(page, status.terminalId)).toBeVisible();
 				await cancelTask(taskSession, 2, runId, root!.pid);
 				expect(await processStarts(directory, 'dependency-starts.jsonl')).toEqual([{ pid: dependencyPid }]);
 				expect(await processStarts(directory)).toEqual([root]);
@@ -497,9 +515,7 @@ for (const taskKind of ['process', 'shell'] as const) {
 				const [started] = await processStarts(directory);
 				expect(() => process.kill(started!.pid, 0)).not.toThrow();
 				await expect(page.locator('.ash-terminal-instance:visible')).toContainText('READY');
-				await showTasks(page);
-				await expect(page.locator('[data-run-id="' + ready.runId + '"]')).toContainText(taskLabel + ' — Running');
-				await expect(page.locator('[data-run-id="' + ready.runId + '"]')).toHaveAttribute('data-terminal-id', ready.terminalId);
+				await expect(taskTerminal(page, ready.terminalId)).toBeVisible();
 				await cancelTask(taskSession, 2, ready.runId, started!.pid);
 				expect(await processStarts(directory)).toEqual([started]);
 				expect(mockModel.errors).toEqual([]);
@@ -569,8 +585,7 @@ for (const taskKind of ['process', 'shell'] as const) {
 				const terminal = page.locator('.ash-terminal-instance:visible');
 				await expect(terminal).toContainText(secondPayload);
 				await expect(terminal).not.toContainText(firstPayload);
-				await showTasks(page);
-				await expect(page.locator('[data-run-id="' + current.runId + '"]')).toHaveAttribute('data-terminal-id', old.terminalId);
+				await expect(taskTerminal(page, old.terminalId)).toBeVisible();
 				mockModel.inspectRun(old.runId);
 				await submit(page, 'TASK_FIXTURE_INSPECT: Read Run ID ' + old.runId + ' status and retained output after terminal reuse.');
 				const retained = toolEvidence(await completedTurn(page, readThread, 3, false));
@@ -594,8 +609,7 @@ for (const taskKind of ['process', 'shell'] as const) {
 			const declined = await completedTurn(taskSession.page, taskSession.readThread, 1, 'decline');
 			rejectedRun(declined, 'user declined');
 			expect(await processStarts(taskSession.directory)).toEqual([]);
-			await showTasks(taskSession.page);
-			await expect(taskSession.page.locator('[data-run-id]')).toHaveCount(0);
+			expect(await listTaskRuns(taskSession, 2)).toEqual([]);
 			expect(mockModel.errors).toEqual([]);
 		});
 
@@ -624,8 +638,8 @@ for (const taskKind of ['process', 'shell'] as const) {
 				}
 				expect(output.result.text).not.toContain(taskMarker);
 				expect(await processStarts(taskSession.directory)).toEqual([]);
-				await showTasks(taskSession.page);
-				await expect(taskSession.page.locator('[data-run-id="' + runId + '"]')).toContainText(taskLabel + ' — Failed');
+				const runs = await listTaskRuns(taskSession, 2);
+				expect(runs).toEqual([expect.objectContaining({ runId, terminalId: status.terminalId, status: 'failed', exitCode: status.exitCode })]);
 				expect(mockModel.errors).toEqual([]);
 			});
 		});
@@ -636,8 +650,7 @@ for (const taskKind of ['process', 'shell'] as const) {
 			const revoked = await completedTurn(taskSession.page, taskSession.readThread, 1, () => revokeCommands(taskSession));
 			rejectedRun(revoked, 'granted capabilities');
 			expect(await processStarts(taskSession.directory)).toEqual([]);
-			await showTasks(taskSession.page);
-			await expect(taskSession.page.locator('[data-run-id]')).toHaveCount(0);
+			expect(await listTaskRuns(taskSession, 2)).toEqual([]);
 			expect(mockModel.errors).toEqual([]);
 		});
 
@@ -714,14 +727,9 @@ for (const taskKind of ['process', 'shell'] as const) {
 			expect(output!.result.nextCursor).toBe(output!.result.text.length);
 			for (const result of results.filter(result => result.name === 'tasks_status' || result.name === 'tasks_output')) expect(result.arguments.run_id).toBe(runId);
 
-			await test.step('Tasks and Terminal expose the same Run, terminal and real PID', async () => {
-				const terminal = page.locator('.ash-terminal-instance:visible');
-				await expect(terminal).toContainText(taskMarker + ' pid=' + pid);
-				await page.locator('[data-part="panel"]').getByRole('tab', { name: 'Tasks', exact: true }).click();
-				const row = page.locator('[data-run-id="' + runId + '"]');
-				await expect(row).toHaveAttribute('data-terminal-id', terminalId);
-				await expect(row).toContainText(taskLabel + ' — Running');
-				await row.click();
+			await test.step('Terminal exposes the Agent Run terminal ID and real PID', async () => {
+				const terminal = taskTerminal(page, terminalId);
+				await expect(terminal).toBeVisible();
 				await expect(terminal).toContainText(taskMarker + ' pid=' + pid);
 			});
 			await test.step('Agent cancels the original Run; process exits and output is retained', async () => {
@@ -735,14 +743,8 @@ for (const taskKind of ['process', 'shell'] as const) {
 				expect(evidence[2]!.result.text).toContain(taskMarker + ' pid=' + pid + ' 😀');
 				expect(evidence[2]!.result.text.startsWith(output!.result.text)).toBe(true);
 				expect(evidence[2]!.result.nextCursor).toBe(evidence[2]!.result.text.length);
-				await expect.poll(() => {
-					try { process.kill(pid, 0); return true; } catch (error) {
-						if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-						return false;
-					}
-				}, { timeout: 15_000 }).toBe(false);
-				await page.locator('[data-part="panel"]').getByRole('tab', { name: 'Tasks', exact: true }).click();
-				await expect(page.locator('[data-run-id="' + runId + '"]')).toContainText(taskLabel + ' — Canceled');
+				await processExited(pid);
+				await expect(taskTerminal(page, terminalId)).toHaveCount(0);
 				expect(await processStarts()).toEqual(launched);
 				expect(mockModel.errors).toEqual([]);
 			});

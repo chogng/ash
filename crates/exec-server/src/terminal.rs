@@ -804,15 +804,12 @@ impl TerminalService {
         let session = sessions
             .get(terminal_id)
             .expect("terminal ownership was just validated");
-        if session.process.has_exited() {
-            return Err(TerminalError::OperationFailed);
+        let mut state = session.state.lock().map_err(|_| TerminalError::Busy)?;
+        // A screen can send configuration before it consumes the final output.
+        // Check under the same lock that clears rules on exit and output EOF.
+        if !session.process.has_exited() && !state.output_closed {
+            state.auto_replies.replace(replies);
         }
-        session
-            .state
-            .lock()
-            .map_err(|_| TerminalError::Busy)?
-            .auto_replies
-            .replace(replies);
         Ok(())
     }
 

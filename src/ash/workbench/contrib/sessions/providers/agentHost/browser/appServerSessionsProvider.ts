@@ -643,8 +643,10 @@ class AgentHostSessionGitBranch extends Disposable implements ISessionGitBranch 
 		return this.sourceKey === sourceKey && (workspace === undefined || agentHostSessionWorkspaceKey(workspace) === this.directoryKey);
 	}
 
-	resolve(): void {
-		if (this.isDisposed || this.loaded || this.pending) return;
+	resolve(options?: { readonly allowHistoryRead?: true; }): void {
+		// A catalog-only row may not know its actual Thread worktree. Keep
+		// viewport prefetch from reading history to discover that directory.
+		if (this.isDisposed || this.loaded || this.pending || (this.directoryKey === undefined && !options?.allowHistoryRead)) return;
 		this.pending = true;
 		const token = this.cancellation.token;
 		void this.queue.scheduleSkipIfCleared(async () => {

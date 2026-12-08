@@ -10,6 +10,7 @@ import { URI } from '../../../../src/ash/base/common/uri.js';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { resolveElectronConfiguration } from '../../../automation/electron.js';
+import { observeElectronDialogs } from '../../../automation/playwrightElectron.js';
 import { readDevelopmentAppServerGeneration } from '../../../../src/ash/platform/app-server-daemon/node/developmentAppServerGeneration.js';
 import { developmentAppServerGenerationPath } from '../../../../src/ash/platform/app-server-daemon/node/appServerDaemonPackage.js';
 
@@ -193,6 +194,7 @@ const { startElectronApplication } = await import(${JSON.stringify(pathToFileURL
 startElectronApplication();
 `);
 		const application = await _electron.launch({ executablePath: configuration.executablePath, args: configuration.args.map(argument => argument === desktop ? entry : argument), cwd: configuration.cwd, env: { ...configuration.env, ASH_DEV_APP_SERVER_RELOAD: '1', ASH_DEV_AGENTS_WINDOW: connectionSurface === 'agents' ? '1' : '0' } });
+		observeElectronDialogs(application);
 		try {
 			const page = await application.firstWindow();
 			const startupErrors: string[] = [];
@@ -251,9 +253,8 @@ test('Agents shows connection status without moving content and automatically re
 	await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 	const projects = page.locator('.ash-projects');
 	await expect(projects).toBeVisible();
-	const contentAction = projects.locator('[data-action-id="projects.create"] button');
-	await contentAction.focus();
-	await expect(contentAction).toBeFocused();
+	await projects.focus();
+	await expect(projects).toBeFocused();
 	const contentBounds = await projects.boundingBox();
 	const before = await application.evaluate(() => {
 		const scenario = (globalThis as unknown as { connectionScenario: ConnectionScenario; }).connectionScenario;
@@ -278,7 +279,7 @@ test('Agents shows connection status without moving content and automatically re
 		.getByRole('button', { name: 'Reconnecting to the Agent Host…', exact: true });
 	await expect(connection).toBeVisible();
 	await expect(page.locator('[data-part="banner"]')).toHaveCount(0);
-	await expect(contentAction).toBeFocused();
+	await expect(projects).toBeFocused();
 	expect(await projects.boundingBox()).toEqual(contentBounds);
 	const nativeWindow = await application.browserWindow(page);
 	try {
@@ -309,7 +310,7 @@ test('Agents shows connection status without moving content and automatically re
 		)
 		.toEqual({ state: 'ready', readyCount: before.readyCount + 1 });
 	await expect(connection).toHaveCount(0);
-	await expect(contentAction).toBeFocused();
+	await expect(projects).toBeFocused();
 	expect(await projects.boundingBox()).toEqual(contentBounds);
 	await expect(page.locator('.ash-sessions-window')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Unable to start Ash' })).toHaveCount(0);

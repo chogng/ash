@@ -5,7 +5,7 @@ const { createRequire, isBuiltin } = require('node:module');
 const { isAbsolute, join, relative, sep } = require('node:path');
 
 const root = realpathSync(process.argv[2]);
-const { lock, electron } = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+const { lock, excludedOptionalPackages, electron } = JSON.parse(readFileSync(process.argv[3], 'utf8'));
 assert.equal(process.versions.electron, electron);
 const appRequire = createRequire(join(root, 'package.json'));
 const dependencies = [];
@@ -40,6 +40,10 @@ while (pending.length) {
 	const packageKey = key.split('(')[0];
 	const metadata = lock.packages[packageKey];
 	assert(metadata, `Missing locked package ${key}`);
+	if (optional && from === root && excludedOptionalPackages.includes(name)) {
+		assert(!existsSync(join(root, 'node_modules', name)), `Excluded optional dependency shipped: ${name}`);
+		continue;
+	}
 	const compatible = matches(metadata.os, process.platform) && matches(metadata.cpu, process.arch);
 	if (optional && !compatible) continue;
 	assert(compatible, `Incompatible required package ${key}`);

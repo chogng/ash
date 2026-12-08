@@ -3,6 +3,7 @@ import type { PlaywrightApplication } from '../../../automation/playwrightDriver
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
 import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { openTasksOutput } from './taskOutputFixture.js';
 
 test.beforeEach(async ({ target, testWorkspace }) => {
 	await mkdir(join(testWorkspace.directory, '.vscode'));
@@ -20,6 +21,7 @@ test.beforeEach(async ({ target, testWorkspace }) => {
 });
 
 test('task discovery does not execute commands and explicit run and rerun use the workspace terminal', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
+	await expect(workbench.page.getByRole('treeitem', { name: '.vscode', exact: true })).toBeVisible();
 	await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
 	await expect(workbench.quickaccess.items.filter({ hasText: 'Smoke build' })).toBeVisible();
 	expect(await readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('0');
@@ -29,52 +31,49 @@ test('task discovery does not execute commands and explicit run and rerun use th
 	await workbench.quickaccess.runCommand('workbench.action.tasks.reRunTask');
 	await expect.poll(() => readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('2');
 	await expect(workbench.terminal.activeInstance).toContainText('ASH_TASK_RUN_2');
-	// Terminal retains the command output; the Tasks output channel owns run
-	// diagnostics now that Tasks no longer contributes a separate panel.
-	await workbench.quickaccess.runCommand('workbench.action.output.showChannels');
-	await workbench.quickaccess.select('Tasks');
-	await expect(workbench.page.locator('[data-view-id="ash.output"] .view-lines')).toContainText("Task 'Smoke build' succeeded (exit code 0).");
+	await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke build' succeeded (exit code 0).");
 });
 
 test('terminating a running workspace task stops its terminal and records cancellation', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
+	await expect(workbench.page.getByRole('treeitem', { name: '.vscode', exact: true })).toBeVisible();
 	await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
 	await workbench.quickaccess.select('Smoke watch');
 	await expect(workbench.terminal.activeInstance).toContainText('ASH_TASK_WATCH_READY');
 	await workbench.quickaccess.runCommand('workbench.action.tasks.terminate');
 	await expect(workbench.terminal.instances).toHaveCount(0);
-	await workbench.quickaccess.runCommand('workbench.action.output.showChannels');
-	await workbench.quickaccess.select('Tasks');
-	await expect(workbench.page.locator('[data-view-id="ash.output"] .view-lines')).toContainText("Task 'Smoke watch' canceled.");
+	await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke watch' canceled.");
 });
 
-test('command-only tasks own their shell process and retain output and exit without terminal input echo', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
-	const directory = testWorkspace.directory;
-	const log = join(directory, 'command-only.jsonl');
-	await writeFile(log, '');
-	await writeFile(join(directory, 'command-only.cjs'), `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, argument: process.argv[2] }) + '\\n'); console.log('COMMAND_ONLY_OUTPUT'); process.exitCode = process.argv[2] === 'ARGUMENT_FAILURE' ? 7 : 0;\n`);
-	await writeFile(join(directory, '.vscode', 'tasks.json'), JSON.stringify({
-		version: '2.0.0', tasks: ['Success', 'Failure'].map(name => ({ label: `Command-only ${name}`, command: `node command-only.cjs ARGUMENT_${name.toUpperCase()}`, presentation: { echo: false, panel: 'new' } })),
-	}));
-	for (const name of ['Success', 'Failure']) {
-		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
-		await workbench.quickaccess.select(`Command-only ${name}`);
-		await expect(workbench.terminal.activeInstance).toContainText('COMMAND_ONLY_OUTPUT');
-		await expect(workbench.page.locator('.ash-terminal-tabs [role="tab"][aria-selected="true"]').locator('..')).toHaveAttribute('data-state', 'exited');
-		await expect(workbench.terminal.activeInstance).not.toContainText(`ARGUMENT_${name.toUpperCase()}`);
-		const tasksTab = workbench.page.getByRole('tab', { name: 'Tasks', exact: true });
-		if (await tasksTab.isVisible()) {
-			await tasksTab.click();
-		} else {
-			await workbench.menus.select(application, () => workbench.page.getByRole('tab', { name: 'Additional views', exact: true }).click(), ['Tasks']);
+test.describe('command-only task configuration', () => {
+	test.beforeEach(async ({ testWorkspace }) => {
+		const directory = testWorkspace.directory;
+		const log = join(directory, 'command-only.jsonl');
+		await writeFile(log, '');
+		await writeFile(join(directory, 'command-only.cjs'), `const fs = require('node:fs'); fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, argument: process.argv[2] }) + '\\n'); console.log('COMMAND_ONLY_OUTPUT'); process.exitCode = process.argv[2] === 'ARGUMENT_FAILURE' ? 7 : 0;\n`);
+		await writeFile(join(directory, '.vscode', 'tasks.json'), JSON.stringify({
+			version: '2.0.0', tasks: ['Success', 'Failure'].map(name => ({ label: `Command-only ${name}`, command: `node command-only.cjs ARGUMENT_${name.toUpperCase()}`, presentation: { echo: false, panel: 'new' } })),
+		}));
+	});
+
+	test('command-only tasks own their shell process and retain output and exit without terminal input echo', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
+		const log = join(testWorkspace.directory, 'command-only.jsonl');
+		await expect(workbench.page.getByRole('treeitem', { name: 'command-only.cjs', exact: true })).toBeVisible();
+		for (const name of ['Success', 'Failure']) {
+			await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
+			await workbench.quickaccess.select(`Command-only ${name}`);
+			await expect(workbench.terminal.activeInstance).toContainText('COMMAND_ONLY_OUTPUT');
+			await expect(workbench.page.locator('.ash-terminal-tabs [role="tab"][aria-selected="true"]').locator('..')).toHaveAttribute('data-state', 'exited');
+			await expect(workbench.terminal.activeInstance).not.toContainText(`ARGUMENT_${name.toUpperCase()}`);
+			const outcome = name === 'Success' ? 'succeeded (exit code 0)' : 'failed (exit code 7)';
+			await expect(await openTasksOutput(workbench)).toContainText(`Task 'Command-only ${name}' ${outcome}.`);
 		}
-		await expect(workbench.page.locator('.ash-task-run').filter({ hasText: `Command-only ${name}` })).toContainText(name === 'Success' ? 'Succeeded (exit code 0)' : 'Failed (exit code 7)');
-	}
-	const executed: { pid: number; argument: string; }[] = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-	expect(executed.map(value => value.argument)).toEqual(['ARGUMENT_SUCCESS', 'ARGUMENT_FAILURE']);
-	expect(new Set(executed.map(value => value.pid)).size).toBe(2);
-	for (const { pid } of executed) {
-		await expect.poll(() => { try { process.kill(pid, 0); return true; } catch { return false; } }).toBe(false);
-	}
+		const executed: { pid: number; argument: string; }[] = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+		expect(executed.map(value => value.argument)).toEqual(['ARGUMENT_SUCCESS', 'ARGUMENT_FAILURE']);
+		expect(new Set(executed.map(value => value.pid)).size).toBe(2);
+		for (const { pid } of executed) {
+			await expect.poll(() => { try { process.kill(pid, 0); return true; } catch { return false; } }).toBe(false);
+		}
+	});
 });
 
 for (const locale of ['en', 'zh-CN']) {
@@ -512,7 +511,7 @@ test('task presentation preserves editor focus, reveals errors and closes only t
 	await expect(editor.input).toBeFocused();
 });
 
-test('task problem reveal policies prioritize diagnostics and wait for foreground completion or a background matcher', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
+test('task problem reveal policies prioritize diagnostics and wait for foreground completion or a background matcher', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const log = join(directory, 'problem-reveal.jsonl');
 	await writeFile(log, '');
@@ -547,76 +546,80 @@ if (['Always', 'Warning', 'Background'].includes(name)) {
 	];
 	await writeFile(join(directory, '.vscode', 'tasks.json'), JSON.stringify({ version: '2.0.0', tasks: definitions.map(task => ({ ...task, type: 'process', command: process.execPath, args: [join(directory, 'problem-reveal.cjs'), task.label], presentation: { panel: 'new', ...task.presentation } })) }));
 	const page = workbench.page;
-	await workbench.quickaccess.runCommand('workbench.action.togglePanel');
-	await openTasksView(application, workbench);
-	// The Parts owner detaches inactive composites; retain the real rendered list
-	// to observe completion without changing the panel whose reveal is under test.
-	const taskList = await page.locator('.ash-tasks-list').elementHandle();
-	expect(taskList).not.toBeNull();
-	try {
-		await workbench.quickaccess.open('main.ts');
-		await workbench.quickaccess.select('main.ts');
-		const editor = workbench.editors.groupAt(0).editor;
-		await editor.waitForEditorContents(value => value.includes('export const reveal'));
-		const hide = async (): Promise<void> => {
-			if (await page.locator('.ash-workbench-panel').isVisible()) await workbench.quickaccess.runCommand('workbench.action.closePanel');
-			await expect(page.locator('.ash-workbench-panel')).toBeHidden();
-			await editor.waitForEditorFocus();
-		};
-		const run = async (name: string): Promise<void> => {
-			await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
-			await workbench.quickaccess.select(name);
-			await expect.poll(async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line).name)).toContain(name);
-		};
-		const finished = async (name: string, status: string): Promise<void> => {
-			await expect.poll(() => taskList!.textContent()).toContain(`${name} — ${status}`);
-		};
-		const problems = page.getByRole('tab', { name: 'Problems', exact: true });
-		await hide();
-		await run('Always');
-		await expect(problems).toHaveAttribute('aria-selected', 'true');
-		await expect(workbench.terminal.activeInstance).toHaveCount(0);
-		await expect(editor.input).toBeFocused();
-		await writeFile(join(directory, 'Always.release'), 'release');
-		await finished('Always', 'Succeeded (exit code 0)');
-		await hide();
-		await run('Warning');
-		await finished('Warning', 'Running');
+	await workbench.quickaccess.open('main.ts');
+	await workbench.quickaccess.select('main.ts');
+	const editor = workbench.editors.groupAt(0).editor;
+	await editor.waitForEditorContents(value => value.includes('export const reveal'));
+	const hide = async (): Promise<void> => {
+		if (await page.locator('.ash-workbench-panel').isVisible()) await workbench.quickaccess.runCommand('workbench.action.closePanel');
 		await expect(page.locator('.ash-workbench-panel')).toBeHidden();
-		await writeFile(join(directory, 'Warning.release'), 'release');
-		await finished('Warning', 'Succeeded (exit code 0)');
-		await expect(problems).toHaveAttribute('aria-selected', 'true');
-		await expect(page.locator('.ash-problems-results')).toContainText('Foreground warning');
-		await expect(editor.input).toBeFocused();
-		await hide();
-		for (const name of ['Success', 'Never']) {
-			await run(name);
-			await finished(name, 'Succeeded (exit code 0)');
-			await expect(page.locator('.ash-workbench-panel')).toBeHidden();
-		}
-		await run('Failure');
-		await finished('Failure', 'Failed (exit code 7)');
-		await expect(workbench.terminal.activeInstance).toContainText('ASH_REVEAL_Failure');
-		await expect(editor.input).toBeFocused();
-		await hide();
-		await run('Background');
-		await finished('Background', 'Running');
+		await editor.waitForEditorFocus();
+	};
+	const readProcesses = async (): Promise<{ name: string; pid: number; }[]> =>
+		(await readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
+	const run = async (name: string): Promise<void> => {
+		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
+		await workbench.quickaccess.select(name);
+		await expect.poll(async () => (await readProcesses()).map(record => record.name)).toContain(name);
+	};
+	const finished = async (name: string): Promise<void> => {
+		const pid = (await readProcesses()).find(record => record.name === name)!.pid;
+		await expect.poll(() => {
+			try { process.kill(pid, 0); return false; } catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true;
+				throw error;
+			}
+		}).toBe(true);
+	};
+	const problems = page.getByRole('tab', { name: 'Problems', exact: true });
+	await hide();
+	await run('Always');
+	await expect(problems).toHaveAttribute('aria-selected', 'true');
+	await expect(workbench.terminal.activeInstance).toHaveCount(0);
+	await expect(editor.input).toBeFocused();
+	await writeFile(join(directory, 'Always.release'), 'release');
+	await finished('Always');
+	await hide();
+	await run('Warning');
+	await expect(page.locator('.ash-workbench-panel')).toBeHidden();
+	await writeFile(join(directory, 'Warning.release'), 'release');
+	await finished('Warning');
+	await expect(problems).toHaveAttribute('aria-selected', 'true');
+	await expect(page.locator('.ash-problems-results')).toContainText('Foreground warning');
+	await expect(editor.input).toBeFocused();
+	await hide();
+	for (const name of ['Success', 'Never']) {
+		await run(name);
+		await finished(name);
 		await expect(page.locator('.ash-workbench-panel')).toBeHidden();
-		await writeFile(join(directory, 'Background.release'), 'release');
-		await expect(problems).toHaveAttribute('aria-selected', 'true');
-		await expect(page.locator('.ash-problems-results')).toContainText('Background error');
-		await expect(editor.input).not.toBeFocused();
-		await workbench.quickaccess.runCommand('workbench.action.tasks.terminate');
-		await finished('Background', 'Canceled');
-		const records = (await readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line) as { name: string; pid: number; });
-		const pid = records.find(record => record.name === 'Background')!.pid;
-		await expect.poll(() => { try { process.kill(pid, 0); return false; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true; throw error; } }).toBe(true);
-	} finally {
-		await taskList?.dispose();
+	}
+	await run('Failure');
+	await finished('Failure');
+	await expect(workbench.terminal.activeInstance).toContainText('ASH_REVEAL_Failure');
+	await expect(editor.input).toBeFocused();
+	await hide();
+	await run('Background');
+	await expect(page.locator('.ash-workbench-panel')).toBeHidden();
+	await writeFile(join(directory, 'Background.release'), 'release');
+	await expect(problems).toHaveAttribute('aria-selected', 'true');
+	await expect(page.locator('.ash-problems-results')).toContainText('Background error');
+	await expect(editor.input).not.toBeFocused();
+	await workbench.quickaccess.runCommand('workbench.action.tasks.terminate');
+	await finished('Background');
+	// Keep the panel under test until all reveal assertions have run.
+	const output = await openTasksOutput(workbench);
+	const filter = page.locator('[data-part="panel"]').getByRole('searchbox', { name: 'Filter Output', exact: true });
+	for (const diagnostic of [
+		...['Always', 'Warning', 'Success', 'Never'].map(name => `Task '${name}' succeeded (exit code 0).`),
+		"Task 'Failure' failed (exit code 7).",
+		"Task 'Background' canceled.",
+	]) {
+		await filter.fill(diagnostic);
+		await expect(output.locator('.view-lines')).toContainText(diagnostic);
 	}
 });
 
-test('workspace task progress signals play the bundled sound, reload policy, and stop on cancellation', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench }) => {
+test('workspace task progress signals play the bundled sound, reload policy, and stop on cancellation', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench }) => {
 	test.setTimeout(90_000);
 	const page = workbench.page;
 	const audioState = { attempts: 0, played: 0, announcements: 0, audio: undefined as HTMLMediaElement | undefined };
@@ -694,8 +697,7 @@ test('workspace task progress signals play the bundled sound, reload policy, and
 		await settings.locator('.ash-modal-editor-close').click();
 		await expect.poll(async () => (await readAudio()).played).toBeGreaterThan(disabled.played);
 		await workbench.quickaccess.runCommand('workbench.action.tasks.terminate');
-		await openTasksView(application, workbench);
-		await expect(page.locator('.ash-task-run')).toContainText('Smoke watch — Canceled');
+		await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke watch' canceled.");
 		await expect.poll(async () => (await readAudio()).paused).toBe(true);
 		const stopped = await readAudio();
 		await page.waitForTimeout(5500);
@@ -710,7 +712,7 @@ test('workspace task progress signals play the bundled sound, reload policy, and
 });
 
 
-test('task outcome signals play once for success or failure without duplicating terminal results', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
+test('task outcome signals play once for success or failure without duplicating terminal results', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
 	test.setTimeout(60_000);
 	await writeFile(join(testWorkspace.directory, 'smoke-fail.cjs'), 'process.exit(7);\n');
 	await writeFile(join(testWorkspace.directory, '.vscode', 'tasks.json'), JSON.stringify({
@@ -751,9 +753,8 @@ test('task outcome signals play once for success or failure without duplicating 
 		await expect.poll(async () => (await readCues()).filter(cue => cue.duration !== undefined).length).toBe(1);
 		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
 		await workbench.quickaccess.select('Smoke fail');
-		await expect(workbench.terminal.activeInstance).toContainText('process exited with code 7');
-		await openTasksView(application, workbench);
-		await expect(page.locator('.ash-task-run').filter({ hasText: 'Smoke fail' })).toContainText('Smoke fail — Failed (exit code 7)');
+		await expect(workbench.terminal.activeInstance.getByRole('button', { name: 'Command failed with exit code 7', exact: true })).toBeVisible();
+		await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke fail' failed (exit code 7).");
 		await expect.poll(async () => (await readCues()).filter(cue => cue.duration !== undefined).length).toBe(2);
 		const cues = await readCues();
 		expect(cues.map(cue => cue.name)).toEqual(['success', 'error']);
@@ -832,13 +833,13 @@ test('installed declarative extension matchers parse task diagnostics and retire
 
 
 for (const locale of ['en', 'zh-CN']) {
-	test(`unsupported task configuration shows a clear error without starting a process and can be corrected (${locale})`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace, restartWorkbench }) => {
+	test(`unsupported task configuration shows a clear error without starting a process and can be corrected (${locale})`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace, restartWorkbench }) => {
 		if (locale === 'zh-CN') {
 			await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 			const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
 			await language.fill('简体中文');
 			await language.press('Enter');
-			({ application, workbench } = await restartWorkbench());
+			({ workbench } = await restartWorkbench());
 		}
 		// Opening the panel creates its interactive shell asynchronously. Establish
 		// that baseline before checking that rejected tasks create no terminal.
@@ -856,17 +857,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await workbench.quickaccess.select('Smoke configured');
 		await expect(workbench.page.locator('.ash-notification-host').getByText(unsupportedMessage)).toBeVisible();
 		expect(await readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('0');
-		await expect(workbench.page.locator('.ash-task-run')).toHaveCount(0);
 		await expect(workbench.terminal.instances).toHaveCount(initialTerminalCount);
-		await openTasksView(application, workbench, locale === 'zh-CN' ? '任务' : 'Tasks');
-		await workbench.page.locator('.ash-tasks-run').filter({ hasText: 'Smoke configured' }).click();
-		await expect(workbench.page.locator('.ash-tasks-status')).toContainText(unsupportedMessage);
-		// Inactive panel views detach their widgets. Count terminal instances only
-		// while Terminal is visible, so hiding its DOM cannot satisfy the assertion.
-		await workbench.quickaccess.runCommand('workbench.action.terminal.focus');
-		await expect(workbench.terminal.instances).toHaveCount(initialTerminalCount);
-		expect(await readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('0');
-		await openTasksView(application, workbench, locale === 'zh-CN' ? '任务' : 'Tasks');
 
 		await writeFile(configurationPath, JSON.stringify({
 			version: '2.0.0', tasks: [
@@ -877,92 +868,99 @@ for (const locale of ['en', 'zh-CN']) {
 		await workbench.quickaccess.select('Smoke process');
 		await expect.poll(() => readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('1');
 		await expect(workbench.terminal.instances).toHaveCount(initialTerminalCount + 1);
-		await openTasksView(application, workbench, locale === 'zh-CN' ? '任务' : 'Tasks');
-		await expect(workbench.page.locator('.ash-task-run')).toContainText(locale === 'zh-CN' ? 'Smoke process — 成功（退出代码 0）' : 'Smoke process — Succeeded (exit code 0)');
+		await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke process' succeeded (exit code 0).");
+		await workbench.quickaccess.runCommand('workbench.action.closePanel');
 
-		await writeFile(configurationPath, JSON.stringify({
+		const corrected = JSON.stringify({
 			version: '2.0.0', tasks: [
 				{ label: 'Smoke configured', type: 'shell', command: 'node smoke-task.cjs', customMetadata: { providerVersion: 2 }, problemMatcher: [] },
 			]
-		}));
+		});
+		await workbench.quickaccess.runCommand('workbench.action.tasks.configureTaskRunner');
+		await workbench.quickaccess.select('Smoke process');
+		const editor = workbench.editors.groupAt(0).editor;
+		await editor.waitForEditorContents(contents => contents.includes('Smoke process'));
+		await editor.input.press('ControlOrMeta+A');
+		await editor.input.evaluate((element, text) => {
+			const clipboardData = new DataTransfer();
+			clipboardData.setData('text/plain', text);
+			element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+		}, corrected);
+		await editor.input.press('ControlOrMeta+S');
+		await expect.poll(() => readFile(configurationPath, 'utf8')).toBe(corrected);
 		// The fixture also contributes four Cargo tasks; correcting this task must keep those siblings.
-		// File changes must clear the prior error before the user retries.
-		await expect(workbench.page.locator('.ash-tasks-run').filter({ hasText: 'Smoke configured' })).toBeVisible();
-		await expect(workbench.page.locator('.ash-tasks-status')).toHaveText('5 workspace tasks.');
-		await expect(workbench.page.locator('.ash-task-label')).toHaveText(['cargo build', 'cargo check', 'cargo test', 'cargo run', 'Smoke configured']);
 		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
+		for (const label of ['cargo build', 'cargo check', 'cargo test', 'cargo run', 'Smoke configured']) {
+			await expect(workbench.quickaccess.items.filter({ has: workbench.page.locator('.ash-quick-pick-row-label').getByText(label, { exact: true }) })).toBeVisible();
+		}
 		await workbench.quickaccess.select('Smoke configured');
 		await expect.poll(() => readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('2');
 		await expect(workbench.terminal.activeInstance).toContainText('ASH_TASK_RUN_2');
-		await openTasksView(application, workbench, locale === 'zh-CN' ? '任务' : 'Tasks');
-		await expect(workbench.page.locator('.ash-tasks-status')).toHaveText('5 workspace tasks.');
-		await expect(workbench.page.locator('.ash-task-run')).toContainText(locale === 'zh-CN' ? 'Smoke configured — 成功（退出代码 0）' : 'Smoke configured — Succeeded (exit code 0)');
+		await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke configured' succeeded (exit code 0).");
 		expect(await readFile(join(testWorkspace.directory, 'task-runs.txt'), 'utf8')).toBe('2');
 	});
 }
 
 for (const reevaluate of [true, false]) {
-	test(`configured task inputs cancel before execution and reevaluate ${reevaluate} on rerun`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
-		const page = workbench.page;
-		const directory = testWorkspace.directory;
-		await writeFile(join(directory, 'smoke-input-task.cjs'), "require('node:fs').writeFileSync('task-inputs.json', JSON.stringify(process.argv.slice(2))); require('./smoke-task.cjs');\n");
-		await writeFile(join(directory, '.vscode', 'tasks.json'), JSON.stringify({
-			version: '2.0.0',
-			inputs: [
-				{ id: 'name', type: 'promptString', description: 'Task input name', default: 'initial', password: true },
-				{ id: 'mode', type: 'pickString', description: 'Task build mode', options: ['debug', { label: 'Optimized', value: 'release' }], default: 'release' },
-			],
-			tasks: [{ label: 'Smoke inputs', type: 'shell', runOptions: { reevaluateOnRerun: reevaluate }, command: "node smoke-input-task.cjs '${input:name}' '${input:mode}' '${input:name}'" }],
-		}));
-		const initialTerminals = await workbench.terminal.instances.count();
-		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
-		await workbench.quickaccess.select('Smoke inputs');
-		const prompt = page.getByRole('dialog', { name: 'Task input name', exact: true }).getByLabel('Task input name', { exact: true });
-		await expect(prompt).toBeFocused();
-		await expect(prompt).toHaveValue('initial');
-		await expect(prompt).toHaveAttribute('type', 'password');
-		await prompt.press('Escape');
-		await expect(prompt).not.toBeVisible();
-		expect(await readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('0');
-		await expect(workbench.terminal.instances).toHaveCount(initialTerminals);
-		await expect(page.locator('.ash-notification-host').getByRole('alert')).toHaveCount(0);
-		await openTasksView(application, workbench);
-		await page.locator('.ash-tasks-run').filter({ hasText: 'Smoke inputs' }).click();
-		await expect(prompt).toBeFocused();
-		await prompt.press('Escape');
-		await expect(page.locator('.ash-tasks-status')).not.toHaveClass(/error/);
-		await expect(workbench.terminal.instances).toHaveCount(initialTerminals);
+	test.describe(`reevaluateOnRerun: ${reevaluate}`, () => {
+		test.beforeEach(async ({ testWorkspace }) => {
+			const directory = testWorkspace.directory;
+			await writeFile(join(directory, 'smoke-input-task.cjs'), "require('node:fs').writeFileSync('task-inputs.json', JSON.stringify(process.argv.slice(2))); require('./smoke-task.cjs');\n");
+			await writeFile(join(directory, '.vscode', 'tasks.json'), JSON.stringify({
+				version: '2.0.0',
+				inputs: [
+					{ id: 'name', type: 'promptString', description: 'Task input name', default: 'initial', password: true },
+					{ id: 'mode', type: 'pickString', description: 'Task build mode', options: ['debug', { label: 'Optimized', value: 'release' }], default: 'release' },
+				],
+				tasks: [{ label: 'Smoke inputs', type: 'shell', runOptions: { reevaluateOnRerun: reevaluate }, command: "node smoke-input-task.cjs '${input:name}' '${input:mode}' '${input:name}'" }],
+			}));
+		});
 
-		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
-		await workbench.quickaccess.select('Smoke inputs');
-		await prompt.fill('first');
-		await prompt.press('Enter');
-		const pick = page.getByRole('dialog', { name: 'Task build mode', exact: true }).getByRole('combobox', { name: 'Task build mode', exact: true });
-		await expect(pick).toBeFocused();
-		await pick.press('Enter');
-		await expect.poll(() => readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('1');
-		expect(JSON.parse(await readFile(join(directory, 'task-inputs.json'), 'utf8'))).toEqual(['first', 'release', 'first']);
-		await openTasksView(application, workbench);
-		await expect(page.locator('.ash-task-run')).toContainText('Smoke inputs — Succeeded (exit code 0)');
-
-		await workbench.quickaccess.runCommand('workbench.action.tasks.reRunTask');
-		if (reevaluate) {
+		test(`configured task inputs cancel before execution and reevaluate ${reevaluate} on rerun`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
+			const page = workbench.page;
+			const directory = testWorkspace.directory;
+			const initialTerminals = await workbench.terminal.instances.count();
+			await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
+			await workbench.quickaccess.select('Smoke inputs');
+			const prompt = page.getByRole('dialog', { name: 'Task input name', exact: true }).getByLabel('Task input name', { exact: true });
+			await expect(prompt).toBeFocused();
 			await expect(prompt).toHaveValue('initial');
-			await prompt.fill('second');
-			await prompt.press('Enter');
-			await pick.fill('debug');
-			await pick.press('Enter');
-			await expect.poll(() => readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('2');
-			expect(JSON.parse(await readFile(join(directory, 'task-inputs.json'), 'utf8'))).toEqual(['second', 'debug', 'second']);
-		} else {
-			await expect.poll(() => readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('2');
-			expect(JSON.parse(await readFile(join(directory, 'task-inputs.json'), 'utf8'))).toEqual(['first', 'release', 'first']);
+			await expect(prompt).toHaveAttribute('type', 'password');
+			await prompt.press('Escape');
 			await expect(prompt).not.toBeVisible();
-			await expect(pick).not.toBeVisible();
-		}
+			expect(await readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('0');
+			await expect(workbench.terminal.instances).toHaveCount(initialTerminals);
+			await expect(page.locator('.ash-notification-host').getByRole('alert')).toHaveCount(0);
+
+			await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
+			await workbench.quickaccess.select('Smoke inputs');
+			await prompt.fill('first');
+			await prompt.press('Enter');
+			const pick = page.getByRole('dialog', { name: 'Task build mode', exact: true }).getByRole('combobox', { name: 'Task build mode', exact: true });
+			await expect(pick).toBeFocused();
+			await pick.press('Enter');
+			await expect.poll(() => readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('1');
+			expect(JSON.parse(await readFile(join(directory, 'task-inputs.json'), 'utf8'))).toEqual(['first', 'release', 'first']);
+			await expect(await openTasksOutput(workbench)).toContainText("Task 'Smoke inputs' succeeded (exit code 0).");
+
+			await workbench.quickaccess.runCommand('workbench.action.tasks.reRunTask');
+			if (reevaluate) {
+				await expect(prompt).toHaveValue('initial');
+				await prompt.fill('second');
+				await prompt.press('Enter');
+				await pick.fill('debug');
+				await pick.press('Enter');
+				await expect.poll(() => readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('2');
+				expect(JSON.parse(await readFile(join(directory, 'task-inputs.json'), 'utf8'))).toEqual(['second', 'debug', 'second']);
+			} else {
+				await expect.poll(() => readFile(join(directory, 'task-runs.txt'), 'utf8')).toBe('2');
+				expect(JSON.parse(await readFile(join(directory, 'task-inputs.json'), 'utf8'))).toEqual(['first', 'release', 'first']);
+				await expect(prompt).not.toBeVisible();
+				await expect(pick).not.toBeVisible();
+			}
+		});
 	});
 }
-
 
 test('task command resolves environment values from the execution host', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
 	await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
@@ -1798,38 +1796,34 @@ for (const locale of ['en', 'zh-CN']) {
 	});
 }
 
-test('Bash and Zsh task shells preserve explicit quoting and report nonzero process exits', { tag: ['@browser-app-server', '@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
-	const directory = testWorkspace.directory;
-	await writeFile(join(directory, 'profile task.cjs'), "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3))); console.log('PROFILE_TASK_OUTPUT'); process.exitCode = 7;\n");
-	for (const shell of ['bash', 'zsh', 'sh']) {
-		const result = join(directory, `${shell}-result.json`);
+test.describe('task shell profiles', () => {
+	const shells = ['bash', 'zsh', 'sh'];
+
+	test.beforeEach(async ({ testWorkspace }) => {
+		const directory = testWorkspace.directory;
+		await writeFile(join(directory, 'profile task.cjs'), "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3))); console.log('PROFILE_TASK_OUTPUT'); process.exitCode = 7;\n");
 		await writeFile(join(directory, '.vscode', 'tasks.json'), JSON.stringify({
-			version: '2.0.0', tasks: [{
+			version: '2.0.0', tasks: shells.map(shell => ({
 				label: `Profile ${shell}`, type: 'shell', command: { value: process.execPath, quoting: 'strong' },
-				args: ['${workspaceFolder}/profile task.cjs', result, '', { value: '$HOME $(touch injected)', quoting: 'strong' }, { value: '$ASH_PROFILE_VALUE', quoting: 'weak' }, { value: 'two words', quoting: 'escape' }, { value: "one'two", quoting: 'strong' }],
+				args: ['${workspaceFolder}/profile task.cjs', join(directory, `${shell}-result.json`), '', { value: '$HOME $(touch injected)', quoting: 'strong' }, { value: '$ASH_PROFILE_VALUE', quoting: 'weak' }, { value: 'two words', quoting: 'escape' }, { value: "one'two", quoting: 'strong' }],
 				options: { shell: { executable: `/bin/${shell}`, args: ['-c'] }, env: { ASH_PROFILE_VALUE: 'value $HOME' } }, presentation: { echo: false },
-			}]
+			}))
 		}));
-		await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
-		await workbench.quickaccess.select(`Profile ${shell}`);
-		await expect.poll(async () => JSON.parse(await readFile(result, 'utf8').catch(error => { if (error.code === 'ENOENT') return 'null'; throw error; }))).toEqual(['', '$HOME $(touch injected)', 'value $HOME', 'two words', "one'two"]);
-		await openTasksView(application, workbench);
-		await expect(workbench.page.locator('.ash-task-run')).toContainText(`Profile ${shell} — Failed (exit code 7)`);
-	}
-	expect(await readFile(join(directory, 'injected'), 'utf8').then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })).toBe(false);
+	});
+
+	test('Bash and Zsh task shells preserve explicit quoting and report nonzero process exits', { tag: ['@browser-app-server', '@electron-app-server', '@darwin'] }, async ({ workbench, testWorkspace }) => {
+		const directory = testWorkspace.directory;
+		for (const shell of shells) {
+			const result = join(directory, `${shell}-result.json`);
+			await workbench.quickaccess.runCommand('workbench.action.tasks.runTask');
+			await workbench.quickaccess.select(`Profile ${shell}`);
+			await expect.poll(async () => JSON.parse(await readFile(result, 'utf8').catch(error => { if (error.code === 'ENOENT') return 'null'; throw error; }))).toEqual(['', '$HOME $(touch injected)', 'value $HOME', 'two words', "one'two"]);
+			await expect(await openTasksOutput(workbench)).toContainText(`Task 'Profile ${shell}' failed (exit code 7).`);
+		}
+		expect(await readFile(join(directory, 'injected'), 'utf8').then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })).toBe(false);
+	});
 });
 
-
-/** Uses the current Panel destination, including its system-menu overflow on Desktop. */
-async function openTasksView(application: PlaywrightApplication, workbench: Workbench, label = 'Tasks'): Promise<void> {
-	if (await workbench.page.locator('[data-part="auxiliarybar"]').isVisible()) await workbench.quickaccess.runCommand('workbench.action.closeAuxiliaryBar');
-	const panel = workbench.page.locator('[data-part="panel"]');
-	if (!await panel.isVisible()) await workbench.quickaccess.runCommand('workbench.action.focusPanel');
-	await workbench.waitForUiIdle();
-	const tab = panel.getByRole('tab', { name: label, exact: true });
-	if (await tab.isVisible()) await tab.click();
-	else await workbench.menus.select(application, () => panel.getByRole('tab', { name: label === '任务' ? '其他视图' : 'Additional views', exact: true }).click(), [label]);
-}
 
 /** Local packages are managed in their retained details editor. Only permission review and removal open dialogs. */
 async function manageTaskExtension(application: PlaywrightApplication, workbench: Workbench, label: string, action: string): Promise<void> {

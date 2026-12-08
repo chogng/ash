@@ -241,7 +241,9 @@ test('Rust publication reconnects Workbench and Agents once while keeping both w
 		await editor.waitForEditorContents(text => text === 'Keep the Agents draft across backend replacement');
 		const afterPid = JSON.parse((await execFileAsync(daemon, ['version'], { env: environment, windowsHide: true })).stdout).pid;
 		expect(afterPid).not.toBe(beforePid);
-		expect(desktop.application.windows()).toHaveLength(2);
+		const workbenchDocuments = desktop.application.windows().map(window => window.url())
+			.filter(url => /\/(?:workbench|sessions)\.html$/u.test(new URL(url).pathname));
+		expect(workbenchDocuments.sort()).toEqual([workbench.url(), agents.url()].sort());
 		await expect(desktop.driver.workbench.element).toBeVisible();
 		await expect(agents.locator('.ash-sessions-window')).toBeVisible();
 		await expect(agents.getByRole('heading', { name: 'Unable to start Ash' })).toHaveCount(0);
@@ -260,7 +262,11 @@ test('Rust publication reconnects Workbench and Agents once while keeping both w
 		}).toBe(false);
 		expect((await connection(workbench)).generation).toBe(beforeWorkbench.generation + 1);
 		expect(JSON.parse((await execFileAsync(daemon, ['version'], { env: environment, windowsHide: true })).stdout).pid).toBe(afterPid);
-		await agents.close();
+		const agentsClosed = agents.waitForEvent('close');
+		const agentsWindow = await desktop.application.browserWindow(agents);
+		try { await agentsWindow.evaluate(window => window.close()); }
+		finally { await agentsWindow.dispose(); }
+		await agentsClosed;
 		await expect.poll(() => desktop!.application.windows().length).toBe(1);
 		expect(await publish(source, directory, 'first')).toBe(first);
 		await expect.poll(async () => (await connection(workbench)).generation).toBe(beforeWorkbench.generation + 2);

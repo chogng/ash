@@ -16,8 +16,10 @@ function observeDetails(): void {
 	const requests: { method: string; sessionId?: string; }[] = [];
 	(window as Window & { sessionStateRequests?: typeof requests; }).sessionStateRequests = requests;
 	const record = (frame: string): void => {
-		const message = JSON.parse(frame);
-		if (message.method) requests.push({ method: message.method, sessionId: message.params?.sessionId });
+		try {
+			const message = JSON.parse(frame);
+			if (message.jsonrpc === '2.0' && message.method) requests.push({ method: message.method, sessionId: message.params?.sessionId });
+		} catch { /* Other window messages do not carry protocol frames. */ }
 	};
 	const send = WebSocket.prototype.send;
 	WebSocket.prototype.send = function (data): void {
@@ -25,8 +27,18 @@ function observeDetails(): void {
 		send.call(this, data);
 	};
 	const post = MessagePort.prototype.postMessage;
+	const streams = new WeakMap<MessagePort, { decoder: TextDecoder; pending: string; }>();
 	MessagePort.prototype.postMessage = function (message, options?: Transferable[] | StructuredSerializeOptions): void {
-		if (typeof message?.frame === 'string') record(message.frame);
+		if (message?.data instanceof Uint8Array) {
+			let stream = streams.get(this);
+			if (!stream) {
+				stream = { decoder: new TextDecoder(), pending: '' };
+				streams.set(this, stream);
+			}
+			const frames = (stream.pending + stream.decoder.decode(message.data, { stream: true })).split('\n');
+			stream.pending = frames.pop()!;
+			for (const frame of frames) record(frame);
+		}
 		post.call(this, message, Array.isArray(options) ? { transfer: options } : options);
 	};
 }
@@ -232,7 +244,8 @@ for (const locale of ['en', 'zh-CN']) {
 			const branchTitle = 'Background branch';
 			const fork = await client.request(APP_SERVER_METHODS['session/request'], { commandId: 'management-fork', sessionId, request: { type: 'forkThread', parentThreadId: root.threadId, title: branchTitle } });
 			if (fork.type !== 'thread') throw new Error('Expected management branch');
-			for (let index = 0; index < 14; index++) await create(`management-padding-${index}`, `Padding ${index}`);
+			// Fill the list past the taller browser viewport as well as the Desktop viewport.
+			for (let index = 0; index < 30; index++) await create(`management-padding-${index}`, `Padding ${index}`);
 			const read = async (): Promise<Session> => {
 				const result = (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session;
 				if (!result) throw new Error('Management Session disappeared');
@@ -250,7 +263,6 @@ for (const locale of ['en', 'zh-CN']) {
 				agentsWorkbench = new Workbench(agentsSource); await agentsWorkbench.waitForReady();
 			}
 			page = await agentsWorkbench.openAgentsWindow(target.kind);
-			await page.evaluate(observeDetails);
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: copy.code, exact: true }).click();
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
 			const active = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat)');
@@ -271,6 +283,9 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(active().locator('.ash-chat-input-model-action')).toHaveText(model.model);
 			await editor.waitForEditorFocus();
 			await editor.waitForTypeInEditor('Keep the unsent management draft');
+			// Keep the pointer outside the list while testing passive catalog updates.
+			await active().hover();
+			await page.evaluate(observeDetails);
 			const row = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-list-item').filter({ hasText: 'Background management' });
 			const assertStatus = (label: string, glyph: string): Promise<void> => test.step(`Verify sidebar status icon for ${label}`, async () => {
 				await expect(row()).toHaveAccessibleName(new RegExp(`^Background management\\. ${label}(?:\\.|$)`, 'u'));
@@ -285,7 +300,8 @@ for (const locale of ['en', 'zh-CN']) {
 			});
 			await assertStatus(copy.idle, 'circle');
 			const rowHeight = (await row().boundingBox())!.height;
-			await row().focus();
+			// Keep the row focused and dismiss its accessible preview for the passive assertions.
+			await row().press('Escape');
 			const rowIdentity = await row().elementHandle();
 			const list = page.locator('.ash-sessions-list-items > .ash-scrollbar-viewport');
 			const scroll = await list.evaluate(element => { element.scrollTop = 37; return element.scrollTop; });

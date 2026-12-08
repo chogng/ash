@@ -55,8 +55,12 @@ test('real pnpm deployment resolves locked production dependencies and loads nat
 	await rm(deployed, { recursive: true, force: true });
 	const documents = parseAllDocuments(originalLock);
 	for (const document of documents) assert.deepEqual(document.errors, []);
+	const lock = documents.at(-1)!.toJS();
+	// The lockfile also lists optional packages that the packager excludes on this platform.
+	const excludedOptionalPackages = Object.keys(lock.importers['.'].optionalDependencies ?? {})
+		.filter(name => ignoreApplicationFile(`/node_modules/${name}`));
 	const expectations = join(root, 'locked-dependencies.json');
-	await writeFile(expectations, JSON.stringify({ lock: documents.at(-1)!.toJS(), electron: require('electron/package.json').version }));
+	await writeFile(expectations, JSON.stringify({ lock, excludedOptionalPackages, electron: require('electron/package.json').version }));
 	const probe = async () => execute(require('electron'), [join(import.meta.dirname, 'fixtures/deployedDependencies.cjs'), delivered, expectations], {
 		cwd: delivered, windowsHide: true, timeout: 60_000,
 		env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_PATH: '', NODE_OPTIONS: '' },

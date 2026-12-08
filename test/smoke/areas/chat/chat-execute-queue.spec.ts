@@ -269,7 +269,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 				await draft.focus();
 				await page.keyboard.insertText(`${entry === 'slash' ? '/btw ' : ''}side-question-fixture ${entry}`);
 				if (entry === 'menu') {
-					await composer.getByRole('button', { name: 'More Send Options' }).click();
+					await composer.getByRole('button', { name: 'More Send Options' }).press('Enter');
 					await page.getByRole('menuitem', { name: 'Ask in Side Chat', exact: true }).click();
 				} else {
 					await expect(composer.locator('.view-lines')).toContainText('/btw side-question-fixture slash');
@@ -325,8 +325,11 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			await page.keyboard.press(process.platform === 'win32' ? 'Alt+Backspace' : 'Control+Escape');
 			await expect.poll(async () => (await read()).turns[1].status).toBe('interrupted');
 			await expect(composer.locator('.view-lines')).toContainText('Keep this unsent execution draft');
-			// Seed frozen queue inputs through Core, then manage them through actual commands.
-			await expect.poll(async () => (await client.request(methods['turnChanges/list'], { sessionId, threadId })).changeSets.at(-1)?.captureState).toBe('sealed');
+			// Wait for the interrupted capture to finish before starting the queue management scenario.
+			await expect.poll(async () => {
+				const { changeSets } = await client.request(methods['turnChanges/list'], { sessionId, threadId });
+				return changeSets.find(changeSet => changeSet.turnId === active.turnId);
+			}).toMatchObject({ captureState: 'sealed', terminalState: 'interrupted' });
 			const beforeManagement = await read();
 			await client.request(methods['session/request'], {
 				sessionId, commandId: 'managed-active', request: {

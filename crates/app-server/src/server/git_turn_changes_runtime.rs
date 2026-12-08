@@ -40,6 +40,7 @@ use git_turn_changes::TurnChangeStore;
 use git_turn_changes::WriteLifecycleTracker;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::RwLock;
 use tokio::sync::OnceCell;
@@ -61,6 +62,22 @@ pub(super) enum CheckpointSummaryError {
 impl From<String> for CheckpointSummaryError {
     fn from(error: String) -> Self {
         Self::Operation(error)
+    }
+}
+
+/// Directory runtimes share the profile's change store and checkpoint writer. A refresh
+/// from another window must serialize with sealing the same Turn and updating its Git refs.
+pub(crate) struct ProfileTurnChanges {
+    store: Arc<SqliteTurnChangeStore>,
+    ledger: TurnChangeLedger,
+}
+
+impl ProfileTurnChanges {
+    pub(crate) fn open(database: &Path) -> Result<Self, String> {
+        let store =
+            Arc::new(SqliteTurnChangeStore::open(database).map_err(|error| error.to_string())?);
+        let ledger = TurnChangeLedger::start(store.clone()).map_err(|error| error.to_string())?;
+        Ok(Self { store, ledger })
     }
 }
 
@@ -117,7 +134,7 @@ impl Drop for GitTurnChangesRuntime {
 
 impl GitTurnChangesRuntime {
     pub(super) fn open(
-        store: Arc<SqliteTurnChangeStore>,
+        changes: &ProfileTurnChanges,
         config: Arc<ConfigStore>,
         threads: Arc<ThreadController>,
         model: Arc<dyn ModelService>,
@@ -125,14 +142,12 @@ impl GitTurnChangesRuntime {
         updates: Arc<UpdateBroker>,
         workflows: Arc<workflows::Store>,
     ) -> Result<Arc<Self>, String> {
-        let history_restorations = store.path().with_extension("history-restorations");
-        let ledger_store: Arc<dyn TurnChangeStore> = store.clone();
-        let ledger = TurnChangeLedger::start(ledger_store).map_err(|error| error.to_string())?;
+        let history_restorations = changes.store.path().with_extension("history-restorations");
         let runtime = Arc::new_cyclic(|weak| Self {
             weak: weak.clone(),
             dirs: Arc::clone(&dirs),
-            store,
-            ledger,
+            store: Arc::clone(&changes.store),
+            ledger: changes.ledger.clone(),
             config,
             threads,
             model,

@@ -2177,7 +2177,7 @@ suite('sessions browser component', () => {
 			closeBounds.y - titlebarBounds.y,
 			titlebarBounds.y + titlebarBounds.height - closeBounds.y - closeBounds.height,
 			titlebarBounds.x + titlebarBounds.width - closeBounds.x - closeBounds.width,
-		]).toEqual([8, 8, 8]);
+		]).toEqual([6, 6, 6]);
 		await expect(togglePanel).toHaveAttribute('aria-pressed', 'true');
 		await expect(tab).toHaveAttribute('aria-selected', 'true');
 		await expect.poll(async () => {

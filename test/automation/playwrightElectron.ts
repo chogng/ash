@@ -29,6 +29,21 @@ export interface ElectronLaunchResult extends ElectronApplicationLaunchResult {
 
 export type ElectronLaunchMilestone = 'electron-launch-resolved' | 'first-window' | 'trust-accepted' | 'workbench-ready';
 
+export function observeElectronDialogs(application: ElectronApplication): void {
+	const context = application.context();
+	const observeDialogs = (page: Page): void => {
+		page.on('dialog', dialog => {
+			// Main coordinates product-document reloads. CDP's automatic dismissal
+			// otherwise races its will-prevent-unload decision and can force navigation.
+			if (dialog.type() === 'beforeunload' && /\/(?:workbench|sessions)\.html(?:[?#].*)?$/u.test(page.url())) return;
+			if (getEventListeners(page as unknown as EventEmitter, 'dialog').length === 1) void dialog.dismiss().catch(() => { });
+		});
+	};
+	for (const page of context.pages()) observeDialogs(page);
+	context.on('page', observeDialogs);
+	context.once('close', () => context.off('page', observeDialogs));
+}
+
 /** Owns an Electron process independently of whether its first window is Workbench or Agents. */
 export async function launchElectronApplication(options: ElectronLaunchOptions): Promise<ElectronApplicationLaunchResult> {
 	const configuration = resolveElectronConfiguration(options);
@@ -57,17 +72,7 @@ export async function launchElectronApplication(options: ElectronLaunchOptions):
 		timeout: Math.max(1, startupDeadline - Date.now()),
 	});
 	const diagnostics = new WorkbenchDiagnostics(application.context());
-	const observeDialogs = (page: Page): void => {
-		page.on('dialog', dialog => {
-			// Main coordinates product-document reloads. CDP's automatic dismissal
-			// otherwise races its will-prevent-unload decision and can force navigation.
-			if (dialog.type() === 'beforeunload' && /\/(?:workbench|sessions)\.html(?:[?#].*)?$/u.test(page.url())) return;
-			if (getEventListeners(page as unknown as EventEmitter, 'dialog').length === 1) void dialog.dismiss().catch(() => { });
-		});
-	};
-	for (const page of application.context().pages()) observeDialogs(page);
-	application.context().on('page', observeDialogs);
-	application.context().once('close', () => application.context().off('page', observeDialogs));
+	observeElectronDialogs(application);
 	// Playwright releases the application channel on exit; retain the child process for startup diagnostics and cleanup.
 	const electronProcess = application.process();
 	let closing: Promise<void> | undefined;

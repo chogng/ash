@@ -1701,43 +1701,52 @@ fn interaction_resolution_rejects_a_response_for_another_request() {
 
 #[test]
 fn interrupt_closes_an_outstanding_interaction_before_the_turn() {
-    let store = Arc::new(InMemoryThreadStore::default());
-    let threads = ThreadController::with_store(store.clone());
-    let thread = create_thread(&threads, "interaction");
-    let turn = start_turn(&threads, &thread, "interaction-start");
-    threads
-        .request_turn_interaction(
-            &thread,
-            &turn,
-            RequestTurnInteraction {
-                request_id: RequestId::new("request_1").expect("test ID is non-empty"),
-                item_id: None,
-                request: user_input_interaction(),
-                deadline: None,
-            },
-        )
-        .unwrap();
+    for (request, waiting) in [
+        (user_input_interaction(), TurnStatus::WaitingForUserInput),
+        (approval_interaction(), TurnStatus::WaitingForApproval),
+    ] {
+        let store = Arc::new(InMemoryThreadStore::default());
+        let threads = ThreadController::with_store(store.clone());
+        let thread = create_thread(&threads, "interaction");
+        let turn = start_turn(&threads, &thread, "interaction-start");
+        let request_id = RequestId::new("request_1").unwrap();
+        let requested = threads
+            .request_turn_interaction(
+                &thread,
+                &turn,
+                RequestTurnInteraction {
+                    request_id: request_id.clone(),
+                    item_id: None,
+                    request,
+                    deadline: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            threads.read_thread(&thread).unwrap().turns[0].status,
+            waiting
+        );
 
-    threads
-        .interrupt_turn(
-            &thread,
-            InterruptTurnRequest {
-                command_id: CommandId::new("interrupt-wait").expect("test ID is non-empty"),
-                expected_sequence: SequenceExpectation::Any,
-                turn_id: turn.clone(),
-            },
-        )
-        .unwrap();
+        threads
+            .interrupt_turn(
+                &thread,
+                InterruptTurnRequest {
+                    command_id: CommandId::new("interrupt-wait").unwrap(),
+                    expected_sequence: SequenceExpectation::Exact(requested.sequence),
+                    turn_id: turn,
+                },
+            )
+            .unwrap();
 
-    let events = store.events();
-    assert!(matches!(
-        events[events.len() - 3].event,
-        ThreadEvent::InteractionCancelled { .. }
-    ));
-    assert_eq!(
-        threads.read_thread(&thread).unwrap().turns[0].status,
-        TurnStatus::Interrupted
-    );
+        let events = store.events();
+        assert!(matches!(
+            &events[events.len() - 3].event,
+            ThreadEvent::InteractionCancelled { request_id: cancelled, .. } if cancelled == &request_id
+        ));
+        let snapshot = threads.read_thread(&thread).unwrap();
+        assert_eq!(snapshot.turns[0].status, TurnStatus::Interrupted);
+        assert!(snapshot.turns[0].pending_interaction.is_none());
+    }
 }
 
 #[test]
@@ -2121,6 +2130,42 @@ fn interrupt_turn_is_a_retry_safe_typed_command() {
         threads.read_thread(&thread).unwrap().turns[0].status,
         TurnStatus::Interrupted
     );
+}
+
+#[test]
+fn completed_turn_rejects_a_late_interrupt() {
+    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let thread = create_thread(&threads, "test");
+    let turn = start_turn(&threads, &thread, "turn");
+    let running_sequence = threads.read_thread(&thread).unwrap().sequence;
+    threads
+        .complete_turn(&thread, &turn, "answer".into())
+        .unwrap();
+    let completed_sequence = threads.read_thread(&thread).unwrap().sequence;
+    let interrupt = |sequence| {
+        threads.interrupt_turn(
+            &thread,
+            InterruptTurnRequest {
+                command_id: CommandId::new("late-interrupt").unwrap(),
+                expected_sequence: SequenceExpectation::Exact(sequence),
+                turn_id: turn.clone(),
+            },
+        )
+    };
+
+    assert!(matches!(
+        interrupt(running_sequence),
+        Err(CoreError::ThreadStore(
+            ash_thread_store::ThreadStoreError::SequenceConflict { .. }
+        ))
+    ));
+    assert!(matches!(
+        interrupt(completed_sequence),
+        Err(CoreError::InvalidTransition { .. })
+    ));
+    let snapshot = threads.read_thread(&thread).unwrap();
+    assert_eq!(snapshot.sequence, completed_sequence);
+    assert_eq!(snapshot.turns[0].status, TurnStatus::Completed);
 }
 
 #[test]

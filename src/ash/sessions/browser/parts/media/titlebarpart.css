@@ -17,7 +17,7 @@
 	padding: 0 var(--ash-spacing-size40) 0 var(--ash-spacing-size80);
 
 	&:has(> .ash-sessions-titlebar-side-pane:not([hidden])) {
-		padding-right: var(--ash-spacing-size80);
+		padding-right: var(--ash-spacing-size60);
 	}
 }
 

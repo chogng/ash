@@ -174,6 +174,7 @@ mod git_turn_changes_observer;
 #[path = "server/request_processors/git_turn_changes.rs"]
 mod git_turn_changes_operations;
 mod git_turn_changes_runtime;
+pub(crate) use git_turn_changes_runtime::ProfileTurnChanges;
 #[cfg(test)]
 #[path = "github_issue_tests.rs"]
 mod github_issue_tests;
@@ -1704,7 +1705,7 @@ impl AppServer {
         self,
         profile_root: &std::path::Path,
         dir_root: &std::path::Path,
-        turn_changes: Arc<ash_state::SqliteTurnChangeStore>,
+        turn_changes: &ProfileTurnChanges,
         workflows: Arc<workflows::Store>,
         issue_cache: Option<Arc<ash_state::SqliteIssueCache>>,
     ) -> Result<Self, String> {
