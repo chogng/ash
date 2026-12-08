@@ -21,12 +21,15 @@ export class SessionModelSelection {
 		const choices = this.choices.get();
 		if (choices.has(threadId)) return choices.get(threadId) === undefined;
 		if (thread?.threadId !== threadId) return false;
-		const lastTurn = findLast(thread.turns, turn => turn.kind === undefined || turn.kind === 'coding');
-		return lastTurn?.modelRouting !== undefined;
+		return lastConversationTurn(thread)?.modelRouting !== undefined;
 	}
 
 	resolveModel(active: IActiveSessionThread, thread: Thread | undefined): ModelRef | undefined {
-		const lastTurn = thread?.threadId === active.threadId ? thread.turns.at(-1) : undefined;
+		const lastTurn = thread?.threadId === active.threadId ? lastConversationTurn(thread) : undefined;
 		return this.choices.get().get(active.threadId) ?? lastTurn?.model ?? active.session.model ?? undefined;
 	}
+}
+
+function lastConversationTurn(thread: Thread) {
+	return findLast(thread.turns, turn => turn.kind === undefined || turn.kind === 'coding');
 }

@@ -439,6 +439,8 @@ test('Conversation review keeps identical paths in different repositories and re
 	const input = await createThreadMultiDiffEditorInput(chat, 'session', 'thread');
 	assert.deepEqual(input.items.map(item => item.label), ['first: same.txt', 'second: same.txt']);
 	assert.notEqual(input.items[0]!.modified.resource.toString(), input.items[1]!.modified.resource.toString());
+	const filtered = await createThreadMultiDiffEditorInput(chat, 'session', 'thread', undefined, undefined, 'second');
+	assert.deepEqual(filtered.items.map(item => item.modified.initialText), ['second']);
 	moveWhileReading = true;
 	await assert.rejects(() => createThreadMultiDiffEditorInput(chat, 'session', 'thread'), /conversation changed/);
 });
