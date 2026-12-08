@@ -36,15 +36,16 @@ the shared development package; `desktop/` owns incremental Desktop selection.
 Task entrypoints use the existing pnpm and Just commands, with Vite
 and Cargo retaining compilation. Gulp is not required for these tasks.
 
-`pnpm prepare:desktop` prepares Electron, addons and generated frontend inputs.
-The Electron launcher prepares and selects the backend before starting a window;
-connected Web startup prepares its backend through `startWeb`. Their pnpm startup
-hooks prepare frontend inputs only. Explicit `prepare:backend` and
+`pnpm prepare:desktop` prepares Electron, addons and generated inputs for
+connected Desktop launches. It generates the Rust protocol if no valid artifacts
+are available, before localization and frontend checks consume it. The Electron
+launcher prepares and selects the backend before opening a window. Connected Web
+startup prepares its backend through `startWeb`. Explicit `prepare:backend` and
 `prepare:backend:web` commands remain available for package preparation, CI and
 consumers that deliberately reuse a prepared backend.
 
-Frontend preparation reuses validated protocol artifacts or a matching package
-without running Cargo. For initial setup or changed protocol inputs, explicitly
+Standalone frontend preparation reuses validated protocol artifacts or a matching
+package without running Cargo. For initial setup or changed protocol inputs,
 run `pnpm protocol:generate`, or provide `ASH_PROTOCOL_PACKAGE` with matching
 artifacts. `--no-build` rejects missing, stale or incomplete contracts instead of
 compiling Rust from a frontend hook. Backend builds retain explicit generation.

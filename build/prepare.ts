@@ -1,18 +1,23 @@
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { generateTreeSitterRegistry } from './treeSitterRegistry.ts';
 import { generateLanguageRegistry } from './languageRegistry.ts';
-import { prepareProtocol } from './protocol/generate.ts';
+import { generateProtocol, prepareProtocol } from './protocol/generate.ts';
 
 const root = resolve(import.meta.dirname, '..');
 
 /** One preparation owner for direct builds and pnpm lifecycle entrypoints. */
-export async function prepareGenerated(): Promise<void> {
+export async function prepareGenerated({ buildProtocol = false }: { buildProtocol?: boolean; } = {}): Promise<void> {
 	const { prepareArkdown } = await import('./arkdown.ts');
 	await prepareArkdown();
 	await generateLanguageRegistry();
 	await generateTreeSitterRegistry();
-	await prepareProtocol();
+	if (buildProtocol) {
+		await generateProtocol();
+	} else {
+		await prepareProtocol();
+	}
 	const { generateLocalization } = await import('./resources/localization.ts');
 	await generateLocalization();
 	await runBun(['check', '-p', 'tsconfig.common.json', '--all']);
@@ -31,4 +36,7 @@ async function runBun(args: string[]): Promise<void> {
 	});
 }
 
-if (import.meta.main) { await prepareGenerated(); }
+if (import.meta.main) {
+	const { values } = parseArgs({ options: { 'build-protocol': { type: 'boolean' } } });
+	await prepareGenerated({ buildProtocol: values['build-protocol'] });
+}

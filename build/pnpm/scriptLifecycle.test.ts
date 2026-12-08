@@ -40,7 +40,6 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 		'typecheck:renderer': 'renderer',
 		build: 'desktop-build',
 		'build:prepared': 'desktop-build',
-		'prepare:desktop': 'desktop-prepare',
 		'prepare:desktop-addons': 'electron-dependencies',
 		'prepare:electron': 'electron-runtime',
 		'prepare:backend': 'backend',
@@ -70,7 +69,8 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 	await mkdir(join(directory, 'build/builtin'), { recursive: true });
 	await writeFile(join(directory, 'build/prepare.ts'), `
 		import { spawnSync } from 'node:child_process';
-		for (const operation of ['protocol', 'localization', 'common', 'extensions', 'icons']) {
+		const protocol = process.argv.includes('--build-protocol') ? 'protocol-export' : 'protocol';
+		for (const operation of [protocol, 'localization', 'common', 'extensions', 'icons']) {
 			const result = spawnSync(process.execPath, ['record.ts', operation], { stdio: 'inherit' });
 			if (result.status !== 0) process.exit(result.status ?? 1);
 		}
@@ -162,8 +162,7 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 		['typecheck:protocol', ['protocol', 'protocol-check'], ''],
 		['localization:check', ['protocol', 'localization-check'], ''],
 		['typecheck:common', ['protocol', 'localization', 'common'], ''],
-		['dev:dictation-test', ['protocol-export', 'desktop-prepare', 'dictation-launch'], ''],
-		['dev:dictation-test', ['protocol-export'], 'protocol-export'],
+		['predev:ui', ['electron-runtime', 'electron-dependencies', 'protocol', 'localization', 'common', 'extensions', 'icons'], ''],
 		['test:browser:integration', ['protocol', 'localization'], 'localization'],
 		['test:main', ['styles', 'tools', 'output', 'protocol', 'localization', 'common'], 'common'],
 		['prepare:generated', ['protocol', 'localization', 'common', 'extensions'], 'extensions'],
@@ -181,6 +180,23 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 		else assert.equal(result.status, 0, result.stdout + result.stderr);
 		const operations = (await readFile(join(directory, 'operations.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
 		assert.deepEqual(operations, expected, command);
+	}
+	for (const failure of ['', 'protocol-export']) {
+		await writeFile(join(directory, 'operations.jsonl'), '');
+		const result = spawnSync(executable, [...prefix, 'run', 'dev:dictation-test'], {
+			cwd: directory, env: { ...process.env, FAIL_OPERATION: failure }, encoding: 'utf8', windowsHide: true, timeout: 30_000,
+		});
+		assert.ifError(result.error);
+		assert.equal(result.status, failure ? 1 : 0, result.stdout + result.stderr);
+		const operations = (await readFile(join(directory, 'operations.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+		const electron = ['electron-runtime', 'electron-dependencies'];
+		assert.deepEqual(operations.filter(operation => !electron.includes(operation)), failure
+			? ['protocol-export']
+			: ['protocol-export', 'localization', 'common', 'extensions', 'icons', 'dictation-launch']);
+		if (!failure) {
+			assert.equal(operations.at(-1), 'dictation-launch');
+			assert.deepEqual(operations.filter(operation => electron.includes(operation)).sort(), electron.sort());
+		}
 	}
 
 	const workflow = await readFile(resolve(import.meta.dirname, '../../.github/workflows/frontend.yml'), 'utf8');
