@@ -1,6 +1,6 @@
 use super::AppServer;
 use super::CodebaseModels;
-use super::EnvStateMode;
+use super::EnvironmentStateMode;
 use super::RpcError;
 use super::agent_environment_source::RepositoryInspection;
 use super::codebase_runtime::CodebaseRuntime;
@@ -89,7 +89,7 @@ use std::sync::RwLock;
 use std::sync::RwLockReadGuard;
 use std::thread::JoinHandle;
 
-pub(super) struct EnvRuntime {
+pub(super) struct EnvironmentRuntime {
     pub(super) selected_grant: Option<Grant>,
     pub(super) selected_file_system: Option<Arc<dyn FileSystem>>,
     pub(super) dirs: BTreeMap<String, DirRuntime>,
@@ -193,7 +193,7 @@ pub(super) struct WorkspaceRuntime {
 impl Drop for WorkspaceRuntime {
     fn drop(&mut self) {
         self.grep_warmup = None;
-        // Warmup owns directory grants independently of EnvRuntime. The last host must wait
+        // Warmup owns directory grants independently of EnvironmentRuntime. The last host must wait
         // for cancellation to release those handles before its directory can be removed.
         for worker in self.grep_warmup_workers.drain(..) {
             let _ = worker.join();
@@ -226,7 +226,7 @@ pub(super) struct SessionDirEntrySnapshotSet {
     pub(super) dirs: Vec<SessionDirEntrySnapshot>,
 }
 
-impl EnvRuntime {
+impl EnvironmentRuntime {
     pub(super) fn empty(turn_executor: TurnExecutor) -> Self {
         Self {
             selected_grant: None,
@@ -339,13 +339,13 @@ fn release_grep_indexes(grep: Option<Arc<grep::Service>>, roots: BTreeSet<PathBu
     }
 }
 
-pub(super) struct LocalEnvHost {
-    tools: Arc<EnvToolPorts>,
+pub(super) struct LocalEnvironmentHost {
+    tools: Arc<EnvironmentToolPorts>,
     hooks: Arc<DeclarativeHookRuntime>,
     pub(super) grants: DirGrantPolicy,
 }
 
-impl LocalEnvHost {
+impl LocalEnvironmentHost {
     /// Review facts observe the same live domain composition used for execution.
     pub(super) fn permission_policy(&self) -> Arc<dyn core_api::ActionPolicyService> {
         self.tools.reloadable.policy()
@@ -354,7 +354,7 @@ impl LocalEnvHost {
     pub(super) fn replace_browser_host_available(
         &self,
         available: bool,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         self.tools.replace_host_available(available)
     }
 
@@ -365,12 +365,12 @@ impl LocalEnvHost {
 
 /// Host-owned configuration for independently composed environment capabilities.
 #[derive(Clone)]
-pub(super) struct EnvRuntimeConfig {
+pub(super) struct EnvironmentRuntimeConfig {
     pub(super) tools: LocalToolConfig,
     grep_backend: grep::Backend,
 }
 
-impl EnvRuntimeConfig {
+impl EnvironmentRuntimeConfig {
     fn from_resolved(config: &ash_config::ResolvedConfig) -> Self {
         Self {
             tools: LocalToolConfig::from_resolved(config),
@@ -382,20 +382,20 @@ impl EnvRuntimeConfig {
     }
 }
 
-impl Default for EnvRuntimeConfig {
+impl Default for EnvironmentRuntimeConfig {
     fn default() -> Self {
         Self::from_resolved(&ash_config::ResolvedConfig::default())
     }
 }
 
 #[derive(Clone)]
-pub(crate) struct EnvRuntimeControl {
+pub(crate) struct EnvironmentRuntimeControl {
     text_document_host: Arc<crate::text_document_host::TextDocumentHost>,
     authority_gate: Arc<Mutex<()>>,
-    runtime: Arc<RwLock<EnvRuntime>>,
+    runtime: Arc<RwLock<EnvironmentRuntime>>,
     web_configuration: Arc<RwLock<Option<super::browser_workspace::ConfigurationFile>>>,
     language: Arc<Mutex<super::language_runtime::AppServerLanguageRuntime>>,
-    tools: Arc<EnvToolPorts>,
+    tools: Arc<EnvironmentToolPorts>,
     threads: Arc<ThreadController>,
     multi_agent: Arc<MultiAgentCoordinator>,
     project_agents: Arc<std::sync::OnceLock<Arc<dyn agent::ProjectAgentResolver>>>,
@@ -406,7 +406,7 @@ pub(crate) struct EnvRuntimeControl {
     hooks: Arc<DeclarativeHookRuntime>,
     config: Option<Arc<ConfigStore>>,
     grant_policy: DirGrantPolicy,
-    env_config: Arc<RwLock<EnvRuntimeConfig>>,
+    environment_config: Arc<RwLock<EnvironmentRuntimeConfig>>,
     session_environments: Arc<crate::session_environment::SessionEnvironments>,
     file_search: Arc<file_search::Service>,
     codebase_models: Option<CodebaseModels>,
@@ -414,7 +414,7 @@ pub(crate) struct EnvRuntimeControl {
     extension_hosts: Option<super::extension_host_runtime::ExtensionHostRuntime>,
 }
 
-impl EnvRuntimeControl {
+impl EnvironmentRuntimeControl {
     pub(super) fn is_web_session(&self) -> bool {
         self.grant_policy.is_web_session()
     }
@@ -422,11 +422,10 @@ impl EnvRuntimeControl {
     pub(crate) fn reconcile_grep_backend(
         &self,
         backend: grep::Backend,
-    ) -> Result<(), EnvRuntimeError> {
-        let _authority = self
-            .authority_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+    ) -> Result<(), EnvironmentRuntimeError> {
+        let _authority = self.authority_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let grep = self
             .runtime
             .read()
@@ -437,7 +436,7 @@ impl EnvRuntimeControl {
         self.apply_grep_backend(grep.as_deref(), backend)?;
         // This operation owns grep only. Rebuilding from profile configuration here would
         // discard the directory execution policy already installed in the environment.
-        self.env_config
+        self.environment_config
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .grep_backend = backend;
@@ -448,7 +447,7 @@ impl EnvRuntimeControl {
         &self,
         grep: Option<&grep::Service>,
         backend: grep::Backend,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let Some(grep) = grep else {
             return Ok(());
         };
@@ -461,7 +460,7 @@ impl EnvRuntimeControl {
                 .grep_warmup = None;
         }
         grep.configure(backend)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         if changed && backend == grep::Backend::Tgrep {
             self.runtime
                 .write()
@@ -471,21 +470,20 @@ impl EnvRuntimeControl {
         Ok(())
     }
 
-    pub(crate) fn reconcile_env_config(
+    pub(crate) fn reconcile_environment_config(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), EnvRuntimeError> {
-        let _authority = self
-            .authority_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
-        let env_config = EnvRuntimeConfig::from_resolved(config);
+    ) -> Result<(), EnvironmentRuntimeError> {
+        let _authority = self.authority_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
+        let environment_config = EnvironmentRuntimeConfig::from_resolved(config);
         let tool_policy_changed = self
-            .env_config
+            .environment_config
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .tools
-            != env_config.tools;
+            != environment_config.tools;
         let (
             authorization,
             codebase,
@@ -511,12 +509,12 @@ impl EnvRuntimeControl {
                 runtime.workspace.grep.clone(),
             )
         };
-        self.apply_grep_backend(grep.as_deref(), env_config.grep_backend)?;
+        self.apply_grep_backend(grep.as_deref(), environment_config.grep_backend)?;
         let Some(authorization) = authorization else {
             *self
-                .env_config
+                .environment_config
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = env_config;
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = environment_config;
             return Ok(());
         };
         if !authorization
@@ -524,22 +522,24 @@ impl EnvRuntimeControl {
             .allows(Permission::ExecuteCommands)
         {
             *self
-                .env_config
+                .environment_config
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = env_config;
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = environment_config;
             return Ok(());
         }
         let mut local = compose_local_tools_with_config(
             authorization.clone(),
-            &env_config.tools,
+            &environment_config.tools,
             dir_grants,
-            grep.ok_or_else(|| EnvRuntimeError::Failed("grep capability is unavailable".into()))?,
+            grep.ok_or_else(|| {
+                EnvironmentRuntimeError::Failed("grep capability is unavailable".into())
+            })?,
             Arc::clone(&self.file_search),
             Some(self.text_document_host.clone()),
             self.threads.clone(),
             Arc::clone(&self.session_environments),
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         if let Some(codebase) = codebase
             && authorization.permissions().allows(Permission::SearchFiles)
         {
@@ -548,7 +548,7 @@ impl EnvRuntimeControl {
                 local,
                 Arc::new(
                     CodebaseRetrievalTool::new(
-                        agent_search_authorization(&authorization, &env_config.tools)?,
+                        agent_search_authorization(&authorization, &environment_config.tools)?,
                         codebase.retrieval(),
                         symbol_index.map(|runtime| runtime.index()),
                         semantic,
@@ -571,12 +571,12 @@ impl EnvRuntimeControl {
         )?;
         let local_port = local
             .tool_port()
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.tools.replace_local(Some(local_port))?;
         *self
-            .env_config
+            .environment_config
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = env_config;
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = environment_config;
         // Permission changes can leave the catalog identical. Publish after both the
         // executors and their effective configuration are installed, so diagnostics
         // do not remain on a snapshot read before asynchronous reconciliation.
@@ -589,11 +589,10 @@ impl EnvRuntimeControl {
     pub(crate) fn reconcile_hooks(
         &self,
         config: &ash_config::HooksConfig,
-    ) -> Result<(), EnvRuntimeError> {
-        let _authority = self
-            .authority_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+    ) -> Result<(), EnvironmentRuntimeError> {
+        let _authority = self.authority_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         self.hooks.replace_config(config.clone());
         let dir = self
             .runtime
@@ -611,7 +610,7 @@ impl EnvRuntimeControl {
             Some(dir) => self
                 .hooks
                 .bind_dir(dir)
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string())),
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string())),
             None => {
                 self.hooks.unbind_dir();
                 Ok(())
@@ -619,11 +618,10 @@ impl EnvRuntimeControl {
         }
     }
 
-    pub(crate) fn reconcile_codebase_runtime(&self) -> Result<(), EnvRuntimeError> {
-        let _authority = self
-            .authority_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+    pub(crate) fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
+        let _authority = self.authority_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let (authorization, codebase, symbol_index, cloud, customizations) = {
             let runtime = self
                 .runtime
@@ -667,9 +665,9 @@ impl EnvRuntimeControl {
             .as_ref()
             .map(|service| SemanticIndexJobController::start(Arc::clone(service)))
             .transpose()
-            .map_err(EnvRuntimeError::Failed)?;
-        let env_config = self
-            .env_config
+            .map_err(EnvironmentRuntimeError::Failed)?;
+        let environment_config = self
+            .environment_config
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
@@ -681,7 +679,7 @@ impl EnvRuntimeControl {
             .clone();
         let local = compose_local_tools_with_config(
             authorization.clone(),
-            &env_config.tools,
+            &environment_config.tools,
             dir_grants,
             self.runtime
                 .read()
@@ -689,20 +687,22 @@ impl EnvRuntimeControl {
                 .workspace
                 .grep
                 .clone()
-                .ok_or_else(|| EnvRuntimeError::Failed("grep capability is unavailable".into()))?,
+                .ok_or_else(|| {
+                    EnvironmentRuntimeError::Failed("grep capability is unavailable".into())
+                })?,
             Arc::clone(&self.file_search),
             Some(self.text_document_host.clone()),
             self.threads.clone(),
             Arc::clone(&self.session_environments),
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let action_policy_revision = local.action_policy_revision().clone();
         let local = if authorization.permissions().allows(Permission::SearchFiles) {
             append_local_tool(
                 local,
                 Arc::new(
                     CodebaseRetrievalTool::new(
-                        agent_search_authorization(&authorization, &env_config.tools)?,
+                        agent_search_authorization(&authorization, &environment_config.tools)?,
                         codebase.retrieval(),
                         Some(symbol_index.index()),
                         semantic.clone(),
@@ -737,7 +737,7 @@ impl EnvRuntimeControl {
                     customizations,
                 )
                 .map_err(|error| {
-                    EnvRuntimeError::Failed(format!(
+                    EnvironmentRuntimeError::Failed(format!(
                         "failed to rebind semantic codebase watcher: {error}"
                     ))
                 })?,
@@ -747,7 +747,7 @@ impl EnvRuntimeControl {
         };
         let local_port = local
             .tool_port()
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.tools.replace_local(Some(local_port))?;
         let context_source = if authorization.permissions().allows(Permission::SearchFiles) {
             Some(Arc::new(CodebaseRetrievalContextSource::new(
@@ -755,9 +755,9 @@ impl EnvRuntimeControl {
                     .retrieval()
                     .with_authorization(agent_search_authorization(
                         &authorization,
-                        &env_config.tools,
+                        &environment_config.tools,
                     )?)
-                    .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
                 Some(symbol_index.index()),
                 semantic.clone(),
                 cloud.clone(),
@@ -798,16 +798,15 @@ impl EnvRuntimeControl {
     pub(crate) fn reconcile_user_directory_routes(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         super::browser_workspace::ConfigurationFile::reconcile(
             &self.web_configuration,
             config,
             &self.updates,
         )?;
-        let _authority = self
-            .authority_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+        let _authority = self.authority_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let mut runtime = self
             .runtime
             .write()
@@ -871,12 +870,11 @@ impl EnvRuntimeControl {
     pub(crate) fn reconcile_user_directory_grants(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         self.reconcile_user_directory_routes(config)?;
-        let _authority = self
-            .authority_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+        let _authority = self.authority_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let mut runtime = self
             .runtime
             .write()
@@ -908,7 +906,9 @@ impl EnvRuntimeControl {
             .ok()
             .map(|authorization| GitRuntime::new(authorization, Arc::clone(&self.updates)))
             .transpose()
-            .map_err(|_| EnvRuntimeError::Failed("failed to initialize Git runtime".into()))?;
+            .map_err(|_| {
+                EnvironmentRuntimeError::Failed("failed to initialize Git runtime".into())
+            })?;
         let replacement_git_watcher = replacement_git.as_ref().map(|git| {
             git.start_watching(
                 self.config.clone(),
@@ -1034,18 +1034,18 @@ impl EnvRuntimeControl {
         tool_result?;
         interrupt_result?;
         if let Some(error) = watcher_error {
-            return Err(EnvRuntimeError::Failed(format!(
+            return Err(EnvironmentRuntimeError::Failed(format!(
                 "failed to update filesystem watcher permissions: {error}"
             )));
         }
         Ok(())
     }
 
-    fn interrupt_active_turns(&self) -> Result<(), EnvRuntimeError> {
+    fn interrupt_active_turns(&self) -> Result<(), EnvironmentRuntimeError> {
         for snapshot in self
             .threads
             .list_threads()
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         {
             let Some(turn) = snapshot.turns.iter().find(|turn| {
                 matches!(
@@ -1069,16 +1069,16 @@ impl EnvRuntimeControl {
                             "dir-permission-revocation-{}-{}",
                             snapshot.thread_id, turn.turn_id
                         ))
-                        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
                         expected_sequence: SequenceExpectation::Exact(after_sequence),
                         turn_id: turn.turn_id.clone(),
                     },
                 )
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             let updates = self
                 .threads
                 .thread_updates_after(&snapshot.thread_id, after_sequence)
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             self.updates.publish_thread(&snapshot.thread_id, &updates);
         }
         Ok(())
@@ -1122,13 +1122,13 @@ impl DirGrantPolicy {
         })
     }
 
-    pub(super) fn approve_web_directory(&self, dir: Dir) -> Result<Grant, EnvRuntimeError> {
+    pub(super) fn approve_web_directory(&self, dir: Dir) -> Result<Grant, EnvironmentRuntimeError> {
         let Self::WebSession(config) = self else {
             return self.grant(dir);
         };
         let snapshot = config
             .read_snapshot()
-            .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
         let grant = Grant::for_environment(
             dir,
             GrantSource::HostConfiguration,
@@ -1149,7 +1149,7 @@ impl DirGrantPolicy {
         ))
     }
 
-    fn grant(&self, dir: Dir) -> Result<Grant, EnvRuntimeError> {
+    fn grant(&self, dir: Dir) -> Result<Grant, EnvironmentRuntimeError> {
         match self {
             #[cfg(test)]
             Self::InspectOnly => Ok(Grant::for_environment(
@@ -1165,7 +1165,7 @@ impl DirGrantPolicy {
             )),
             Self::UserConfig(config) | Self::WebSession(config) => config
                 .directory_grant_for_environment(dir)
-                .map_err(|error| EnvRuntimeError::Failed(error.0)),
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.0)),
         }
     }
 }
@@ -1190,7 +1190,7 @@ fn host_directory_capabilities() -> Permissions {
     ])
 }
 
-struct EnvToolPortState {
+struct EnvironmentToolPortState {
     environment: Option<ToolPort>,
     dynamic: Option<ToolPort>,
     executables_enabled: bool,
@@ -1204,8 +1204,8 @@ struct EnvToolPortState {
     registry_generation: ToolRegistryGeneration,
 }
 
-pub(crate) struct EnvToolPorts {
-    state: Mutex<EnvToolPortState>,
+pub(crate) struct EnvironmentToolPorts {
+    state: Mutex<EnvironmentToolPortState>,
     reloadable: Arc<ReloadableToolPorts>,
     updates: Arc<UpdateBroker>,
     host: ToolPort,
@@ -1214,7 +1214,7 @@ pub(crate) struct EnvToolPorts {
     semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
 }
 
-impl Drop for EnvToolPorts {
+impl Drop for EnvironmentToolPorts {
     fn drop(&mut self) {
         // Agent tools retain their Hook policy, whose reloadable view points back to
         // this catalogue. Retire the host-owned generation to break that cycle when
@@ -1223,7 +1223,7 @@ impl Drop for EnvToolPorts {
     }
 }
 
-impl EnvToolPorts {
+impl EnvironmentToolPorts {
     pub(super) fn command_terminals(
         &self,
     ) -> Option<Arc<dyn crate::local_tools::CommandTerminalService>> {
@@ -1274,7 +1274,7 @@ impl EnvToolPorts {
         search_config: &ToolSearchConfig,
         providers: &std::collections::BTreeMap<ProviderId, ModelProviderConfig>,
         semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
-    ) -> Result<Arc<Self>, EnvRuntimeError> {
+    ) -> Result<Arc<Self>, EnvironmentRuntimeError> {
         let search =
             resolve_tool_search(search_config, providers, semantic_model_provider.as_ref());
         let registry_generation = ToolRegistryGeneration::new(1);
@@ -1290,9 +1290,9 @@ impl EnvToolPorts {
             registry_generation,
             search.options.clone(),
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         Ok(Arc::new(Self {
-            state: Mutex::new(EnvToolPortState {
+            state: Mutex::new(EnvironmentToolPortState {
                 environment,
                 dynamic,
                 executables_enabled: false,
@@ -1314,7 +1314,7 @@ impl EnvToolPorts {
         }))
     }
 
-    fn replace_local(&self, local: Option<ToolPort>) -> Result<(), EnvRuntimeError> {
+    fn replace_local(&self, local: Option<ToolPort>) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.local = local;
             Ok(())
@@ -1325,7 +1325,7 @@ impl EnvToolPorts {
         &self,
         local: Option<ToolPort>,
         executables_enabled: bool,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let host = self.host.clone();
         self.replace(|state| {
             state.executables_enabled = executables_enabled;
@@ -1338,7 +1338,7 @@ impl EnvToolPorts {
     pub(crate) fn replace_host_available(
         &self,
         host_available: bool,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let host = self.host.clone();
         self.replace(|state| {
             state.host_available = host_available;
@@ -1347,14 +1347,17 @@ impl EnvToolPorts {
         })
     }
 
-    fn replace_dynamic(&self, dynamic: Option<ToolPort>) -> Result<(), EnvRuntimeError> {
+    fn replace_dynamic(&self, dynamic: Option<ToolPort>) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.dynamic = dynamic;
             Ok(())
         })
     }
 
-    fn replace_extension(&self, extension: Option<ToolPort>) -> Result<(), EnvRuntimeError> {
+    fn replace_extension(
+        &self,
+        extension: Option<ToolPort>,
+    ) -> Result<(), EnvironmentRuntimeError> {
         self.replace(|state| {
             state.extension = extension;
             Ok(())
@@ -1366,7 +1369,7 @@ impl EnvToolPorts {
         mcp: Option<ToolPort>,
         search_config: &ToolSearchConfig,
         providers: &std::collections::BTreeMap<ProviderId, ModelProviderConfig>,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let search = resolve_tool_search(
             search_config,
             providers,
@@ -1382,13 +1385,13 @@ impl EnvToolPorts {
 
     fn replace(
         &self,
-        update: impl FnOnce(&mut EnvToolPortState) -> Result<(), EnvRuntimeError>,
-    ) -> Result<(), EnvRuntimeError> {
+        update: impl FnOnce(&mut EnvironmentToolPortState) -> Result<(), EnvironmentRuntimeError>,
+    ) -> Result<(), EnvironmentRuntimeError> {
         let mut state = self
             .state
             .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Directory tool state poisoned".into()))?;
-        let mut next = EnvToolPortState {
+            .map_err(|_| EnvironmentRuntimeError::Failed("Directory tool state poisoned".into()))?;
+        let mut next = EnvironmentToolPortState {
             environment: state.environment.clone(),
             dynamic: state.dynamic.clone(),
             executables_enabled: state.executables_enabled,
@@ -1405,7 +1408,7 @@ impl EnvToolPorts {
                     .get()
                     .checked_add(1)
                     .ok_or_else(|| {
-                        EnvRuntimeError::Failed(
+                        EnvironmentRuntimeError::Failed(
                             "Directory tool registry generation overflow".into(),
                         )
                     })?,
@@ -1431,7 +1434,7 @@ impl EnvToolPorts {
             next.registry_generation,
             next.search.clone(),
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let previous_catalog = self.reloadable.catalog();
         *state = next;
         self.reloadable.replace(combined);
@@ -1459,7 +1462,7 @@ impl EnvToolPorts {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum EnvRuntimeError {
+pub(crate) enum EnvironmentRuntimeError {
     Unavailable,
     Busy,
     AccessRevisionConflict,
@@ -1467,7 +1470,7 @@ pub(crate) enum EnvRuntimeError {
     Failed(String),
 }
 
-impl fmt::Display for EnvRuntimeError {
+impl fmt::Display for EnvironmentRuntimeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable => formatter.write_str("local Directory switching is unavailable"),
@@ -1483,7 +1486,7 @@ impl fmt::Display for EnvRuntimeError {
     }
 }
 
-impl std::error::Error for EnvRuntimeError {}
+impl std::error::Error for EnvironmentRuntimeError {}
 
 /// Decodes a projected Session workspace folder identity. Callers must authorize access separately.
 pub(super) fn session_directory_from_workspace_id(
@@ -1525,7 +1528,7 @@ impl AppServer {
         if environments.is_empty() {
             return Ok(self);
         }
-        let config = self.env_config.clone();
+        let config = self.environment_config.clone();
         let store = self.config.clone();
         let (port, context_source) = crate::execution_environments::port(
             environments,
@@ -1542,7 +1545,7 @@ impl AppServer {
                 }
             }),
         )?;
-        if let Some(host) = &self.local_env_host {
+        if let Some(host) = &self.local_environment_host {
             host.tools
                 .replace(|state| {
                     state.environment = Some(port.clone());
@@ -1570,8 +1573,8 @@ impl AppServer {
         let executor = self
             .turn_executor_snapshot()
             .with_context_source("execution-environments", context_source);
-        self.env_runtime_mut().turn_executor = executor.clone();
-        if self.local_env_host.is_none() {
+        self.environment_runtime_mut().turn_executor = executor.clone();
+        if self.local_environment_host.is_none() {
             self.turn_backend.install_executor(executor);
         }
         self.execution_tool_port = Some(port);
@@ -1581,12 +1584,12 @@ impl AppServer {
     pub(crate) fn with_extension_tool_port(
         mut self,
         extension: Option<ToolPort>,
-    ) -> Result<Self, EnvRuntimeError> {
+    ) -> Result<Self, EnvironmentRuntimeError> {
         let Some(extension) = extension else {
             return Ok(self);
         };
         if let Some(tools) = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .map(|host| Arc::clone(&host.tools))
         {
@@ -1602,7 +1605,7 @@ impl AppServer {
                 ToolRegistryGeneration::new(1),
                 ToolSearchOptions::default(),
             )
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
             .expect("one extension ToolPort produces a combined runtime");
             self = self.with_tool_service(combined.tools, combined.policy);
         }
@@ -1630,7 +1633,7 @@ impl AppServer {
         };
         let port = ToolPort::dynamic(composition);
         if let Some(tools) = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .map(|host| Arc::clone(&host.tools))
         {
@@ -1658,14 +1661,14 @@ impl AppServer {
     }
 
     pub(super) fn tool_search_embedding_status(&self) -> ToolSearchEmbeddingStatus {
-        self.local_env_host
+        self.local_environment_host
             .as_ref()
             .map(|host| host.tools.tool_search_status())
             .unwrap_or(ToolSearchEmbeddingStatus::Disabled)
     }
 
     pub(super) fn active_dir_id(&self) -> Option<ash_file_access::DirId> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .selected_grant
@@ -1673,25 +1676,25 @@ impl AppServer {
             .map(|authorization| authorization.dir().id())
     }
 
-    pub(super) fn reconcile_codebase_runtime(&self) -> Result<(), EnvRuntimeError> {
-        let Some(control) = self.env_runtime_control() else {
+    pub(super) fn reconcile_codebase_runtime(&self) -> Result<(), EnvironmentRuntimeError> {
+        let Some(control) = self.environment_runtime_control() else {
             return Ok(());
         };
         control.reconcile_codebase_runtime()
     }
 
-    pub(crate) fn with_local_env_host(
+    pub(crate) fn with_local_environment_host(
         mut self,
         mcp: Option<ToolPort>,
         grants: DirGrantPolicy,
-    ) -> Result<Self, EnvRuntimeError> {
-        if self.local_env_host.is_some() {
-            return Err(EnvRuntimeError::Failed(
+    ) -> Result<Self, EnvironmentRuntimeError> {
+        if self.local_environment_host.is_some() {
+            return Err(EnvironmentRuntimeError::Failed(
                 "local Directory host is already installed".into(),
             ));
         }
-        if matches!(self.env_state, EnvStateMode::Unconfigured) {
-            return Err(EnvRuntimeError::Failed(
+        if matches!(self.environment_state, EnvironmentStateMode::Unconfigured) {
+            return Err(EnvironmentRuntimeError::Failed(
                 "local Directory host requires an explicit Directory state mode".into(),
             ));
         }
@@ -1699,7 +1702,7 @@ impl AppServer {
             Some(config) => {
                 let snapshot = config
                     .read_snapshot()
-                    .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+                    .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
                 (
                     snapshot.values.tool_search,
                     snapshot.values.providers,
@@ -1712,7 +1715,7 @@ impl AppServer {
                 Default::default(),
             ),
         };
-        let tools = EnvToolPorts::new(
+        let tools = EnvironmentToolPorts::new(
             Arc::clone(&self.updates),
             self.browser_tool_port.clone(),
             #[cfg(all(windows, target_arch = "x86_64"))]
@@ -1750,7 +1753,7 @@ impl AppServer {
         }));
         self.multi_agent
             .install_hooks(hooks.clone())
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.updates.bind_hooks(hooks.clone());
         if let Some(watcher) = &self._config_watcher {
             watcher.bind_hooks(hooks.clone());
@@ -1762,80 +1765,84 @@ impl AppServer {
             .with_thread_updates(self.thread_update_sink());
         executor = executor.with_extensions(Arc::clone(&self.agent_extensions));
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime
+        self.environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .turn_executor = executor;
-        self.local_env_host = Some(LocalEnvHost {
+        self.local_environment_host = Some(LocalEnvironmentHost {
             tools,
             hooks,
             grants,
         });
-        self.use_current_env_turn_backend();
+        self.use_current_environment_turn_backend();
         Ok(self)
     }
 
-    pub(crate) fn with_env_config(self, config: &ash_config::ResolvedConfig) -> Self {
+    pub(crate) fn with_environment_config(self, config: &ash_config::ResolvedConfig) -> Self {
         *self
-            .env_config
+            .environment_config
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            EnvRuntimeConfig::from_resolved(config);
+            EnvironmentRuntimeConfig::from_resolved(config);
         self
     }
 
-    pub(crate) fn local_env_tool_ports(&self) -> Option<Arc<EnvToolPorts>> {
-        self.local_env_host
+    pub(crate) fn local_environment_tool_ports(&self) -> Option<Arc<EnvironmentToolPorts>> {
+        self.local_environment_host
             .as_ref()
             .map(|host| Arc::clone(&host.tools))
     }
 
     pub(crate) fn local_hook_runtime(&self) -> Option<Arc<DeclarativeHookRuntime>> {
-        self.local_env_host
+        self.local_environment_host
             .as_ref()
             .map(|host| Arc::clone(&host.hooks))
     }
 
-    pub(crate) fn env_runtime_control(&self) -> Option<EnvRuntimeControl> {
-        self.local_env_host.as_ref().map(|host| EnvRuntimeControl {
-            text_document_host: Arc::clone(&self.text_document_host),
-            authority_gate: Arc::clone(&self.env_runtime_gate),
-            runtime: Arc::clone(&self.env_runtime),
-            web_configuration: Arc::clone(&self.web_configuration),
-            language: Arc::clone(&self.language),
-            tools: Arc::clone(&host.tools),
-            threads: self.threads.clone(),
-            multi_agent: Arc::clone(&self.multi_agent),
-            project_agents: Arc::clone(&self.project_agents),
-            team_memberships: Arc::clone(&self.team_memberships),
-            model_instructions: Arc::clone(&self.model_instructions),
-            turn_backend: self.turn_backend.clone(),
-            updates: Arc::clone(&self.updates),
-            hooks: Arc::clone(&host.hooks),
-            config: self.config.clone(),
-            grant_policy: host.grants.clone(),
-            env_config: Arc::clone(&self.env_config),
-            session_environments: Arc::clone(&self.session_environments),
-            file_search: Arc::clone(&self.file_search),
-            codebase_models: self.codebase_models.clone(),
-            semantic_model_provider: self.semantic_model_provider.clone(),
-            extension_hosts: self.extension_hosts.clone(),
-        })
+    pub(crate) fn environment_runtime_control(&self) -> Option<EnvironmentRuntimeControl> {
+        self.local_environment_host
+            .as_ref()
+            .map(|host| EnvironmentRuntimeControl {
+                text_document_host: Arc::clone(&self.text_document_host),
+                authority_gate: Arc::clone(&self.environment_runtime_gate),
+                runtime: Arc::clone(&self.environment_runtime),
+                web_configuration: Arc::clone(&self.web_configuration),
+                language: Arc::clone(&self.language),
+                tools: Arc::clone(&host.tools),
+                threads: self.threads.clone(),
+                multi_agent: Arc::clone(&self.multi_agent),
+                project_agents: Arc::clone(&self.project_agents),
+                team_memberships: Arc::clone(&self.team_memberships),
+                model_instructions: Arc::clone(&self.model_instructions),
+                turn_backend: self.turn_backend.clone(),
+                updates: Arc::clone(&self.updates),
+                hooks: Arc::clone(&host.hooks),
+                config: self.config.clone(),
+                grant_policy: host.grants.clone(),
+                environment_config: Arc::clone(&self.environment_config),
+                session_environments: Arc::clone(&self.session_environments),
+                file_search: Arc::clone(&self.file_search),
+                codebase_models: self.codebase_models.clone(),
+                semantic_model_provider: self.semantic_model_provider.clone(),
+                extension_hosts: self.extension_hosts.clone(),
+            })
     }
 
     #[cfg(test)]
-    pub(crate) fn switch_local_dir_root(&self, root: PathBuf) -> Result<PathBuf, EnvRuntimeError> {
+    pub(crate) fn switch_local_dir_root(
+        &self,
+        root: PathBuf,
+    ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let host = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
-            .ok_or(EnvRuntimeError::Unavailable)?;
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+            .ok_or(EnvironmentRuntimeError::Unavailable)?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         self.ensure_directory_transition_is_idle()?;
-        let dir =
-            Dir::open_local(root).map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        let dir = Dir::open_local(root)
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let authorization = host.grants.grant(dir)?;
         self.activate_and_warm_dir_runtime(authorization, host)
     }
@@ -1846,18 +1853,17 @@ impl AppServer {
         &self,
         root: PathBuf,
         policy: InitialDirGrantPolicy,
-    ) -> Result<PathBuf, EnvRuntimeError> {
+    ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let host = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
-            .ok_or(EnvRuntimeError::Unavailable)?;
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+            .ok_or(EnvironmentRuntimeError::Unavailable)?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let grant_span = StartupTrace::span("directory-initial-grant");
-        let dir =
-            Dir::open_local(root).map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        let dir = Dir::open_local(root)
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let authorization = match policy {
             InitialDirGrantPolicy::HostConfiguration => Grant::for_environment(
                 dir,
@@ -1871,15 +1877,15 @@ impl AppServer {
                 authority_revision,
             } => {
                 if dir != approved || approved.directory().ensure_current().is_err() {
-                    return Err(EnvRuntimeError::PermissionRequired);
+                    return Err(EnvironmentRuntimeError::PermissionRequired);
                 }
                 let grant = host.grants.approve_web_directory(approved)?;
                 let snapshot = self
                     .config
                     .as_ref()
-                    .ok_or(EnvRuntimeError::Unavailable)?
+                    .ok_or(EnvironmentRuntimeError::Unavailable)?
                     .read_snapshot()
-                    .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+                    .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
                 let inspection = Permissions::inspection();
                 let unchanged_or_explicit = snapshot.revision == authority_revision
                     || snapshot
@@ -1901,9 +1907,9 @@ impl AppServer {
             let snapshot = self
                 .config
                 .as_ref()
-                .ok_or(EnvRuntimeError::Unavailable)?
+                .ok_or(EnvironmentRuntimeError::Unavailable)?
                 .read_snapshot()
-                .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
             Grant::for_environment(
                 authorization.dir().clone(),
                 authorization.source(),
@@ -1923,8 +1929,8 @@ impl AppServer {
     pub(super) fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), EnvRuntimeError> {
-        let Some(runtime) = self.env_runtime_control() else {
+    ) -> Result<(), EnvironmentRuntimeError> {
+        let Some(runtime) = self.environment_runtime_control() else {
             return Ok(());
         };
         if runtime.is_web_session() {
@@ -1932,7 +1938,7 @@ impl AppServer {
         }
         runtime.reconcile_user_directory_routes(config)?;
         let active = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .selected_grant
@@ -1964,29 +1970,28 @@ impl AppServer {
         root: PathBuf,
         source: GrantSource,
         permissions: Permissions,
-    ) -> Result<PathBuf, EnvRuntimeError> {
+    ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let host = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
-            .ok_or(EnvRuntimeError::Unavailable)?;
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+            .ok_or(EnvironmentRuntimeError::Unavailable)?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         self.ensure_directory_transition_is_idle()?;
-        let dir =
-            Dir::open_local(root).map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        let dir = Dir::open_local(root)
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.activate_and_warm_dir_runtime(Grant::for_environment(dir, source, permissions), host)
     }
 
-    pub(crate) fn approve_web_directory(&self, dir: Dir) -> Result<Grant, EnvRuntimeError> {
+    pub(crate) fn approve_web_directory(&self, dir: Dir) -> Result<Grant, EnvironmentRuntimeError> {
         let host = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
-            .ok_or(EnvRuntimeError::Unavailable)?;
+            .ok_or(EnvironmentRuntimeError::Unavailable)?;
         let approved = host.grants.approve_web_directory(dir.clone())?;
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let retained = runtime
@@ -2012,13 +2017,13 @@ impl AppServer {
         &self,
         root: PathBuf,
         grant: Option<(GrantSource, Permissions)>,
-    ) -> Result<Grant, EnvRuntimeError> {
+    ) -> Result<Grant, EnvironmentRuntimeError> {
         let host = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
-            .ok_or(EnvRuntimeError::Unavailable)?;
-        let dir =
-            Dir::open_local(root).map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .ok_or(EnvironmentRuntimeError::Unavailable)?;
+        let dir = Dir::open_local(root)
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         match grant {
             Some((source, permissions)) => Ok(Grant::for_environment(dir, source, permissions)),
             None => host.grants.grant(dir),
@@ -2030,12 +2035,12 @@ impl AppServer {
     pub(crate) fn browser_workspace_id(
         &self,
         root: &std::path::Path,
-    ) -> Result<String, EnvRuntimeError> {
-        let dir =
-            Dir::open_local(root).map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+    ) -> Result<String, EnvironmentRuntimeError> {
+        let dir = Dir::open_local(root)
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let (id, dirs) = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some((id, _)) = runtime
@@ -2049,7 +2054,7 @@ impl AppServer {
                 .selected_grant
                 .as_ref()
                 .filter(|grant| grant.dir().id() == dir.id())
-                .ok_or(EnvRuntimeError::PermissionRequired)?;
+                .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
             let id = dir.id().to_string();
             let mut dirs = runtime
                 .dirs
@@ -2067,18 +2072,18 @@ impl AppServer {
     pub(crate) fn activate_local_dirs(
         &self,
         mut dirs: Vec<(String, Grant)>,
-    ) -> Result<Vec<(String, PathBuf, Permissions)>, EnvRuntimeError> {
+    ) -> Result<Vec<(String, PathBuf, Permissions)>, EnvironmentRuntimeError> {
         let host = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
-            .ok_or(EnvRuntimeError::Unavailable)?;
+            .ok_or(EnvironmentRuntimeError::Unavailable)?;
         if host.grants.is_web_session() {
             let snapshot = self
                 .config
                 .as_ref()
-                .ok_or(EnvRuntimeError::Unavailable)?
+                .ok_or(EnvironmentRuntimeError::Unavailable)?
                 .read_snapshot()
-                .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
             for (_, grant) in &mut dirs {
                 let permissions = snapshot
                     .values
@@ -2091,16 +2096,15 @@ impl AppServer {
                 }
             }
         }
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         // Existing windows retain their identifiers while another window binds
         // the same authorized directory under its own workspace identifier.
         // A removed directory or changed permission set never retains an alias.
         {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let aliases = runtime
@@ -2142,7 +2146,7 @@ impl AppServer {
             .is_some_and(|(_, grant)| grant.is_active() && self.selected_grant_is_current(grant));
         if same_primary {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let unchanged = runtime.dirs.len() == dirs.len()
@@ -2172,13 +2176,15 @@ impl AppServer {
             host.hooks.unbind_dir();
             host.tools.replace_executable(None, false)?;
             if let Some(skills) = &self.skills {
-                skills.unbind_dir_root().map_err(EnvRuntimeError::Failed)?;
+                skills
+                    .unbind_dir_root()
+                    .map_err(EnvironmentRuntimeError::Failed)?;
             }
             if let Some(extension_hosts) = &self.extension_hosts {
                 extension_hosts.unbind_dir();
             }
             let mut current = self
-                .env_runtime
+                .environment_runtime
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             current.dir_grants.clear();
@@ -2194,12 +2200,12 @@ impl AppServer {
                     executor.with_instructions(Arc::new(ash_core::HarnessInstructions::default()))
                 }
             };
-            let mut next = EnvRuntime::empty(executor);
+            let mut next = EnvironmentRuntime::empty(executor);
             next.dir_grants = Arc::clone(&current.dir_grants);
             let previous = std::mem::replace(&mut *current, next);
             drop(current);
-            retire_env_runtime(previous, None, None, None);
-            self.reset_language_env_runtimes();
+            retire_environment_runtime(previous, None, None, None);
+            self.reset_language_dir_runtimes();
             return Ok(Vec::new());
         }
         let Some((primary_id, primary)) = dirs.first() else {
@@ -2230,7 +2236,7 @@ impl AppServer {
         // execution root. Restoring a map cannot resurrect a terminated process.
         let retained_ids = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let ids = runtime
@@ -2260,7 +2266,7 @@ impl AppServer {
                                 id.clone(),
                             )
                             .map_err(|error| {
-                                EnvRuntimeError::Failed(format!(
+                                EnvironmentRuntimeError::Failed(format!(
                                     "failed to initialize dir folder watcher: {error}"
                                 ))
                             })?,
@@ -2283,10 +2289,10 @@ impl AppServer {
                 } else {
                     let capability = grant
                         .authorize(Permission::ExecuteCommands)
-                        .map_err(|_| EnvRuntimeError::PermissionRequired)?;
+                        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
                     Some(Arc::new(self.create_terminal_service(capability).map_err(
                         |_| {
-                            EnvRuntimeError::Failed(
+                            EnvironmentRuntimeError::Failed(
                                 "failed to initialize dir folder terminal runtime".into(),
                             )
                         },
@@ -2301,14 +2307,14 @@ impl AppServer {
                         ash_debug_manager::DebugManager::new(
                             grant
                                 .authorize(Permission::LoadConfig)
-                                .map_err(|_| EnvRuntimeError::PermissionRequired)?,
+                                .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?,
                             grant
                                 .authorize(Permission::ExecuteCommands)
-                                .map_err(|_| EnvRuntimeError::PermissionRequired)?,
+                                .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?,
                             exec_server::terminal::safe_process_environment(),
                         )
                         .map_err(|_| {
-                            EnvRuntimeError::Failed(
+                            EnvironmentRuntimeError::Failed(
                                 "failed to initialize dir folder debug adapter runtime".into(),
                             )
                         })?,
@@ -2326,12 +2332,12 @@ impl AppServer {
                     },
                 );
             }
-            Ok::<_, EnvRuntimeError>(directories)
+            Ok::<_, EnvironmentRuntimeError>(directories)
         })();
         let mut directories = prepared?;
         let retained = {
             let mut runtime = self
-                .env_runtime
+                .environment_runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             retained_ids
@@ -2340,7 +2346,7 @@ impl AppServer {
                 .collect::<BTreeMap<_, _>>()
         };
         if let Err(error) = self.activate_dir_runtime(primary.clone(), host) {
-            self.env_runtime
+            self.environment_runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .dirs
@@ -2349,7 +2355,7 @@ impl AppServer {
         }
         if !retained.contains_key(&primary_id) {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             directories.insert(
@@ -2374,7 +2380,7 @@ impl AppServer {
             .map(|git| git.start_watching(self.config.clone(), watch_dirs));
         let (previous_watcher, previous_directories) = {
             let mut runtime = self
-                .env_runtime
+                .environment_runtime
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let previous_watcher = runtime.workspace._git_watcher.take();
@@ -2397,7 +2403,7 @@ impl AppServer {
         for (_, directory) in previous_directories {
             directory.retire(None, None, None);
         }
-        self.reset_language_env_runtimes();
+        self.reset_language_dir_runtimes();
         Ok(dirs
             .into_iter()
             .map(|(id, authorization)| {
@@ -2413,14 +2419,14 @@ impl AppServer {
     pub(super) fn list_session_dirs(
         &self,
         session_id: &SessionId,
-    ) -> Result<SessionDirEntrySnapshotSet, EnvRuntimeError> {
+    ) -> Result<SessionDirEntrySnapshotSet, EnvironmentRuntimeError> {
         ensure_session_exists(&self.threads, session_id)?;
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if runtime.selected_grant.is_none() {
-            return Err(EnvRuntimeError::Unavailable);
+            return Err(EnvironmentRuntimeError::Unavailable);
         }
         Ok(session_dir_snapshots(&runtime.dir_grants, session_id))
     }
@@ -2430,22 +2436,21 @@ impl AppServer {
         session_id: &SessionId,
         root: PathBuf,
         permissions: ash_file_access::Permissions,
-    ) -> Result<(PathBuf, Mutation, SessionDirEntrySnapshotSet), EnvRuntimeError> {
+    ) -> Result<(PathBuf, Mutation, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
         ensure_session_exists(&self.threads, session_id)?;
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let (primary, dir_grants) = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let primary = runtime
                 .selected_grant
                 .as_ref()
                 .map(|authorization| authorization.dir().clone())
-                .ok_or(EnvRuntimeError::Unavailable)?;
+                .ok_or(EnvironmentRuntimeError::Unavailable)?;
             (primary, Arc::clone(&runtime.dir_grants))
         };
         let requested = if root.is_absolute() {
@@ -2454,7 +2459,7 @@ impl AppServer {
             primary.canonical_path().join(root)
         };
         let dir = Dir::open_local(requested)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let path = dir.canonical_path().to_path_buf();
         let authorization = Grant::for_session_tree(
             session_id.clone(),
@@ -2464,7 +2469,7 @@ impl AppServer {
         );
         let mutation = dir_grants
             .add_dir(session_id.clone(), authorization)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         self.reconcile_session_dir_consumers(session_id)?;
         if matches!(mutation, Mutation::AddedDir | Mutation::AddedSource)
             && let Some(hooks) = self.local_hook_runtime()
@@ -2493,21 +2498,21 @@ impl AppServer {
         session_id: &SessionId,
         root: PathBuf,
         permissions: Permissions,
-    ) -> Result<(PathBuf, SessionDirEntrySnapshotSet), EnvRuntimeError> {
+    ) -> Result<(PathBuf, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
         ensure_session_exists(&self.threads, session_id)?;
         let (primary, contributions) = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let primary = runtime
                 .selected_grant
                 .as_ref()
-                .ok_or(EnvRuntimeError::Unavailable)?;
+                .ok_or(EnvironmentRuntimeError::Unavailable)?;
             let contributions = runtime
                 ._dir_contributions
                 .clone()
-                .ok_or(EnvRuntimeError::Unavailable)?;
+                .ok_or(EnvironmentRuntimeError::Unavailable)?;
             (primary.dir().canonical_path().to_path_buf(), contributions)
         };
         let current = contributions
@@ -2516,13 +2521,13 @@ impl AppServer {
         // Resolve the path on the App Server host so remote sessions use their own filesystem.
         let requested = if let Ok(suffix) = root.strip_prefix("~") {
             dirs::home_dir()
-                .ok_or(EnvRuntimeError::Unavailable)?
+                .ok_or(EnvironmentRuntimeError::Unavailable)?
                 .join(suffix)
         } else {
             current.join(root)
         };
         let dir = Dir::open_local(requested)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let path = dir.canonical_path().to_path_buf();
         let inspection = if permissions.allows(Permission::InspectRepository) {
             RepositoryInspection::Allowed
@@ -2531,7 +2536,7 @@ impl AppServer {
         };
         let environment = contributions
             .environment_for_directory(&path, inspection)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let (path, _, snapshots) = self.add_session_dir(session_id, path, permissions)?;
         // Turn context is immutable once assembled; only later snapshots see this selection.
         contributions.move_session(session_id.clone(), environment);
@@ -2560,26 +2565,25 @@ impl AppServer {
         &self,
         session_id: &SessionId,
         root: &std::path::Path,
-    ) -> Result<(Mutation, SessionDirEntrySnapshotSet), EnvRuntimeError> {
+    ) -> Result<(Mutation, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
         ensure_session_exists(&self.threads, session_id)?;
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let dir_grants = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if runtime.selected_grant.is_none() {
-                return Err(EnvRuntimeError::Unavailable);
+                return Err(EnvironmentRuntimeError::Unavailable);
             }
             Arc::clone(&runtime.dir_grants)
         };
         let mutation = dir_grants.remove_dir(session_id, root);
         let reconciled = self.reconcile_session_dir_consumers(session_id);
         if let Some(contributions) = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             ._dir_contributions
@@ -2599,19 +2603,18 @@ impl AppServer {
         root: &std::path::Path,
         expected_revision: u64,
         permissions: ash_file_access::Permissions,
-    ) -> Result<(Mutation, SessionDirEntrySnapshotSet), EnvRuntimeError> {
+    ) -> Result<(Mutation, SessionDirEntrySnapshotSet), EnvironmentRuntimeError> {
         ensure_session_exists(&self.threads, session_id)?;
-        let _env_runtime = self
-            .env_runtime_gate
-            .lock()
-            .map_err(|_| EnvRuntimeError::Failed("Environment runtime gate poisoned".into()))?;
+        let _environment_runtime = self.environment_runtime_gate.lock().map_err(|_| {
+            EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
+        })?;
         let dir_grants = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if runtime.selected_grant.is_none() {
-                return Err(EnvRuntimeError::Unavailable);
+                return Err(EnvironmentRuntimeError::Unavailable);
             }
             Arc::clone(&runtime.dir_grants)
         };
@@ -2619,9 +2622,9 @@ impl AppServer {
             .set_permissions(session_id, root, expected_revision, permissions)
             .map_err(|error| match error {
                 ash_file_access::AccessError::RevisionConflict { .. } => {
-                    EnvRuntimeError::AccessRevisionConflict
+                    EnvironmentRuntimeError::AccessRevisionConflict
                 }
-                other => EnvRuntimeError::Failed(other.to_string()),
+                other => EnvironmentRuntimeError::Failed(other.to_string()),
             })?;
         let reconciled = self.reconcile_session_dir_consumers(session_id);
         self.terminate_revoked_terminal_sessions();
@@ -2633,10 +2636,10 @@ impl AppServer {
     fn reconcile_session_dir_consumers(
         &self,
         session_id: &SessionId,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let (access, customizations) = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             (
@@ -2644,22 +2647,22 @@ impl AppServer {
                 runtime._dir_contributions.clone(),
             )
         };
-        if let Some(host) = &self.local_env_host {
+        if let Some(host) = &self.local_environment_host {
             refresh_session_hooks(&host.hooks, &access, session_id);
         }
         let instruction_dirs = access
             .snapshot_for(session_id, Permission::LoadInstructions)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
             .map(|snapshot| snapshot.authorizations().to_vec())
             .unwrap_or_default();
         let watched_dirs = access
             .snapshot_for(session_id, Permission::WatchFiles)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
             .map(|snapshot| snapshot.authorizations().to_vec())
             .unwrap_or_default();
         let language_roots = language_roots_for(
             &self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
@@ -2680,7 +2683,7 @@ impl AppServer {
             })
             .collect::<BTreeMap<_, _>>();
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         runtime
@@ -2718,7 +2721,9 @@ impl AppServer {
                 customizations.clone(),
             )
             .map_err(|error| {
-                EnvRuntimeError::Failed(format!("failed to initialize directory watcher: {error}"))
+                EnvironmentRuntimeError::Failed(format!(
+                    "failed to initialize directory watcher: {error}"
+                ))
             })?;
             runtime.workspace.session_dir_watchers.insert(
                 key,
@@ -2733,7 +2738,7 @@ impl AppServer {
 
     pub(super) fn clear_session_dirs(&self, session_id: &SessionId) {
         let executor = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .turn_executor
@@ -2743,12 +2748,12 @@ impl AppServer {
     }
 
     pub(super) fn release_session_directory_resources(&self, session_id: &SessionId) {
-        let _env_runtime = self
-            .env_runtime_gate
+        let _environment_runtime = self
+            .environment_runtime_gate
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         runtime.turn_executor.close_directory_code_mode(session_id);
@@ -2764,7 +2769,7 @@ impl AppServer {
         if let Some(customizations) = &runtime._dir_contributions {
             customizations.remove_session(session_id);
         }
-        if let Some(host) = &self.local_env_host {
+        if let Some(host) = &self.local_environment_host {
             host.hooks.remove_session(session_id);
         }
         drop(runtime);
@@ -2774,11 +2779,11 @@ impl AppServer {
     fn activate_and_warm_dir_runtime(
         &self,
         authorization: Grant,
-        host: &LocalEnvHost,
-    ) -> Result<PathBuf, EnvRuntimeError> {
+        host: &LocalEnvironmentHost,
+    ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let current_root = authorization.dir().canonical_path().to_path_buf();
         if let Some(root) = self.activate_dir_runtime(authorization, host)? {
-            self.env_runtime
+            self.environment_runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .schedule_grep_warmup();
@@ -2790,8 +2795,8 @@ impl AppServer {
     fn activate_dir_runtime(
         &self,
         authorization: Grant,
-        host: &LocalEnvHost,
-    ) -> Result<Option<PathBuf>, EnvRuntimeError> {
+        host: &LocalEnvironmentHost,
+    ) -> Result<Option<PathBuf>, EnvironmentRuntimeError> {
         if self.selected_grant_is_current(&authorization) {
             return Ok(None);
         }
@@ -2801,13 +2806,13 @@ impl AppServer {
         {
             self.commit_limited_dir_runtime(authorization, host)
         } else {
-            let env_config = self
-                .env_config
+            let environment_config = self
+                .environment_config
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone();
             let dir_grants = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .dir_grants
@@ -2819,7 +2824,7 @@ impl AppServer {
             let tools_span = StartupTrace::span("directory-tools");
             let local = compose_local_tools_with_config(
                 authorization.clone(),
-                &env_config.tools,
+                &environment_config.tools,
                 dir_grants,
                 Arc::clone(&grep),
                 Arc::clone(&self.file_search),
@@ -2827,19 +2832,19 @@ impl AppServer {
                 self.threads.clone(),
                 Arc::clone(&self.session_environments),
             )
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             drop(tools_span);
-            self.commit_full_env_runtime(authorization, local, grep, host)
+            self.commit_full_environment_runtime(authorization, local, grep, host)
         };
         if result.is_ok() {
-            self.reset_language_env_runtimes();
+            self.reset_language_dir_runtimes();
         }
         result.map(Some)
     }
 
-    fn reset_language_env_runtimes(&self) {
+    fn reset_language_dir_runtimes(&self) {
         let environment = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Ok(mut language) = self.language.lock() {
@@ -2851,8 +2856,8 @@ impl AppServer {
     fn commit_limited_dir_runtime(
         &self,
         authorization: Grant,
-        host: &LocalEnvHost,
-    ) -> Result<PathBuf, EnvRuntimeError> {
+        host: &LocalEnvironmentHost,
+    ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let dir = authorization.dir().clone();
         let canonical_root = dir.canonical_path().to_path_buf();
         self.revoke_cloud_index_for_dir(&dir);
@@ -2869,10 +2874,10 @@ impl AppServer {
             .map(|grep| {
                 let permission = authorization
                     .authorize(Permission::SearchFiles)
-                    .map_err(|_| EnvRuntimeError::PermissionRequired)?;
+                    .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
                 ContentSearchService::new_authorized(permission, grep.clone())
                     .map(Arc::new)
-                    .map_err(|error| EnvRuntimeError::Failed(error.to_string()))
+                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
             })
             .transpose()?;
         let codebase = if authorization.permissions().allows(Permission::SearchFiles) {
@@ -2898,7 +2903,7 @@ impl AppServer {
             .map(|permission| GitRuntime::new_deferred(permission, Arc::clone(&self.updates)));
         drop(git_span);
         let dir_grants = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .dir_grants
@@ -2913,7 +2918,7 @@ impl AppServer {
                 .authorize(Permission::InspectRepository)
                 .map_or(RepositoryInspection::Omit, RepositoryInspection::OnSnapshot),
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         drop(contributions_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
@@ -2932,7 +2937,7 @@ impl AppServer {
                     _ => FileSystemWatcher::start(dir, Arc::clone(&self.updates)),
                 }
                 .map_err(|error| {
-                    EnvRuntimeError::Failed(format!(
+                    EnvironmentRuntimeError::Failed(format!(
                         "failed to initialize filesystem watcher: {error}"
                     ))
                 })?,
@@ -2949,12 +2954,12 @@ impl AppServer {
             extension_hosts.unbind_dir();
         }
         let mut current = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         current.dir_grants.clear();
         host.hooks.clear_session_dirs();
-        let next = EnvRuntime {
+        let next = EnvironmentRuntime {
             selected_grant: Some(authorization),
             selected_file_system: Some(file_system),
             dirs: BTreeMap::new(),
@@ -2994,19 +2999,19 @@ impl AppServer {
         };
         let previous = std::mem::replace(&mut *current, next);
         drop(current);
-        retire_env_runtime(previous, None, None, None);
+        retire_environment_runtime(previous, None, None, None);
         Ok(canonical_root)
     }
 
-    fn commit_full_env_runtime(
+    fn commit_full_environment_runtime(
         &self,
         authorization: Grant,
         local: crate::local_tools::LocalToolComposition,
         grep: Arc<grep::Service>,
-        host: &LocalEnvHost,
-    ) -> Result<PathBuf, EnvRuntimeError> {
-        let env_config = self
-            .env_config
+        host: &LocalEnvironmentHost,
+    ) -> Result<PathBuf, EnvironmentRuntimeError> {
+        let environment_config = self
+            .environment_config
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
@@ -3046,7 +3051,7 @@ impl AppServer {
         drop(search_span);
         let canonical_root = dir.canonical_path().to_path_buf();
         let dir_grants = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .dir_grants
@@ -3061,7 +3066,7 @@ impl AppServer {
                 .authorize(Permission::InspectRepository)
                 .map_or(RepositoryInspection::Omit, RepositoryInspection::OnSnapshot),
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         drop(contributions_span);
         let git_span = StartupTrace::span("directory-git");
         let git = authorization
@@ -3087,7 +3092,7 @@ impl AppServer {
                     _ => FileSystemWatcher::start(dir.clone(), Arc::clone(&self.updates)),
                 }
                 .map_err(|error| {
-                    EnvRuntimeError::Failed(format!(
+                    EnvironmentRuntimeError::Failed(format!(
                         "failed to initialize filesystem watcher: {error}"
                     ))
                 })?,
@@ -3102,7 +3107,7 @@ impl AppServer {
                 local,
                 Arc::new(
                     CodebaseRetrievalTool::new(
-                        agent_search_authorization(&authorization, &env_config.tools)?,
+                        agent_search_authorization(&authorization, &environment_config.tools)?,
                         codebase.retrieval(),
                         symbol_index.as_ref().map(|index| index.index()),
                         codebase_semantic.clone(),
@@ -3128,10 +3133,10 @@ impl AppServer {
         )?;
         let local_port = local
             .tool_port()
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         let (existing_search, existing_terminals) = {
             let current = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             (
@@ -3147,24 +3152,28 @@ impl AppServer {
             .ok()
             .map(|permission| ContentSearchService::new_authorized(permission, grep.clone()))
             .transpose()
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
             .map(Arc::new);
         let terminal_capability = authorization
             .authorize(Permission::ExecuteCommands)
-            .map_err(|_| EnvRuntimeError::PermissionRequired)?;
-        let terminals =
-            match existing_terminals {
-                Some(terminals) => {
-                    terminals.terminate_all();
-                    terminals.set_dir(terminal_capability).map_err(|_| {
-                        EnvRuntimeError::Failed("failed to switch terminal runtime".into())
-                    })?;
-                    terminals
-                }
-                None => Arc::new(self.create_terminal_service(terminal_capability).map_err(
-                    |_| EnvRuntimeError::Failed("failed to initialize terminal runtime".into()),
-                )?),
-            };
+            .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
+        let terminals = match existing_terminals {
+            Some(terminals) => {
+                terminals.terminate_all();
+                terminals.set_dir(terminal_capability).map_err(|_| {
+                    EnvironmentRuntimeError::Failed("failed to switch terminal runtime".into())
+                })?;
+                terminals
+            }
+            None => Arc::new(
+                self.create_terminal_service(terminal_capability)
+                    .map_err(|_| {
+                        EnvironmentRuntimeError::Failed(
+                            "failed to initialize terminal runtime".into(),
+                        )
+                    })?,
+            ),
+        };
         // Execution permission does not imply permission to read launch configuration.
         // Optional services must not prevent an otherwise authorized directory from starting.
         let debug_adapters = if authorization.permissions().allows(Permission::LoadConfig) {
@@ -3172,14 +3181,16 @@ impl AppServer {
                 ash_debug_manager::DebugManager::new(
                     authorization
                         .authorize(Permission::LoadConfig)
-                        .map_err(|_| EnvRuntimeError::PermissionRequired)?,
+                        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?,
                     authorization
                         .authorize(Permission::ExecuteCommands)
-                        .map_err(|_| EnvRuntimeError::PermissionRequired)?,
+                        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?,
                     exec_server::terminal::safe_process_environment(),
                 )
                 .map_err(|_| {
-                    EnvRuntimeError::Failed("failed to initialize debug adapter runtime".into())
+                    EnvironmentRuntimeError::Failed(
+                        "failed to initialize debug adapter runtime".into(),
+                    )
                 })?,
             ))
         } else {
@@ -3191,7 +3202,7 @@ impl AppServer {
         {
             host.hooks
                 .bind_dir(dir.clone())
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
         } else {
             host.hooks.unbind_dir();
         }
@@ -3206,9 +3217,9 @@ impl AppServer {
                     .retrieval()
                     .with_authorization(agent_search_authorization(
                         &authorization,
-                        &env_config.tools,
+                        &environment_config.tools,
                     )?)
-                    .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
                 symbol_index.as_ref().map(|index| index.index()),
                 codebase_semantic.clone(),
                 cloud_codebase.clone(),
@@ -3224,7 +3235,7 @@ impl AppServer {
             Some(
                 authorization
                     .authorize(Permission::DiscoverPlugins)
-                    .map_err(|_| EnvRuntimeError::PermissionRequired)?,
+                    .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?,
             )
         } else {
             None
@@ -3233,12 +3244,12 @@ impl AppServer {
             extension_hosts.unbind_dir();
         }
         let mut current = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         current.dir_grants.clear();
         host.hooks.clear_session_dirs();
-        let next = EnvRuntime {
+        let next = EnvironmentRuntime {
             selected_grant: Some(authorization),
             selected_file_system: Some(file_system),
             dirs: BTreeMap::new(),
@@ -3282,7 +3293,7 @@ impl AppServer {
         };
         let previous = std::mem::replace(&mut *current, next);
         drop(current);
-        retire_env_runtime(
+        retire_environment_runtime(
             previous,
             content_search.as_ref(),
             Some(&terminals),
@@ -3298,7 +3309,7 @@ impl AppServer {
         let git_watcher = git
             .as_ref()
             .filter(|_| {
-                self.env_runtime
+                self.environment_runtime
                     .read()
                     .unwrap_or_else(|p| p.into_inner())
                     .selected_grant
@@ -3307,7 +3318,7 @@ impl AppServer {
             })
             .map(|git| {
                 let watch_dirs = self
-                    .env_runtime
+                    .environment_runtime
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .selected_grant
@@ -3319,14 +3330,14 @@ impl AppServer {
             });
         drop(git_watch_span);
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         runtime.workspace._git_watcher = git_watcher;
         Ok(canonical_root)
     }
 
-    fn bind_dir_skills(&self, grant: &Grant) -> Result<(), EnvRuntimeError> {
+    fn bind_dir_skills(&self, grant: &Grant) -> Result<(), EnvironmentRuntimeError> {
         let Some(skills) = &self.skills else {
             return Ok(());
         };
@@ -3336,13 +3347,15 @@ impl AppServer {
             skills.unbind_dir_root()
         };
         result.map(|_| ()).map_err(|error| {
-            EnvRuntimeError::Failed(format!("failed to bind Directory Skill source: {error}"))
+            EnvironmentRuntimeError::Failed(format!(
+                "failed to bind Directory Skill source: {error}"
+            ))
         })
     }
 
     fn selected_grant_is_current(&self, authorization: &Grant) -> bool {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         runtime.selected_grant.as_ref().is_some_and(|current| {
@@ -3362,7 +3375,7 @@ impl AppServer {
 
     #[cfg(test)]
     pub(crate) fn selected_dir_allows(&self, permission: Permission) -> bool {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .selected_grant
@@ -3370,12 +3383,12 @@ impl AppServer {
             .is_some_and(|grant| grant.permissions().allows(permission))
     }
 
-    pub(super) fn env_features(&self) -> (bool, bool, bool, bool, bool, bool, bool) {
+    pub(super) fn environment_features(&self) -> (bool, bool, bool, bool, bool, bool, bool) {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let switchable = self.local_env_host.is_some();
+        let switchable = self.local_environment_host.is_some();
         (
             switchable || runtime.selected_file_system.is_some(),
             switchable || runtime.workspace.git.is_some(),
@@ -3389,7 +3402,7 @@ impl AppServer {
     }
 
     pub(super) fn extension_dir_authorization(&self) -> Option<ash_file_access::Authorization> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .selected_grant
@@ -3398,42 +3411,44 @@ impl AppServer {
             .ok()
     }
 
-    fn open_grep(&self) -> Result<Arc<grep::Service>, EnvRuntimeError> {
+    fn open_grep(&self) -> Result<Arc<grep::Service>, EnvironmentRuntimeError> {
         let backend = self
-            .env_config
+            .environment_config
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .grep_backend;
-        grep::Service::installed(backend, self.env_state.runtime())
+        grep::Service::installed(backend, self.environment_state.runtime())
             .map(Arc::new)
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
     }
 
     fn open_codebase_runtime(
         &self,
         dir: Dir,
         search: Option<Arc<dyn grep::Search>>,
-    ) -> Result<Arc<CodebaseRuntime>, EnvRuntimeError> {
+    ) -> Result<Arc<CodebaseRuntime>, EnvironmentRuntimeError> {
         let dir_id = dir.id();
-        let store = match &self.env_state {
-            EnvStateMode::Persistent(state) => {
-                CodebaseStore::open(state, &dir_id).map_err(|error| {
-                    EnvRuntimeError::Failed(format!("failed to lock Codebase storage: {error}"))
-                })?
-            }
-            EnvStateMode::Ephemeral => CodebaseStore::memory(),
-            EnvStateMode::Unconfigured => {
-                return Err(EnvRuntimeError::Failed(
+        let store = match &self.environment_state {
+            EnvironmentStateMode::Persistent(state) => CodebaseStore::open(state, &dir_id)
+                .map_err(|error| {
+                    EnvironmentRuntimeError::Failed(format!(
+                        "failed to lock Codebase storage: {error}"
+                    ))
+                })?,
+            EnvironmentStateMode::Ephemeral => CodebaseStore::memory(),
+            EnvironmentStateMode::Unconfigured => {
+                return Err(EnvironmentRuntimeError::Failed(
                     "Directory state mode is not configured".into(),
                 ));
             }
         };
-        CodebaseRuntime::open(dir, Arc::new(store), search)
-            .map_err(|error| EnvRuntimeError::Failed(format!("failed to open Codebase: {error}")))
+        CodebaseRuntime::open(dir, Arc::new(store), search).map_err(|error| {
+            EnvironmentRuntimeError::Failed(format!("failed to open Codebase: {error}"))
+        })
     }
 
     pub(super) fn codebase_service(&self) -> Result<Arc<CodebaseRuntime>, RpcError> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .workspace
@@ -3444,7 +3459,7 @@ impl AppServer {
 
     pub(super) fn grep_index_context(&self) -> Result<(Arc<grep::Service>, Dir), RpcError> {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = runtime
@@ -3463,14 +3478,14 @@ impl AppServer {
     fn open_symbol_index_runtime(
         &self,
         codebase: &Arc<CodebaseRuntime>,
-    ) -> Result<Arc<SymbolIndexRuntime>, EnvRuntimeError> {
+    ) -> Result<Arc<SymbolIndexRuntime>, EnvironmentRuntimeError> {
         SymbolIndexRuntime::open(codebase.index(), codebase.store()).map_err(|error| {
-            EnvRuntimeError::Failed(format!("failed to open symbol index: {error}"))
+            EnvironmentRuntimeError::Failed(format!("failed to open symbol index: {error}"))
         })
     }
 
     pub(super) fn symbol_index_service(&self) -> Result<Arc<SymbolIndexRuntime>, RpcError> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .workspace
@@ -3482,7 +3497,7 @@ impl AppServer {
     fn open_codebase_semantic(
         &self,
         codebase: &Arc<CodebaseRuntime>,
-    ) -> Result<Option<Arc<CodebaseSemanticService>>, EnvRuntimeError> {
+    ) -> Result<Option<Arc<CodebaseSemanticService>>, EnvironmentRuntimeError> {
         open_codebase_semantic_runtime(
             codebase,
             self.codebase_models.as_ref(),
@@ -3492,7 +3507,7 @@ impl AppServer {
     }
 
     pub(crate) fn codebase_semantic_service(&self) -> Option<Arc<CodebaseSemanticService>> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .workspace
@@ -3501,7 +3516,7 @@ impl AppServer {
     }
 
     pub(super) fn codebase_semantic_job(&self) -> Option<Arc<SemanticIndexJobController>> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .workspace
@@ -3542,7 +3557,7 @@ impl AppServer {
 
     fn revoke_cloud_index_for_dir(&self, dir: &Dir) {
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let same_root = runtime
@@ -3575,7 +3590,7 @@ impl AppServer {
     }
 
     pub(super) fn cloud_codebase_service(&self) -> Result<Arc<CloudCodebaseController>, RpcError> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .workspace
@@ -3593,7 +3608,7 @@ impl AppServer {
         use std::path::Component;
         let path = dunce::simplified(path);
         if self
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .is_some_and(|host| host.grants.is_web_session())
             && let Some(route) = self.documents_processor.web_file_route(path)
@@ -3708,13 +3723,15 @@ impl AppServer {
     // Root changes temporarily extract retained routes while rebuilding the execution
     // owner. Requests must wait for that transaction, then keep its table stable with
     // the read guard until they have acquired the existing service instance.
-    fn directory_runtime_for_request(&self) -> Result<RwLockReadGuard<'_, EnvRuntime>, RpcError> {
+    fn directory_runtime_for_request(
+        &self,
+    ) -> Result<RwLockReadGuard<'_, EnvironmentRuntime>, RpcError> {
         let _transition = self
-            .env_runtime_gate
+            .environment_runtime_gate
             .lock()
             .map_err(|_| RpcError::new(-32070, AppServerErrorName::EnvironmentUnavailable))?;
         Ok(self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner))
     }
@@ -3724,7 +3741,7 @@ impl AppServer {
         dir_id: Option<&str>,
     ) -> Result<Arc<dyn FileSystem>, RpcError> {
         if self
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .is_some_and(|host| host.grants.is_web_session())
         {
@@ -3734,13 +3751,13 @@ impl AppServer {
                 .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?
                 .read_snapshot()
                 .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
-            self.env_runtime_control()
+            self.environment_runtime_control()
                 .ok_or_else(|| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
                 .reconcile_user_directory_grants(&snapshot.values)
                 .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?;
         }
         if self
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .is_some_and(|host| host.grants.is_web_session())
             && let Some(files) = self.documents_processor.web_file_system(dir_id)?
@@ -3800,7 +3817,7 @@ impl AppServer {
             return Ok(language.dir().clone());
         }
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let authorization = match dir_id {
@@ -3823,7 +3840,7 @@ impl AppServer {
     }
 
     pub(super) fn git_runtime_service(&self) -> Result<Arc<GitRuntime>, RpcError> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .workspace
@@ -3865,7 +3882,7 @@ impl AppServer {
             dir.dir().canonical_path().to_path_buf(),
         );
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(search) = runtime.workspace.session_dir_search.get(&key) {
@@ -3913,7 +3930,7 @@ impl AppServer {
             RpcError::new(-32602, AppServerErrorName::InvalidParams)
         })?;
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let authorization = runtime
@@ -3974,7 +3991,7 @@ impl AppServer {
             return Err(denied());
         }
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let matches_root =
@@ -4007,7 +4024,7 @@ impl AppServer {
         &self,
         thread_id: &ash_protocol::ThreadId,
     ) -> Option<ash_protocol::SessionExecutionTarget> {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .dir_grants
@@ -4022,7 +4039,7 @@ impl AppServer {
         thread_id: &ash_protocol::ThreadId,
     ) -> Result<Option<ash_protocol::SessionExecutionTarget>, RpcError> {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let scope = runtime
@@ -4054,11 +4071,11 @@ impl AppServer {
             return self.session_terminal_service(&session_id, &authorization);
         }
         let _transition = self
-            .env_runtime_gate
+            .environment_runtime_gate
             .lock()
             .map_err(|_| RpcError::new(-32070, AppServerErrorName::EnvironmentUnavailable))?;
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(dir_id) = dir_id {
@@ -4072,7 +4089,7 @@ impl AppServer {
             && runtime.dirs.is_empty()
             && runtime.selected_grant.is_none()
             && self
-                .local_env_host
+                .local_environment_host
                 .as_ref()
                 .is_some_and(|host| matches!(host.grants, DirGrantPolicy::UserConfig(_)))
         {
@@ -4113,7 +4130,7 @@ impl AppServer {
             .session_view(session_id)?
             .execution_target;
         let mut runtime = self
-            .env_runtime
+            .environment_runtime
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(primary) = &runtime.execution.terminals {
@@ -4147,7 +4164,7 @@ impl AppServer {
         &self,
     ) -> Vec<Arc<exec_server::terminal::TerminalService>> {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut services = Vec::new();
@@ -4195,7 +4212,7 @@ impl AppServer {
         &self,
     ) -> Vec<Arc<ash_debug_manager::DebugManager>> {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut services = Vec::new();
@@ -4218,20 +4235,20 @@ impl AppServer {
     }
 
     pub(super) fn turn_executor_snapshot(&self) -> TurnExecutor {
-        self.env_runtime
+        self.environment_runtime
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .turn_executor
             .clone()
     }
 
-    fn ensure_directory_transition_is_idle(&self) -> Result<(), EnvRuntimeError> {
+    fn ensure_directory_transition_is_idle(&self) -> Result<(), EnvironmentRuntimeError> {
         if self
             .threads
             .has_active_turns()
-            .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         {
-            return Err(EnvRuntimeError::Busy);
+            return Err(EnvironmentRuntimeError::Busy);
         }
         Ok(())
     }
@@ -4256,7 +4273,7 @@ pub(super) fn refresh_session_hooks(
 pub(super) fn session_hook_bindings(
     access: &DirGrants,
     session_id: &SessionId,
-) -> Result<Vec<(ash_config::HooksConfig, Grant)>, EnvRuntimeError> {
+) -> Result<Vec<(ash_config::HooksConfig, Grant)>, EnvironmentRuntimeError> {
     let mut bindings = Vec::new();
     for grant in access.session_grants(session_id) {
         if !grant.permissions().allows(Permission::DiscoverHooks)
@@ -4266,7 +4283,7 @@ pub(super) fn session_hook_bindings(
         }
         let discovery = grant
             .authorize(Permission::DiscoverHooks)
-            .map_err(|_| EnvRuntimeError::PermissionRequired)?;
+            .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
         let document = discovery
             .execute(
                 grant.subject(),
@@ -4274,7 +4291,7 @@ pub(super) fn session_hook_bindings(
                 Permission::DiscoverHooks,
                 || read_dir_config(grant.dir()),
             )
-            .map_err(|_| EnvRuntimeError::PermissionRequired)??;
+            .map_err(|_| EnvironmentRuntimeError::PermissionRequired)??;
         bindings.push((document.hooks, grant));
     }
     Ok(bindings)
@@ -4282,13 +4299,13 @@ pub(super) fn session_hook_bindings(
 
 pub(super) fn read_dir_config(
     root: &Dir,
-) -> Result<ash_config::DirConfigDocument, EnvRuntimeError> {
+) -> Result<ash_config::DirConfigDocument, EnvironmentRuntimeError> {
     DirConfigStore::open(
         root.canonical_path().join(".ash/config.toml"),
         DirConfigScope::new(root.id()),
     )
     .read_document()
-    .map_err(|error| EnvRuntimeError::Failed(error.to_string()))
+    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
 }
 
 fn session_dir_snapshots(access: &DirGrants, session_id: &SessionId) -> SessionDirEntrySnapshotSet {
@@ -4309,13 +4326,13 @@ fn session_dir_snapshots(access: &DirGrants, session_id: &SessionId) -> SessionD
 fn ensure_session_exists(
     threads: &ThreadController,
     session_id: &SessionId,
-) -> Result<(), EnvRuntimeError> {
+) -> Result<(), EnvironmentRuntimeError> {
     if threads
         .list_session_threads(session_id)
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         .is_empty()
     {
-        return Err(EnvRuntimeError::Failed(format!(
+        return Err(EnvironmentRuntimeError::Failed(format!(
             "Session {session_id} has no Threads"
         )));
     }
@@ -4332,7 +4349,7 @@ fn append_multi_agent_tools(
     hooks: Arc<dyn core_api::HookService>,
     turn_backend: &Arc<dyn ash_core::TurnExecutionBackend>,
     customizations: Option<&Arc<DirContributions>>,
-) -> Result<crate::local_tools::LocalToolComposition, EnvRuntimeError> {
+) -> Result<crate::local_tools::LocalToolComposition, EnvironmentRuntimeError> {
     let action_policy_revision = local.action_policy_revision().clone();
     let local = append_local_tool(
         local,
@@ -4385,7 +4402,7 @@ fn open_codebase_semantic_runtime(
     fixed_models: Option<&CodebaseModels>,
     provider: Option<&Arc<dyn SemanticModelProvider>>,
     config: Option<&Arc<ConfigStore>>,
-) -> Result<Option<Arc<CodebaseSemanticService>>, EnvRuntimeError> {
+) -> Result<Option<Arc<CodebaseSemanticService>>, EnvironmentRuntimeError> {
     let configured_models;
     let models = match fixed_models {
         Some(models) => models,
@@ -4402,7 +4419,7 @@ fn open_codebase_semantic_runtime(
     };
     let store: Arc<dyn CodebaseVectorStore> =
         codebase.store().open_vector_store().map_err(|error| {
-            EnvRuntimeError::Failed(format!("failed to open Codebase vector data: {error}"))
+            EnvironmentRuntimeError::Failed(format!("failed to open Codebase vector data: {error}"))
         })?;
     let service = CodebaseSemanticService::new(
         codebase.index(),
@@ -4501,8 +4518,8 @@ fn resolve_semantic_model_invokers(
     })
 }
 
-fn retire_env_runtime(
-    mut runtime: EnvRuntime,
+fn retire_environment_runtime(
+    mut runtime: EnvironmentRuntime,
     retained_search: Option<&Arc<ContentSearchService>>,
     retained_terminals: Option<&Arc<exec_server::terminal::TerminalService>>,
     retained_debug_adapters: Option<&Arc<ash_debug_manager::DebugManager>>,
@@ -4555,7 +4572,7 @@ mod tests;
 
 /// One live directory set shared by selected, multi-folder, and session LSP consumers.
 pub(super) fn language_roots_for(
-    runtime: &EnvRuntime,
+    runtime: &EnvironmentRuntime,
 ) -> super::language_runtime::LanguageDirectoryRoots {
     let mut roots = runtime.dir_grants.dirs_for(Permission::UseLanguageServices);
     let executable = runtime.dir_grants.dirs_for(Permission::ExecuteCommands);
@@ -4598,24 +4615,24 @@ fn allows_language_services(grant: &Grant) -> bool {
 fn agent_search_authorization(
     grant: &Grant,
     config: &LocalToolConfig,
-) -> Result<Authorization, EnvRuntimeError> {
+) -> Result<Authorization, EnvironmentRuntimeError> {
     let profile = config
         .requirements
         .as_ref()
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
         .values
         .constrain(
             config
                 .profile()
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
         )
-        .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
     Ok(grant
         .authorize(Permission::SearchFiles)
-        .map_err(|_| EnvRuntimeError::PermissionRequired)?
+        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?
         .constrained_by(
             &profile
                 .path_policy()
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
         ))
 }

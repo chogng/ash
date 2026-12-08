@@ -165,7 +165,7 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
     write_sdk_package(&workspace.path().join("extension"));
     let profile = tempdir().unwrap();
     let server = plugin_server(profile.path());
-    server.env_runtime.write().unwrap().selected_grant =
+    server.environment_runtime.write().unwrap().selected_grant =
         Some(ash_file_access::Grant::for_environment(
             ash_file_access::Dir::open_local(workspace.path()).unwrap(),
             ash_file_access::GrantSource::ExplicitUser,
@@ -278,7 +278,7 @@ fn sdk_installation_rejects_missing_authority_escapes_and_stale_revisions() {
         ash_file_access::GrantSource::ExplicitUser,
         ash_file_access::Permissions::new([ash_file_access::Permission::ReadFiles]),
     );
-    server.env_runtime.write().unwrap().selected_grant = Some(grant.clone());
+    server.environment_runtime.write().unwrap().selected_grant = Some(grant.clone());
     for (index, path) in [
         "",
         "../extension",
@@ -349,7 +349,7 @@ fn sdk_installation_rejects_a_package_link_outside_the_authorized_directory() {
     .unwrap();
     let profile = tempdir().unwrap();
     let server = plugin_server(profile.path());
-    server.env_runtime.write().unwrap().selected_grant =
+    server.environment_runtime.write().unwrap().selected_grant =
         Some(ash_file_access::Grant::for_environment(
             ash_file_access::Dir::open_local(workspace.path()).unwrap(),
             ash_file_access::GrantSource::ExplicitUser,

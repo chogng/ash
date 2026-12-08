@@ -13,10 +13,10 @@ fn server(root: &std::path::Path, database: &std::path::Path) -> AppServer {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_local_approval_environment(database)
     .unwrap();
-    server.env_runtime_mut().selected_grant = Some(Grant::for_environment(
+    server.environment_runtime_mut().selected_grant = Some(Grant::for_environment(
         Dir::open_local(root).unwrap(),
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
@@ -149,7 +149,7 @@ fn environment_service_is_installed_before_the_local_host_shares_its_runtime() {
     let profile = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("README.md"), "pnpm build").unwrap();
     let server = server(root.path(), &profile.path().join("state.sqlite"))
-        .with_local_env_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
         .unwrap();
     let mut connection = connection(&server);
     let read = rpc(
@@ -351,7 +351,7 @@ fn thread_scope_uses_its_worktree_even_when_another_directory_is_selected() {
         .unwrap();
     let thread_id = thread.thread_id;
     server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants
@@ -446,7 +446,7 @@ fn project_history_scan_reads_other_sessions_with_provenance_and_never_authorize
     let second = create_activity("second-chat", root.path());
     create_activity("unrelated-chat", outside.path());
     server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants

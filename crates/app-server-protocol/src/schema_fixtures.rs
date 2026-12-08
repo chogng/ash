@@ -42,6 +42,17 @@ fn generated_typescript() -> String {
 }
 
 #[test]
+fn project_root_environment_id_keeps_its_schema_name() {
+    let schema = crate::export::protocol_schema_value();
+    let definitions = &schema["$defs"];
+    assert_eq!(definitions["EnvId"]["type"], "string");
+    assert_eq!(
+        definitions["ProjectRootDto"]["properties"]["environmentId"]["$ref"],
+        "#/$defs/EnvId"
+    );
+}
+
+#[test]
 fn document_reads_require_the_callback_proof_and_preserve_it_on_disk_reads() {
     use crate::protocol::fs::FsReadFileParams;
     use crate::protocol::text_document::TextDocumentReadParams;

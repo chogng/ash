@@ -1,4 +1,4 @@
-use crate::EnvId;
+use crate::EnvironmentId;
 use ash_utils_absolute_path::AbsolutePathBuf;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,11 +21,11 @@ pub enum DirPathError {
 /// The host binds its environment identity once; callers cannot select an environment per path.
 #[derive(Clone, Debug)]
 pub struct LocalFileDriver {
-    env: EnvId,
+    env: EnvironmentId,
 }
 
 impl LocalFileDriver {
-    pub fn new(env: EnvId) -> Self {
+    pub fn new(env: EnvironmentId) -> Self {
         Self { env }
     }
     pub fn open_directory(&self, path: impl AsRef<Path>) -> Result<Directory, DirPathError> {
@@ -49,14 +49,14 @@ pub struct Directory {
     object: [u64; 2],
     writes: Arc<std::sync::Mutex<()>>,
     active: Arc<std::sync::atomic::AtomicBool>,
-    env: EnvId,
+    env: EnvironmentId,
     requested: AbsolutePathBuf,
     canonical: PathBuf,
 }
 
 impl Directory {
     /// Opens one existing directory and freezes both its requested and canonical namespaces.
-    fn open(env: EnvId, path: impl AsRef<Path>) -> Result<Self, DirPathError> {
+    fn open(env: EnvironmentId, path: impl AsRef<Path>) -> Result<Self, DirPathError> {
         let path = path.as_ref();
         let requested = AbsolutePathBuf::resolve_against_current_dir(path).map_err(|error| {
             DirPathError::RootUnavailable {
@@ -100,7 +100,7 @@ impl Directory {
 
     /// Opens one directory in the host-local execution environment.
     pub fn open_local(path: impl AsRef<Path>) -> Result<Self, DirPathError> {
-        LocalFileDriver::new(EnvId::local()).open_directory(path)
+        LocalFileDriver::new(EnvironmentId::local()).open_directory(path)
     }
 
     pub fn driver(&self) -> LocalFileDriver {
@@ -108,7 +108,7 @@ impl Directory {
     }
 
     /// Returns the execution environment containing this directory.
-    pub fn env(&self) -> &EnvId {
+    pub fn env(&self) -> &EnvironmentId {
         &self.env
     }
 

@@ -18,7 +18,7 @@ fn server(root: &std::path::Path) -> AppServer {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_file_system(Arc::new(LocalFileSystem::new(Grant::for_environment(
         Dir::open_local(root).unwrap(),
         GrantSource::ExplicitUser,

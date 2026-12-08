@@ -353,7 +353,7 @@ fn shell_executor_runs_in_a_session_dir() {
         .expect("ripgrep should use the selected directory boundary");
 
     let executor = ShellCommandTool::new(
-        ash_tools::EnvId::new("session-dir-shell").unwrap(),
+        ash_tools::EnvironmentId::new("session-dir-shell").unwrap(),
         cwd_dir.root(),
         PassThroughBackend,
         CoreAuthorized,
@@ -620,7 +620,7 @@ fn local_composition(
 ) -> LocalToolComposition {
     let authorization = dir.authorization();
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
-    let environment_id = ash_tools::EnvId::local();
+    let environment_id = ash_tools::EnvironmentId::local();
     let reviewer: Arc<dyn ToolExecutorReviewer> = Arc::new(LocalExecutorReviewer {
         shell_policy: shell_sandbox(),
         profile_policy: None,
@@ -1299,7 +1299,7 @@ fn agent_shell_git_changes_refresh_every_connected_git_client() {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_git_root(dir.grant().authorize(Permission::MutateRepository).unwrap())
     .unwrap();
     let mut clients = [server.connection(), server.connection()];

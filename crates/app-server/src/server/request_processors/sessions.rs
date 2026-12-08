@@ -117,7 +117,7 @@ pub(super) struct SessionRequestProcessor<'ctx, C: SessionRequestProcessorContex
     context: &'ctx C,
     agent_extensions: &'ctx super::Arc<super::ExtensionRegistry>,
     dir_services: &'ctx Option<super::Arc<super::thread_dirs::ThreadDirs>>,
-    env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     home: Option<&'ctx ash_home::AshHome>,
     git_turn_changes:
         &'ctx Option<super::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>>,
@@ -151,7 +151,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
                     core_error(core_api::CoreError::InvalidInput(error.to_string()))
                 })?;
                 let grant = self
-                    .env_runtime
+                    .environment_runtime
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .selected_grant
@@ -293,7 +293,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         context: &'ctx C,
         agent_extensions: &'ctx super::Arc<super::ExtensionRegistry>,
         dir_services: &'ctx Option<super::Arc<super::thread_dirs::ThreadDirs>>,
-        env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         home: Option<&'ctx ash_home::AshHome>,
         git_turn_changes: &'ctx Option<
             super::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>,
@@ -309,7 +309,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
             context,
             agent_extensions,
             dir_services,
-            env_runtime,
+            environment_runtime,
             home,
             git_turn_changes,
             message_board,
@@ -376,7 +376,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
     pub(super) fn agent_roles_list(&self) -> Result<Value, RpcError> {
         use ash_app_server_protocol::protocol::agent::AgentRoleEntry;
         use ash_app_server_protocol::protocol::agent::AgentRoleListResult;
-        let environment = self.env_runtime.read().map_err(|_| {
+        let environment = self.environment_runtime.read().map_err(|_| {
             core_error(core_api::CoreError::Execution(
                 "Environment runtime lock poisoned".into(),
             ))
@@ -407,7 +407,7 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         use ash_app_server_protocol::protocol::agent::AgentRoleLaunch;
 
         let contributions = self
-            .env_runtime
+            .environment_runtime
             .read()
             .map_err(|_| {
                 core_error(core_api::CoreError::Execution(

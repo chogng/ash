@@ -16,7 +16,7 @@ use serde_json::json;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use tools::EnvId;
+use tools::EnvironmentId;
 use tools::ToolBinding;
 use tools::ToolBindingId;
 use tools::ToolContent;
@@ -164,7 +164,7 @@ impl Fixture {
             binding,
             ToolPayload::FunctionArguments(arguments),
             ToolExecutionContext::new(
-                EnvId::new("host").unwrap(),
+                EnvironmentId::new("host").unwrap(),
                 self.cancellation.token(),
                 ToolRuntimeAuthority::Unrestricted,
             )
@@ -356,7 +356,7 @@ fn invalid_cancelled_or_unbound_invocations_do_not_resolve_authority() {
         invocation.binding().clone(),
         invocation.payload().clone(),
         ToolExecutionContext::new(
-            EnvId::new("host").unwrap(),
+            EnvironmentId::new("host").unwrap(),
             fixture.cancellation.token(),
             ToolRuntimeAuthority::Unrestricted,
         ),

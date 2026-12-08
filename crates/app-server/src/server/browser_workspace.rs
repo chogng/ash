@@ -1,7 +1,7 @@
 //! Listener-owned Web workspace capabilities, independent of cached Desktop directory runtimes.
 
 use super::AppServer;
-use super::environment_runtime::EnvRuntimeError;
+use super::environment_runtime::EnvironmentRuntimeError;
 use super::fs_watcher::FileSystemWatcher;
 use ash_app_server_protocol::WebWorkspaceFolder;
 use ash_app_server_protocol::WebWorkspaceState;
@@ -59,7 +59,7 @@ impl ConfigurationFile {
         slot: &std::sync::RwLock<Option<Self>>,
         config: &ash_config::ResolvedConfig,
         updates: &Arc<super::update_broker::UpdateBroker>,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let mut slot = slot
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -103,14 +103,14 @@ impl ConfigurationFile {
         grant: Grant,
         updates: &Arc<super::update_broker::UpdateBroker>,
         authority: Option<Arc<ash_config::ConfigStore>>,
-    ) -> Result<Self, EnvRuntimeError> {
+    ) -> Result<Self, EnvironmentRuntimeError> {
         let relative = grant
             .dir()
             .project_observed_path(&path)
-            .ok_or(EnvRuntimeError::PermissionRequired)?;
+            .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
         let files = Arc::new(
             ExactFileSystem::new(grant.clone(), &relative)
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
         );
         let watcher = if grant.permissions().allows(Permission::WatchFiles) {
             Some(
@@ -121,7 +121,7 @@ impl ConfigurationFile {
                     relative,
                     authority.clone(),
                 )
-                .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?,
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?,
             )
         } else {
             None
@@ -152,15 +152,17 @@ fn independent_grant(source: &Grant) -> Grant {
 }
 
 impl AppServer {
-    pub(crate) fn snapshot_web_workspace(&self) -> Result<WebWorkspaceRollback, EnvRuntimeError> {
+    pub(crate) fn snapshot_web_workspace(
+        &self,
+    ) -> Result<WebWorkspaceRollback, EnvironmentRuntimeError> {
         let authority_revision = self
             .config
             .as_ref()
             .map(|store| store.read_snapshot().map(|snapshot| snapshot.revision))
             .transpose()
-            .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+            .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut dirs: Vec<_> = runtime
@@ -197,7 +199,7 @@ impl AppServer {
     pub(crate) fn restore_web_workspace(
         &self,
         snapshot: &mut WebWorkspaceRollback,
-    ) -> Result<(), EnvRuntimeError> {
+    ) -> Result<(), EnvironmentRuntimeError> {
         let dirs = snapshot
             .dirs
             .iter()
@@ -237,24 +239,24 @@ impl AppServer {
         &self,
         previous: &Grant,
         authority_revision: Option<ash_config::ConfigRevision>,
-    ) -> Result<Grant, EnvRuntimeError> {
+    ) -> Result<Grant, EnvironmentRuntimeError> {
         previous
             .dir()
             .directory()
             .ensure_current()
-            .map_err(|_| EnvRuntimeError::PermissionRequired)?;
+            .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
         if previous.source() == GrantSource::HostConfiguration
             && self
-                .local_env_host
+                .local_environment_host
                 .as_ref()
                 .is_some_and(|host| host.grants.is_web_session())
         {
             let snapshot = self
                 .config
                 .as_ref()
-                .ok_or(EnvRuntimeError::Unavailable)?
+                .ok_or(EnvironmentRuntimeError::Unavailable)?
                 .read_snapshot()
-                .map_err(|error| EnvRuntimeError::Failed(error.0))?;
+                .map_err(|error| EnvironmentRuntimeError::Failed(error.0))?;
             let mut permissions = snapshot
                 .values
                 .directory_grants
@@ -290,7 +292,7 @@ impl AppServer {
         let current =
             self.authorize_local_dir_root(previous.dir().canonical_path().to_path_buf(), None)?;
         if current.dir() != previous.dir() {
-            return Err(EnvRuntimeError::PermissionRequired);
+            return Err(EnvironmentRuntimeError::PermissionRequired);
         }
         let permissions = Permissions::new(
             previous
@@ -310,15 +312,15 @@ impl AppServer {
         &self,
         configuration: Option<String>,
         folders: Vec<(Dir, String)>,
-    ) -> Result<WebWorkspaceState, EnvRuntimeError> {
+    ) -> Result<WebWorkspaceState, EnvironmentRuntimeError> {
         let mut grants = Vec::new();
         let mut projected = Vec::new();
         for (dir, name) in folders {
             dir.directory()
                 .ensure_current()
-                .map_err(|_| EnvRuntimeError::PermissionRequired)?;
+                .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
             let retained = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .dirs
@@ -330,7 +332,7 @@ impl AppServer {
                 None => self.approve_web_directory(dir.clone())?,
             };
             if grant.dir() != &dir || !grant.is_active() {
-                return Err(EnvRuntimeError::PermissionRequired);
+                return Err(EnvironmentRuntimeError::PermissionRequired);
             }
             let id = grant.dir().id().to_string();
             if projected
@@ -350,21 +352,21 @@ impl AppServer {
             .as_ref()
             .map(|resource| {
                 let url = url::Url::parse(resource)
-                    .map_err(|error| EnvRuntimeError::Failed(error.to_string()))?;
+                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
                 if url.query().is_some()
                     || url.fragment().is_some()
                     || !url.username().is_empty()
                     || url.password().is_some()
                 {
-                    return Err(EnvRuntimeError::PermissionRequired);
+                    return Err(EnvironmentRuntimeError::PermissionRequired);
                 }
                 match url.scheme() {
                     "vscode-userdata" => Ok(None),
                     "file" => url
                         .to_file_path()
                         .map(Some)
-                        .map_err(|_| EnvRuntimeError::PermissionRequired),
-                    _ => Err(EnvRuntimeError::PermissionRequired),
+                        .map_err(|_| EnvironmentRuntimeError::PermissionRequired),
+                    _ => Err(EnvironmentRuntimeError::PermissionRequired),
                 }
             })
             .transpose()?
@@ -385,7 +387,7 @@ impl AppServer {
                     // Establish a fresh lease from an already authorized directory. Removing that
                     // workspace root can revoke its broad proof without revoking this exact file.
                     let runtime = self
-                        .env_runtime
+                        .environment_runtime
                         .read()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let source = grants
@@ -396,13 +398,13 @@ impl AppServer {
                         .find(|grant| {
                             grant.is_active() && grant.dir().project_observed_path(path).is_some()
                         })
-                        .ok_or(EnvRuntimeError::PermissionRequired)?;
+                        .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
                     let relative = source
                         .dir()
                         .project_observed_path(path)
-                        .ok_or(EnvRuntimeError::PermissionRequired)?;
+                        .ok_or(EnvironmentRuntimeError::PermissionRequired)?;
                     let scope = PathAccessPolicy::for_exact_file(&relative)
-                        .map_err(EnvRuntimeError::Failed)?;
+                        .map_err(EnvironmentRuntimeError::Failed)?;
                     let grant = Grant::for_environment(
                         source.dir().clone(),
                         source.source(),
@@ -411,7 +413,7 @@ impl AppServer {
                     .with_path_policy(source.path_policy().intersect(&scope));
                     grant
                         .authorize(Permission::ReadFiles)
-                        .map_err(|_| EnvRuntimeError::PermissionRequired)?;
+                        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
                     ConfigurationFile::open(path.clone(), grant, &self.updates, self.config.clone())
                 })
                 .transpose()?
@@ -439,7 +441,7 @@ impl AppServer {
 
     pub(crate) fn close_web_workspace(&self) {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for grant in runtime
@@ -458,7 +460,7 @@ impl AppServer {
 
     pub(crate) fn web_workspace_authorizes_directory(&self, dir: &Dir) -> bool {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         runtime

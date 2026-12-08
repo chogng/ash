@@ -83,7 +83,7 @@ pub(super) struct AppToolsRequestProcessor<'ctx, C: AppToolsRequestProcessorCont
     projects: &'ctx Option<std::sync::Arc<ash_projects::ProjectCoordinator>>,
     automation_processor: &'ctx super::automation_operations::AutomationRequestProcessor,
     client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
-    env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
 }
 
 impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor<'ctx, C> {
@@ -92,14 +92,14 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         projects: &'ctx Option<std::sync::Arc<ash_projects::ProjectCoordinator>>,
         automation_processor: &'ctx super::automation_operations::AutomationRequestProcessor,
         client_host: &'ctx super::Arc<crate::client_host::ClientHost>,
-        env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     ) -> Self {
         Self {
             context,
             projects,
             automation_processor,
             client_host,
-            env_runtime,
+            environment_runtime,
         }
     }
 }
@@ -238,7 +238,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             .map_err(|error| CoreError::Execution(error.to_string()))?;
         let path = dir.canonical_path();
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !runtime
@@ -271,7 +271,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         thread: &ash_protocol::ThreadId,
     ) -> Result<Vec<ash_file_access::Authorization>, CoreError> {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut authorizations: Vec<ash_file_access::Authorization> = match runtime

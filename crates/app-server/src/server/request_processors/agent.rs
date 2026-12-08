@@ -260,9 +260,9 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
         member_id: &ash_protocol::AgentId,
     ) -> Result<Option<ash_protocol::AgentConfiguration>, RpcError>;
-    fn local_env_tool_ports(
+    fn local_environment_tool_ports(
         &self,
-    ) -> Option<std::sync::Arc<super::environment_runtime::EnvToolPorts>>;
+    ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolPorts>>;
     fn refresh_analytics(&self) -> Result<(), super::RpcError>;
     fn restore_session_request(
         &self,
@@ -300,9 +300,10 @@ pub(super) struct AgentRequestProcessor<'ctx, C: AgentRequestProcessorContext + 
     context: &'ctx C,
     turn_precondition: Option<thread_store::ThreadEventPrecondition>,
     config: &'ctx Option<super::Arc<super::ConfigStore>>,
-    env_config: &'ctx super::Arc<super::RwLock<super::environment_runtime::EnvRuntimeConfig>>,
-    env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
-    env_runtime_gate: &'ctx super::Arc<super::Mutex<()>>,
+    environment_config:
+        &'ctx super::Arc<super::RwLock<super::environment_runtime::EnvironmentRuntimeConfig>>,
+    environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
+    environment_runtime_gate: &'ctx super::Arc<super::Mutex<()>>,
     git_turn_changes:
         &'ctx Option<super::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>>,
     home: &'ctx Option<super::Arc<ash_home::AshHome>>,
@@ -315,9 +316,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
     pub(super) fn new(
         context: &'ctx C,
         config: &'ctx Option<super::Arc<super::ConfigStore>>,
-        env_config: &'ctx super::Arc<super::RwLock<super::environment_runtime::EnvRuntimeConfig>>,
-        env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
-        env_runtime_gate: &'ctx super::Arc<super::Mutex<()>>,
+        environment_config: &'ctx super::Arc<
+            super::RwLock<super::environment_runtime::EnvironmentRuntimeConfig>,
+        >,
+        environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
+        environment_runtime_gate: &'ctx super::Arc<super::Mutex<()>>,
         git_turn_changes: &'ctx Option<
             super::Arc<super::git_turn_changes_runtime::GitTurnChangesRuntime>,
         >,
@@ -330,9 +333,9 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             context,
             turn_precondition: None,
             config,
-            env_config,
-            env_runtime,
-            env_runtime_gate,
+            environment_config,
+            environment_runtime,
+            environment_runtime_gate,
             git_turn_changes,
             home,
             model_catalog,
@@ -492,7 +495,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         &self,
         connection: &ConnectionState,
     ) -> Result<Value, RpcError> {
-        let (tools, capability_sets, configured) = match self.context.local_env_tool_ports() {
+        let (tools, capability_sets, configured) = match self.context.local_environment_tool_ports()
+        {
             Some(ports) => ports.capabilities_snapshot(),
             None => (Vec::new(), Vec::new(), false),
         };
@@ -503,7 +507,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let sandbox_backends = if configured { candidates } else { Vec::new() };
         let configuration = if configured {
             let config = self
-                .env_config
+                .environment_config
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let (profile, policy) = config
@@ -522,7 +526,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             None
         };
         let grant = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .selected_grant
@@ -2532,8 +2536,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     .unwrap_or_default(),
             ),
         };
-        let _env_runtime = self
-            .env_runtime_gate
+        let _environment_runtime = self
+            .environment_runtime_gate
             .lock()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         let is_workflow = workflow.is_some();
@@ -2772,8 +2776,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         turn_id: &ash_protocol::TurnId,
         request_id: &ash_protocol::RequestId,
     ) -> Result<TurnInteractionResolveResult, RpcError> {
-        let _env_runtime = self
-            .env_runtime_gate
+        let _environment_runtime = self
+            .environment_runtime_gate
             .lock()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         let runtime = self.context.agent_runtime();
@@ -2832,8 +2836,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         request_id: ash_protocol::RequestId,
         response: ash_protocol::AgentResponse,
     ) -> Result<TurnInteractionResolveResult, RpcError> {
-        let _env_runtime = self
-            .env_runtime_gate
+        let _environment_runtime = self
+            .environment_runtime_gate
             .lock()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         let before = self

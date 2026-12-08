@@ -114,7 +114,7 @@ fn input_completions_find_authorized_files_and_empty_folders_with_utf16_ranges()
     std::fs::write(root.path().join("file.ts"), "captured elsewhere").unwrap();
     std::fs::create_dir(root.path().join("folder-empty")).unwrap();
     let server = server()
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )

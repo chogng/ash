@@ -10,7 +10,7 @@ use std::sync::RwLock;
 /// Subject that receives one directory grant.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum GrantSubject {
-    Environment(crate::EnvId),
+    Environment(crate::EnvironmentId),
     SessionTree(SessionId),
     Thread(ThreadId),
     Turn {

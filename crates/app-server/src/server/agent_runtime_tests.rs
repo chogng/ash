@@ -228,12 +228,12 @@ fn repeated_turn_wakeups_remain_interruptible_through_rpc_and_allow_a_new_turn()
     )));
     let mut server =
         crate::AppServer::new(threads.clone(), model.clone(), ash_app_server_diff::compute)
-            .with_ephemeral_env_state();
+            .with_ephemeral_environment_state();
     let executor = server
         .turn_executor_snapshot()
         .with_execution_observer(Arc::new(ExecutionFinishedSignal(finished_tx)));
     server.turn_backend.install_executor(executor.clone());
-    server.env_runtime_mut().turn_executor = executor.clone();
+    server.environment_runtime_mut().turn_executor = executor.clone();
     let mut connection = server.connection();
     crate::tests::initialize(&server, &mut connection);
     let mut call = |id, method, params| {
@@ -415,13 +415,13 @@ fn root_agent_picker_lists_authorized_roles_and_creates_the_selected_session() {
     .with_tool_service(combined.tools, combined.policy);
     let contributions = super::dir_contributions::DirContributions::discover(
         root.path(),
-        server.env_runtime_mut().dir_grants.clone(),
+        server.environment_runtime_mut().dir_grants.clone(),
         Some(authorization),
         None,
         super::agent_environment_source::RepositoryInspection::Allowed,
     )
     .unwrap();
-    server.env_runtime_mut()._dir_contributions = Some(contributions);
+    server.environment_runtime_mut()._dir_contributions = Some(contributions);
     let mut connection = server.connection();
     let mut call = |id: u64, method: &str, params: Value| -> Value {
         serde_json::from_str(&server.handle_json(
@@ -878,7 +878,7 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
         .authorize(ash_file_access::Permission::LoadInstructions)
         .unwrap();
         let executor = {
-            let mut runtime = server.env_runtime_mut();
+            let mut runtime = server.environment_runtime_mut();
             let contributions = super::dir_contributions::DirContributions::discover(
                 root.path(),
                 runtime.dir_grants.clone(),
@@ -919,7 +919,7 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
         let session = created["session"]["sessionId"].as_str().unwrap();
         let session_id = ash_protocol::SessionId::new(session).unwrap();
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants
@@ -939,7 +939,7 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
             )
             .unwrap();
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants

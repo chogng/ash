@@ -1,6 +1,6 @@
 use crate::Dir;
 use crate::DirId;
-use crate::EnvId;
+use crate::EnvironmentId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
@@ -16,7 +16,7 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 pub struct DirBinding {
     pub id: DirId,
-    pub env: EnvId,
+    pub env: EnvironmentId,
     pub path: PathBuf,
 }
 

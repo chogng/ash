@@ -141,8 +141,9 @@ pub(super) struct GitRequestProcessor<'ctx, C: GitRequestProcessorContext + ?Siz
     admitted_git_runtime: Option<&'ctx Arc<GitRuntime>>,
     repository_id: Option<&'ctx str>,
     updates: &'ctx UpdateBroker,
-    env_runtime: &'ctx std::sync::Arc<std::sync::RwLock<super::environment_runtime::EnvRuntime>>,
-    env_runtime_gate: &'ctx std::sync::Arc<std::sync::Mutex<()>>,
+    environment_runtime:
+        &'ctx std::sync::Arc<std::sync::RwLock<super::environment_runtime::EnvironmentRuntime>>,
+    environment_runtime_gate: &'ctx std::sync::Arc<std::sync::Mutex<()>>,
     config: &'ctx Option<super::Arc<super::ConfigStore>>,
     dir_services: &'ctx Option<super::Arc<super::thread_dirs::ThreadDirs>>,
     git_attribution_policy:
@@ -160,10 +161,10 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
         admitted_git_runtime: Option<&'ctx Arc<GitRuntime>>,
         repository_id: Option<&'ctx str>,
         updates: &'ctx UpdateBroker,
-        env_runtime: &'ctx std::sync::Arc<
-            std::sync::RwLock<super::environment_runtime::EnvRuntime>,
+        environment_runtime: &'ctx std::sync::Arc<
+            std::sync::RwLock<super::environment_runtime::EnvironmentRuntime>,
         >,
-        env_runtime_gate: &'ctx std::sync::Arc<std::sync::Mutex<()>>,
+        environment_runtime_gate: &'ctx std::sync::Arc<std::sync::Mutex<()>>,
         config: &'ctx Option<super::Arc<super::ConfigStore>>,
         dir_services: &'ctx Option<super::Arc<super::thread_dirs::ThreadDirs>>,
         git_attribution_policy: &'ctx Option<
@@ -181,8 +182,8 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             admitted_git_runtime,
             repository_id,
             updates,
-            env_runtime,
-            env_runtime_gate,
+            environment_runtime,
+            environment_runtime_gate,
             config,
             dir_services,
             git_attribution_policy,
@@ -2182,12 +2183,12 @@ impl<C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'_, C> {
     ) -> Result<serde_json::Value, RpcError> {
         let params: ash_app_server_protocol::protocol::git::GitInitParams = super::decode(value)?;
         let _gate = self
-            .env_runtime_gate
+            .environment_runtime_gate
             .lock()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         let authorization = {
             let runtime = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let grant = match params.dir_id.as_deref() {

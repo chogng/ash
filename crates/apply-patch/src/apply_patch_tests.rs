@@ -3,9 +3,9 @@ use ash_async_utils::CancellationSource;
 use ash_file_access::Dir;
 use ash_protocol::{ToolCallId, TurnId};
 use ash_tools::{
-    EnvId, ToolBinding, ToolBindingId, ToolDefinition, ToolExecutionContext, ToolExecutionOutcome,
-    ToolExecutor, ToolInvocation, ToolInvocationKind, ToolOperationId, ToolOutputStatus,
-    ToolPayload, ToolRegistryGeneration, ToolRuntimeAuthority, ToolRuntimeKey,
+    EnvironmentId, ToolBinding, ToolBindingId, ToolDefinition, ToolExecutionContext,
+    ToolExecutionOutcome, ToolExecutor, ToolInvocation, ToolInvocationKind, ToolOperationId,
+    ToolOutputStatus, ToolPayload, ToolRegistryGeneration, ToolRuntimeAuthority, ToolRuntimeKey,
 };
 use serde_json::json;
 use std::fs;
@@ -377,8 +377,8 @@ impl Drop for TestDir {
     }
 }
 
-fn environment_id() -> EnvId {
-    EnvId::new("test-environment").unwrap()
+fn environment_id() -> EnvironmentId {
+    EnvironmentId::new("test-environment").unwrap()
 }
 
 fn invocation(definition: &ToolDefinition, arguments: serde_json::Value) -> ToolInvocation {

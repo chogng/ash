@@ -788,7 +788,7 @@ pub(super) struct AppServerLanguageRuntime {
     updates: Arc<UpdateBroker>,
     dir_state: AppServerLanguageDirState,
     providers: LspServerProviders,
-    env_runtimes: BTreeMap<PathBuf, Box<AppServerLanguageRuntime>>,
+    dir_runtimes: BTreeMap<PathBuf, Box<AppServerLanguageRuntime>>,
     active_dir_root: Option<PathBuf>,
     home: Option<PathBuf>,
     network_policy: ash_http_client::OutboundNetworkPolicy,
@@ -813,7 +813,7 @@ impl AppServerLanguageRuntime {
             updates,
             dir_state: AppServerLanguageDirState::default(),
             providers: LspServerProviders::new(),
-            env_runtimes: BTreeMap::new(),
+            dir_runtimes: BTreeMap::new(),
             active_dir_root: None,
             home: None,
             network_policy: ash_http_client::OutboundNetworkPolicy::default(),
@@ -848,7 +848,7 @@ impl AppServerLanguageRuntime {
     fn selected_runtime(&self) -> &Self {
         self.active_dir_root
             .as_ref()
-            .and_then(|root| self.env_runtimes.get(root))
+            .and_then(|root| self.dir_runtimes.get(root))
             .map_or(self, |runtime| runtime.selected_runtime())
     }
 
@@ -905,7 +905,7 @@ impl AppServerLanguageRuntime {
         self.definitions_dirty |= changed;
         if let Some(roots) = &snapshot.retained_roots {
             let worktrees_enabled = snapshot.worktrees_enabled;
-            self.env_runtimes
+            self.dir_runtimes
                 .retain(|root, _| roots.retains(root, worktrees_enabled));
             if self
                 .dir_state
@@ -916,7 +916,7 @@ impl AppServerLanguageRuntime {
                 self.shutdown_selected();
             }
         }
-        for runtime in self.env_runtimes.values_mut() {
+        for runtime in self.dir_runtimes.values_mut() {
             runtime.refresh_source_snapshot(snapshot);
         }
     }
@@ -1131,7 +1131,7 @@ impl AppServerLanguageRuntime {
             .is_some_and(|current| current != root)
         {
             return self
-                .env_runtimes
+                .dir_runtimes
                 .get_mut(root)
                 .map_or_else(BTreeMap::new, |runtime| runtime.server_states(root));
         }
@@ -1158,23 +1158,23 @@ impl AppServerLanguageRuntime {
         if !self.directory_enabled(root, configuration) {
             return Ok(());
         }
-        if self.env_runtimes.contains_key(root)
+        if self.dir_runtimes.contains_key(root)
             || self
                 .dir_state
                 .root
                 .as_deref()
                 .is_some_and(|current| current != root)
         {
-            if !self.env_runtimes.contains_key(root) {
+            if !self.dir_runtimes.contains_key(root) {
                 if action != ash_lsp_manager::LanguageServerControl::Restart {
                     return Ok(());
                 }
                 let child = self.child_runtime();
-                self.env_runtimes
+                self.dir_runtimes
                     .insert(root.to_path_buf(), Box::new(child));
             }
             return self
-                .env_runtimes
+                .dir_runtimes
                 .get_mut(root)
                 .expect("directory runtime")
                 .control_servers(root, dir_id, generation, configuration, target, action);
@@ -1211,7 +1211,7 @@ impl AppServerLanguageRuntime {
         language: &str,
     ) -> Result<Option<LanguageRequestId>, String> {
         if self.dir_state.root.as_deref() != Some(root) {
-            let Some(runtime) = self.env_runtimes.get_mut(root) else {
+            let Some(runtime) = self.dir_runtimes.get_mut(root) else {
                 return Ok(None);
             };
             self.active_dir_root = Some(root.to_path_buf());
@@ -1254,7 +1254,7 @@ impl AppServerLanguageRuntime {
                     && !session.cancellation.token().is_cancelled()
             })
             || self
-                .env_runtimes
+                .dir_runtimes
                 .values()
                 .any(|runtime| runtime.server_running(id))
     }
@@ -1290,19 +1290,19 @@ impl AppServerLanguageRuntime {
         dir_root: &Path,
         settings: BTreeMap<String, serde_json::Value>,
     ) {
-        if self.env_runtimes.contains_key(dir_root)
+        if self.dir_runtimes.contains_key(dir_root)
             || self
                 .dir_state
                 .root
                 .as_deref()
                 .is_some_and(|root| root != dir_root)
         {
-            if !self.env_runtimes.contains_key(dir_root) {
+            if !self.dir_runtimes.contains_key(dir_root) {
                 let runtime = self.child_runtime();
-                self.env_runtimes
+                self.dir_runtimes
                     .insert(dir_root.to_path_buf(), Box::new(runtime));
             }
-            self.env_runtimes
+            self.dir_runtimes
                 .get_mut(dir_root)
                 .expect("directory runtime")
                 .configure_workspace_settings(dir_root, settings);
@@ -1343,17 +1343,17 @@ impl AppServerLanguageRuntime {
         if !self.directory_enabled(dir_root, configuration) {
             return Err("language servers are disabled".into());
         }
-        if self.env_runtimes.contains_key(dir_root)
+        if self.dir_runtimes.contains_key(dir_root)
             || (self.dir_state.root.is_some() && self.dir_state.root.as_deref() != Some(dir_root))
         {
             self.active_dir_root = Some(dir_root.to_path_buf());
-            if !self.env_runtimes.contains_key(dir_root) {
+            if !self.dir_runtimes.contains_key(dir_root) {
                 let runtime = self.child_runtime();
-                self.env_runtimes
+                self.dir_runtimes
                     .insert(dir_root.to_path_buf(), Box::new(runtime));
             }
             let runtime = self
-                .env_runtimes
+                .dir_runtimes
                 .get_mut(dir_root)
                 .expect("directory session exists");
             return runtime.ensure(
@@ -1404,7 +1404,7 @@ impl AppServerLanguageRuntime {
     pub(super) fn manager(&self) -> Option<&LspManager> {
         match &self.active_dir_root {
             Some(root) => self
-                .env_runtimes
+                .dir_runtimes
                 .get(root)
                 .and_then(|runtime| runtime.manager()),
             None => self.manager.as_deref(),
@@ -1432,7 +1432,7 @@ impl AppServerLanguageRuntime {
         )?;
         if let Some(root) = self.active_dir_root.clone() {
             return self
-                .env_runtimes
+                .dir_runtimes
                 .get_mut(&root)
                 .ok_or_else(|| String::from("language directory runtime is unavailable"))?
                 .synchronize_selected_document(relative_path, document);
@@ -1473,7 +1473,7 @@ impl AppServerLanguageRuntime {
     ) -> Result<(), String> {
         if self.dir_state.root.as_deref() != Some(root) {
             return self
-                .env_runtimes
+                .dir_runtimes
                 .get_mut(root)
                 .ok_or_else(|| "language directory runtime is unavailable".to_owned())?
                 .save_document(root, path, text);
@@ -1488,7 +1488,7 @@ impl AppServerLanguageRuntime {
     pub(super) fn close_document(&mut self, dir_root: &Path, path: &Path) -> Result<(), String> {
         if self.dir_state.root.as_deref() != Some(dir_root) {
             return self
-                .env_runtimes
+                .dir_runtimes
                 .get_mut(dir_root)
                 .map_or(Ok(()), |runtime| runtime.close_selected_document(path));
         }
@@ -1517,7 +1517,7 @@ impl AppServerLanguageRuntime {
         if !self.directory_enabled(dir_root, configuration) {
             return Ok(Vec::new());
         }
-        if let Some(runtime) = self.env_runtimes.get(dir_root) {
+        if let Some(runtime) = self.dir_runtimes.get(dir_root) {
             return runtime.definitions(dir_root, configuration);
         }
         let builtin = |id| {
@@ -2050,7 +2050,7 @@ impl AppServerLanguageRuntime {
         for connection in connections {
             self.close_connection(connection);
         }
-        self.env_runtimes.clear();
+        self.dir_runtimes.clear();
         self.active_dir_root = None;
         self.shutdown_selected();
     }

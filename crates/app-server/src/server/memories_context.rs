@@ -87,7 +87,7 @@ impl AppServer {
             .ok_or("Session unavailable")?
             .kind;
         let dirs = self
-            .env_runtime
+            .environment_runtime
             .read()
             .map_err(|_| "Environment lock poisoned")?
             .dir_grants
@@ -162,7 +162,7 @@ impl AppServer {
             config: self.config.clone(),
             projects: self.projects.clone(),
             teams: self.teams.clone(),
-            dirs: Arc::clone(&self.env_runtime_mut().dir_grants),
+            dirs: Arc::clone(&self.environment_runtime_mut().dir_grants),
         });
         let mut builder =
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
@@ -174,12 +174,12 @@ impl AppServer {
             .install_extensions(Arc::clone(&registry))
             .map_err(|error| error.to_string())?;
         let executor = self
-            .env_runtime_mut()
+            .environment_runtime_mut()
             .turn_executor
             .clone()
             .with_extensions(Arc::clone(&registry));
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         self.agent_extensions = registry;
         self.update_extension_config_watcher();
         self.with_extension_tool_port(tools)

@@ -82,7 +82,7 @@ impl std::error::Error for FileSystemToolError {}
 
 /// Reads, lists, or describes an existing directory path without modifying it.
 pub struct FileSystemTool {
-    environment_id: ash_tools::EnvId,
+    environment_id: ash_tools::EnvironmentId,
     file_system: Arc<dyn FileSystem>,
     limits: FileSystemLimits,
     definition: ToolDefinition,
@@ -90,7 +90,7 @@ pub struct FileSystemTool {
 
 impl FileSystemTool {
     pub fn new(
-        environment_id: ash_tools::EnvId,
+        environment_id: ash_tools::EnvironmentId,
         file_system: Arc<dyn FileSystem>,
         limits: FileSystemLimits,
     ) -> Result<Self, FileSystemToolError> {

@@ -18,7 +18,7 @@ use ash_protocol::SkillSourceId;
 use ash_protocol::ThreadId;
 use ash_protocol::TurnId;
 use ash_protocol::UserInput;
-use ash_tools::EnvId;
+use ash_tools::EnvironmentId;
 use ash_tools::ToolBinding;
 use ash_tools::ToolBindingId;
 use ash_tools::ToolExecutionContext;
@@ -323,7 +323,7 @@ fn skills_read_tool_loads_exact_enabled_skill_body_for_the_model() {
             "target": {"type": "instructions"}
         })),
         ToolExecutionContext::new(
-            EnvId::new("agent-extension").unwrap(),
+            EnvironmentId::new("agent-extension").unwrap(),
             ash_async_utils::CancellationSource::new().token(),
             ToolRuntimeAuthority::Unrestricted,
         ),
@@ -418,7 +418,7 @@ fn skills_read_tool_uses_pinned_identity_for_text_package_resources() {
             }
         })),
         ToolExecutionContext::new(
-            EnvId::new("agent-extension").unwrap(),
+            EnvironmentId::new("agent-extension").unwrap(),
             ash_async_utils::CancellationSource::new().token(),
             ToolRuntimeAuthority::Unrestricted,
         ),
@@ -482,7 +482,7 @@ fn skills_read_tool_rejects_binary_resources_without_exposing_bytes_as_text() {
             }
         })),
         ToolExecutionContext::new(
-            EnvId::new("agent-extension").unwrap(),
+            EnvironmentId::new("agent-extension").unwrap(),
             ash_async_utils::CancellationSource::new().token(),
             ToolRuntimeAuthority::Unrestricted,
         ),
@@ -543,7 +543,7 @@ fn skills_read_tool_keeps_skill_md_on_the_instruction_target() {
             }
         })),
         ToolExecutionContext::new(
-            EnvId::new("agent-extension").unwrap(),
+            EnvironmentId::new("agent-extension").unwrap(),
             ash_async_utils::CancellationSource::new().token(),
             ToolRuntimeAuthority::Unrestricted,
         ),
@@ -735,7 +735,7 @@ fn execute_skill_read(executor: &dyn ash_tools::ToolExecutor, name: &str) -> Too
             "target": {"type": "instructions"}
         })),
         ToolExecutionContext::new(
-            EnvId::new("agent-extension").unwrap(),
+            EnvironmentId::new("agent-extension").unwrap(),
             ash_async_utils::CancellationSource::new().token(),
             ToolRuntimeAuthority::Unrestricted,
         ),

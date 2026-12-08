@@ -5,14 +5,14 @@
 
 ## 快速理解
 
-| 问题                   | 使用的概念                                    | 不使用                 |
-| ---------------------- | --------------------------------------------- | ---------------------- |
-| 在哪里执行？           | `Environment` / `Env`                         | Workspace、Project     |
-| 相对路径从哪里解析？   | `cwd`                                         | 主工作区               |
-| 目录属于哪个运行位置？ | `Dir = EnvId + canonical path + 目录对象身份` | 裸路径身份             |
-| 主体可以对目录做什么？ | `Permission + Grant`                          | Trusted / Untrusted    |
-| 当前动作是否允许？     | `AuthorizationDecision`                       | 持久 Permit            |
-| 缺少授权时怎么办？     | `ApprovalRequest`                             | 自动把目录设为 trusted |
+| 问题                   | 使用的概念                                            | 不使用                 |
+| ---------------------- | ----------------------------------------------------- | ---------------------- |
+| 在哪里执行？           | `Environment` / `Env`                                 | Workspace、Project     |
+| 相对路径从哪里解析？   | `cwd`                                                 | 主工作区               |
+| 目录属于哪个运行位置？ | `Dir = EnvironmentId + canonical path + 目录对象身份` | 裸路径身份             |
+| 主体可以对目录做什么？ | `Permission + Grant`                                  | Trusted / Untrusted    |
+| 当前动作是否允许？     | `AuthorizationDecision`                               | 持久 Permit            |
+| 缺少授权时怎么办？     | `ApprovalRequest`                                     | 自动把目录设为 trusted |
 
 Workspace 可以继续表示编辑器窗口、多根 folder 集合或 workspace 配置作用域，但不是 Agent 执行、
 Session 身份或目录安全边界。
@@ -58,7 +58,7 @@ Label 的契约在 `platform/label/common/label.ts`，唯一实现位于
 
 ```rust
 struct Dir {
-    env: EnvId,
+    env: EnvironmentId,
     requested_path: AbsolutePathBuf,
     canonical_path: PathBuf,
     object_id: [u64; 2], // 环境文件驱动提供，并保留对应目录句柄。
@@ -99,7 +99,7 @@ type AuthorizationDecision = Result<Authorization, PermissionDenied>;
 
 `GrantSubject` 明确区分：
 
-- `Environment(EnvId)`：环境级主机授权；
+- `Environment(EnvironmentId)`：环境级主机授权；
 - `SessionTree(SessionId)`：共享一个 `session_id` 的执行范围；
 - `Thread(ThreadId)`：只属于具体分支的授权。
 
@@ -216,7 +216,7 @@ env dir remove <env-id> <dir-id>
 
 | Ash 对象                | 唯一职责与 owner                                                                                                                                  | 权限边界                                                                                            |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 窗口 Workspace folders  | TypeScript Workspace services 管理显示顺序、编辑器归属和配置文件；Rust `EnvRuntime.dirs` 路由目录服务                                             | `env/dirs/set` 的根和授权分别解析；目录 ID、顺序、当前 Session 均不代替能力检查                     |
+| 窗口 Workspace folders  | TypeScript Workspace services 管理显示顺序、编辑器归属和配置文件；Rust `EnvironmentRuntime.dirs` 路由目录服务                                     | `env/dirs/set` 的根和授权分别解析；目录 ID、顺序、当前 Session 均不代替能力检查                     |
 | Session / Thread `cwd`  | `DirContributions.session_environments` 保存显式 Session move 的来源；`ThreadDirs` 拥有受管理 worktree 绑定，绑定存在时决定 Thread 的相对路径基准 | 位置元数据读取不授予 I/O；根重排不会改变已有 Thread 或进程的 cwd                                    |
 | 模型 `dirs`             | `DirContributions` 从当前 Session 目录条目和本次 cwd 构造；`ash-agent-environment::Dirs` 只排序、去重和渲染                                       | 不按 Git 检查权限筛掉普通文件目录，不代表可读或可写，也不导入其他窗口的目录                         |
 | 目录能力与临时批准      | `ash-file-access::Grant/Authorization` 与 App Server `DirGrants` 按 Environment、Session tree、Thread、Turn 持有和撤销                            | 请求分别取得 `ReadFiles`、`WriteFiles`、`ExecuteCommands` 等证明，不能由 cwd 或根列表推导           |

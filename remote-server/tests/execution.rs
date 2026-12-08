@@ -64,7 +64,7 @@ fn local_agent_uses_ssh_after_approval_and_keeps_history_local() {
         model.clone(),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_execution_environments(vec![exec_server::ExecutionEnvironment::Remote(
         host.client(),
     )])

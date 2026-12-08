@@ -3742,7 +3742,7 @@ fn project_folder_picker_switches_only_to_a_non_current_root_without_a_draft() {
     use ash_app_server_protocol::protocol::projects::ProjectRootDto;
     use ash_app_server_protocol::protocol::projects::ProjectStatusDto;
     use ash_file_access::DirId;
-    use ash_file_access::EnvId;
+    use ash_file_access::EnvironmentId;
     let workspace = tempfile::tempdir().unwrap();
     let root_path = workspace.path().canonicalize().unwrap();
     let current = root_path.join("current");
@@ -3769,7 +3769,7 @@ fn project_folder_picker_switches_only_to_a_non_current_root_without_a_draft() {
         color: None,
         roots: vec![
             ProjectRootDto {
-                environment_id: EnvId::local(),
+                environment_id: EnvironmentId::local(),
                 dir_id: dir_id('a'),
                 path: url::Url::from_file_path(&current)
                     .unwrap()
@@ -3780,7 +3780,7 @@ fn project_folder_picker_switches_only_to_a_non_current_root_without_a_draft() {
                 purpose: String::new(),
             },
             ProjectRootDto {
-                environment_id: EnvId::local(),
+                environment_id: EnvironmentId::local(),
                 dir_id: dir_id('b'),
                 path: url::Url::from_file_path(&other)
                     .unwrap()
@@ -3824,7 +3824,7 @@ fn project_folder_picker_opens_add_root_when_add_item_is_selected() {
     use ash_app_server_protocol::protocol::projects::ProjectRootDto;
     use ash_app_server_protocol::protocol::projects::ProjectStatusDto;
     use ash_file_access::DirId;
-    use ash_file_access::EnvId;
+    use ash_file_access::EnvironmentId;
     let workspace = tempfile::tempdir().unwrap();
     let root_path = workspace.path().canonicalize().unwrap();
     let current = root_path.join("current");
@@ -3848,7 +3848,7 @@ fn project_folder_picker_opens_add_root_when_add_item_is_selected() {
         icon: None,
         color: None,
         roots: vec![ProjectRootDto {
-            environment_id: EnvId::local(),
+            environment_id: EnvironmentId::local(),
             dir_id: dir_id('a'),
             path: url::Url::from_file_path(&current)
                 .unwrap()

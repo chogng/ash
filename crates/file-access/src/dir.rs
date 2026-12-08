@@ -1,5 +1,5 @@
 use crate::DirId;
-use crate::EnvId;
+use crate::EnvironmentId;
 use ash_environment::Directory;
 use std::hash::Hash;
 use std::hash::Hasher;
@@ -24,7 +24,7 @@ impl Dir {
         Directory::open_local(path).map(Self::from_directory)
     }
 
-    pub fn env(&self) -> &EnvId {
+    pub fn env(&self) -> &EnvironmentId {
         self.directory.env()
     }
     pub fn requested_path(&self) -> &Path {

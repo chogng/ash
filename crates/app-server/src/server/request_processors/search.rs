@@ -56,7 +56,7 @@ pub(super) trait SearchRequestProcessorContext: Send + Sync {
 
 pub(super) struct SearchRequestProcessor<'ctx, C: SearchRequestProcessorContext + ?Sized> {
     context: &'ctx C,
-    env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     file_search: &'ctx super::Arc<file_search::Service>,
     request_cancellations: &'ctx super::RequestCancellationRegistry,
     request_scheduler: &'ctx super::RequestScheduler,
@@ -65,14 +65,14 @@ pub(super) struct SearchRequestProcessor<'ctx, C: SearchRequestProcessorContext 
 impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ctx, C> {
     pub(super) fn new(
         context: &'ctx C,
-        env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         file_search: &'ctx super::Arc<file_search::Service>,
         request_cancellations: &'ctx super::RequestCancellationRegistry,
         request_scheduler: &'ctx super::RequestScheduler,
     ) -> Self {
         Self {
             context,
-            env_runtime,
+            environment_runtime,
             file_search,
             request_cancellations,
             request_scheduler,
@@ -103,7 +103,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         }
         let authorization = match params.target {
             FileGlobTarget::Workspace { dir_id } => self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .dirs
@@ -124,7 +124,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
                 })?,
         };
         let grep = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .workspace
@@ -242,7 +242,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         let authorization = match params.target {
             FileGlobTarget::Workspace { dir_id } => {
                 let runtime = self
-                    .env_runtime
+                    .environment_runtime
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 runtime

@@ -299,7 +299,7 @@ impl LocalToolConfig {
 
 struct LocalExecutorContribution {
     executor: Arc<dyn ash_tools::ToolExecutor>,
-    environment_id: ash_tools::EnvId,
+    environment_id: ash_tools::EnvironmentId,
     reviewer: Arc<dyn ToolExecutorReviewer>,
 }
 
@@ -329,7 +329,7 @@ pub(crate) fn compose_local_tools_with_config(
         sandbox.build()
     };
     let ripgrep = resolve_ripgrep(&install_context).map_err(LocalToolError::ripgrep)?;
-    let environment_id = ash_tools::EnvId::local();
+    let environment_id = ash_tools::EnvironmentId::local();
     let exec_policy = config.snapshot()?;
     let profile_policy = (config.permissions.default_profile.is_some()
         || requirements.values.has_execution_ceiling())
@@ -752,7 +752,7 @@ impl<B: SandboxBackend> LocalShellToolService<B> {
         shell_policy: SandboxPolicy,
     ) -> Result<Self, LocalToolError> {
         let shell = ShellCommandTool::new(
-            ash_tools::EnvId::local(),
+            ash_tools::EnvironmentId::local(),
             authorization.dir().clone(),
             backend,
             CoreAuthorized,

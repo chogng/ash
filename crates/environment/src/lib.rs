@@ -6,28 +6,29 @@ use std::fmt;
 use std::str::FromStr;
 use ts_rs::TS;
 
-const LOCAL_ENV_ID: &str = "local";
+const LOCAL_ENVIRONMENT_ID: &str = "local";
 
 /// Stable host-selected identity for one execution and filesystem environment.
 #[derive(
     Clone, Debug, Deserialize, Eq, Hash, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,
 )]
-#[schemars(transparent)]
+// The exported schema name participates in the App Server compatibility hash.
+#[schemars(transparent, rename = "EnvId")]
 #[ts(type = "string")]
-pub struct EnvId(String);
+pub struct EnvironmentId(String);
 
-impl EnvId {
-    pub fn new(value: impl Into<String>) -> Result<Self, EnvIdError> {
+impl EnvironmentId {
+    pub fn new(value: impl Into<String>) -> Result<Self, EnvironmentIdError> {
         let value = value.into();
         if value.trim().is_empty() {
-            return Err(EnvIdError);
+            return Err(EnvironmentIdError);
         }
         Ok(Self(value))
     }
 
     /// Identifies the host-local execution environment.
     pub fn local() -> Self {
-        Self(LOCAL_ENV_ID.to_owned())
+        Self(LOCAL_ENVIRONMENT_ID.to_owned())
     }
 
     pub fn as_str(&self) -> &str {
@@ -35,14 +36,14 @@ impl EnvId {
     }
 }
 
-impl fmt::Display for EnvId {
+impl fmt::Display for EnvironmentId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-impl FromStr for EnvId {
-    type Err = EnvIdError;
+impl FromStr for EnvironmentId {
+    type Err = EnvironmentIdError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::new(value)
@@ -50,15 +51,15 @@ impl FromStr for EnvId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EnvIdError;
+pub struct EnvironmentIdError;
 
-impl fmt::Display for EnvIdError {
+impl fmt::Display for EnvironmentIdError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("environment ID must not be empty")
     }
 }
 
-impl std::error::Error for EnvIdError {}
+impl std::error::Error for EnvironmentIdError {}
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

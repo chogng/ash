@@ -23,7 +23,7 @@ fn project_memory_from_message_keeps_verified_source_and_user_ownership() {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_local_projects(&path)
     .unwrap()
     .with_local_memories(&path)
@@ -159,7 +159,7 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
         Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_local_projects(&path)
     .unwrap()
     .with_local_memories(&path)
@@ -254,7 +254,7 @@ fn memory_requests_forward_cancellation_and_only_notify_committed_writes() {
             Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
             ash_app_server_diff::compute,
         )
-        .with_ephemeral_env_state()
+        .with_ephemeral_environment_state()
         .with_local_memories(&root.path().join("state.sqlite"))
         .unwrap();
         let mut host = server.product_host_connection();

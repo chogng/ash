@@ -296,11 +296,11 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
     )));
     let model = Arc::new(CatalogModel::default());
     let server = AppServer::new(threads.clone(), model.clone(), ash_app_server_diff::compute)
-        .with_ephemeral_env_state()
+        .with_ephemeral_environment_state()
         .with_config_store(config.clone())
-        .with_env_config(&snapshot.values)
+        .with_environment_config(&snapshot.values)
         .with_mcp_status_snapshot(initial.status)
-        .with_local_env_host(
+        .with_local_environment_host(
             Some(ToolPort::mcp(initial.tools, initial.policy).unwrap()),
             crate::server::DirGrantPolicy::UserConfig(config.clone()),
         )
@@ -317,8 +317,8 @@ fn mcp_notifications_refresh_code_mode_catalog_without_changing_model_tools() {
         network,
         network_policy,
         dir_config: None,
-        env_tools: server.local_env_tool_ports().unwrap(),
-        env_runtime: server.env_runtime_control().unwrap(),
+        environment_tools: server.local_environment_tool_ports().unwrap(),
+        environment_runtime: server.environment_runtime_control().unwrap(),
         connector_runtime: None,
         mcp_oauth: Arc::new(McpOAuthService::new(
             Arc::new(ash_secrets::MemorySecretStore::default()),

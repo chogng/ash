@@ -22,8 +22,8 @@ pub use path_policy::PathOperation;
 
 pub use access::Access;
 pub use access_error::AccessError;
-pub use ash_environment::EnvId;
-pub use ash_environment::EnvIdError;
+pub use ash_environment::EnvironmentId;
+pub use ash_environment::EnvironmentIdError;
 pub use binding::DirBinding;
 pub use dir::Dir;
 pub use dir::DirPathError;

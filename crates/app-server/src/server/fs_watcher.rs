@@ -53,7 +53,7 @@ enum FileSystemWatcherObservers {
         grant: ash_file_access::Grant,
         authority: Option<Arc<ash_config::ConfigStore>>,
     },
-    EnvRuntime {
+    EnvironmentRuntime {
         codebase: Arc<CodebaseRuntime>,
         symbol_index: Arc<SymbolIndexRuntime>,
         codebase_semantic: Option<Arc<SemanticIndexJobController>>,
@@ -311,7 +311,7 @@ impl FileSystemWatcher {
             dir,
             updates,
             None,
-            FileSystemWatcherObservers::EnvRuntime {
+            FileSystemWatcherObservers::EnvironmentRuntime {
                 codebase,
                 symbol_index,
                 codebase_semantic,
@@ -415,7 +415,7 @@ fn watch_dir(
         FileSystemWatcherObservers::None | FileSystemWatcherObservers::ExactFile { .. } => {
             (None, None, None, None, None)
         }
-        FileSystemWatcherObservers::EnvRuntime {
+        FileSystemWatcherObservers::EnvironmentRuntime {
             codebase,
             symbol_index,
             codebase_semantic,

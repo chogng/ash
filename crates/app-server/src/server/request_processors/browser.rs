@@ -32,7 +32,7 @@ impl network_proxy::TcpAuthorization for BrowserTcpAuthorization {
 pub(super) struct BrowserRequestProcessor<'a> {
     browser_host: &'a Arc<super::BrowserHost>,
     network_policy: &'a OutboundNetworkPolicy,
-    local_env_host: &'a Option<super::LocalEnvHost>,
+    local_environment_host: &'a Option<super::LocalEnvironmentHost>,
     cancellations: &'a super::RequestCancellationRegistry,
     scheduler: &'a super::RequestScheduler,
 }
@@ -40,14 +40,14 @@ impl<'a> BrowserRequestProcessor<'a> {
     pub(super) fn new(
         browser_host: &'a Arc<super::BrowserHost>,
         network_policy: &'a OutboundNetworkPolicy,
-        local_env_host: &'a Option<super::LocalEnvHost>,
+        local_environment_host: &'a Option<super::LocalEnvironmentHost>,
         cancellations: &'a super::RequestCancellationRegistry,
         scheduler: &'a super::RequestScheduler,
     ) -> Self {
         Self {
             browser_host,
             network_policy,
-            local_env_host,
+            local_environment_host,
             cancellations,
             scheduler,
         }
@@ -193,7 +193,7 @@ impl<'a> BrowserRequestProcessor<'a> {
     pub(super) fn connection_closed(&self, connection_id: u64) {
         self.disconnect(connection_id);
         if let Err(error) = self.synchronize_tool_availability()
-            && let Some(host) = self.local_env_host
+            && let Some(host) = self.local_environment_host
         {
             host.record_tool_reconcile_failure(error);
         }
@@ -262,7 +262,7 @@ impl<'a> BrowserRequestProcessor<'a> {
         result(&())
     }
     pub(super) fn synchronize_tool_availability(&self) -> Result<(), String> {
-        let Some(host) = &self.local_env_host else {
+        let Some(host) = &self.local_environment_host else {
             return Ok(());
         };
         loop {

@@ -86,7 +86,7 @@ fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
         let replaced = root_path.join(Path::new(alias).components().next().unwrap());
         std::os::unix::fs::symlink(allowed, &replaced).unwrap();
         let dir = Dir::open_local(&root_path).unwrap();
-        server.env_runtime_mut().selected_grant = Some(Grant::for_environment(
+        server.environment_runtime_mut().selected_grant = Some(Grant::for_environment(
             dir.clone(),
             GrantSource::ExplicitUser,
             Permissions::new([Permission::ReadFiles]),
@@ -96,8 +96,8 @@ fn browser_upload_denies_sensitive_symlink_replacement_before_snapshot() {
         let source = CancellationSource::new();
         let upload = || {
             read(
-                &server.env_runtime,
-                &server.env_config,
+                &server.environment_runtime,
+                &server.environment_config,
                 &server.threads,
                 &thread,
                 &turn,
@@ -152,7 +152,7 @@ fn browser_upload_denies_hard_link_replacement_before_snapshot() {
     let secret = root_path.join(".env");
     std::fs::write(&path, b"public").unwrap();
     std::fs::write(&secret, b"secret").unwrap();
-    server.env_runtime_mut().selected_grant = Some(Grant::for_environment(
+    server.environment_runtime_mut().selected_grant = Some(Grant::for_environment(
         Dir::open_local(&root_path).unwrap(),
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
@@ -180,8 +180,8 @@ fn browser_upload_denies_hard_link_replacement_before_snapshot() {
             replaced_tx.send(()).unwrap();
         });
         read(
-            &server.env_runtime,
-            &server.env_config,
+            &server.environment_runtime,
+            &server.environment_config,
             &server.threads,
             &thread,
             &turn,
@@ -225,13 +225,13 @@ fn browser_upload_uses_live_path_permissions_and_denies_escapes_sensitive_files_
         )
         .unwrap(),
     );
-    server.env_runtime_mut().selected_grant = Some(grant.clone());
+    server.environment_runtime_mut().selected_grant = Some(grant.clone());
     let (thread, turn) = task(&server, "first");
     let source = CancellationSource::new();
     let read_paths = |paths: Vec<std::path::PathBuf>| {
         read(
-            &server.env_runtime,
-            &server.env_config,
+            &server.environment_runtime,
+            &server.environment_config,
             &server.threads,
             &thread,
             &turn,
@@ -294,14 +294,19 @@ fn browser_upload_cannot_borrow_another_thread_directory_or_outlive_cancellation
     std::fs::write(second.path().join("file"), "second").unwrap();
     let (thread, turn) = task(&server, "first");
     let (other, _) = task(&server, "second");
-    let dirs = server.env_runtime.read().unwrap().dir_grants.clone();
+    let dirs = server
+        .environment_runtime
+        .read()
+        .unwrap()
+        .dir_grants
+        .clone();
     dirs.bind_thread_dir(thread.clone(), Dir::open_local(first.path()).unwrap());
     dirs.bind_thread_dir(other, Dir::open_local(second.path()).unwrap());
     let source = CancellationSource::new();
     let read_path = |path: &Path| {
         read(
-            &server.env_runtime,
-            &server.env_config,
+            &server.environment_runtime,
+            &server.environment_config,
             &server.threads,
             &thread,
             &turn,
@@ -321,7 +326,7 @@ fn browser_upload_observes_live_profile_rules_and_batch_limits() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("file.txt");
     std::fs::write(&path, "allowed").unwrap();
-    server.env_runtime_mut().selected_grant = Some(Grant::for_environment(
+    server.environment_runtime_mut().selected_grant = Some(Grant::for_environment(
         Dir::open_local(root.path()).unwrap(),
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),
@@ -331,8 +336,8 @@ fn browser_upload_observes_live_profile_rules_and_batch_limits() {
     let paths = [path.to_str().unwrap().to_owned()];
     let read_paths = |paths: &[String]| {
         read(
-            &server.env_runtime,
-            &server.env_config,
+            &server.environment_runtime,
+            &server.environment_config,
             &server.threads,
             &thread,
             &turn,
@@ -357,7 +362,7 @@ fn browser_upload_observes_live_profile_rules_and_batch_limits() {
             ..Default::default()
         },
     );
-    server.env_config.write().unwrap().tools =
+    server.environment_config.write().unwrap().tools =
         crate::local_tools::LocalToolConfig::from_resolved(&config);
     assert!(read_paths(&paths).is_err());
 }
@@ -372,7 +377,7 @@ fn browser_upload_authorizes_before_host_dispatch_and_transports_only_approved_f
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("file.txt"), "approved").unwrap();
     std::fs::write(outside.path().join("secret"), "unapproved").unwrap();
-    server.env_runtime_mut().selected_grant = Some(Grant::for_environment(
+    server.environment_runtime_mut().selected_grant = Some(Grant::for_environment(
         Dir::open_local(root.path()).unwrap(),
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles]),

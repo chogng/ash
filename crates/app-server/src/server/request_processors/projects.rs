@@ -56,7 +56,7 @@ use std::path::PathBuf;
 /// Borrows only the projects domain services for one request.
 /// Composition retains their lifetimes; this adapter cannot access other server state.
 pub(super) struct ProjectRequestProcessor<'a> {
-    env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     projects: &'a Option<super::Arc<ash_projects::ProjectCoordinator>>,
     teams: &'a Option<super::Arc<TeamCoordinator>>,
     threads: &'a super::Arc<super::ThreadController>,
@@ -65,14 +65,14 @@ pub(super) struct ProjectRequestProcessor<'a> {
 
 impl<'a> ProjectRequestProcessor<'a> {
     pub(super) fn new(
-        env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         projects: &'a Option<super::Arc<ash_projects::ProjectCoordinator>>,
         teams: &'a Option<super::Arc<TeamCoordinator>>,
         threads: &'a super::Arc<super::ThreadController>,
         updates: &'a super::Arc<super::UpdateBroker>,
     ) -> Self {
         Self {
-            env_runtime,
+            environment_runtime,
             projects,
             teams,
             threads,
@@ -373,7 +373,7 @@ impl<'a> ProjectRequestProcessor<'a> {
     ) -> Result<Value, RpcError> {
         let params: ProjectRootAddParams = decode(params)?;
         let dir = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .dir_grants

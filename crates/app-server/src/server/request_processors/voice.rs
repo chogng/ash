@@ -57,7 +57,7 @@ use voice_agent::VoiceAgent;
 pub(super) struct VoiceSource {
     threads: Arc<super::ThreadController>,
     client_host: Arc<crate::client_host::ClientHost>,
-    env_runtime: Arc<std::sync::RwLock<super::environment_runtime::EnvRuntime>>,
+    environment_runtime: Arc<std::sync::RwLock<super::environment_runtime::EnvironmentRuntime>>,
     updates: Arc<super::UpdateBroker>,
     queue: Option<Arc<queue::QueueStore>>,
 }
@@ -66,14 +66,14 @@ impl VoiceSource {
     pub(super) fn new(
         threads: Arc<super::ThreadController>,
         client_host: Arc<crate::client_host::ClientHost>,
-        env_runtime: Arc<std::sync::RwLock<super::environment_runtime::EnvRuntime>>,
+        environment_runtime: Arc<std::sync::RwLock<super::environment_runtime::EnvironmentRuntime>>,
         updates: Arc<super::UpdateBroker>,
         queue: Option<Arc<queue::QueueStore>>,
     ) -> Self {
         Self {
             threads,
             client_host,
-            env_runtime,
+            environment_runtime,
             updates,
             queue,
         }
@@ -621,7 +621,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                 client_host: source.client_host.clone(),
                 threads: source.threads.clone(),
                 grants: source
-                    .env_runtime
+                    .environment_runtime
                     .read()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .dir_grants

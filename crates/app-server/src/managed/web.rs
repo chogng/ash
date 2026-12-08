@@ -438,14 +438,17 @@ fn update_workspace_state(
     Ok(result)
 }
 
-fn workspace_error(error: crate::server::EnvRuntimeError) -> io::Error {
+fn workspace_error(error: crate::server::EnvironmentRuntimeError) -> io::Error {
     let kind = match &error {
-        crate::server::EnvRuntimeError::PermissionRequired => io::ErrorKind::PermissionDenied,
-        crate::server::EnvRuntimeError::Busy
-        | crate::server::EnvRuntimeError::AccessRevisionConflict => io::ErrorKind::WouldBlock,
-        crate::server::EnvRuntimeError::Unavailable | crate::server::EnvRuntimeError::Failed(_) => {
-            io::ErrorKind::Other
+        crate::server::EnvironmentRuntimeError::PermissionRequired => {
+            io::ErrorKind::PermissionDenied
         }
+        crate::server::EnvironmentRuntimeError::Busy
+        | crate::server::EnvironmentRuntimeError::AccessRevisionConflict => {
+            io::ErrorKind::WouldBlock
+        }
+        crate::server::EnvironmentRuntimeError::Unavailable
+        | crate::server::EnvironmentRuntimeError::Failed(_) => io::ErrorKind::Other,
     };
     io::Error::new(kind, error)
 }

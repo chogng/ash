@@ -3593,7 +3593,7 @@ fn blame_uses_the_open_documents_encoding_for_unsaved_text() {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_git_root(inspection_authorization(repository.root()))
     .unwrap();
     let connection = crate::ConnectionState::default();
@@ -3682,7 +3682,7 @@ fn sync_tag_conflicts_are_structured_and_replacement_is_explicit() {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_git_root(mutation_authorization(target.root()))
     .unwrap();
     let connection = crate::ConnectionState::default();
@@ -3749,7 +3749,7 @@ fn git_version_reports_an_unsupported_installation_and_operations_require_an_upg
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_git_root(mutation_authorization(repository.root()))
     .unwrap();
     let connection = crate::ConnectionState::default();
@@ -3788,7 +3788,7 @@ fn reviewed_sync_pull_reaches_the_explicit_target_and_rejects_changed_tracking()
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_git_root(mutation_authorization(target.root()))
     .unwrap();
     let connection = crate::ConnectionState::default();
@@ -3838,7 +3838,7 @@ fn pull_sync_reads_the_current_shared_preference_without_changing_plain_pull() {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_config_store(config)
     .with_git_root(mutation_authorization(target.root()))
     .unwrap();

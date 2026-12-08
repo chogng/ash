@@ -123,7 +123,7 @@ fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_work
         }],
     )
     .unwrap();
-    server.env_runtime.write().unwrap().selected_grant = Some(
+    server.environment_runtime.write().unwrap().selected_grant = Some(
         Grant::for_environment(
             Dir::open_local(&root).unwrap(),
             GrantSource::HostConfiguration,
@@ -199,7 +199,7 @@ fn ide_context_omits_denied_buffers_and_does_not_block_messages_outside_the_work
         );
     });
     let outside = tempfile::tempdir().unwrap();
-    server.env_runtime.write().unwrap().selected_grant = Some(Grant::for_environment(
+    server.environment_runtime.write().unwrap().selected_grant = Some(Grant::for_environment(
         Dir::open_local(outside.path()).unwrap(),
         GrantSource::HostConfiguration,
         Permissions::new([Permission::ReadFiles]),

@@ -569,7 +569,7 @@ impl DirGrants {
             .get_mut(session_id)
             .and_then(|access| {
                 access
-                    .find(&ash_file_access::EnvId::local(), path)
+                    .find(&ash_file_access::EnvironmentId::local(), path)
                     .map(|dir| access.remove(&dir, DirSource::SessionRequest))
             })
             .unwrap_or(Mutation::NotPresent);
@@ -639,7 +639,7 @@ impl DirGrants {
                 actual: 0,
             });
         };
-        let Some(dir) = access.find(&ash_file_access::EnvId::local(), path) else {
+        let Some(dir) = access.find(&ash_file_access::EnvironmentId::local(), path) else {
             return Ok(Mutation::NotPresent);
         };
         let result = access.set_permissions(
@@ -720,7 +720,7 @@ impl DirGrants {
         let Some(access) = session_trees.get(session_id) else {
             return Ok(None);
         };
-        let Some(dir) = access.find(&ash_file_access::EnvId::local(), path) else {
+        let Some(dir) = access.find(&ash_file_access::EnvironmentId::local(), path) else {
             return Ok(None);
         };
         access.authorize(&dir, permission).map(Some)

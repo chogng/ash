@@ -139,7 +139,7 @@ fn rpc_reports_generation_and_returns_revision_bound_local_chunks() {
     )
     .unwrap();
     let server = server()
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -285,8 +285,8 @@ fn grep_rpc_shares_search_with_codebase_and_editor_then_releases_the_index() {
     let server = server()
         .with_config_store(config)
         .with_state_runtime(Arc::clone(&index_storage))
-        .with_env_config(&resolved)
-        .with_local_env_host(
+        .with_environment_config(&resolved)
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -500,7 +500,7 @@ fn rpc_retrieval_uses_local_semantic_models_installed_before_dir_activation() {
     );
     let server = server()
         .with_codebase_models(models)
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -560,7 +560,7 @@ fn codebase_model_config_rebinds_after_provider_changes() {
     let server = server()
         .with_config_store(config)
         .with_semantic_model_provider(provider_trait)
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -671,7 +671,7 @@ fn unavailable_rerank_keeps_codebase_model_runtime_inactive() {
     let server = server()
         .with_config_store(config)
         .with_semantic_model_provider(provider_trait)
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -774,7 +774,7 @@ fn rpc_codebase_status_keeps_source_ready_during_embedding_work_and_failure() {
     );
     let server = server()
         .with_codebase_models(models)
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -877,7 +877,7 @@ fn rpc_codebase_status_reports_vector_publication_and_source_generation_drift() 
     );
     let server = server()
         .with_codebase_models(models)
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -974,7 +974,7 @@ fn server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
 }
 
 fn call(

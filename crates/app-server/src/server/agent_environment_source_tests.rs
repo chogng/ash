@@ -111,7 +111,7 @@ fn inspection_only_directory_open_and_environment_move_do_not_run_repository_hel
     .unwrap();
     assert_eq!(
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .selected_grant
@@ -121,7 +121,7 @@ fn inspection_only_directory_open_and_environment_move_do_not_run_repository_hel
         &Permissions::new([Permission::InspectRepository])
     );
     let contributions = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         ._dir_contributions

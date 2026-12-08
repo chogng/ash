@@ -29,17 +29,17 @@ use super::update_broker::notification;
 /// Borrows only the testing domain services for one request.
 /// Composition retains their lifetimes; this adapter cannot access other server state.
 pub(super) struct TestingRequestProcessor<'a> {
-    env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     testing: &'a testing::TestingService,
 }
 
 impl<'a> TestingRequestProcessor<'a> {
     pub(super) fn new(
-        env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         testing: &'a testing::TestingService,
     ) -> Self {
         Self {
-            env_runtime,
+            environment_runtime,
             testing,
         }
     }
@@ -144,7 +144,10 @@ impl<'a> TestingRequestProcessor<'a> {
         dir_id: Option<&str>,
         permission: Permission,
     ) -> Result<Authorization, RpcError> {
-        let runtime = self.env_runtime.read().expect("environment runtime mutex");
+        let runtime = self
+            .environment_runtime
+            .read()
+            .expect("environment runtime mutex");
         let grant = match dir_id {
             Some(id) => runtime.dirs.get(id).map(|dir| &dir.grant),
             None => runtime.selected_grant.as_ref(),

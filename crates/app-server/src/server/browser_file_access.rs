@@ -1,4 +1,4 @@
-use super::environment_runtime::EnvRuntime;
+use super::environment_runtime::EnvironmentRuntime;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Authorization;
 use ash_file_access::Permission;
@@ -16,8 +16,8 @@ const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024;
 /// Built-in sensitive-path denials accompany the final read; hard-link checks use its snapshot.
 /// The returned bytes cannot cause the browser host to reopen a different local path.
 pub(super) fn read(
-    runtime: &RwLock<EnvRuntime>,
-    config: &RwLock<super::environment_runtime::EnvRuntimeConfig>,
+    runtime: &RwLock<EnvironmentRuntime>,
+    config: &RwLock<super::environment_runtime::EnvironmentRuntimeConfig>,
     threads: &ash_core::ThreadController,
     thread: &ThreadId,
     turn: &TurnId,

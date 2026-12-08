@@ -5,7 +5,7 @@ use crate::GrantSource;
 fn directory_lookup_accepts_host_namespace_aliases_without_matching_descendants() {
     let temporary = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(temporary.path()).unwrap();
-    let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+    let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
     access
         .add(
             grant(dir.clone(), file_permissions()),
@@ -16,9 +16,18 @@ fn directory_lookup_accepts_host_namespace_aliases_without_matching_descendants(
         temporary.path().to_path_buf(),
         temporary.path().canonicalize().unwrap(),
     ] {
-        assert_eq!(access.find(&EnvId::local(), &alias), Some(dir.clone()));
-        assert_eq!(access.find(&EnvId::local(), &alias.join("child")), None);
-        assert_eq!(access.find(&EnvId::local(), &alias.join("..")), None);
+        assert_eq!(
+            access.find(&EnvironmentId::local(), &alias),
+            Some(dir.clone())
+        );
+        assert_eq!(
+            access.find(&EnvironmentId::local(), &alias.join("child")),
+            None
+        );
+        assert_eq!(
+            access.find(&EnvironmentId::local(), &alias.join("..")),
+            None
+        );
     }
 }
 
@@ -31,7 +40,7 @@ fn aliases_share_one_entry_with_independent_sources_and_revision() {
     std::os::unix::fs::symlink(directory.path(), &alias).unwrap();
     let canonical = Dir::open_local(directory.path()).unwrap();
     let aliased = Dir::open_local(&alias).unwrap();
-    let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+    let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
 
     assert_eq!(
         access
@@ -61,7 +70,7 @@ fn snapshot_is_permission_bound_sorted_and_revoked_on_remove() {
     let ash = Dir::open_local(ash_temp.path()).unwrap();
     let alpha_temp = tempfile::tempdir().unwrap();
     let alpha = Dir::open_local(alpha_temp.path()).unwrap();
-    let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+    let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
     access
         .add(grant(ash, file_permissions()), DirSource::SessionRequest)
         .unwrap();
@@ -97,7 +106,7 @@ fn snapshot_is_permission_bound_sorted_and_revoked_on_remove() {
 fn idempotent_mutations_do_not_advance_revision() {
     let dir_temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(dir_temp.path()).unwrap();
-    let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+    let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
     access
         .add(
             grant(dir.clone(), file_permissions()),
@@ -125,7 +134,7 @@ fn idempotent_mutations_do_not_advance_revision() {
 fn snapshots_include_only_dirs_granting_the_requested_permission() {
     let dir_temp = tempfile::tempdir().unwrap();
     let dir = Dir::open_local(dir_temp.path()).unwrap();
-    let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+    let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
     let policy =
         crate::PathAccessPolicy::for_exact_file(std::path::Path::new("allowed.txt")).unwrap();
     access
@@ -182,7 +191,7 @@ fn dropping_access_revokes_existing_snapshots() {
     let dir_temp = tempfile::tempdir().unwrap();
     let authorization = {
         let dir = Dir::open_local(dir_temp.path()).unwrap();
-        let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+        let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
         access
             .add(grant(dir, file_permissions()), DirSource::SessionRequest)
             .unwrap();
@@ -208,12 +217,12 @@ fn file_permissions() -> Permissions {
 fn environment_identity_is_preserved_for_every_mutation() {
     let directory = tempfile::tempdir().unwrap();
     let first = Dir::from_directory(
-        ash_environment::LocalFileDriver::new(EnvId::new("first").unwrap())
+        ash_environment::LocalFileDriver::new(EnvironmentId::new("first").unwrap())
             .open_directory(directory.path())
             .unwrap(),
     );
     let second = Dir::from_directory(
-        ash_environment::LocalFileDriver::new(EnvId::new("second").unwrap())
+        ash_environment::LocalFileDriver::new(EnvironmentId::new("second").unwrap())
             .open_directory(directory.path())
             .unwrap(),
     );
@@ -292,7 +301,7 @@ fn direct_authorization_ignores_unrelated_revocation_and_accepts_explicit_config
     let second = tempfile::tempdir().unwrap();
     let first = Dir::open_local(first.path()).unwrap();
     let second = Dir::open_local(second.path()).unwrap();
-    let mut access = Access::new(GrantSubject::Environment(EnvId::local()));
+    let mut access = Access::new(GrantSubject::Environment(EnvironmentId::local()));
     let revoked = grant(
         first.clone(),
         Permissions::new([Permission::DiscoverSkills]),

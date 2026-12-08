@@ -3,9 +3,9 @@ use super::{
     ToolInvocation, ToolPayload, ToolRuntimeAuthority,
 };
 use crate::{
-    EnvId, ToolBinding, ToolBindingId, ToolDefinition, ToolInputSchema, ToolLoading, ToolName,
-    ToolOperationId, ToolOutput, ToolOutputSchema, ToolRegistryGeneration, ToolRuntimeKey,
-    ToolSchemaMode,
+    EnvironmentId, ToolBinding, ToolBindingId, ToolDefinition, ToolInputSchema, ToolLoading,
+    ToolName, ToolOperationId, ToolOutput, ToolOutputSchema, ToolRegistryGeneration,
+    ToolRuntimeKey, ToolSchemaMode,
 };
 use ash_async_utils::CancellationSource;
 use ash_protocol::{ToolCallId, TurnId};
@@ -28,7 +28,7 @@ fn invocation_keeps_the_frozen_binding_and_environment() {
         binding,
         ToolPayload::FunctionArguments(json!({"query": "ash"})),
         ToolExecutionContext::new(
-            EnvId::new("env_1").expect("valid environment"),
+            EnvironmentId::new("env_1").expect("valid environment"),
             CancellationSource::new().token(),
             ToolRuntimeAuthority::Unrestricted,
         )

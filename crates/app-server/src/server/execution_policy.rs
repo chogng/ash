@@ -2,8 +2,8 @@
 //! Configuration remains authoritative in ConfigStore and the resolved environment snapshot.
 
 use super::AppServer;
-use super::environment_runtime::EnvRuntime;
-use super::environment_runtime::EnvRuntimeConfig;
+use super::environment_runtime::EnvironmentRuntime;
+use super::environment_runtime::EnvironmentRuntimeConfig;
 use super::session_execution_router::SessionExecutionRouter;
 use crate::dir_grants::SessionApproval;
 use ash_action_policy::ActionReviewRequest;
@@ -26,9 +26,9 @@ impl AppServer {
         Arc::new(SharedExecutionPolicy {
             owner,
             config: self.config.clone(),
-            environment: Arc::clone(&self.env_config),
+            environment: Arc::clone(&self.environment_config),
             runtime: Some(PermissionContext {
-                runtime: Arc::downgrade(&self.env_runtime),
+                runtime: Arc::downgrade(&self.environment_runtime),
                 router: SessionExecutionRouter::new(&self.threads),
             }),
         })
@@ -38,13 +38,13 @@ impl AppServer {
 struct SharedExecutionPolicy {
     owner: Arc<dyn ActionPolicyService>,
     config: Option<Arc<ConfigStore>>,
-    environment: Arc<RwLock<EnvRuntimeConfig>>,
+    environment: Arc<RwLock<EnvironmentRuntimeConfig>>,
     runtime: Option<PermissionContext>,
 }
 
 struct PermissionContext {
-    // EnvRuntime owns its executor policy; a strong reference here would retain the entire host.
-    runtime: Weak<RwLock<EnvRuntime>>,
+    // EnvironmentRuntime owns its executor policy; a strong reference here would retain the entire host.
+    runtime: Weak<RwLock<EnvironmentRuntime>>,
     router: SessionExecutionRouter,
 }
 

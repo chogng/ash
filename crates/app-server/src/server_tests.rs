@@ -464,7 +464,7 @@ fn server_with_model(model: Arc<dyn ModelService>) -> AppServer {
     let threads = Arc::new(ThreadController::with_store(Arc::new(
         InMemoryThreadStore::default(),
     )));
-    AppServer::new(threads, model, ash_app_server_diff::compute).with_ephemeral_env_state()
+    AppServer::new(threads, model, ash_app_server_diff::compute).with_ephemeral_environment_state()
 }
 
 pub(crate) fn server() -> AppServer {
@@ -3036,7 +3036,7 @@ fn session_trace_diagnostics_rpc_pages_payloads_and_graph_preserve_attempt_ident
     );
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
         .with_trace_recorder(recorder)
-        .with_ephemeral_env_state();
+        .with_ephemeral_environment_state();
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let created = create_session(&server, &mut connection, 2, "diagnostic-session");
@@ -5846,7 +5846,7 @@ fn mcp_runtime_intent_rpc_does_not_mutate_config_revision() {
     ));
     let server = server()
         .with_config_store(Arc::new(ConfigStore::open(&path).unwrap()))
-        .with_local_env_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
         .unwrap();
     let mut connection = server.connection();
     let initialized = call(
@@ -8477,7 +8477,7 @@ fn restricted_dir_exposes_git_status_but_rejects_mutations() {
     std::fs::write(root.join("tracked.txt"), "changed\n").unwrap();
 
     let server = server()
-        .with_local_env_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
         .unwrap();
     assert_eq!(
         server.switch_local_dir_root(root.clone()),

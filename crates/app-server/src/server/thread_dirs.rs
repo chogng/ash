@@ -1,4 +1,4 @@
-use super::environment_runtime::EnvRuntime;
+use super::environment_runtime::EnvironmentRuntime;
 use super::environment_runtime::language_roots_for;
 use super::language_runtime::AppServerLanguageRuntime;
 use crate::dir_grants::DirGrants;
@@ -24,7 +24,7 @@ pub(super) struct ThreadDirs {
     pub(super) hooks: Arc<DeclarativeHookRuntime>,
     // The runtime's Turn executor retains this directory owner as its observer. Keep the reverse
     // link weak so disposing the environment also drops its search registrations and processes.
-    env_runtime: Weak<RwLock<EnvRuntime>>,
+    environment_runtime: Weak<RwLock<EnvironmentRuntime>>,
     language: Weak<Mutex<AppServerLanguageRuntime>>,
 }
 
@@ -35,7 +35,7 @@ impl ThreadDirs {
         config: &ConfigStore,
         file_access: Arc<DirGrants>,
         hooks: Arc<DeclarativeHookRuntime>,
-        env_runtime: Weak<RwLock<EnvRuntime>>,
+        environment_runtime: Weak<RwLock<EnvironmentRuntime>>,
         language: Weak<Mutex<AppServerLanguageRuntime>>,
         threads: &ash_core::ThreadController,
     ) -> Result<Arc<Self>, String> {
@@ -107,7 +107,7 @@ impl ThreadDirs {
             cleanup_gate: Mutex::new(()),
             file_access,
             hooks,
-            env_runtime,
+            environment_runtime,
             language,
         });
         if has_recovered_bindings {
@@ -128,7 +128,7 @@ impl ThreadDirs {
     }
 
     pub(super) fn release_search(&self, checkout_root: &Path) -> Result<(), String> {
-        let search = self.env_runtime.upgrade().and_then(|runtime| {
+        let search = self.environment_runtime.upgrade().and_then(|runtime| {
             runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -177,7 +177,7 @@ impl ThreadDirs {
 
     fn refresh_language_roots(&self) {
         if let (Some(environment), Some(language)) =
-            (self.env_runtime.upgrade(), self.language.upgrade())
+            (self.environment_runtime.upgrade(), self.language.upgrade())
         {
             let environment = environment
                 .read()

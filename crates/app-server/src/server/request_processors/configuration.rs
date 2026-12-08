@@ -137,16 +137,19 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
         &self,
         request: &core_api::HookEventRequest,
     ) -> Result<core_api::HookEventDecision, super::RpcError>;
-    fn env_runtime_control(&self) -> Option<super::environment_runtime::EnvRuntimeControl>;
+    fn environment_runtime_control(
+        &self,
+    ) -> Option<super::environment_runtime::EnvironmentRuntimeControl>;
     fn grep_index_context(
         &self,
     ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError>;
     fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), super::environment_runtime::EnvRuntimeError>;
-    fn reconcile_codebase_runtime(&self)
-    -> Result<(), super::environment_runtime::EnvRuntimeError>;
+    ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
+    fn reconcile_codebase_runtime(
+        &self,
+    ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError>;
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig);
     fn tool_search_embedding_status(&self) -> crate::tool_search_models::ToolSearchEmbeddingStatus;
 }
@@ -527,7 +530,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
             GrepBackend::Tgrep => grep::Backend::Tgrep,
         };
         self.context
-            .env_runtime_control()
+            .environment_runtime_control()
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?
             .reconcile_grep_backend(backend)
             .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;

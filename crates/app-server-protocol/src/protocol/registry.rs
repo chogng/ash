@@ -2840,7 +2840,7 @@ use analytics::UsageEvent;
 #[cfg(any(test, feature = "export"))]
 use analytics::UsageSnapshot;
 #[cfg(any(test, feature = "export"))]
-use ash_environment::EnvId;
+use ash_environment::EnvironmentId;
 #[cfg(any(test, feature = "export"))]
 use ash_file_access::DirId;
 #[cfg(any(test, feature = "export"))]
@@ -6950,7 +6950,7 @@ typescript_bindings! {
     ToolCallId,
     ToolName,
     DirId,
-    EnvId,
+    EnvironmentId,
     ProjectId,
     TeamId,
     TeamRunId,

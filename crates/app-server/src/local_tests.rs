@@ -3231,7 +3231,7 @@ fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     .unwrap();
     assert!(
         default_server
-            .local_env_tool_ports()
+            .local_environment_tool_ports()
             .unwrap()
             .definitions()
             .iter()
@@ -3249,7 +3249,7 @@ fn local_web_search_is_absent_by_default_and_registered_when_injected() {
     .unwrap();
     assert!(
         injected_server
-            .local_env_tool_ports()
+            .local_environment_tool_ports()
             .unwrap()
             .definitions()
             .iter()
@@ -4592,10 +4592,10 @@ fn directory_edit_before_watcher_start_is_applied_without_another_event() {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
     .with_config_store(config.clone())
-    .with_env_config(&initial)
-    .with_local_env_host(
+    .with_environment_config(&initial)
+    .with_local_environment_host(
         None,
         crate::server::DirGrantPolicy::HostSelectedDirs(
             ash_file_access::GrantSource::HostConfiguration,
@@ -4627,8 +4627,8 @@ fn directory_edit_before_watcher_start_is_applied_without_another_event() {
         network,
         network_policy,
         dir_config: Some(tracker),
-        env_tools: server.local_env_tool_ports().unwrap(),
-        env_runtime: server.env_runtime_control().unwrap(),
+        environment_tools: server.local_environment_tool_ports().unwrap(),
+        environment_runtime: server.environment_runtime_control().unwrap(),
         connector_runtime: None,
         mcp_oauth: Arc::new(McpOAuthService::new(
             Arc::new(ash_secrets::MemorySecretStore::default()),

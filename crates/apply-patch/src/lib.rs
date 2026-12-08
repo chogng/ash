@@ -118,7 +118,7 @@ pub fn changed_paths(
 /// document before any change begins. Editor commits recheck model versions and preserve undo;
 /// disk commits recheck byte revisions. A lost editor reply or partial disk commit is uncertain.
 pub struct ApplyPatchTool {
-    environment_id: ash_tools::EnvId,
+    environment_id: ash_tools::EnvironmentId,
     dir: Dir,
     limits: ApplyPatchLimits,
     definition: ToolDefinition,
@@ -127,7 +127,7 @@ pub struct ApplyPatchTool {
 
 impl ApplyPatchTool {
     pub fn new(
-        environment_id: ash_tools::EnvId,
+        environment_id: ash_tools::EnvironmentId,
         dir: Dir,
         limits: ApplyPatchLimits,
     ) -> Result<Self, ApplyPatchError> {

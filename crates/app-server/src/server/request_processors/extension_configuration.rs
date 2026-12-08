@@ -40,7 +40,7 @@ pub(super) trait ExtensionConfigRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
     ) -> Result<
         super::environment_runtime::SessionDirEntrySnapshotSet,
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
 }
 

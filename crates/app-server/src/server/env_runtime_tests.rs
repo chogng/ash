@@ -95,7 +95,9 @@ fn workspace_worktrees_can_be_listed_without_managed_thread_directories() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     assert!(server.dir_services.is_none());
     let mut connection = server.product_host_connection();
     let mut call = |id, method, params| -> serde_json::Value {
@@ -180,7 +182,7 @@ fn empty_native_window_has_a_terminal_only_home_grant() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(config))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(config))
         .unwrap();
     let terminals = server.terminal_service_for(None).unwrap();
     assert!(Arc::ptr_eq(
@@ -191,7 +193,7 @@ fn empty_native_window_has_a_terminal_only_home_grant() {
     assert!(server.terminal_service_for(Some("missing-folder")).is_err());
     assert!(server.file_system_service_for(None).is_err());
     {
-        let runtime = server.env_runtime.read().unwrap();
+        let runtime = server.environment_runtime.read().unwrap();
         assert!(runtime.dirs.is_empty());
         assert!(runtime.selected_grant.is_none());
         let grant = runtime
@@ -227,7 +229,7 @@ fn empty_web_window_does_not_acquire_native_terminal_authority() {
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.sqlite3")).unwrap());
     let server = server()
-        .with_local_env_host(None, DirGrantPolicy::WebSession(config))
+        .with_local_environment_host(None, DirGrantPolicy::WebSession(config))
         .unwrap();
     assert!(server.terminal_service_for(None).is_err());
     assert!(server.configured_terminal_services().is_empty());
@@ -245,7 +247,7 @@ fn directory_cleanup_does_not_retain_the_disposed_environment_runtime() {
     )
     .unwrap();
     assert!(server.dir_services.is_some());
-    let runtime = Arc::downgrade(&server.env_runtime);
+    let runtime = Arc::downgrade(&server.environment_runtime);
     drop(server);
     assert!(runtime.upgrade().is_none());
     directory.close().unwrap();
@@ -268,9 +270,9 @@ fn clearing_directories_keeps_home_instructions_in_model_requests() {
         InMemoryThreadStore::default(),
     )));
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
-        .with_ephemeral_env_state()
+        .with_ephemeral_environment_state()
         .with_home(home)
-        .with_local_env_host(None, host_policy())
+        .with_local_environment_host(None, host_policy())
         .unwrap();
     server.activate_local_dirs(Vec::new()).unwrap();
     let thread = server
@@ -431,7 +433,7 @@ fn init_does_not_import_external_instructions_into_agent_input() {
         GrantSource::HostConfiguration,
         ash_file_access::Permissions::new([ash_file_access::Permission::LoadInstructions]),
     );
-    server.env_runtime.write().unwrap().selected_grant = Some(grant);
+    server.environment_runtime.write().unwrap().selected_grant = Some(grant);
     let mut input = vec![UserInput::Text {
         text: "/init workspace".into(),
     }];
@@ -462,7 +464,7 @@ impl EmbeddingInvoker for PermissionBoundSemanticEmbedding {
 
 #[test]
 fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
-    let tools = EnvToolPorts::new(
+    let tools = EnvironmentToolPorts::new(
         Arc::new(UpdateBroker::default()),
         ToolPort::host(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
         None,
@@ -503,13 +505,15 @@ fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
 #[test]
 fn tool_catalog_notifications_follow_successful_installation_only() {
     let directory = TestDir::new("catalog-change", "file.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     let queue = crate::server::notification_queue::NotificationQueue::default();
     server.updates.register(1, false, &queue);
 
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             directory.authorization(),
             test_local_tools(),
             test_grep(),
@@ -539,7 +543,7 @@ fn tool_catalog_notifications_follow_successful_installation_only() {
     );
     assert!(
         host.tools
-            .replace(|_| Err(EnvRuntimeError::Unavailable))
+            .replace(|_| Err(EnvironmentRuntimeError::Unavailable))
             .is_err()
     );
     assert!(
@@ -568,11 +572,18 @@ fn tool_catalog_notifications_follow_successful_installation_only() {
 fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     let first = TestDir::new("first", "first.txt");
     let second = TestDir::new("second", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
 
     server
-        .commit_full_env_runtime(first.authorization(), test_local_tools(), test_grep(), host)
+        .commit_full_environment_runtime(
+            first.authorization(),
+            test_local_tools(),
+            test_grep(),
+            host,
+        )
         .unwrap();
     let tool_names = host
         .tools
@@ -613,7 +624,7 @@ fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
     };
 
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             second.authorization(),
             test_local_tools(),
             test_grep(),
@@ -656,9 +667,9 @@ fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
 #[test]
 fn local_env_host_rejects_an_unconfigured_state_mode() {
     let mut server = server();
-    server.env_state = EnvStateMode::Unconfigured;
+    server.environment_state = EnvironmentStateMode::Unconfigured;
 
-    let error = match server.with_local_env_host(None, host_policy()) {
+    let error = match server.with_local_environment_host(None, host_policy()) {
         Ok(_) => panic!("unconfigured Directory state should be rejected"),
         Err(error) => error,
     };
@@ -673,7 +684,9 @@ fn local_env_host_rejects_an_unconfigured_state_mode() {
 fn env_dirs_set_routes_services_by_stable_folder_id() {
     let first = TestDir::new("multi-root-first", "first.txt");
     let second = TestDir::new("multi-root-second", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let mut connection = server.product_host_connection();
     server.handle_json(
         &mut connection,
@@ -747,7 +760,9 @@ fn env_dirs_set_routes_services_by_stable_folder_id() {
 fn non_selected_directory_grant_revocation_invalidates_cached_services() {
     let first = TestDir::new("grant-selected", "first.txt");
     let second = TestDir::new("grant-secondary", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let secondary = Grant::for_environment(
         second.root(),
         GrantSource::ExplicitUser,
@@ -763,7 +778,7 @@ fn non_selected_directory_grant_revocation_invalidates_cached_services() {
     let selected = server.file_system_service_for(Some("first")).unwrap();
     assert!(files.read_file(Path::new("second.txt"), 1024).is_ok());
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&ash_config::ResolvedConfig::default())
         .unwrap();
@@ -790,7 +805,9 @@ fn non_selected_directory_grant_revocation_invalidates_cached_services() {
 fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() {
     let first = TestDir::new("revocation-primary", "first.txt");
     let second = TestDir::new("revocation-removed", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let secondary = Grant::for_environment(
         second.root(),
         GrantSource::ExplicitUser,
@@ -815,7 +832,7 @@ fn directory_revocation_does_not_require_restarting_a_watch_on_a_removed_root() 
     #[cfg(windows)]
     assert!(std::fs::remove_dir_all(&second.path).is_err());
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&ash_config::ResolvedConfig::default())
         .unwrap();
@@ -832,7 +849,9 @@ fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
     let first = TestDir::new("roots-retain-first", "first.txt");
     let second = TestDir::new("roots-retain-second", "second.txt");
     let third = TestDir::new("roots-retain-third", "third.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .activate_local_dirs(vec![
             ("first".into(), first.authorization()),
@@ -871,7 +890,9 @@ fn env_dirs_set_preserves_retained_terminals_when_other_roots_change() {
 fn env_dirs_set_keeps_retained_directory_routes_available_during_primary_switch() {
     let first = TestDir::new("routes-first", "first.txt");
     let second = TestDir::new("routes-second", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .activate_local_dirs(vec![
             ("first".into(), first.authorization()),
@@ -932,7 +953,9 @@ fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() 
     let first = TestDir::new("roots-fail-first", "first.txt");
     let second = TestDir::new("roots-fail-second", "second.txt");
     let missing = TestDir::new("roots-fail-missing", "third.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .activate_local_dirs(vec![
             ("first".into(), first.authorization()),
@@ -948,7 +971,7 @@ fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() 
         ("missing".into(), missing_grant),
     ]);
     assert!(update.is_err());
-    let runtime = server.env_runtime.read().unwrap();
+    let runtime = server.environment_runtime.read().unwrap();
     assert_eq!(runtime.primary_dir_id.as_deref(), Some("first"));
     assert_eq!(
         runtime
@@ -975,10 +998,12 @@ fn env_dirs_set_preparation_failure_keeps_the_old_execution_root_and_services() 
 fn dirs_are_session_scoped_and_removable() {
     let primary = TestDir::new("add-dir-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-extra", "extra.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             primary.authorization(),
             test_local_tools(),
             test_grep(),
@@ -1044,10 +1069,12 @@ fn dirs_are_session_scoped_and_removable() {
 #[test]
 fn cwd_directory_can_be_added_explicitly() {
     let primary = TestDir::new("add-dir-duplicate-primary", "primary.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             primary.authorization(),
             test_local_tools(),
             test_grep(),
@@ -1084,10 +1111,12 @@ fn cwd_directory_can_be_added_explicitly() {
 fn dir_mutation_requires_a_directory_grants_host_connection() {
     let primary = TestDir::new("add-dir-capability-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-capability-extra", "extra.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             primary.authorization(),
             test_local_tools(),
             test_grep(),
@@ -1157,7 +1186,9 @@ fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let initialize = |connection: &mut ConnectionState| {
         crate::tests::call(
             &server,
@@ -1306,7 +1337,9 @@ fn git_discovery_uses_session_grants_and_keeps_the_workspace_catalog() {
 #[test]
 fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_terminal() {
     let dir = TestDir::new("projectless-session-terminal", "fixture.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .commit_limited_dir_runtime(
             Grant::for_environment(
@@ -1320,7 +1353,7 @@ fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_term
                     Permission::SearchFiles,
                 ]),
             ),
-            server.local_env_host.as_ref().unwrap(),
+            server.local_environment_host.as_ref().unwrap(),
         )
         .unwrap();
     let session = server
@@ -1457,10 +1490,12 @@ fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_term
 fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     let primary = TestDir::new("add-dir-permission-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-permission-extra", "extra.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             primary.authorization(),
             test_local_tools(),
             test_grep(),
@@ -1537,7 +1572,7 @@ fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
         serde_json::json!(["readFiles"])
     );
     let access = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .dir_grants
@@ -1574,7 +1609,7 @@ fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     assert_eq!(activated["result"]["revision"], 3);
     {
         let runtime = server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         assert_eq!(runtime.workspace.session_dir_watchers.len(), 1);
@@ -1664,7 +1699,7 @@ fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     assert_eq!(deactivated["result"]["revision"], 4);
     assert!(
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .workspace
@@ -1725,9 +1760,14 @@ fn restricted_dir_installs_only_non_executable_services() {
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let server = server()
         .with_cloud_codebase_providers(providers)
-        .with_local_env_host(None, DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
         .unwrap();
-    let application_tools = server.local_env_host.as_ref().unwrap().tools.definitions();
+    let application_tools = server
+        .local_environment_host
+        .as_ref()
+        .unwrap()
+        .tools
+        .definitions();
     assert!(
         application_tools
             .iter()
@@ -1745,7 +1785,7 @@ fn restricted_dir_installs_only_non_executable_services() {
     assert!(server.content_search_service_for(None).is_ok());
     assert!(server.terminal_service().is_err());
     server
-        .local_env_host
+        .local_environment_host
         .as_ref()
         .unwrap()
         .tools
@@ -1753,7 +1793,7 @@ fn restricted_dir_installs_only_non_executable_services() {
         .unwrap();
     assert_eq!(
         server
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .unwrap()
             .tools
@@ -1767,13 +1807,15 @@ fn restricted_dir_installs_only_non_executable_services() {
 #[test]
 fn sandbox_capabilities_report_each_configured_backend_and_network_policy() {
     let dir = TestDir::new("sandbox-diagnostics", "readable.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             dir.authorization(),
             test_local_tools(),
             test_grep(),
-            server.local_env_host.as_ref().unwrap(),
+            server.local_environment_host.as_ref().unwrap(),
         )
         .unwrap();
     let mut connection = server.connection();
@@ -1857,7 +1899,12 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
         )
         .unwrap();
         let store = server.config.as_ref().unwrap();
-        let registry = &server.local_env_host.as_ref().unwrap().tools.reloadable;
+        let registry = &server
+            .local_environment_host
+            .as_ref()
+            .unwrap()
+            .tools
+            .reloadable;
         let token = ash_async_utils::CancellationSource::new().token();
         let mut connection = server.connection();
         let initialized = server.handle_json(&mut connection, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"sandbox-settings-test","version":"1"},"capabilities":{}}}"#);
@@ -1879,7 +1926,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             ),
         ] {
             // Hold the actual runtime gate so the save/recomposition gap is deterministic.
-            let gate = server.env_runtime_gate.lock().unwrap();
+            let gate = server.environment_runtime_gate.lock().unwrap();
             let before = store.committed_snapshot();
             let saved: serde_json::Value = serde_json::from_str(
                 &server.handle_json(
@@ -1918,7 +1965,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             let review = registry.tools().prepare(&call).unwrap();
             let policy = server.shared_action_policy(registry.policy());
             let pending = !server
-                .env_config
+                .environment_config
                 .read()
                 .unwrap()
                 .tools
@@ -1933,7 +1980,7 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
             drop(gate);
             let deadline = Instant::now() + Duration::from_secs(10);
             while !server
-                .env_config
+                .environment_config
                 .read()
                 .unwrap()
                 .tools
@@ -1991,14 +2038,16 @@ fn sandbox_settings_save_reconciles_command_policy_and_preserves_selected_profil
 #[test]
 fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagnostics() {
     let directory = TestDir::new("policy-invalidation", "file.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .initialize_local_dir_root(
             directory.path.clone(),
             crate::local::InitialDirGrantPolicy::HostConfiguration,
         )
         .unwrap();
-    let tools = &server.local_env_host.as_ref().unwrap().tools;
+    let tools = &server.local_environment_host.as_ref().unwrap().tools;
     let mut catalog = tools.capabilities_snapshot().0;
     for tool in &mut catalog {
         if matches!(tool.name.as_str(), "shell-command" | "shell-session") {
@@ -2017,14 +2066,14 @@ fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagno
     let mut config = ash_config::ResolvedConfig::default();
     config.execution.command_file_access = ash_config::CommandFileAccess::ReadOnly;
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
-        .reconcile_env_config(&config)
+        .reconcile_environment_config(&config)
         .unwrap();
     assert_eq!(tools.capabilities_snapshot().0, catalog);
     assert!(
         server
-            .env_config
+            .environment_config
             .read()
             .unwrap()
             .tools
@@ -2037,9 +2086,9 @@ fn sandbox_policy_installation_updates_shell_descriptions_and_invalidates_diagno
             .any(|event| event["method"] == "agent/tools/changed")
     );
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
-        .reconcile_env_config(&config)
+        .reconcile_environment_config(&config)
         .unwrap();
     assert!(
         queue.drain().is_empty(),
@@ -2059,28 +2108,37 @@ fn sandbox_managed_ceilings_reach_installed_executor_for_defaults_and_profiles()
         config.execution.command_network_access = ash_config::CommandNetworkAccess::Allowed;
         config.permissions.default_profile = selected_profile.map(str::to_owned);
         let server = server()
-            .with_env_config(&config)
-            .with_local_env_host(None, host_policy())
+            .with_environment_config(&config)
+            .with_local_environment_host(None, host_policy())
             .unwrap();
         // Supply an already-validated administrator document at its owning boundary; tests
         // must never replace the machine-wide administrator-owned requirements file.
-        server.env_config.write().unwrap().tools.requirements =
-            Ok(ash_config::ManagedPermissions {
-                source: PathBuf::from("managed-permissions-fixture"),
-                values: ash_config::PermissionRequirements {
-                    maximum_file_system: Some(ash_protocol::SandboxMode::ReadOnly),
-                    maximum_network: Some(ash_config::CommandNetworkAccess::Denied),
-                    host_read: Some(ash_config::HostReadAccess::GrantedRoots),
-                    ..Default::default()
-                },
-            });
+        server
+            .environment_config
+            .write()
+            .unwrap()
+            .tools
+            .requirements = Ok(ash_config::ManagedPermissions {
+            source: PathBuf::from("managed-permissions-fixture"),
+            values: ash_config::PermissionRequirements {
+                maximum_file_system: Some(ash_protocol::SandboxMode::ReadOnly),
+                maximum_network: Some(ash_config::CommandNetworkAccess::Denied),
+                host_read: Some(ash_config::HostReadAccess::GrantedRoots),
+                ..Default::default()
+            },
+        });
         server
             .initialize_local_dir_root(
                 dir.path.clone(),
                 crate::local::InitialDirGrantPolicy::HostConfiguration,
             )
             .unwrap();
-        let registry = &server.local_env_host.as_ref().unwrap().tools.reloadable;
+        let registry = &server
+            .local_environment_host
+            .as_ref()
+            .unwrap()
+            .tools
+            .reloadable;
         let call = ash_protocol::ToolCall {
             id: ash_protocol::ToolCallId::new("managed-sandbox-probe").unwrap(),
             name: ash_protocol::ToolName::new("shell-command").unwrap(),
@@ -2168,12 +2226,14 @@ fn initialize_browser_capability_versions_accept_supported_hosts_and_reject_inva
 #[test]
 fn browser_tools_follow_capable_connection_lifecycle_with_explicit_permissions() {
     let dir = TestDir::new("browser-capability", "readable.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     assert_eq!(
         server.switch_local_dir_root(dir.path.clone()),
         Ok(dir.root().canonical_path().to_path_buf())
     );
-    let tools = &server.local_env_host.as_ref().unwrap().tools;
+    let tools = &server.local_environment_host.as_ref().unwrap().tools;
     assert!(
         !tools
             .definitions()
@@ -2267,7 +2327,7 @@ fn dir_activation_loads_dir_skill_source() {
             None,
         )
         .unwrap()
-        .with_local_env_host(None, DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
         .unwrap();
 
     server.switch_local_dir_root(dir.path.clone()).unwrap();
@@ -2293,7 +2353,7 @@ fn dir_activation_loads_dir_skill_source() {
                     Permission::DiscoverSkills,
                 ]),
             ),
-            server.local_env_host.as_ref().unwrap(),
+            server.local_environment_host.as_ref().unwrap(),
         )
         .unwrap();
 
@@ -2316,7 +2376,7 @@ fn user_config_permissions_are_resolved_for_each_client_requested_dir() {
     let root = Dir::open_local(&dir.path).unwrap();
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
 
     assert_eq!(
@@ -2354,7 +2414,7 @@ fn user_config_permissions_reactivate_an_active_restricted_dir() {
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     server.switch_local_dir_root(dir.path.clone()).unwrap();
     assert!(server.terminal_service().is_err());
@@ -2399,9 +2459,14 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
         })
         .unwrap();
     let server = server()
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
-    let application_tools = server.local_env_host.as_ref().unwrap().tools.definitions();
+    let application_tools = server
+        .local_environment_host
+        .as_ref()
+        .unwrap()
+        .tools
+        .definitions();
     assert!(
         application_tools
             .iter()
@@ -2460,7 +2525,7 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
         })
         .unwrap();
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
         .unwrap();
@@ -2497,7 +2562,7 @@ fn user_config_revocation_removes_executable_services_but_keeps_file_access() {
     );
     assert_eq!(
         server
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .unwrap()
             .tools
@@ -2530,7 +2595,7 @@ fn user_config_revocation_removes_local_semantic_model_access() {
     );
     let server = server()
         .with_codebase_models(models)
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     server.switch_local_dir_root(dir.path.clone()).unwrap();
     assert!(server.codebase_semantic_service().is_some());
@@ -2547,7 +2612,7 @@ fn user_config_revocation_removes_local_semantic_model_access() {
         })
         .unwrap();
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
         .unwrap();
@@ -2577,7 +2642,7 @@ fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).unwrap();
     let server = server()
         .with_cloud_codebase_providers(providers)
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     server.switch_local_dir_root(dir.path.clone()).unwrap();
     let Ok(codebase) = server.codebase_service() else {
@@ -2617,7 +2682,7 @@ fn user_config_revocation_deletes_cloud_grant_and_removes_cloud_runtime() {
         })
         .unwrap();
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
         .unwrap();
@@ -2636,7 +2701,7 @@ fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     let first_server = server()
         .with_cloud_codebase_storage_root(storage.path())
         .with_cloud_codebase_providers(providers)
-        .with_local_env_host(None, host_policy())
+        .with_local_environment_host(None, host_policy())
         .unwrap();
     first_server
         .switch_local_dir_root(dir.path.clone())
@@ -2660,7 +2725,7 @@ fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
     let restricted_server = server()
         .with_cloud_codebase_storage_root(storage.path())
         .with_cloud_codebase_providers(providers)
-        .with_local_env_host(None, DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, DirGrantPolicy::InspectOnly)
         .unwrap();
     restricted_server
         .switch_local_dir_root(dir.path.clone())
@@ -2674,10 +2739,17 @@ fn restricted_activation_retries_a_persisted_pending_cloud_deletion() {
 fn active_turn_blocks_directory_root_switch_without_changing_authority() {
     let first = TestDir::new("busy-first", "first.txt");
     let second = TestDir::new("busy-second", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     server
-        .commit_full_env_runtime(first.authorization(), test_local_tools(), test_grep(), host)
+        .commit_full_environment_runtime(
+            first.authorization(),
+            test_local_tools(),
+            test_grep(),
+            host,
+        )
         .unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
@@ -2718,7 +2790,7 @@ fn active_turn_blocks_directory_root_switch_without_changing_authority() {
 
     assert_eq!(
         server.switch_local_dir_root(second.path.clone()),
-        Err(EnvRuntimeError::Busy)
+        Err(EnvironmentRuntimeError::Busy)
     );
     let Ok(file_system) = server.file_system_service_for(None) else {
         panic!("first Directory file system should remain installed");
@@ -2738,10 +2810,12 @@ fn active_turn_blocks_directory_root_switch_without_changing_authority() {
 fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
     let primary = TestDir::new("active-turn-add-dir-primary", "primary.txt");
     let session_dir = TestDir::new("active-turn-add-dir-extra", "extra.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
-    let host = server.local_env_host.as_ref().unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let host = server.local_environment_host.as_ref().unwrap();
     server
-        .commit_full_env_runtime(
+        .commit_full_environment_runtime(
             primary.authorization(),
             test_local_tools(),
             test_grep(),
@@ -2796,7 +2870,7 @@ fn active_turn_accepts_session_access_changes_and_revokes_old_snapshots() {
     assert_eq!(mutation, Mutation::AddedDir);
     let access = {
         let runtime = server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(&runtime.dir_grants)
@@ -2829,7 +2903,9 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
     let target = TestDir::new("session-cwd-target", "target.txt");
     let nested = target.path.join("nested");
     std::fs::create_dir(&nested).unwrap();
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server.switch_local_dir_root(primary.path.clone()).unwrap();
     let first = server
         .start_thread(StartThreadRequest {
@@ -2866,7 +2942,7 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
     assert_eq!(cwd, nested);
 
     let contributions = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         ._dir_contributions
@@ -2900,7 +2976,9 @@ fn session_directory_move_changes_future_context_only_for_that_session() {
 #[test]
 fn session_files_copy_within_the_selected_directory_and_reject_ambiguous_targets() {
     let primary = TestDir::new("session-file-copy", "original.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server.switch_local_dir_root(primary.path.clone()).unwrap();
     let thread = server
         .start_thread(StartThreadRequest {
@@ -2966,7 +3044,7 @@ fn server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
 }
 
 fn test_local_tools() -> LocalToolComposition {
@@ -3115,7 +3193,9 @@ impl TestDir {
 fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("source.rs"), "search_without_agent\n").unwrap();
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let grant = Grant::for_environment(
         Dir::open_local(dir.path()).unwrap(),
         GrantSource::HostConfiguration,
@@ -3128,7 +3208,7 @@ fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
         ]),
     );
     server
-        .commit_limited_dir_runtime(grant, server.local_env_host.as_ref().unwrap())
+        .commit_limited_dir_runtime(grant, server.local_environment_host.as_ref().unwrap())
         .unwrap();
     let (grep, root) = server.grep_index_context().unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
@@ -3151,9 +3231,9 @@ fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
     );
     assert!(server.content_search_service_for(None).is_ok());
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
-        .reconcile_env_config(&ash_config::ResolvedConfig {
+        .reconcile_environment_config(&ash_config::ResolvedConfig {
             grep_backend: ash_config::GrepBackend::Ripgrep,
             ..Default::default()
         })
@@ -3201,8 +3281,8 @@ fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_replay(
     .unwrap();
     let server = server()
         .with_config_store(config.clone())
-        .with_env_config(&resolved.values)
-        .with_local_env_host(None, host_policy())
+        .with_environment_config(&resolved.values)
+        .with_local_environment_host(None, host_policy())
         .unwrap();
     server
         .initialize_local_dir_root(
@@ -3212,7 +3292,12 @@ fn disabling_grep_index_preserves_directory_execution_policy_on_noop_and_replay(
         .unwrap();
     let original_revision = server.turn_executor_snapshot().policy_revision();
     let assert_denied = |id: &str| {
-        let registry = &server.local_env_host.as_ref().unwrap().tools.reloadable;
+        let registry = &server
+            .local_environment_host
+            .as_ref()
+            .unwrap()
+            .tools
+            .reloadable;
         let call = ash_protocol::ToolCall {
             id: ash_protocol::ToolCallId::new(id).unwrap(),
             name: ash_protocol::ToolName::new("shell-command").unwrap(),
@@ -3267,7 +3352,12 @@ impl AppServer {
     ) -> Result<ash_action_policy::ExecutionDecision, core_api::CoreError> {
         // Prepared calls retain their original policy generation; each probe is a new call.
         static NEXT_PROBE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let registry = &self.local_env_host.as_ref().unwrap().tools.reloadable;
+        let registry = &self
+            .local_environment_host
+            .as_ref()
+            .unwrap()
+            .tools
+            .reloadable;
         let call = ash_protocol::ToolCall {
             id: ash_protocol::ToolCallId::new(format!(
                 "directory-config-policy-probe-{}",
@@ -3300,7 +3390,7 @@ fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
             ash_state::StateRuntime::open(profile.path()).unwrap(),
         ))
         .with_codebase_models(models)
-        .with_local_env_host(None, host_policy())
+        .with_local_environment_host(None, host_policy())
         .unwrap();
     server
         .initialize_local_dir_root(
@@ -3310,7 +3400,12 @@ fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
         .unwrap();
     let semantic = server.codebase_semantic_service().unwrap();
     let job = server.codebase_semantic_job().unwrap();
-    let catalog = server.local_env_host.as_ref().unwrap().tools.definitions();
+    let catalog = server
+        .local_environment_host
+        .as_ref()
+        .unwrap()
+        .tools
+        .definitions();
     let policy = server.turn_executor_snapshot().policy_revision();
     let codebase = server.codebase_service().unwrap();
     let path = codebase.store().database_path().unwrap().to_path_buf();
@@ -3320,16 +3415,21 @@ fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     std::fs::rename(&path, &saved).unwrap();
     std::fs::create_dir(&path).unwrap();
     let result = server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_codebase_runtime();
     std::fs::remove_dir(&path).unwrap();
     std::fs::rename(&saved, &path).unwrap();
     assert!(
-        matches!(result, Err(EnvRuntimeError::Failed(message)) if message.contains("vector data"))
+        matches!(result, Err(EnvironmentRuntimeError::Failed(message)) if message.contains("vector data"))
     );
     assert_eq!(
-        server.local_env_host.as_ref().unwrap().tools.definitions(),
+        server
+            .local_environment_host
+            .as_ref()
+            .unwrap()
+            .tools
+            .definitions(),
         catalog
     );
     assert_eq!(server.turn_executor_snapshot().policy_revision(), policy);
@@ -3340,7 +3440,7 @@ fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
     assert!(Arc::ptr_eq(&job, &server.codebase_semantic_job().unwrap()));
     assert!(
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .workspace
@@ -3348,7 +3448,7 @@ fn failed_semantic_rebuild_preserves_tools_watcher_and_indexing_job() {
             .is_some()
     );
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_codebase_runtime()
         .unwrap();
@@ -3377,7 +3477,11 @@ fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
     }
 
     let dir = TestDir::new("retired-watcher", "source.rs");
-    let server = Arc::new(server().with_local_env_host(None, host_policy()).unwrap());
+    let server = Arc::new(
+        server()
+            .with_local_environment_host(None, host_policy())
+            .unwrap(),
+    );
     server
         .activate_local_dirs(vec![("folder".into(), dir.authorization())])
         .unwrap();
@@ -3395,16 +3499,16 @@ fn semantic_rebuild_releases_directory_gate_before_joining_retired_watcher() {
     .unwrap();
     entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     let previous = server
-        .env_runtime
+        .environment_runtime
         .write()
         .unwrap()
         .workspace
         ._file_system_watcher
         .replace(watcher);
     drop(previous);
-    let tools = Arc::clone(&server.local_env_host.as_ref().unwrap().tools);
+    let tools = Arc::clone(&server.local_environment_host.as_ref().unwrap().tools);
     let generation = tools.state.lock().unwrap().registry_generation;
-    let control = server.env_runtime_control().unwrap();
+    let control = server.environment_runtime_control().unwrap();
     let rebuilding = std::thread::spawn(move || control.reconcile_codebase_runtime());
     let deadline = Instant::now() + Duration::from_secs(5);
     while tools.state.lock().unwrap().registry_generation == generation && Instant::now() < deadline
@@ -3528,7 +3632,7 @@ fn directory_grants_protocol_preserves_legacy_profiles_precise_grants_and_revisi
     let config = Arc::new(ConfigStore::open(&database).unwrap());
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     let mut connection = server.product_host_connection();
     let next_request = AtomicUsize::new(1);
@@ -3719,20 +3823,20 @@ fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
     );
     let server = server()
         .with_config_store(config.clone())
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(config.clone()))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(config.clone()))
         .unwrap();
     server
         .switch_local_dir_root(directory.path.clone())
         .unwrap();
     assert!(server.language_dir_root_for(None, None).is_err());
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_codebase_runtime()
         .unwrap();
     assert!(
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .workspace
@@ -3762,7 +3866,7 @@ fn precise_language_and_watcher_grants_are_enforced_by_the_backend() {
         .reconcile_active_directory_grant(&config.read_snapshot().unwrap().values)
         .unwrap();
     assert!(server.language_dir_root_for(None, None).is_err());
-    let runtime = server.env_runtime.read().unwrap();
+    let runtime = server.environment_runtime.read().unwrap();
     assert!(runtime.workspace.codebase.is_none());
     assert!(runtime.workspace.symbol_index.is_none());
     assert!(runtime.workspace.cloud_codebase.is_none());
@@ -3829,8 +3933,8 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
         InMemoryThreadStore::default(),
     )));
     let server = AppServer::new(threads, model.clone(), ash_app_server_diff::compute)
-        .with_ephemeral_env_state()
-        .with_local_env_host(None, host_policy())
+        .with_ephemeral_environment_state()
+        .with_local_environment_host(None, host_policy())
         .unwrap();
     server
         .switch_local_dir_root(main.path().to_path_buf())
@@ -3948,7 +4052,7 @@ fn permission_requests_follow_core_interaction_enforce_subset_and_expire_on_comp
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants
@@ -4021,9 +4125,9 @@ fn reusable_approvals_follow_core_and_bind_the_exact_action() {
             InMemoryThreadStore::default(),
         )));
         let server = AppServer::new(threads, model, ash_app_server_diff::compute)
-            .with_ephemeral_env_state()
+            .with_ephemeral_environment_state()
             .with_config_store(store.clone())
-            .with_local_env_host(None, host_policy())
+            .with_local_environment_host(None, host_policy())
             .unwrap();
         server
             .activate_local_dirs(vec![(
@@ -4295,9 +4399,9 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
             }),
             ash_app_server_diff::compute,
         )
-        .with_ephemeral_env_state()
+        .with_ephemeral_environment_state()
         .with_config_store(store)
-        .with_local_env_host(None, host_policy())
+        .with_local_environment_host(None, host_policy())
         .unwrap();
         server
             .activate_local_dirs(vec![(
@@ -4472,7 +4576,9 @@ fn remote_network_connections_require_the_exact_core_approval_before_upstream_io
 fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_optional() {
     let primary = TestDir::new("command-only-primary", "main.rs");
     let secondary = TestDir::new("inspect-only-secondary", "other.rs");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let command_grant = || {
         Grant::for_environment(
             primary.root(),
@@ -4502,7 +4608,7 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
         ])
         .unwrap();
     {
-        let runtime = server.env_runtime.read().unwrap();
+        let runtime = server.environment_runtime.read().unwrap();
         assert!(runtime.workspace.git.is_some());
         assert!(runtime.workspace._git_watcher.is_none());
         assert!(runtime.workspace.codebase.is_none());
@@ -4512,7 +4618,15 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
     server
         .activate_local_dirs(vec![("primary".into(), command_grant())])
         .unwrap();
-    assert!(server.env_runtime.read().unwrap().workspace.git.is_none());
+    assert!(
+        server
+            .environment_runtime
+            .read()
+            .unwrap()
+            .workspace
+            .git
+            .is_none()
+    );
     server
         .commit_limited_dir_runtime(
             Grant::for_environment(
@@ -4520,10 +4634,10 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
                 GrantSource::HostConfiguration,
                 Permissions::new([Permission::ReadFiles, Permission::BrowseFiles]),
             ),
-            server.local_env_host.as_ref().unwrap(),
+            server.local_environment_host.as_ref().unwrap(),
         )
         .unwrap();
-    let runtime = server.env_runtime.read().unwrap();
+    let runtime = server.environment_runtime.read().unwrap();
     assert!(runtime.workspace.codebase.is_none());
     assert!(runtime.workspace.symbol_index.is_none());
 }
@@ -4609,8 +4723,8 @@ fn env_dirs_set_leaves_settled_thread_history_unloaded() {
             Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
             ash_app_server_diff::compute,
         )
-        .with_ephemeral_env_state()
-        .with_local_env_host(None, host_policy())
+        .with_ephemeral_environment_state()
+        .with_local_environment_host(None, host_policy())
         .unwrap()
     };
     let writer = make_server();
@@ -4621,7 +4735,7 @@ fn env_dirs_set_leaves_settled_thread_history_unloaded() {
     };
 
     assert!(server.threads.list_loaded_threads().unwrap().is_empty());
-    assert_eq!(bind_folder(&server), Err(EnvRuntimeError::Busy));
+    assert_eq!(bind_folder(&server), Err(EnvironmentRuntimeError::Busy));
     let active = server.threads.read_thread(&thread_id).unwrap();
     server
         .threads
@@ -4644,7 +4758,9 @@ fn env_dirs_set_leaves_settled_thread_history_unloaded() {
 fn env_dirs_set_is_idempotent_while_approval_pending() {
     let first = TestDir::new("directory-reopen", "first.txt");
     let other = TestDir::new("directory-change", "other.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let mut connection = server.product_host_connection();
     server.handle_json(
         &mut connection,
@@ -4670,7 +4786,7 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
     assert!(initial.get("error").is_none(), "{initial}");
     let files = server.file_system_service_for(Some("folder")).unwrap();
     let git = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .workspace
@@ -4699,7 +4815,7 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
     assert!(Arc::ptr_eq(
         &git,
         server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .workspace
@@ -4733,7 +4849,7 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
     ] {
         assert_eq!(
             server.activate_local_dirs(changed),
-            Err(EnvRuntimeError::Busy)
+            Err(EnvironmentRuntimeError::Busy)
         );
     }
     let after = server.threads.read_thread(&thread_id).unwrap();
@@ -4756,7 +4872,9 @@ fn env_dirs_set_is_idempotent_while_approval_pending() {
 fn env_dirs_set_retains_existing_aliases_without_switching_pending_primary() {
     let first = TestDir::new("directory-alias-first", "first.txt");
     let second = TestDir::new("directory-alias-second", "second.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .activate_local_dirs(vec![
             ("workbench".into(), first.authorization()),
@@ -4856,7 +4974,12 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
         serde_json::json!({"clientInfo":{"name":"resource-route-test","version":"1"}}),
     );
     assert!(initialized.get("error").is_none(), "{initialized}");
-    let access = server.env_runtime.read().unwrap().dir_grants.clone();
+    let access = server
+        .environment_runtime
+        .read()
+        .unwrap()
+        .dir_grants
+        .clone();
     access.bind_thread_dir(a.thread_id.clone(), first.root());
     access.bind_thread_dir(b.thread_id.clone(), second.root());
     access
@@ -4889,7 +5012,7 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ExecuteCommands, Permission::UseLanguageServices]),
     );
-    server.env_runtime.write().unwrap().selected_grant = Some(workspace_grant.clone());
+    server.environment_runtime.write().unwrap().selected_grant = Some(workspace_grant.clone());
     let permissions = rpc(
         &mut connection,
         "env/dir/read",
@@ -4994,7 +5117,7 @@ fn filesystem_resource_routes_are_independent_of_selection_and_never_grant_acces
             .is_err()
     );
     assert!(
-        !language_roots_for(&server.env_runtime.read().unwrap())
+        !language_roots_for(&server.environment_runtime.read().unwrap())
             .granted
             .contains(&second.path)
     );
@@ -5023,7 +5146,9 @@ fn environment_directory_read_exposes_only_current_effective_grants_without_mana
     use ash_file_access::Permission;
     use ash_file_access::Permissions;
     let dir = TestDir::new("effective-directory", "file.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let grant = Grant::for_environment(
         dir.root(),
         GrantSource::HostConfiguration,
@@ -5100,7 +5225,9 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
     let first = TestDir::new("web-config", "current.ash-workspace");
     let second = TestDir::new("web-secondary", "other.txt");
     std::fs::write(first.path.join("secret.txt"), "private").unwrap();
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .activate_local_dirs(vec![(first.root().id().to_string(), first.authorization())])
         .unwrap();
@@ -5157,7 +5284,9 @@ fn browser_workspace_configuration_lease_survives_root_removal_without_directory
 fn browser_workspace_failed_configuration_keeps_current_grants() {
     let first = TestDir::new("web-transaction", "current.txt");
     let second = TestDir::new("web-next", "next.txt");
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     let id = first.root().id().to_string();
     server
         .activate_local_dirs(vec![(id.clone(), first.authorization())])
@@ -5187,7 +5316,9 @@ fn browser_workspace_failed_configuration_keeps_current_grants() {
 fn browser_workspace_configuration_rejects_symlink_escape_and_revokes_on_server_drop() {
     let first = TestDir::new("web-exact", "current.ash-workspace");
     std::fs::write(first.path.join("secret.txt"), "private").unwrap();
-    let server = server().with_local_env_host(None, host_policy()).unwrap();
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
     server
         .activate_local_dirs(vec![(first.root().id().to_string(), first.authorization())])
         .unwrap();
@@ -5236,7 +5367,7 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
         .unwrap();
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     server.switch_local_dir_root(dir.path.clone()).unwrap();
     server.browser_workspace_id(&dir.path).unwrap();
@@ -5338,7 +5469,7 @@ fn browser_workspace_explicit_revocation_retires_exact_handles_and_narrows_rollb
         })
         .unwrap();
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
         .unwrap();
@@ -5378,7 +5509,7 @@ fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
         }
         let server = server()
             .with_config_store(Arc::clone(&config))
-            .with_local_env_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+            .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
             .unwrap();
         server
             .bind_web_workspace(
@@ -5409,7 +5540,7 @@ fn web_workspace_rebind_activates_services_after_config_grant_promotion() {
         // Config reconciliation replaces file routes immediately. The subsequent
         // renderer rebind must still initialize the newly authorized execution services.
         server
-            .env_runtime_control()
+            .environment_runtime_control()
             .unwrap()
             .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
             .unwrap();
@@ -5476,7 +5607,7 @@ fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
         let config = Arc::new(ConfigStore::open(first.path.join("permissions.sqlite3")).unwrap());
         let server = server()
             .with_config_store(Arc::clone(&config))
-            .with_local_env_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+            .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
             .unwrap();
         let roots = [first.root(), second.root()];
         server
@@ -5490,7 +5621,7 @@ fn web_readonly_reconciliation_preserves_directory_ids_and_other_roots() {
             .unwrap();
         let ids = roots.each_ref().map(|root| root.id().to_string());
         let mut bindings = {
-            let runtime = server.env_runtime.read().unwrap();
+            let runtime = server.environment_runtime.read().unwrap();
             ids.iter()
                 .map(|id| (id.clone(), runtime.dirs[id].grant.clone()))
                 .collect::<Vec<_>>()
@@ -5614,7 +5745,7 @@ fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_per
     let config = Arc::new(ConfigStore::open(dir.path.join("permissions.sqlite3")).unwrap());
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_local_env_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
         .unwrap();
     let uri = url::Url::from_file_path(dir.path.join("team.ash-workspace"))
         .unwrap()
@@ -5633,7 +5764,7 @@ fn web_session_native_proofs_follow_readonly_policy_and_never_regain_removed_per
         .write_file(Path::new("team.ash-workspace"), b"metadata", 1024)
         .unwrap();
     let native = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .selected_grant
@@ -5789,7 +5920,7 @@ fn web_session_native_approval_respects_existing_empty_and_readonly_user_grants(
         .unwrap();
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_local_env_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
         .unwrap();
     server
         .bind_web_workspace(None, vec![(dir.root(), String::new())])
@@ -5842,18 +5973,18 @@ fn desktop_host_configuration_authority_keeps_its_existing_scope() {
         .unwrap();
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     server
         .initialize_local_dir_root(dir.path.clone(), InitialDirGrantPolicy::HostConfiguration)
         .unwrap();
     server
-        .env_runtime_control()
+        .environment_runtime_control()
         .unwrap()
         .reconcile_user_directory_grants(&config.read_snapshot().unwrap().values)
         .unwrap();
     let grant = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .selected_grant
@@ -5877,7 +6008,7 @@ fn web_session_exact_watcher_observed_withdrawal_cannot_revive_after_forget() {
             Arc::new(ConfigStore::open(profile.path().join("permissions.sqlite3")).unwrap());
         let server = server()
             .with_config_store(Arc::clone(&config))
-            .with_local_env_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
+            .with_local_environment_host(None, DirGrantPolicy::WebSession(Arc::clone(&config)))
             .unwrap();
         let path = first.path.join("team.ash-workspace");
         let uri = url::Url::from_file_path(&path).unwrap().to_string();

@@ -197,7 +197,7 @@ fn remote_board_tools_use_host_identity_and_reject_calls_after_turn_completion()
             ),
             ash_tools::ToolPayload::FunctionArguments(arguments),
             ash_tools::ToolExecutionContext::new(
-                ash_tools::EnvId::new("test").unwrap(),
+                ash_tools::EnvironmentId::new("test").unwrap(),
                 CancellationSource::new().token(),
                 ash_tools::ToolRuntimeAuthority::Unrestricted,
             )

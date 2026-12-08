@@ -594,7 +594,7 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
     .unwrap();
     // Use the host's one index service, including the registration created by warmup.
     let grep = server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .workspace

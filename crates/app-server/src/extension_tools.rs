@@ -21,7 +21,7 @@ use ash_protocol::CapabilityKind;
 use ash_protocol::CapabilitySet;
 use ash_protocol::ToolCall;
 use ash_protocol::ToolName;
-use ash_tools::EnvId;
+use ash_tools::EnvironmentId;
 use ash_tools::ToolDefinition;
 use ash_tools::ToolInvocationKind;
 use ash_tools::ToolPayload;
@@ -90,7 +90,7 @@ pub(crate) fn compose_extension_tools(
         return Ok(None);
     }
     let registrations = Arc::new(registrations);
-    let environment_id = EnvId::new("host-extensions")
+    let environment_id = EnvironmentId::new("host-extensions")
         .map_err(|error| ExtensionToolCompositionError(error.to_string()))?;
     ToolPort::extension(
         executors,

@@ -64,7 +64,7 @@ type EnvironmentResolver = dyn Fn(&ash_tools::ToolExecutionContext) -> Result<as
 /// The selected environment ID must match the immutable ID configured at construction. The
 /// executor never starts a shell implicitly: callers must choose the program they intend to run.
 pub struct ShellCommandTool<P, B> {
-    environment_id: ash_tools::EnvId,
+    environment_id: ash_tools::EnvironmentId,
     environment: Option<std::sync::Arc<EnvironmentResolver>>,
     executor: CommandExecutor<P, B>,
     definition: ToolDefinition,
@@ -72,7 +72,7 @@ pub struct ShellCommandTool<P, B> {
 
 impl<P: ApprovalPolicy, B: SandboxBackend> ShellCommandTool<P, B> {
     pub fn new(
-        environment_id: ash_tools::EnvId,
+        environment_id: ash_tools::EnvironmentId,
         dir: Dir,
         backend: B,
         approval_policy: P,

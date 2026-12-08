@@ -44,8 +44,8 @@ fn testing_rpc_discovers_runs_and_releases_only_the_issuing_connection() {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state();
-    server.env_runtime.write().unwrap().selected_grant = Some(Grant::for_environment(
+    .with_ephemeral_environment_state();
+    server.environment_runtime.write().unwrap().selected_grant = Some(Grant::for_environment(
         Dir::open_local(temp.path()).unwrap(),
         GrantSource::ExplicitUser,
         Permissions::new([Permission::ReadFiles, Permission::ExecuteCommands]),

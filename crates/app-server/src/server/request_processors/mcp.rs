@@ -69,7 +69,7 @@ pub(super) struct McpRequestProcessor<'ctx, C: McpRequestProcessorContext + ?Siz
     context: &'ctx C,
     _tool_config_watcher: &'ctx Option<crate::local::ToolConfigWatcher>,
     config: &'ctx Option<super::Arc<super::ConfigStore>>,
-    local_env_host: &'ctx Option<super::LocalEnvHost>,
+    local_environment_host: &'ctx Option<super::LocalEnvironmentHost>,
     mcp_oauth: &'ctx Option<super::Arc<ash_mcp_extension::McpOAuthService>>,
     mcp_runtime: &'ctx ash_mcp_extension::McpRuntimeControl,
     request_cancellations: &'ctx super::RequestCancellationRegistry,
@@ -82,7 +82,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         context: &'ctx C,
         _tool_config_watcher: &'ctx Option<crate::local::ToolConfigWatcher>,
         config: &'ctx Option<super::Arc<super::ConfigStore>>,
-        local_env_host: &'ctx Option<super::LocalEnvHost>,
+        local_environment_host: &'ctx Option<super::LocalEnvironmentHost>,
         mcp_oauth: &'ctx Option<super::Arc<ash_mcp_extension::McpOAuthService>>,
         mcp_runtime: &'ctx ash_mcp_extension::McpRuntimeControl,
         request_cancellations: &'ctx super::RequestCancellationRegistry,
@@ -93,7 +93,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
             context,
             _tool_config_watcher,
             config,
-            local_env_host,
+            local_environment_host,
             mcp_oauth,
             mcp_runtime,
             request_cancellations,
@@ -657,7 +657,7 @@ impl<'ctx, C: McpRequestProcessorContext + ?Sized> McpRequestProcessor<'ctx, C> 
         if !config.values.mcp.servers.contains_key(&server_id) {
             return Err(RpcError::new(-32011, AppServerErrorName::McpServerNotFound));
         }
-        if self.local_env_host.is_none() {
+        if self.local_environment_host.is_none() {
             return Err(RpcError::new(
                 -32090,
                 AppServerErrorName::McpRuntimeUnavailable,

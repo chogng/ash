@@ -361,7 +361,7 @@ impl ToolPort {
 
     pub(crate) fn extension(
         executors: Vec<Arc<dyn ash_tools::ToolExecutor>>,
-        environment_id: ash_tools::EnvId,
+        environment_id: ash_tools::EnvironmentId,
         reviewer: Arc<dyn ToolExecutorReviewer>,
         policy: Arc<dyn ActionPolicyService>,
     ) -> Result<Self, ToolCompositionError> {
@@ -492,7 +492,7 @@ impl ToolPort {
     pub(crate) fn with_executor(
         mut self,
         executor: Arc<dyn ash_tools::ToolExecutor>,
-        environment_id: ash_tools::EnvId,
+        environment_id: ash_tools::EnvironmentId,
         reviewer: Arc<dyn ToolExecutorReviewer>,
     ) -> Result<Self, ToolCompositionError> {
         let definition = executor.definition();

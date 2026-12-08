@@ -59,7 +59,7 @@ impl super::AppServer {
         }
         let (mut roles, instructions) = {
             let environment = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .map_err(|_| CoreError::Execution("Environment runtime lock poisoned".into()))?;
             match &environment._dir_contributions {

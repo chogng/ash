@@ -4,7 +4,7 @@ use ash_async_utils::CancellationSource;
 use ash_extension_api::ExtensionRegistryBuilder;
 use ash_protocol::ToolSourceProvenance;
 use ash_protocol::TurnId;
-use ash_tools::EnvId;
+use ash_tools::EnvironmentId;
 use ash_tools::ToolBinding;
 use ash_tools::ToolBindingId;
 use ash_tools::ToolContent;
@@ -84,7 +84,7 @@ fn install_contributes_capability_tool_and_executes_backend() {
             "response_length": "short"
         })),
         ToolExecutionContext::new(
-            EnvId::new("host-extension").unwrap(),
+            EnvironmentId::new("host-extension").unwrap(),
             cancellation.token(),
             ToolRuntimeAuthority::Unrestricted,
         )

@@ -42,7 +42,7 @@ pub(super) struct DirContributions {
     environment: RwLock<AgentEnvironmentSource>,
     dir_root: PathBuf,
     home: Option<Arc<AshHome>>,
-    env_dir: Mutex<Option<DirContributionCatalog>>,
+    environment_dir: Mutex<Option<DirContributionCatalog>>,
     dir_grants: Arc<DirGrants>,
     dirs: Mutex<BTreeMap<SessionId, BTreeMap<PathBuf, DirContributionCatalog>>>,
     session_environments: Mutex<BTreeMap<SessionId, AgentEnvironmentSource>>,
@@ -60,7 +60,7 @@ impl DirContributions {
         repository_inspection: RepositoryInspection,
     ) -> Result<Arc<Self>, ash_agent_environment::AgentEnvironmentError> {
         let dir_root = dir_root.as_ref().to_path_buf();
-        let env_dir = authorization
+        let environment_dir = authorization
             .filter(|authorization| {
                 authorization.permission() == ash_file_access::Permission::LoadInstructions
                     && authorization.is_active()
@@ -87,7 +87,7 @@ impl DirContributions {
             environment: RwLock::new(environment),
             dir_root,
             home,
-            env_dir: Mutex::new(env_dir),
+            environment_dir: Mutex::new(environment_dir),
             dir_grants,
             dirs: Mutex::new(BTreeMap::new()),
             session_environments: Mutex::new(BTreeMap::new()),
@@ -105,7 +105,7 @@ impl DirContributions {
     }
 
     pub(super) fn instruction_snapshot(&self) -> Arc<InstructionCatalogSnapshot> {
-        self.env_dir
+        self.environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
@@ -115,7 +115,7 @@ impl DirContributions {
     }
 
     pub(super) fn agent_snapshot(&self) -> Arc<AgentRoleCatalogSnapshot> {
-        self.env_dir
+        self.environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
@@ -125,7 +125,7 @@ impl DirContributions {
     }
 
     pub(super) fn refresh_root_agents(&self) -> Arc<AgentRoleCatalogSnapshot> {
-        self.env_dir
+        self.environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
@@ -135,7 +135,7 @@ impl DirContributions {
     }
 
     pub(super) fn root_agents_directory(&self) -> Option<PathBuf> {
-        self.env_dir
+        self.environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
@@ -180,7 +180,7 @@ impl DirContributions {
         let project_body = home_body
             .is_none()
             .then(|| {
-                self.env_dir
+                self.environment_dir
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .as_mut()
@@ -241,7 +241,7 @@ impl DirContributions {
     ) -> Vec<(PathBuf, Arc<InstructionCatalogSnapshot>)> {
         let mut sources = BTreeMap::new();
         if let Some(catalog) = self
-            .env_dir
+            .environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
@@ -518,7 +518,7 @@ impl DirContributions {
 
     fn refresh_instructions(&self) {
         if let Some(catalog) = self
-            .env_dir
+            .environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
@@ -530,7 +530,7 @@ impl DirContributions {
 
     fn refresh_agents(&self) {
         if let Some(catalog) = self
-            .env_dir
+            .environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
@@ -601,7 +601,7 @@ impl HarnessContextProvider for DirContributions {
             user_known.extend(known);
         };
         if let Some(catalog) = self
-            .env_dir
+            .environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_mut()
@@ -647,7 +647,7 @@ impl HarnessContextProvider for DirContributions {
         self.refresh_instructions();
         let primary = self.instruction_snapshot();
         let nested = self
-            .env_dir
+            .environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
@@ -661,7 +661,7 @@ impl HarnessContextProvider for DirContributions {
             .map(|diagnostic| (self.dir_root.clone(), diagnostic))
             .collect::<Vec<_>>();
         let mut contributions = if self
-            .env_dir
+            .environment_dir
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()

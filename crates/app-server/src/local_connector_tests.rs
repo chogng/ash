@@ -113,7 +113,7 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
     let thread_id = ThreadId::new("connector-thread").unwrap();
     let turn_id = TurnId::new("connector-turn").unwrap();
     let bindings = [&first, &second].map(|server| {
-        let ports = server.local_env_tool_ports().unwrap();
+        let ports = server.local_environment_tool_ports().unwrap();
         let tools = ports
             .test_tool_service()
             .scoped_to_turn(&thread_id, &turn_id)

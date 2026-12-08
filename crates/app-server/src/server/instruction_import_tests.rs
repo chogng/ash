@@ -46,7 +46,7 @@ fn setup(root: &Path) -> (AppServer, Value) {
         })
         .unwrap();
     server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants
@@ -191,7 +191,7 @@ fn instruction_import_rejects_stale_sources_and_revoked_write_permission() {
         )
         .unwrap();
     let session = serde_json::from_value(directory["sessionId"].clone()).unwrap();
-    let runtime = server.env_runtime.read().unwrap();
+    let runtime = server.environment_runtime.read().unwrap();
     let revision = runtime.dir_grants.revision(&session);
     runtime
         .dir_grants
@@ -347,7 +347,7 @@ fn grant_target(server: &AppServer, directory: &Value, root: &Path, permissions:
     let session: ash_protocol::SessionId =
         serde_json::from_value(directory["sessionId"].clone()).unwrap();
     server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants
@@ -546,7 +546,7 @@ fn instruction_import_user_checks_separate_target_permissions_scope_and_home_ide
             .is_err()
     );
     let session = serde_json::from_value(directory["sessionId"].clone()).unwrap();
-    let runtime = server.env_runtime.read().unwrap();
+    let runtime = server.environment_runtime.read().unwrap();
     runtime
         .dir_grants
         .set_permissions(

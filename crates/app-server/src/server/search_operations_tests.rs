@@ -295,7 +295,7 @@ fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_gran
         "{response}"
     );
     server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .workspace
@@ -438,8 +438,8 @@ fn glob_server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
-    .with_local_env_host(
+    .with_ephemeral_environment_state()
+    .with_local_environment_host(
         None,
         DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
     )

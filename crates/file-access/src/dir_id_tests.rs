@@ -19,12 +19,12 @@ fn aliases_share_one_directory_identity() {
 fn identical_paths_in_different_environments_have_distinct_identities() {
     let directory = tempfile::tempdir().unwrap();
     let first = Dir::from_directory(
-        ash_environment::LocalFileDriver::new(EnvId::new("first").unwrap())
+        ash_environment::LocalFileDriver::new(EnvironmentId::new("first").unwrap())
             .open_directory(directory.path())
             .unwrap(),
     );
     let second = Dir::from_directory(
-        ash_environment::LocalFileDriver::new(EnvId::new("second").unwrap())
+        ash_environment::LocalFileDriver::new(EnvironmentId::new("second").unwrap())
             .open_directory(directory.path())
             .unwrap(),
     );

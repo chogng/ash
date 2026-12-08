@@ -52,8 +52,8 @@ fn draft_worktree_watch_observes_detached_checkouts_and_retires_on_revocation() 
     let config = Arc::new(ConfigStore::open(&directories.path().join("state.sqlite3")).unwrap());
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_ephemeral_env_state()
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_ephemeral_environment_state()
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     let mut connection = server.product_host_connection();
     let initialized = call(
@@ -134,8 +134,8 @@ fn historical_session_repository_contexts_use_its_grant_without_environment_fall
         "git@github.com:nested/second.git",
     );
     let server = server()
-        .with_ephemeral_env_state()
-        .with_local_env_host(
+        .with_ephemeral_environment_state()
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -254,8 +254,8 @@ fn draft_worktrees_use_the_explicit_source_grant_without_activating_a_workspace(
     let config = Arc::new(ConfigStore::open(&directories.path().join("state.sqlite3")).unwrap());
     let server = server()
         .with_config_store(Arc::clone(&config))
-        .with_ephemeral_env_state()
-        .with_local_env_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
+        .with_ephemeral_environment_state()
+        .with_local_environment_host(None, DirGrantPolicy::UserConfig(Arc::clone(&config)))
         .unwrap();
     let mut connection = server.product_host_connection();
     let initialized = call(

@@ -449,7 +449,7 @@ fn app_tool_rpc_uses_the_original_thread_approval_result_and_cancellation() {
             Arc::new(NoAppModel),
             ash_app_server_diff::compute,
         )
-        .with_ephemeral_env_state()
+        .with_ephemeral_environment_state()
         .with_tool_service(tools.clone(), tools.clone()),
     );
     let mut owner = server.connection();

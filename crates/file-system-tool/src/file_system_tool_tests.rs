@@ -4,9 +4,9 @@ use ash_file_access::Dir;
 use ash_file_system::LocalFileSystem;
 use ash_protocol::{ToolCallId, TurnId};
 use ash_tools::{
-    EnvId, ToolBinding, ToolBindingId, ToolDefinition, ToolExecutionContext, ToolExecutionOutcome,
-    ToolExecutor, ToolInvocation, ToolOperationId, ToolOutputStatus, ToolPayload,
-    ToolRegistryGeneration, ToolRuntimeAuthority, ToolRuntimeKey,
+    EnvironmentId, ToolBinding, ToolBindingId, ToolDefinition, ToolExecutionContext,
+    ToolExecutionOutcome, ToolExecutor, ToolInvocation, ToolOperationId, ToolOutputStatus,
+    ToolPayload, ToolRegistryGeneration, ToolRuntimeAuthority, ToolRuntimeKey,
 };
 use serde_json::json;
 use std::fs;
@@ -100,8 +100,8 @@ fn tool(directory: &TestWorkspace, limits: FileSystemLimits) -> FileSystemTool {
     .unwrap()
 }
 
-fn environment_id() -> EnvId {
-    EnvId::new("local").unwrap()
+fn environment_id() -> EnvironmentId {
+    EnvironmentId::new("local").unwrap()
 }
 
 fn invocation(definition: &ToolDefinition, arguments: serde_json::Value) -> ToolInvocation {

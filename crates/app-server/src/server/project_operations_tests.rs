@@ -150,7 +150,7 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
     fixture.grant(&root_thread.session_id, dir.clone());
     let grant_revision = fixture
         .server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants
@@ -232,7 +232,7 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
     assert_eq!(
         fixture
             .server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants
@@ -265,7 +265,7 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
 
     fixture
         .server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants
@@ -288,7 +288,7 @@ fn project_rpc_keeps_catalog_associations_separate_from_directory_authority() {
     assert!(
         fixture
             .server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants
@@ -344,7 +344,7 @@ impl Fixture {
 
     fn grant(&self, session_id: &ash_protocol::SessionId, dir: Dir) {
         self.server
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants

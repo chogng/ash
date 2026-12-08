@@ -20,7 +20,7 @@ use ash_protocol::ToolOutputStream;
 use ash_protocol::TurnId;
 use ash_sandboxing::SandboxScope;
 use ash_tools::DEFAULT_TOOL_OUTPUT_MAX_BYTES;
-use ash_tools::EnvId;
+use ash_tools::EnvironmentId;
 use ash_tools::ToolBinding;
 use ash_tools::ToolContent;
 use ash_tools::ToolExecutionContext;
@@ -101,7 +101,7 @@ struct PreparedToolInvocation {
 
 pub(crate) struct ToolExecutorRuntime {
     executor: Arc<dyn ToolExecutor>,
-    environment_id: EnvId,
+    environment_id: EnvironmentId,
     reviewer: Arc<dyn ToolExecutorReviewer>,
     prepared: Mutex<BTreeMap<ToolCallScope, PreparedToolInvocation>>,
 }
@@ -109,7 +109,7 @@ pub(crate) struct ToolExecutorRuntime {
 impl ToolExecutorRuntime {
     pub(crate) fn new(
         executor: Arc<dyn ToolExecutor>,
-        environment_id: EnvId,
+        environment_id: EnvironmentId,
         reviewer: Arc<dyn ToolExecutorReviewer>,
     ) -> Self {
         Self {

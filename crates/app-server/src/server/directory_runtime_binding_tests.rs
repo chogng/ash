@@ -206,7 +206,7 @@ fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
         );
         assert!(
             executing
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap()
                 .dir_grants
@@ -262,7 +262,7 @@ fn run_directory_binding(kind: DirectoryKind, creation: CreationRuntime) {
     assert_eq!(recovered.source_dir_id(), directory.source_dir_id());
     assert!(
         executing
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap()
             .dir_grants

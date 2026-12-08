@@ -301,7 +301,7 @@ fn task_delivery_replays_one_remote_session_and_executes_after_source_disconnect
         ),
         ash_tools::ToolPayload::FunctionArguments(serde_json::to_value(&request).unwrap()),
         ash_tools::ToolExecutionContext::new(
-            ash_tools::EnvId::new("host-extensions").unwrap(),
+            ash_tools::EnvironmentId::new("host-extensions").unwrap(),
             ash_async_utils::CancellationSource::new().token(),
             ash_tools::ToolRuntimeAuthority::Unrestricted,
         )

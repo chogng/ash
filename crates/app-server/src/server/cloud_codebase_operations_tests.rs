@@ -106,7 +106,7 @@ fn rpc_exposes_dir_index_preview_consent_sync_and_revoke() {
     let providers = CloudCodebaseProviderRegistry::new([provider_trait]).expect("providers");
     let server = server()
         .with_cloud_codebase_providers(providers)
-        .with_local_env_host(
+        .with_local_environment_host(
             None,
             DirGrantPolicy::HostSelectedDirs(GrantSource::HostConfiguration),
         )
@@ -364,7 +364,7 @@ fn server() -> AppServer {
         Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
 }
 
 fn call(

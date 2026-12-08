@@ -4,7 +4,7 @@ use crate::Dir;
 use crate::DirEntry;
 use crate::DirId;
 use crate::DirSource;
-use crate::EnvId;
+use crate::EnvironmentId;
 use crate::Grant;
 use crate::GrantSubject;
 use crate::Mutation;
@@ -118,7 +118,7 @@ impl Access {
         mutation
     }
 
-    pub fn find(&self, env: &EnvId, path: &Path) -> Option<Dir> {
+    pub fn find(&self, env: &EnvironmentId, path: &Path) -> Option<Dir> {
         self.dirs
             .iter()
             .find(|entry| {

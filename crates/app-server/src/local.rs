@@ -7,7 +7,7 @@ use crate::github_extension::GitHubExtensionRuntime;
 use crate::model_catalog::ModelCatalog;
 use crate::model_provider_error::map_model_provider_error;
 use crate::server::DirGrantPolicy;
-use crate::server::EnvToolPorts;
+use crate::server::EnvironmentToolPorts;
 use crate::server::update_broker::UpdateBroker;
 use crate::tool_composition::ToolPort;
 use ash_async_utils::CancellationToken;
@@ -2500,8 +2500,8 @@ pub fn open_app_server_with_codebase_providers(
     // Later tool-service composition retains it in the executor's immutable dependencies.
     server = server.with_approval_environment_store(stores.approval_environment.clone());
     server = server
-        .with_env_config(&runtime_config)
-        .with_local_env_host(
+        .with_environment_config(&runtime_config)
+        .with_local_environment_host(
             mcp,
             match options.directory_authority {
                 DirectoryAuthority::WebSession => DirGrantPolicy::WebSession(Arc::clone(&config)),
@@ -2552,19 +2552,19 @@ pub fn open_app_server_with_codebase_providers(
         .resume_recovered_extension_turns()
         .map_err(open_error)?;
     drop(recovery);
-    let env_tools = server
-        .local_env_tool_ports()
+    let environment_tools = server
+        .local_environment_tool_ports()
         .ok_or_else(|| OpenAppServerError("local Directory tools are unavailable".into()))?;
-    let env_runtime = server
-        .env_runtime_control()
+    let environment_runtime = server
+        .environment_runtime_control()
         .ok_or_else(|| OpenAppServerError("local Directory runtime is unavailable".into()))?;
     server = server.with_tool_config_watcher(ToolConfigWatcher::start(ToolConfigWatcherInputs {
         config,
         network_policy,
         network,
         dir_config,
-        env_tools,
-        env_runtime,
+        environment_tools,
+        environment_runtime,
         connector_runtime: Some(connector_sources),
         mcp_oauth,
         mcp_runtime,
@@ -2616,8 +2616,8 @@ struct ToolConfigWatcherInputs {
     network: ash_http_client::OutboundNetworkSnapshot,
     network_policy: OutboundNetworkPolicy,
     dir_config: Option<Arc<DirConfigTracker>>,
-    env_tools: Arc<EnvToolPorts>,
-    env_runtime: crate::server::EnvRuntimeControl,
+    environment_tools: Arc<EnvironmentToolPorts>,
+    environment_runtime: crate::server::EnvironmentRuntimeControl,
     connector_runtime: Option<Arc<Mutex<LocalConnectorRuntime>>>,
     mcp_oauth: Arc<McpOAuthService>,
     mcp_runtime: Arc<ash_mcp_extension::McpRuntimeControl>,
@@ -2633,8 +2633,8 @@ impl ToolConfigWatcher {
             network_policy,
             network,
             dir_config,
-            env_tools,
-            env_runtime,
+            environment_tools,
+            environment_runtime,
             connector_runtime,
             mcp_oauth,
             mcp_runtime,
@@ -2677,7 +2677,7 @@ impl ToolConfigWatcher {
                 // that initial composition installed that version.
                 let mut dir_revision = None;
                 let mut config_dirty = true;
-                let mut env_config_dirty = true;
+                let mut environment_config_dirty = true;
                 let mut catalog_dirty = true;
                 let mut plugin_dirty = plugin_changes.is_some();
                 let mut extension_packages_dirty = extension_packages_changes.is_some();
@@ -2694,27 +2694,28 @@ impl ToolConfigWatcher {
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     };
                     config_dirty |= config_changed;
-                    env_config_dirty |= config_changed;
+                    environment_config_dirty |= config_changed;
                     catalog_dirty |= config_changed;
                     let snapshot = config.committed_snapshot();
-                    let (dir_document, env_config_ready) = if let Some(dir_config) = &dir_config {
-                        match dir_config.read_authorized(&snapshot) {
-                            Ok(document) => {
-                                let revision = document.as_ref().map(|(_, revision)| *revision);
-                                if dir_revision != revision {
-                                    dir_revision = revision;
-                                    env_config_dirty = true;
+                    let (dir_document, environment_config_ready) =
+                        if let Some(dir_config) = &dir_config {
+                            match dir_config.read_authorized(&snapshot) {
+                                Ok(document) => {
+                                    let revision = document.as_ref().map(|(_, revision)| *revision);
+                                    if dir_revision != revision {
+                                        dir_revision = revision;
+                                        environment_config_dirty = true;
+                                    }
+                                    (document, true)
                                 }
-                                (document, true)
+                                Err(error) => {
+                                    environment_tools.record_reconcile_failure(error.to_string());
+                                    (None, false)
+                                }
                             }
-                            Err(error) => {
-                                env_tools.record_reconcile_failure(error.to_string());
-                                (None, false)
-                            }
-                        }
-                    } else {
-                        (None, true)
-                    };
+                        } else {
+                            (None, true)
+                        };
                     // Only environment configuration depends on this directory document.
                     // A rejected edit must not prevent committed profile or package updates.
                     if let Some(connector_changes) = &connector_changes {
@@ -2742,7 +2743,7 @@ impl ToolConfigWatcher {
                         }
                     }
                     if !config_dirty
-                        && !(env_config_dirty && env_config_ready)
+                        && !(environment_config_dirty && environment_config_ready)
                         && !catalog_dirty
                         && !plugin_dirty
                         && !extension_packages_dirty
@@ -2757,13 +2758,15 @@ impl ToolConfigWatcher {
                             snapshot.revision.get(),
                         );
                         if let Err(error) =
-                            env_runtime.reconcile_user_directory_grants(&snapshot.values)
+                            environment_runtime.reconcile_user_directory_grants(&snapshot.values)
                         {
-                            env_tools.record_reconcile_failure(error.to_string());
+                            environment_tools.record_reconcile_failure(error.to_string());
                             applied = false;
                         }
-                        if let Err(error) = env_runtime.reconcile_hooks(&snapshot.values.hooks) {
-                            env_tools.record_reconcile_failure(error.to_string());
+                        if let Err(error) =
+                            environment_runtime.reconcile_hooks(&snapshot.values.hooks)
+                        {
+                            environment_tools.record_reconcile_failure(error.to_string());
                             applied = false;
                         }
                         let next_semantic_binding = (
@@ -2771,8 +2774,8 @@ impl ToolConfigWatcher {
                             snapshot.values.providers.clone(),
                         );
                         if semantic_binding.as_ref() != Some(&next_semantic_binding) {
-                            if let Err(error) = env_runtime.reconcile_codebase_runtime() {
-                                env_tools.record_reconcile_failure(error.to_string());
+                            if let Err(error) = environment_runtime.reconcile_codebase_runtime() {
+                                environment_tools.record_reconcile_failure(error.to_string());
                                 applied = false;
                             } else {
                                 semantic_binding = Some(next_semantic_binding);
@@ -2780,7 +2783,7 @@ impl ToolConfigWatcher {
                         }
                         config_dirty = !applied;
                     }
-                    if env_config_dirty && env_config_ready {
+                    if environment_config_dirty && environment_config_ready {
                         // Resolve the document already validated during this iteration; rereading
                         // it here would let an intervening edit change the observed revision.
                         let input = dir_config.as_ref().zip(dir_document.as_ref()).map(
@@ -2790,15 +2793,18 @@ impl ToolConfigWatcher {
                         );
                         match resolve_scoped_config(&snapshot, input) {
                             Ok(resolved) => {
-                                match env_runtime.reconcile_env_config(&resolved.values) {
-                                    Ok(()) => env_config_dirty = false,
+                                match environment_runtime
+                                    .reconcile_environment_config(&resolved.values)
+                                {
+                                    Ok(()) => environment_config_dirty = false,
                                     Err(error) => {
-                                        env_tools.record_reconcile_failure(error.to_string());
+                                        environment_tools
+                                            .record_reconcile_failure(error.to_string());
                                     }
                                 }
                             }
                             Err(error) => {
-                                env_tools.record_reconcile_failure(error.to_string());
+                                environment_tools.record_reconcile_failure(error.to_string());
                             }
                         }
                     }
@@ -2816,7 +2822,9 @@ impl ToolConfigWatcher {
                                 extension_packages_dirty = false;
                                 catalog_dirty = true;
                             }
-                            Err(error) => env_tools.record_reconcile_failure(error.to_string()),
+                            Err(error) => {
+                                environment_tools.record_reconcile_failure(error.to_string())
+                            }
                         }
                     }
                     if !catalog_dirty {
@@ -2825,26 +2833,28 @@ impl ToolConfigWatcher {
                     catalog_generation = match catalog_generation.checked_add(1) {
                         Some(generation) => generation,
                         None => {
-                            env_tools.record_reconcile_failure("MCP catalog generation overflow");
+                            environment_tools
+                                .record_reconcile_failure("MCP catalog generation overflow");
                             continue;
                         }
                     };
                     let mut composed_plugin_generation = None;
                     let composition = match &connector_runtime {
                         Some(connectors) => {
-                            let (authority, secrets, provider, plugin_generation) =
-                                match connectors.lock() {
-                                    Ok(connectors) => (
-                                        connectors.service.authority().clone(),
-                                        Arc::clone(&connectors.secrets),
-                                        Arc::clone(&connectors.mcp),
-                                        connectors.plugin_activation_generation,
-                                    ),
-                                    Err(error) => {
-                                        env_tools.record_reconcile_failure(error.to_string());
-                                        continue;
-                                    }
-                                };
+                            let (authority, secrets, provider, plugin_generation) = match connectors
+                                .lock()
+                            {
+                                Ok(connectors) => (
+                                    connectors.service.authority().clone(),
+                                    Arc::clone(&connectors.secrets),
+                                    Arc::clone(&connectors.mcp),
+                                    connectors.plugin_activation_generation,
+                                ),
+                                Err(error) => {
+                                    environment_tools.record_reconcile_failure(error.to_string());
+                                    continue;
+                                }
+                            };
                             composed_plugin_generation = plugin_generation;
                             let runtime_intents = mcp_runtime.intents();
                             compose_mcp_tools_with_connectors_and_runtime_intents_and_updates(
@@ -2888,24 +2898,24 @@ impl ToolConfigWatcher {
                             match ToolPort::from_mcp(mcp) {
                                 Ok(port) => (Some(port), status),
                                 Err(error) => {
-                                    env_tools.record_reconcile_failure(error.to_string());
+                                    environment_tools.record_reconcile_failure(error.to_string());
                                     continue;
                                 }
                             }
                         }
                         Ok(None) => (None, McpRuntimeStatusSnapshot::empty(catalog_generation)),
                         Err(error) => {
-                            env_tools.record_reconcile_failure(error.to_string());
+                            environment_tools.record_reconcile_failure(error.to_string());
                             continue;
                         }
                     };
-                    if let Err(error) = env_tools.reconcile_user_config(
+                    if let Err(error) = environment_tools.reconcile_user_config(
                         mcp,
                         &snapshot.values.tool_search,
                         &snapshot.values.providers,
                     ) {
                         log::error!("requested tool-search configuration is unavailable: {error}");
-                        env_tools.record_reconcile_failure(error.to_string());
+                        environment_tools.record_reconcile_failure(error.to_string());
                         continue;
                     }
                     mcp_runtime.publish_status(mcp_status);

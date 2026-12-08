@@ -1,4 +1,4 @@
-use crate::{EnvId, ToolBinding, ToolCallId, ToolDefinition, ToolOperationId, ToolOutput};
+use crate::{EnvironmentId, ToolBinding, ToolCallId, ToolDefinition, ToolOperationId, ToolOutput};
 use ash_async_utils::CancellationToken;
 use ash_protocol::SandboxDenialOutput;
 use ash_protocol::TurnId;
@@ -57,7 +57,7 @@ impl ToolConflictClass {
 /// The host environment selected for one invocation without exposing a raw capability map.
 #[derive(Clone, Debug)]
 pub struct ToolExecutionContext {
-    environment_id: EnvId,
+    environment_id: EnvironmentId,
     cancellation: CancellationToken,
     authority: ToolRuntimeAuthority,
     session_id: Option<ash_protocol::SessionId>,
@@ -81,7 +81,7 @@ pub enum ToolRuntimeAuthority {
 
 impl ToolExecutionContext {
     pub fn new(
-        environment_id: EnvId,
+        environment_id: EnvironmentId,
         cancellation: CancellationToken,
         authority: ToolRuntimeAuthority,
     ) -> Self {
@@ -155,7 +155,7 @@ impl ToolExecutionContext {
         self.execution_dir.as_deref()
     }
 
-    pub fn environment_id(&self) -> &EnvId {
+    pub fn environment_id(&self) -> &EnvironmentId {
         &self.environment_id
     }
 

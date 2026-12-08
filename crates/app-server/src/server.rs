@@ -305,11 +305,11 @@ const OUTBOUND_MESSAGE_QUEUE_CAPACITY: usize = 256;
 
 use ash_mcp_extension::McpRuntimeControl;
 pub(crate) use environment_runtime::DirGrantPolicy;
-use environment_runtime::EnvRuntime;
-pub(crate) use environment_runtime::EnvRuntimeControl;
-pub(crate) use environment_runtime::EnvRuntimeError;
-pub(crate) use environment_runtime::EnvToolPorts;
-use environment_runtime::LocalEnvHost;
+use environment_runtime::EnvironmentRuntime;
+pub(crate) use environment_runtime::EnvironmentRuntimeControl;
+pub(crate) use environment_runtime::EnvironmentRuntimeError;
+pub(crate) use environment_runtime::EnvironmentToolPorts;
+use environment_runtime::LocalEnvironmentHost;
 use notification_queue::NotificationListener;
 use notification_queue::NotificationQueue;
 use request_serialization::RequestCancellationRegistry;
@@ -366,7 +366,7 @@ pub struct AppServer {
     pub(super) provider_credentials: Option<Arc<ProviderCredentialService>>,
     secret_processor: secret_operations::SecretRequestProcessor,
     pub(super) file_search: Arc<file_search::Service>,
-    env_config: Arc<RwLock<environment_runtime::EnvRuntimeConfig>>,
+    environment_config: Arc<RwLock<environment_runtime::EnvironmentRuntimeConfig>>,
     connector_processor: connector_operations::ConnectorRequestProcessor,
     pub(super) mcp_oauth: Option<Arc<ash_mcp_extension::McpOAuthService>>,
     pub(super) plugins: Option<ash_core_plugins::PluginActivationAuthority>,
@@ -407,11 +407,11 @@ pub struct AppServer {
     kimi: Option<Arc<ash_kimi::KimiOAuth>>,
     supergrok: Option<Arc<supergrok::SuperGrokOAuth>>,
     glm_accounts: std::collections::BTreeMap<String, Arc<ash_glm::GlmOAuth>>,
-    pub(super) env_runtime_gate: Arc<Mutex<()>>,
-    env_runtime: Arc<RwLock<EnvRuntime>>,
+    pub(super) environment_runtime_gate: Arc<Mutex<()>>,
+    environment_runtime: Arc<RwLock<EnvironmentRuntime>>,
     web_configuration: Arc<RwLock<Option<browser_workspace::ConfigurationFile>>>,
     turn_backend: Arc<turn_backend_router::TurnBackendHandle>,
-    local_env_host: Option<LocalEnvHost>,
+    local_environment_host: Option<LocalEnvironmentHost>,
     dynamic_tool_port: Option<crate::tool_composition::ToolPort>,
     execution_tool_port: Option<crate::tool_composition::ToolPort>,
     extension_tool_port: Option<crate::tool_composition::ToolPort>,
@@ -422,7 +422,7 @@ pub struct AppServer {
     browser_tool_port: crate::tool_composition::ToolPort,
     app_tool_port: crate::tool_composition::ToolPort,
     app_tools_host: Arc<crate::app_tools_host::AppToolsHost>,
-    env_state: EnvStateMode,
+    environment_state: EnvironmentStateMode,
     debug_workspaces: Option<Arc<ash_debug_manager::DebugWorkspaceStore>>,
     debug_sessions: Arc<ash_debug_manager::DebugSessions>,
     codebase_models: Option<CodebaseModels>,
@@ -462,14 +462,14 @@ pub struct AppServer {
 }
 
 #[derive(Clone, Default)]
-enum EnvStateMode {
+enum EnvironmentStateMode {
     #[default]
     Unconfigured,
     Ephemeral,
     Persistent(std::sync::Arc<ash_state::StateRuntime>),
 }
 
-impl EnvStateMode {
+impl EnvironmentStateMode {
     fn runtime(&self) -> Option<std::sync::Arc<ash_state::StateRuntime>> {
         match self {
             Self::Persistent(runtime) => Some(std::sync::Arc::clone(runtime)),
@@ -800,7 +800,7 @@ impl AppServer {
         browser_processor::BrowserRequestProcessor::new(
             &self.browser_host,
             &self.network_policy,
-            &self.local_env_host,
+            &self.local_environment_host,
             &self.request_cancellations,
             &self.request_scheduler,
         )
@@ -824,9 +824,9 @@ impl AppServer {
         operations::AgentRequestProcessor::new(
             self,
             &self.config,
-            &self.env_config,
-            &self.env_runtime,
-            &self.env_runtime_gate,
+            &self.environment_config,
+            &self.environment_runtime,
+            &self.environment_runtime_gate,
             &self.git_turn_changes,
             &self.home,
             &self.model_catalog,
@@ -840,7 +840,7 @@ impl AppServer {
             &self.projects,
             &self.automation_processor,
             &self.client_host,
-            &self.env_runtime,
+            &self.environment_runtime,
         )
     }
     fn queue_processor(&self) -> queue_operations::QueueRequestProcessor<'_, Self> {
@@ -860,7 +860,7 @@ impl AppServer {
     ) -> approval_environment_operations::ApprovalEnvironmentRequestProcessor<'_> {
         approval_environment_operations::ApprovalEnvironmentRequestProcessor::new(
             &self.approval_environment,
-            &self.env_runtime,
+            &self.environment_runtime,
             &self.model,
             &self.request_cancellations,
             &self.request_scheduler,
@@ -906,7 +906,7 @@ impl AppServer {
     ) -> environment_operations::EnvironmentRequestProcessor<'_, Self> {
         environment_operations::EnvironmentRequestProcessor::new(
             self,
-            &self.env_runtime,
+            &self.environment_runtime,
             self.config.as_deref(),
         )
     }
@@ -950,8 +950,8 @@ impl AppServer {
             admitted_git_runtime,
             repository_id,
             &self.updates,
-            &self.env_runtime,
-            &self.env_runtime_gate,
+            &self.environment_runtime,
+            &self.environment_runtime_gate,
             &self.config,
             &self.dir_services,
             &self.git_attribution_policy,
@@ -999,7 +999,7 @@ impl AppServer {
             self,
             &self._tool_config_watcher,
             &self.config,
-            &self.local_env_host,
+            &self.local_environment_host,
             &self.mcp_oauth,
             &self.mcp_runtime,
             &self.request_cancellations,
@@ -1028,7 +1028,7 @@ impl AppServer {
     fn search_processor(&self) -> search_operations::SearchRequestProcessor<'_, Self> {
         search_operations::SearchRequestProcessor::new(
             self,
-            &self.env_runtime,
+            &self.environment_runtime,
             &self.file_search,
             &self.request_cancellations,
             &self.request_scheduler,
@@ -1039,7 +1039,7 @@ impl AppServer {
             self,
             &self.agent_extensions,
             &self.dir_services,
-            &self.env_runtime,
+            &self.environment_runtime,
             self.home.as_deref(),
             &self.git_turn_changes,
             &self.message_board,
@@ -1174,7 +1174,10 @@ impl AppServer {
     }
 
     fn instruction_processor(&self) -> instruction_operations::InstructionRequestProcessor<'_> {
-        instruction_operations::InstructionRequestProcessor::new(&self.env_runtime, &self.home)
+        instruction_operations::InstructionRequestProcessor::new(
+            &self.environment_runtime,
+            &self.home,
+        )
     }
 
     fn issue_reporter_processor(
@@ -1189,12 +1192,12 @@ impl AppServer {
     }
 
     fn plugin_processor(&self) -> plugin_operations::PluginRequestProcessor<'_> {
-        plugin_operations::PluginRequestProcessor::new(&self.env_runtime, &self.plugins)
+        plugin_operations::PluginRequestProcessor::new(&self.environment_runtime, &self.plugins)
     }
 
     fn project_processor(&self) -> project_operations::ProjectRequestProcessor<'_> {
         project_operations::ProjectRequestProcessor::new(
-            &self.env_runtime,
+            &self.environment_runtime,
             &self.projects,
             &self.teams,
             &self.threads,
@@ -1217,14 +1220,14 @@ impl AppServer {
     }
 
     fn testing_processor(&self) -> testing_operations::TestingRequestProcessor<'_> {
-        testing_operations::TestingRequestProcessor::new(&self.env_runtime, &self.testing)
+        testing_operations::TestingRequestProcessor::new(&self.environment_runtime, &self.testing)
     }
 
     fn voice_source(&self) -> voice_operations::VoiceSource {
         voice_operations::VoiceSource::new(
             self.threads.clone(),
             self.client_host.clone(),
-            self.env_runtime.clone(),
+            self.environment_runtime.clone(),
             self.updates.clone(),
             self.queue.clone(),
         )
@@ -1295,7 +1298,7 @@ impl AppServer {
             .turn_executor_snapshot()
             .with_thread_updates(self.thread_update_sink());
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         Ok(self)
     }
 
@@ -1359,11 +1362,11 @@ impl AppServer {
         threads
             .install_extensions(Arc::clone(&agent_extensions))
             .expect("a new Thread controller accepts its initial extension registry");
-        let env_runtime_gate = Arc::new(Mutex::new(()));
+        let environment_runtime_gate = Arc::new(Mutex::new(()));
         let interaction_deadline_watcher = interaction_runtime::InteractionDeadlineWatcher::start(
             threads.clone(),
             updates.clone(),
-            env_runtime_gate.clone(),
+            environment_runtime_gate.clone(),
         );
         let resources = Arc::new(Mutex::new(ResourceStore::default()));
         let client_host = Arc::new(crate::client_host::ClientHost::default());
@@ -1413,12 +1416,14 @@ impl AppServer {
         let turn_backend = Arc::new(turn_backend_router::TurnBackendHandle::new(
             turn_executor.clone(),
         ));
-        let mut initial_runtime = EnvRuntime::empty(turn_executor);
+        let mut initial_runtime = EnvironmentRuntime::empty(turn_executor);
         initial_runtime.dir_grants = directory_grants;
-        let env_runtime = Arc::new(RwLock::new(initial_runtime));
-        let env_config = Arc::new(RwLock::new(environment_runtime::EnvRuntimeConfig::default()));
-        let browser_config = Arc::downgrade(&env_config);
-        let browser_files = Arc::downgrade(&env_runtime);
+        let environment_runtime = Arc::new(RwLock::new(initial_runtime));
+        let environment_config = Arc::new(RwLock::new(
+            environment_runtime::EnvironmentRuntimeConfig::default(),
+        ));
+        let browser_config = Arc::downgrade(&environment_config);
+        let browser_files = Arc::downgrade(&environment_runtime);
         let browser_threads = Arc::downgrade(&threads);
         let browser_host = Arc::new(BrowserHost::new(
             Arc::clone(&resources),
@@ -1519,7 +1524,7 @@ impl AppServer {
             provider_credentials: None,
             secret_processor: secret_operations::SecretRequestProcessor::default(),
             file_search: Arc::new(file_search::Service),
-            env_config,
+            environment_config,
             connector_processor: connector_operations::ConnectorRequestProcessor::default(),
             mcp_oauth: None,
             plugins: None,
@@ -1555,11 +1560,11 @@ impl AppServer {
             kimi: None,
             supergrok: None,
             glm_accounts: std::collections::BTreeMap::new(),
-            env_runtime_gate,
-            env_runtime,
+            environment_runtime_gate,
+            environment_runtime,
             web_configuration: Arc::new(RwLock::new(None)),
             turn_backend,
-            local_env_host: None,
+            local_environment_host: None,
             dynamic_tool_port: None,
             execution_tool_port: None,
             extension_tool_port: None,
@@ -1570,7 +1575,7 @@ impl AppServer {
             browser_tool_port,
             app_tool_port,
             app_tools_host,
-            env_state: EnvStateMode::Unconfigured,
+            environment_state: EnvironmentStateMode::Unconfigured,
             debug_workspaces: None,
             debug_sessions: Arc::default(),
             codebase_models: None,
@@ -1629,19 +1634,19 @@ impl AppServer {
             .map_err(|error| error.to_string())?;
         let observer: Arc<dyn core_api::TurnExecutionObserver> = callbacks;
         let executor = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .turn_executor
             .clone()
             .with_execution_observer(observer);
-        self.env_runtime
+        self.environment_runtime
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .turn_executor = executor;
-        // Workspace rebinding replaces the authorized catalogs in env_runtime. Keep
+        // Workspace rebinding replaces the authorized catalogs in environment_runtime. Keep
         // Turn dispatch live after adding this observer instead of pinning its snapshot.
-        self.use_current_env_turn_backend();
+        self.use_current_environment_turn_backend();
         self.multi_agent
             .install_turn_submission(Arc::new(AppServerAgentTurnSubmission {
                 clients: Arc::clone(&self.client_host),
@@ -1683,7 +1688,7 @@ impl AppServer {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .set_home(home.root());
         let executor = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .turn_executor
@@ -1692,7 +1697,7 @@ impl AppServer {
                 &home,
             ))));
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime
+        self.environment_runtime
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .turn_executor = executor;
@@ -1715,7 +1720,7 @@ impl AppServer {
             .ok_or_else(|| "local directory services require the ConfigStore".to_string())?;
         let file_access = Arc::clone(
             &self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .dir_grants,
@@ -1729,7 +1734,7 @@ impl AppServer {
             config.as_ref(),
             file_access,
             hooks,
-            Arc::downgrade(&self.env_runtime),
+            Arc::downgrade(&self.environment_runtime),
             Arc::downgrade(&self.language),
             &self.threads,
         )?;
@@ -2052,7 +2057,7 @@ impl AppServer {
 
     fn cancel_lost_dynamic_tool_owners(&self, requests: Vec<ash_protocol::AgentRequestEnvelope>) {
         for request in requests {
-            let Ok(_mutation) = self.env_runtime_gate.lock() else {
+            let Ok(_mutation) = self.environment_runtime_gate.lock() else {
                 return;
             };
             if let Err(error) = self.agent_runtime().cancel_interaction(
@@ -2583,7 +2588,7 @@ impl AppServer {
         message_board.install(&mut builder, &self.threads);
         if let Some(service) = &self.task_delivery {
             let dirs = self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .map_err(|_| "Environment runtime lock poisoned")?
                 .dir_grants
@@ -2613,7 +2618,7 @@ impl AppServer {
             .turn_executor_snapshot()
             .with_extensions(registry.clone());
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         self.agent_extensions = registry;
         self.notes = Some(notes);
         self.message_board = Some(message_board);
@@ -2641,7 +2646,7 @@ impl AppServer {
         )?;
         runtime.bind_metrics(self.diagnostics.metrics());
         let session_sources = session_execution_router::SessionExecutionRouter::new(&self.threads)
-            .skills(Arc::clone(&self.env_runtime_mut().dir_grants));
+            .skills(Arc::clone(&self.environment_runtime_mut().dir_grants));
         runtime.bind_session_sources(session_sources)?;
         let mut builder =
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
@@ -2661,7 +2666,7 @@ impl AppServer {
             .turn_executor_snapshot()
             .with_extensions(Arc::clone(&agent_extensions));
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         self.agent_extensions = agent_extensions;
         self.update_extension_config_watcher();
         self = self
@@ -2672,7 +2677,7 @@ impl AppServer {
     }
 
     pub fn with_file_system(mut self, file_system: Arc<dyn FileSystem>) -> Self {
-        self.env_runtime_mut().selected_file_system = Some(file_system);
+        self.environment_runtime_mut().selected_file_system = Some(file_system);
         self
     }
 
@@ -2697,13 +2702,13 @@ impl AppServer {
         mut self,
         storage: std::sync::Arc<ash_state::StateRuntime>,
     ) -> Self {
-        self.env_state = EnvStateMode::Persistent(storage);
+        self.environment_state = EnvironmentStateMode::Persistent(storage);
         self
     }
 
     /// Selects process-local directory indexes for hosts that intentionally do not persist them.
-    pub fn with_ephemeral_env_state(mut self) -> Self {
-        self.env_state = EnvStateMode::Ephemeral;
+    pub fn with_ephemeral_environment_state(mut self) -> Self {
+        self.environment_state = EnvironmentStateMode::Ephemeral;
         self
     }
 
@@ -2754,7 +2759,9 @@ impl AppServer {
         dir: ash_file_access::Dir,
     ) -> Result<Self, fs_watcher::FileSystemWatcherError> {
         let watcher = fs_watcher::FileSystemWatcher::start(dir, Arc::clone(&self.updates))?;
-        self.env_runtime_mut().workspace._file_system_watcher = Some(watcher);
+        self.environment_runtime_mut()
+            .workspace
+            ._file_system_watcher = Some(watcher);
         Ok(self)
     }
 
@@ -2793,15 +2800,15 @@ impl AppServer {
         self
     }
 
-    pub(super) fn use_current_env_turn_backend(&self) {
+    pub(super) fn use_current_environment_turn_backend(&self) {
         self.turn_backend
-            .install_current_environment(&self.env_runtime);
+            .install_current_environment(&self.environment_runtime);
     }
 
     #[cfg(test)]
     pub(crate) fn turn_executor_backend(&self) -> Arc<dyn ash_core::TurnExecutionBackend> {
         Arc::new(
-            self.env_runtime
+            self.environment_runtime
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .turn_executor
@@ -2825,7 +2832,7 @@ impl AppServer {
         let runtime = git_runtime::GitRuntime::new(authorization, Arc::clone(&self.updates))?;
         let watcher = runtime.start_watching(self.config.clone(), vec![watch]);
         {
-            let mut state = self.env_runtime_mut();
+            let mut state = self.environment_runtime_mut();
             state.workspace._git_watcher = Some(watcher);
             state.workspace.git = Some(runtime);
         }
@@ -2839,7 +2846,7 @@ impl AppServer {
         authorization: ash_file_access::Authorization,
     ) -> Result<Self, exec_server::terminal::TerminalError> {
         let terminals = Arc::new(exec_server::terminal::TerminalService::new(authorization)?);
-        self.env_runtime_mut().execution.terminals = Some(terminals);
+        self.environment_runtime_mut().execution.terminals = Some(terminals);
         Ok(self)
     }
 
@@ -2855,7 +2862,7 @@ impl AppServer {
             process_execution,
             exec_server::terminal::safe_process_environment(),
         )?);
-        self.env_runtime_mut().execution.debug_adapters = Some(service);
+        self.environment_runtime_mut().execution.debug_adapters = Some(service);
         Ok(self)
     }
 
@@ -2876,7 +2883,7 @@ impl AppServer {
             .with_thread_updates(self.thread_update_sink());
         executor = executor.with_extensions(Arc::clone(&self.agent_extensions));
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         self
     }
 
@@ -2888,10 +2895,10 @@ impl AppServer {
         self
     }
 
-    fn env_runtime_mut(&mut self) -> std::sync::RwLockWriteGuard<'_, EnvRuntime> {
+    fn environment_runtime_mut(&mut self) -> std::sync::RwLockWriteGuard<'_, EnvironmentRuntime> {
         // Directory cleanup retains this runtime during composition so it always releases the
         // current search service, including services replaced when environment config changes.
-        self.env_runtime
+        self.environment_runtime
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -2911,7 +2918,7 @@ impl AppServer {
         mut self,
         catalog: ash_models_manager::ModelInstructionCatalog,
     ) -> Result<Self, CoreError> {
-        if self.local_env_host.is_some() {
+        if self.local_environment_host.is_some() {
             return Err(CoreError::InvalidInput(
                 "Model instructions must be installed before the environment runtime".into(),
             ));
@@ -2936,7 +2943,7 @@ impl AppServer {
             client_host: Arc::clone(&self.client_host),
             threads: Arc::clone(&self.threads),
             grants: self
-                .env_runtime
+                .environment_runtime
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .dir_grants
@@ -3008,7 +3015,7 @@ impl AppServer {
             .turn_executor_snapshot()
             .with_extensions(self.agent_extensions.clone());
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         self.update_extension_config_watcher();
         self.queue = Some(store);
         self.queue_directory = directory;
@@ -5616,14 +5623,14 @@ impl AppServer {
     ) -> Self {
         let environment = std::sync::Arc::new(guardian_environment::Environment::new(store));
         let owner = self
-            .local_env_host
+            .local_environment_host
             .as_ref()
             .map(|host| host.permission_policy())
             .unwrap_or_else(|| {
                 std::sync::Arc::new(crate::execution_environments::EnvironmentPolicy::default())
             });
         let policy = self.shared_action_policy(owner);
-        let dirs = self.env_runtime_mut().dir_grants.clone();
+        let dirs = self.environment_runtime_mut().dir_grants.clone();
         let service =
             std::sync::Arc::new(approval_environment_operations::ThreadReviewEnvironment {
                 environment: environment.clone(),
@@ -5632,12 +5639,12 @@ impl AppServer {
                 policy,
             });
         let executor = self
-            .env_runtime_mut()
+            .environment_runtime_mut()
             .turn_executor
             .clone()
             .with_review_environment(service);
         self.turn_backend.install_executor(executor.clone());
-        self.env_runtime_mut().turn_executor = executor;
+        self.environment_runtime_mut().turn_executor = executor;
         self.approval_environment = Some(environment);
         self
     }

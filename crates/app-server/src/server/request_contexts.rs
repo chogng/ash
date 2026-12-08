@@ -101,8 +101,10 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     ) -> Result<core_api::HookEventDecision, super::RpcError> {
         AppServer::emit_hook_event(self, request)
     }
-    fn env_runtime_control(&self) -> Option<super::environment_runtime::EnvRuntimeControl> {
-        AppServer::env_runtime_control(self)
+    fn environment_runtime_control(
+        &self,
+    ) -> Option<super::environment_runtime::EnvironmentRuntimeControl> {
+        AppServer::environment_runtime_control(self)
     }
     fn grep_index_context(
         &self,
@@ -112,12 +114,12 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
-    ) -> Result<(), super::environment_runtime::EnvRuntimeError> {
+    ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::reconcile_active_directory_grant(self, config)
     }
     fn reconcile_codebase_runtime(
         &self,
-    ) -> Result<(), super::environment_runtime::EnvRuntimeError> {
+    ) -> Result<(), super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::reconcile_codebase_runtime(self)
     }
     fn reconcile_language_configuration(&self, configuration: &ash_config::LanguageServersConfig) {
@@ -166,7 +168,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         dirs: Vec<(String, ash_file_access::Grant)>,
     ) -> Result<
         Vec<(String, std::path::PathBuf, ash_file_access::Permissions)>,
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::activate_local_dirs(self, dirs)
     }
@@ -181,7 +183,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             ash_file_access::Mutation,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::add_session_dir(self, session_id, root, permissions)
     }
@@ -189,7 +191,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         &self,
         root: std::path::PathBuf,
         grant: Option<(ash_file_access::GrantSource, ash_file_access::Permissions)>,
-    ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvRuntimeError> {
+    ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvironmentRuntimeError> {
         AppServer::authorize_local_dir_root(self, root, grant)
     }
     fn list_session_dirs(
@@ -197,7 +199,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
         session_id: &ash_protocol::SessionId,
     ) -> Result<
         super::environment_runtime::SessionDirEntrySnapshotSet,
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::list_session_dirs(self, session_id)
     }
@@ -218,7 +220,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             std::path::PathBuf,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::move_session_dir(self, session_id, root, permissions)
     }
@@ -231,7 +233,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             ash_file_access::Mutation,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::remove_session_dir(self, session_id, root)
     }
@@ -246,7 +248,7 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
             ash_file_access::Mutation,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::set_session_directory_grant(
             self,
@@ -264,7 +266,7 @@ impl super::extension_config_operations::ExtensionConfigRequestProcessorContext 
         session_id: &ash_protocol::SessionId,
     ) -> Result<
         super::environment_runtime::SessionDirEntrySnapshotSet,
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     > {
         AppServer::list_session_dirs(self, session_id)
     }
@@ -707,7 +709,7 @@ impl super::terminal_operations::TerminalRequestProcessorContext for AppServer {
     fn command_terminals(
         &self,
     ) -> Option<std::sync::Arc<dyn crate::local_tools::CommandTerminalService>> {
-        self.local_env_tool_ports()?.command_terminals()
+        self.local_environment_tool_ports()?.command_terminals()
     }
 
     fn session_dir_authorization(
@@ -934,10 +936,10 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
         self.session_processor()
             .fork_session_request(mutation, parent_thread_id, title, comparison)
     }
-    fn local_env_tool_ports(
+    fn local_environment_tool_ports(
         &self,
-    ) -> Option<std::sync::Arc<super::environment_runtime::EnvToolPorts>> {
-        AppServer::local_env_tool_ports(self)
+    ) -> Option<std::sync::Arc<super::environment_runtime::EnvironmentToolPorts>> {
+        AppServer::local_environment_tool_ports(self)
     }
     fn refresh_analytics(&self) -> Result<(), super::RpcError> {
         self.diagnostics_processor().refresh_analytics()

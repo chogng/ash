@@ -38,7 +38,10 @@ impl AppServer {
                 AppServerErrorName::PermissionRequired,
             ));
         }
-        let state = self.env_state.runtime().ok_or_else(storage_unavailable)?;
+        let state = self
+            .environment_state
+            .runtime()
+            .ok_or_else(storage_unavailable)?;
         let config = self.config.as_ref().ok_or_else(storage_unavailable)?;
         let desktop = config
             .read_snapshot()

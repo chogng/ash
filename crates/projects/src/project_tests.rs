@@ -8,7 +8,7 @@ use super::ProjectRoot;
 use super::ProjectStore;
 use super::ProjectStoreError;
 use super::ProjectStoreOutcome;
-use ash_environment::EnvId;
+use ash_environment::EnvironmentId;
 use ash_file_access::DirId;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
@@ -284,7 +284,7 @@ fn request(
 
 fn root() -> ProjectRoot {
     ProjectRoot {
-        environment_id: EnvId::local(),
+        environment_id: EnvironmentId::local(),
         dir_id: DirId::from_str(&format!("sha256:{}", "a".repeat(64))).unwrap(),
         path: std::env::current_dir().unwrap(),
         name: "source".into(),

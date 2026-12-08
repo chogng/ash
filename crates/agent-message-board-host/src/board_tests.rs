@@ -196,7 +196,7 @@ impl Runtime {
             ),
             tools::ToolPayload::FunctionArguments(args),
             tools::ToolExecutionContext::new(
-                tools::EnvId::new("test").unwrap(),
+                tools::EnvironmentId::new("test").unwrap(),
                 async_utils::CancellationSource::new().token(),
                 tools::ToolRuntimeAuthority::Unrestricted,
             )
@@ -949,7 +949,7 @@ fn cancellation_prevents_writes_and_read_tools_need_no_write_authority() {
             json!({"action":"create_channel","channel":"cancelled"}),
         ),
         tools::ToolExecutionContext::new(
-            tools::EnvId::new("test").unwrap(),
+            tools::EnvironmentId::new("test").unwrap(),
             source.token(),
             tools::ToolRuntimeAuthority::Unrestricted,
         )

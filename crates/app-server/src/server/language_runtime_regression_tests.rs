@@ -119,7 +119,7 @@ impl Fixture {
             .with_file_system(Arc::new(ash_file_system::LocalFileSystem::new(
                 grant.clone(),
             )));
-        server.env_runtime_mut().selected_grant = Some(grant);
+        server.environment_runtime_mut().selected_grant = Some(grant);
         Self {
             server: Arc::new(server),
             root,
@@ -466,7 +466,12 @@ fn directory_reset_accepts_the_new_authorized_root_and_discards_old_documents() 
             ash_file_access::Permission::ReadFiles,
         ]),
     );
-    fixture.server.env_runtime.write().unwrap().selected_grant = Some(grant);
+    fixture
+        .server
+        .environment_runtime
+        .write()
+        .unwrap()
+        .selected_grant = Some(grant);
     fixture.server.language.lock().unwrap().reset_dirs();
     let current = fixture.hover(&mut connection, "demo", 1, "beta");
     assert!(contents(&current).starts_with("beta||"));
@@ -495,7 +500,12 @@ fn removing_one_workspace_stops_its_process_and_preserves_the_other() {
             ash_file_access::Permission::ReadFiles,
         ]),
     );
-    fixture.server.env_runtime.write().unwrap().selected_grant = Some(grant);
+    fixture
+        .server
+        .environment_runtime
+        .write()
+        .unwrap()
+        .selected_grant = Some(grant);
     let mut b = fixture.connection();
     let peer = fixture.hover(&mut b, "demo", 1, "beta");
     assert_ne!(old_pid, contents(&peer).rsplit('|').next().unwrap());

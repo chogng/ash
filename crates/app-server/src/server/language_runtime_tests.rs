@@ -713,7 +713,7 @@ fn connection_sessions_keep_independent_revisions_saved_text_and_process_lifetim
         .with_file_system(Arc::new(ash_file_system::LocalFileSystem::new(
             grant.clone(),
         )));
-    server.env_runtime_mut().selected_grant = Some(grant);
+    server.environment_runtime_mut().selected_grant = Some(grant);
     let mut first = server.connection();
     let mut second = server.connection();
     crate::tests::initialize(&server, &mut first);
@@ -897,7 +897,7 @@ fn rust_workspace_settings_merge_profile_options_before_initialization_and_stay_
     let other = fixture.root.path().join("another");
     runtime.configure_workspace_settings(&other, BTreeMap::new());
     assert_eq!(runtime.dir_state.settings, settings);
-    assert!(runtime.env_runtimes[&other].dir_state.settings.is_empty());
+    assert!(runtime.dir_runtimes[&other].dir_state.settings.is_empty());
     let resolved = configure_definition(definition, &config, &runtime.dir_state.settings).unwrap();
     assert_eq!(
         resolved.settings()["rust-analyzer"]["cargo"]["allTargets"],
@@ -928,7 +928,7 @@ fn rust_workspace_settings_merge_profile_options_before_initialization_and_stay_
         serde_json::json!({"check":{"workspace":false}}),
     )]);
     runtime.configure_workspace_settings(&other, settings.clone());
-    assert_eq!(runtime.env_runtimes[&other].dir_state.settings, settings);
+    assert_eq!(runtime.dir_runtimes[&other].dir_state.settings, settings);
     assert!(
         runtime.dir_state.root.is_none(),
         "a retained directory keeps its existing owner"

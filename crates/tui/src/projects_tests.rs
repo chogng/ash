@@ -7,7 +7,7 @@ use ash_app_server_protocol::protocol::projects::ProjectDto;
 use ash_app_server_protocol::protocol::projects::ProjectRootDto;
 use ash_app_server_protocol::protocol::projects::ProjectStatusDto;
 use ash_file_access::DirId;
-use ash_file_access::EnvId;
+use ash_file_access::EnvironmentId;
 use ash_protocol::ProjectId;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyModifiers;
@@ -61,7 +61,7 @@ fn project_root_picker_preselects_the_current_workspace() {
 
 fn root(seed: &str, path: &Path) -> ProjectRootDto {
     ProjectRootDto {
-        environment_id: EnvId::local(),
+        environment_id: EnvironmentId::local(),
         dir_id: format!("sha256:{}", seed.repeat(64))
             .parse::<DirId>()
             .unwrap(),

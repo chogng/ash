@@ -30,17 +30,17 @@ use std::path::Path;
 /// Borrows only the plugins domain services for one request.
 /// Composition retains their lifetimes; this adapter cannot access other server state.
 pub(super) struct PluginRequestProcessor<'a> {
-    env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     plugins: &'a Option<ash_core_plugins::PluginActivationAuthority>,
 }
 
 impl<'a> PluginRequestProcessor<'a> {
     pub(super) fn new(
-        env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         plugins: &'a Option<ash_core_plugins::PluginActivationAuthority>,
     ) -> Self {
         Self {
-            env_runtime,
+            environment_runtime,
             plugins,
         }
     }
@@ -101,7 +101,10 @@ impl<'a> PluginRequestProcessor<'a> {
         }
         let command_id = PluginAuthorityCommandId::new(params.command_id).map_err(plugin_error)?;
         let authorization = {
-            let runtime = self.env_runtime.read().expect("environment runtime mutex");
+            let runtime = self
+                .environment_runtime
+                .read()
+                .expect("environment runtime mutex");
             let grant = match params.dir_id.as_deref() {
                 Some(id) => runtime.dirs.get(id).map(|dir| &dir.grant),
                 None => runtime.selected_grant.as_ref(),

@@ -6,9 +6,10 @@ use ash_sandboxing::{
     PreparedCommand, SandboxBackend, SandboxCommand, SandboxError, SandboxKind, SandboxPolicy,
 };
 use ash_tools::{
-    EnvId, ProcessExitStatus, ToolBinding, ToolBindingId, ToolDefinition, ToolExecutionContext,
-    ToolExecutionOutcome, ToolExecutor, ToolInvocation, ToolOperationId, ToolOutputStatus,
-    ToolPayload, ToolRegistryGeneration, ToolReplaySafety, ToolRuntimeAuthority, ToolRuntimeKey,
+    EnvironmentId, ProcessExitStatus, ToolBinding, ToolBindingId, ToolDefinition,
+    ToolExecutionContext, ToolExecutionOutcome, ToolExecutor, ToolInvocation, ToolOperationId,
+    ToolOutputStatus, ToolPayload, ToolRegistryGeneration, ToolReplaySafety, ToolRuntimeAuthority,
+    ToolRuntimeKey,
 };
 use serde_json::json;
 use std::fs;
@@ -558,8 +559,8 @@ impl Drop for RemovePathOnDrop {
     }
 }
 
-fn environment_id() -> EnvId {
-    EnvId::new("test-environment").unwrap()
+fn environment_id() -> EnvironmentId {
+    EnvironmentId::new("test-environment").unwrap()
 }
 
 fn invocation(definition: &ToolDefinition, arguments: serde_json::Value) -> ToolInvocation {

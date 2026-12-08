@@ -62,7 +62,7 @@ impl ReviewEnvironmentService for ThreadReviewEnvironment {
 /// Adapts review-environment requests using the current permission and cancellation owners.
 pub(super) struct ApprovalEnvironmentRequestProcessor<'ctx> {
     approval_environment: &'ctx Option<super::Arc<guardian_environment::Environment>>,
-    env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     model: &'ctx super::Arc<dyn super::ModelService>,
     request_cancellations: &'ctx super::RequestCancellationRegistry,
     request_scheduler: &'ctx super::RequestScheduler,
@@ -72,7 +72,7 @@ pub(super) struct ApprovalEnvironmentRequestProcessor<'ctx> {
 impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
     pub(super) fn new(
         approval_environment: &'ctx Option<super::Arc<guardian_environment::Environment>>,
-        env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         model: &'ctx super::Arc<dyn super::ModelService>,
         request_cancellations: &'ctx super::RequestCancellationRegistry,
         request_scheduler: &'ctx super::RequestScheduler,
@@ -80,7 +80,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
     ) -> Self {
         Self {
             approval_environment,
-            env_runtime,
+            environment_runtime,
             model,
             request_cancellations,
             request_scheduler,
@@ -114,7 +114,7 @@ impl<'ctx> ApprovalEnvironmentRequestProcessor<'ctx> {
         scope: &ApprovalEnvironmentScope,
     ) -> Result<Authorization, RpcError> {
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
         match scope {

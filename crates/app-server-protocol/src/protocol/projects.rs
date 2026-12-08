@@ -2,7 +2,7 @@ use crate::JsonSchema;
 use crate::TS;
 use crate::protocol::common::CommandId;
 use crate::protocol::common::SessionId;
-use ash_environment::EnvId;
+use ash_environment::EnvironmentId;
 use ash_file_access::DirId;
 use ash_protocol::ProjectId;
 use ash_utils_path_uri::PathUri;
@@ -27,7 +27,7 @@ pub enum ProjectScopeDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectRootDto {
-    pub environment_id: EnvId,
+    pub environment_id: EnvironmentId,
     pub dir_id: DirId,
     /// Absolute file location in the root's environment; this does not grant access.
     pub path: PathUri,

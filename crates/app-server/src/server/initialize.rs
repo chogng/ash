@@ -146,7 +146,7 @@ impl AppServer {
         );
         connection.set_initialized(params.capabilities.window);
         let (file_system, git, content_search, codebase, cloud_codebase, terminal, debug_adapter) =
-            self.env_features();
+            self.environment_features();
         let extensions = self
             .extensions
             .lock()

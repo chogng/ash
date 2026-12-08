@@ -27,16 +27,19 @@ struct InstructionSource {
 /// Borrows only the instructions domain services for one request.
 /// Composition retains their lifetimes; this adapter cannot access other server state.
 pub(super) struct InstructionRequestProcessor<'a> {
-    env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     home: &'a Option<super::Arc<ash_home::AshHome>>,
 }
 
 impl<'a> InstructionRequestProcessor<'a> {
     pub(super) fn new(
-        env_runtime: &'a super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'a super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         home: &'a Option<super::Arc<ash_home::AshHome>>,
     ) -> Self {
-        Self { env_runtime, home }
+        Self {
+            environment_runtime,
+            home,
+        }
     }
 }
 
@@ -55,7 +58,7 @@ impl<'a> InstructionRequestProcessor<'a> {
             });
         }
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .map_err(|_| RpcError::new(-32603, AppServerErrorName::InternalError))?;
         if let Some(contributions) = &runtime._dir_contributions {

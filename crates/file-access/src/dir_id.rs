@@ -1,4 +1,4 @@
-use ash_environment::EnvId;
+use ash_environment::EnvironmentId;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -19,7 +19,7 @@ const SHA256_HEX_LENGTH: usize = 64;
 pub struct DirId(String);
 
 impl DirId {
-    pub(crate) fn from_directory(env: &EnvId, path: &Path, object: [u64; 2]) -> Self {
+    pub(crate) fn from_directory(env: &EnvironmentId, path: &Path, object: [u64; 2]) -> Self {
         let mut digest = Sha256::new();
         digest.update(b"env\0");
         digest.update(env.as_str().as_bytes());

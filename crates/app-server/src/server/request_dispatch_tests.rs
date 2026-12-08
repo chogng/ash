@@ -457,7 +457,7 @@ pub(crate) fn server() -> AppServer {
         ))),
         ash_app_server_diff::compute,
     )
-    .with_ephemeral_env_state()
+    .with_ephemeral_environment_state()
 }
 
 #[test]
@@ -642,7 +642,7 @@ impl DynamicExtensionSourceProvider for BlockingExtensionSource {
 #[test]
 fn jsonl_binds_workspace_directories_while_extension_inventory_is_blocked() {
     let server = server()
-        .with_local_env_host(None, crate::server::DirGrantPolicy::InspectOnly)
+        .with_local_environment_host(None, crate::server::DirGrantPolicy::InspectOnly)
         .unwrap();
     let (started, entered) = mpsc::channel();
     let release = Arc::new((Mutex::new(false), Condvar::new()));

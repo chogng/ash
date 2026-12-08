@@ -144,7 +144,7 @@ fn protected_file_approval_is_manual_and_reusable_only_for_the_same_file_and_ses
         Ok(ExecutionDecision::AskUser(_))
     ));
     server
-        .env_runtime
+        .environment_runtime
         .read()
         .unwrap()
         .dir_grants
@@ -176,7 +176,7 @@ fn every_source_and_approval_mode_obeys_shared_denials_and_managed_modes() {
         owner: Arc::new(DomainPolicy),
         config: Some(store),
         runtime: None,
-        environment: Arc::new(RwLock::new(EnvRuntimeConfig::default())),
+        environment: Arc::new(RwLock::new(EnvironmentRuntimeConfig::default())),
     };
     for source in [
         ActionSource::BuiltInTool,
@@ -227,7 +227,7 @@ fn every_source_and_approval_mode_obeys_shared_denials_and_managed_modes() {
 
 #[test]
 fn disabled_prompt_categories_are_hard_constraints_in_every_approval_mode() {
-    let mut environment = EnvRuntimeConfig::default();
+    let mut environment = EnvironmentRuntimeConfig::default();
     let mut config = ash_config::ResolvedConfig::default();
     config.permissions.approval_prompts = ash_config::ApprovalPromptControls {
         commands: false,
@@ -296,7 +296,7 @@ fn disabled_prompt_categories_are_hard_constraints_in_every_approval_mode() {
 fn new_network_rules_block_local_processes_until_the_runtime_enforces_managed_egress() {
     let directory = tempfile::tempdir().unwrap();
     let store = Arc::new(ConfigStore::open(directory.path().join("config.db")).unwrap());
-    let environment = Arc::new(RwLock::new(EnvRuntimeConfig::default()));
+    let environment = Arc::new(RwLock::new(EnvironmentRuntimeConfig::default()));
     let policy = SharedExecutionPolicy {
         owner: Arc::new(DomainPolicy),
         config: Some(Arc::clone(&store)),

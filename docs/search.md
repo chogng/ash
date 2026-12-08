@@ -85,7 +85,7 @@ tgrep 的协议错误、超时及其他非就绪类错误显式返回。Agent �
 | 项目             | 实现                                                                                                                        | 边界                                                                       |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | 公共内容搜索     | Agent、编辑器和 Codebase 检索使用公共 grep 服务                                                                             | Indexed 共享目录索引，Current 使用 rg，分别管理请求                        |
-| 配置与组装       | 宿主持有 `EnvRuntimeConfig`、grep 与 file-search；分别注入使用者                                                            | `LocalToolConfig` 只保留工具执行策略，工具组合不向宿主提供公共服务         |
+| 配置与组装       | 宿主持有 `EnvironmentRuntimeConfig`、grep 与 file-search；分别注入使用者                                                    | `LocalToolConfig` 只保留工具执行策略，工具组合不向宿主提供公共服务         |
 | Codebase 职责    | `CodebaseRetrievalService` 组合 FTS、grep、符号和语义候选                                                                   | `Codebase` 的源码、chunk 与版本管理不引用 grep                             |
 | 文件路径搜索     | `file-search::Service` 提供 glob / 枚举与模糊搜索入口；Agent、CLI、TUI、Rust 桌面文件面板及 TS 工作区文件选择器调用公共能力 | glob 读当前路径；TS 模糊查询复用 tgrep 路径视图，TUI handle 保持请求内扫描 |
 | 查询新鲜度       | Rust API 与 RPC 均支持 `Indexed` / `Current`，RPC 成功结果返回实际模式                                                      | 编辑器默认保持当前磁盘搜索；Agent 和 Codebase 使用索引候选                 |

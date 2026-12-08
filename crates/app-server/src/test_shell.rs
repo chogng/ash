@@ -45,7 +45,12 @@ use exec_server::execution::ExecutionLimits;
 use exec_server::execution::ProcessExecutor;
 
 pub(crate) fn install(server: crate::AppServer) -> crate::AppServer {
-    let grants = server.env_runtime.read().unwrap().dir_grants.clone();
+    let grants = server
+        .environment_runtime
+        .read()
+        .unwrap()
+        .dir_grants
+        .clone();
     server.with_tool_service(Arc::new(Shell { grants }), Arc::new(Policy))
 }
 

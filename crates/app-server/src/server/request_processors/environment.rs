@@ -5,7 +5,7 @@ use super::directory_grants_protocol::DirectoryPathRequirement;
 use super::directory_grants_protocol::permission_dtos;
 use super::directory_grants_protocol::permissions;
 use super::directory_grants_protocol::validate_path;
-use super::environment_runtime::EnvRuntimeError;
+use super::environment_runtime::EnvironmentRuntimeError;
 use super::result;
 use ash_app_server_protocol::protocol::environment::DirContributionsDto;
 use ash_app_server_protocol::protocol::environment::DirGrantDto;
@@ -41,7 +41,7 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         dirs: Vec<(String, ash_file_access::Grant)>,
     ) -> Result<
         Vec<(String, std::path::PathBuf, ash_file_access::Permissions)>,
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
     fn add_session_dir(
         &self,
@@ -54,13 +54,13 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
             ash_file_access::Mutation,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
     fn authorize_local_dir_root(
         &self,
         root: std::path::PathBuf,
         grant: Option<(ash_file_access::GrantSource, ash_file_access::Permissions)>,
-    ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvRuntimeError>;
+    ) -> Result<ash_file_access::Grant, super::environment_runtime::EnvironmentRuntimeError>;
     fn session_folder_grant(
         &self,
         session_id: &ash_protocol::SessionId,
@@ -71,7 +71,7 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
         session_id: &ash_protocol::SessionId,
     ) -> Result<
         super::environment_runtime::SessionDirEntrySnapshotSet,
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
     fn move_session_dir(
         &self,
@@ -83,7 +83,7 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
             std::path::PathBuf,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
     fn remove_session_dir(
         &self,
@@ -94,7 +94,7 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
             ash_file_access::Mutation,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
     fn set_session_directory_grant(
         &self,
@@ -107,26 +107,26 @@ pub(super) trait EnvironmentRequestProcessorContext: Send + Sync {
             ash_file_access::Mutation,
             super::environment_runtime::SessionDirEntrySnapshotSet,
         ),
-        super::environment_runtime::EnvRuntimeError,
+        super::environment_runtime::EnvironmentRuntimeError,
     >;
 }
 
 pub(super) struct EnvironmentRequestProcessor<'ctx, C: EnvironmentRequestProcessorContext + ?Sized>
 {
     context: &'ctx C,
-    env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+    environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
     config: Option<&'ctx ash_config::ConfigStore>,
 }
 
 impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestProcessor<'ctx, C> {
     pub(super) fn new(
         context: &'ctx C,
-        env_runtime: &'ctx super::Arc<super::RwLock<super::EnvRuntime>>,
+        environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
         config: Option<&'ctx ash_config::ConfigStore>,
     ) -> Self {
         Self {
             context,
-            env_runtime,
+            environment_runtime,
             config,
         }
     }
@@ -252,7 +252,7 @@ impl<'ctx, C: EnvironmentRequestProcessorContext + ?Sized> EnvironmentRequestPro
             return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
         }
         let runtime = self
-            .env_runtime
+            .environment_runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // The environment owner already selected these directories. Never open a
@@ -432,18 +432,20 @@ fn session_dir_mutation(mutation: Mutation) -> SessionDirMutationDto {
     }
 }
 
-pub(super) fn environment_runtime_error(error: EnvRuntimeError) -> RpcError {
+pub(super) fn environment_runtime_error(error: EnvironmentRuntimeError) -> RpcError {
     match error {
-        EnvRuntimeError::Unavailable => {
+        EnvironmentRuntimeError::Unavailable => {
             RpcError::new(-32070, AppServerErrorName::EnvironmentUnavailable)
         }
-        EnvRuntimeError::Busy => RpcError::new(-32071, AppServerErrorName::EnvironmentBusy),
-        EnvRuntimeError::AccessRevisionConflict => {
+        EnvironmentRuntimeError::Busy => RpcError::new(-32071, AppServerErrorName::EnvironmentBusy),
+        EnvironmentRuntimeError::AccessRevisionConflict => {
             RpcError::new(-32074, AppServerErrorName::RevisionConflict)
         }
-        EnvRuntimeError::PermissionRequired => {
+        EnvironmentRuntimeError::PermissionRequired => {
             RpcError::new(-32073, AppServerErrorName::PermissionRequired)
         }
-        EnvRuntimeError::Failed(_) => RpcError::new(-32072, AppServerErrorName::EnvironmentFailed),
+        EnvironmentRuntimeError::Failed(_) => {
+            RpcError::new(-32072, AppServerErrorName::EnvironmentFailed)
+        }
     }
 }

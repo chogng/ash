@@ -1,4 +1,4 @@
-use super::environment_runtime::EnvRuntime;
+use super::environment_runtime::EnvironmentRuntime;
 use ash_core::TurnExecutionBackend;
 use ash_core::TurnExecutor;
 use ash_protocol::CommandId;
@@ -36,7 +36,7 @@ impl TurnBackendHandle {
         self.replace(Arc::new(executor));
     }
 
-    pub(crate) fn install_current_environment(&self, runtime: &Arc<RwLock<EnvRuntime>>) {
+    pub(crate) fn install_current_environment(&self, runtime: &Arc<RwLock<EnvironmentRuntime>>) {
         self.replace(Arc::new(CurrentLocalTurnBackend::new(runtime)));
     }
 
@@ -77,11 +77,11 @@ impl TurnExecutionBackend for TurnBackendHandle {
 
 /// Delegates to the latest local executor installed for the active environment.
 struct CurrentLocalTurnBackend {
-    runtime: Weak<RwLock<EnvRuntime>>,
+    runtime: Weak<RwLock<EnvironmentRuntime>>,
 }
 
 impl CurrentLocalTurnBackend {
-    fn new(runtime: &Arc<RwLock<EnvRuntime>>) -> Self {
+    fn new(runtime: &Arc<RwLock<EnvironmentRuntime>>) -> Self {
         Self {
             runtime: Arc::downgrade(runtime),
         }

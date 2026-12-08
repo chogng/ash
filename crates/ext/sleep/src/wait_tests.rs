@@ -22,7 +22,7 @@ fn cancelling_a_wait_stops_the_worker_without_publishing_a_completed_item() {
         binding,
         ToolPayload::FunctionArguments(json!({"duration_ms":60000})),
         tools::ToolExecutionContext::new(
-            tools::EnvId::new("wait").unwrap(),
+            tools::EnvironmentId::new("wait").unwrap(),
             source.token(),
             tools::ToolRuntimeAuthority::Unrestricted,
         )
@@ -75,7 +75,7 @@ fn timer_yields_before_completion_and_rejects_invalid_durations() {
             binding.clone(),
             ToolPayload::FunctionArguments(arguments),
             tools::ToolExecutionContext::new(
-                tools::EnvId::new("wait").unwrap(),
+                tools::EnvironmentId::new("wait").unwrap(),
                 source.token(),
                 tools::ToolRuntimeAuthority::Unrestricted,
             )

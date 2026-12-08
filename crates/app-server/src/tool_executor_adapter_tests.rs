@@ -30,7 +30,7 @@ use ash_protocol::ToolExecutionOutput;
 use ash_protocol::ToolName;
 use ash_protocol::ToolOutputStream;
 use ash_protocol::TurnId;
-use ash_tools::EnvId;
+use ash_tools::EnvironmentId;
 use ash_tools::ToolBinding;
 use ash_tools::ToolBindingId;
 use ash_tools::ToolContent;
@@ -124,7 +124,7 @@ pub(crate) fn assert_managed_sandbox_execution(
     let observed = Arc::new(AtomicBool::new(false));
     let runtime = ToolExecutorRuntime::new(
         Arc::new(CeilingExecutor(definition.clone(), observed.clone())),
-        EnvId::local(),
+        EnvironmentId::local(),
         reviewer,
     );
     for (index, authorization) in [
@@ -350,7 +350,7 @@ fn composed_executor_keeps_its_output_schema_in_the_durable_binding() {
             .unwrap()
             .with_executor(
                 Arc::new(SchemaExecutor(definition.clone())),
-                EnvId::local(),
+                EnvironmentId::local(),
                 Arc::new(UnusedReviewer),
             )
             .unwrap();
@@ -456,7 +456,7 @@ fn executor_runtime_preserves_registry_binding_environment_and_output() {
             saw_frozen_binding: Arc::clone(&observed),
             content: vec![ToolContent::Text("executor-result".into())],
         }),
-        EnvId::new("env-7").unwrap(),
+        EnvironmentId::new("env-7").unwrap(),
         Arc::new(UnusedReviewer),
     );
     let call = ToolCall {
@@ -530,7 +530,7 @@ fn executor_runtime_rechecks_and_retires_a_revoked_dir_authorization() {
             saw_frozen_binding: Arc::clone(&executed),
             content: Vec::new(),
         }),
-        EnvId::new("env-7").unwrap(),
+        EnvironmentId::new("env-7").unwrap(),
         Arc::new(DirPermitReviewer(guard)),
     );
     let call = ToolCall {
@@ -594,7 +594,7 @@ fn executor_runtime_preserves_original_image_detail_until_model_capability_gate(
                 detail: ash_tools::ImageDetail::Original,
             }],
         }),
-        EnvId::new("env-7").unwrap(),
+        EnvironmentId::new("env-7").unwrap(),
         Arc::new(UnusedReviewer),
     );
     let call = ToolCall {
