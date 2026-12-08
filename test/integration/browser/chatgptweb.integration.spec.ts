@@ -356,9 +356,10 @@ test('ChatGPT sidebar icon picker selects, persists and resets a conversation ic
 	const trigger = row.getByRole('button', { name: '更换「Synthetic conversation」的图标' });
 	const picker = page.getByRole('dialog', { name: '更换图标', exact: true });
 	const search = picker.getByRole('combobox', { name: '搜索图标' });
-	const defaultIcon = trigger.locator('[data-ash-icon-id="chat-session"]');
-	await expect(defaultIcon).toBeVisible();
-	await expect(defaultIcon).toHaveCSS('width', '18px');
+	const iconLayer = trigger.locator('.ash-session-status-icon-layer');
+	const editIcon = trigger.locator('.ash-session-leading-edit-icon');
+	await expect(iconLayer).toHaveCount(0);
+	await expect(editIcon).toBeHidden();
 	// This fixture uses the window defaults: a 28px button with a 2px row inset.
 	await expect.poll(async () => {
 		const bounds = (await row.boundingBox())!;
@@ -367,11 +368,19 @@ test('ChatGPT sidebar icon picker selects, persists and resets a conversation ic
 	}).toEqual([2, 2, 28, 28]);
 	const moreAction = row.locator('.ash-sessions-list-actions button').last();
 	await title.hover();
+	await expect(editIcon).toBeHidden();
 	await moreAction.hover();
 	const actionHover = await moreAction.evaluate(button => getComputedStyle(button).backgroundColor);
 	expect(actionHover).not.toBe('rgba(0, 0, 0, 0)');
 	await trigger.hover();
 	await expect(trigger).toHaveCSS('background-color', actionHover);
+	await expect(editIcon).toBeVisible();
+	await expect(editIcon).toHaveCSS('width', '18px');
+	await title.hover();
+	await title.focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(trigger).toBeFocused();
+	await expect(editIcon).toBeVisible();
 	await trigger.press('Enter');
 	await expect(search).toBeFocused();
 	await testInfo.attach('sidebar-icon-picker', { body: await page.screenshot(), contentType: 'image/png' });
@@ -381,6 +390,7 @@ test('ChatGPT sidebar icon picker selects, persists and resets a conversation ic
 	await expect(picker).toBeHidden();
 	await expect(trigger).toBeFocused();
 	await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
+	await expect(editIcon).toBeHidden();
 	await expect(title).toHaveAttribute('aria-current', 'false');
 	let releaseHistory!: () => void;
 	const holdHistory = new Promise<void>(resolve => { releaseHistory = resolve; });
@@ -421,9 +431,11 @@ test('ChatGPT sidebar icon picker selects, persists and resets a conversation ic
 	await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
 	await trigger.click();
 	await picker.getByRole('button', { name: '恢复默认图标' }).click();
-	await expect(trigger.locator('[data-ash-icon-id="chat-session"]')).toBeVisible();
+	await expect(iconLayer).toHaveCount(0);
 	await page.reload();
-	await expect(trigger.locator('[data-ash-icon-id="chat-session"]')).toBeVisible();
+	await expect(trigger).toBeVisible();
+	await expect(iconLayer).toHaveCount(0);
+	await expect(editIcon).toBeHidden();
 });
 
 test('Chat and Work row icons persist independently without a provider write', async ({ page }) => {
@@ -437,14 +449,16 @@ test('Chat and Work row icons persist independently without a provider write', a
 	await page.goto('/chatgptNavigation.html?locale=zh-CN&workRow');
 	const trigger = page.getByRole('button', { name: '更换「Synthetic Work」的图标' });
 	const picker = page.getByRole('dialog', { name: '更换图标', exact: true });
-	await expect(trigger.locator('[data-ash-icon-id="cowork"]')).toBeVisible();
+	await expect(trigger).toBeVisible();
+	await expect(trigger.locator('.ash-session-status-icon-layer')).toHaveCount(0);
 	await trigger.click();
 	await picker.getByRole('combobox', { name: '搜索图标' }).fill('folder');
 	await picker.getByRole('option', { name: 'folder', exact: true }).click();
 	await page.reload();
 	await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
 	const chat = page.getByRole('button', { name: '更换「Synthetic conversation」的图标' });
-	await expect(chat.locator('[data-ash-icon-id="chat-session"]')).toBeVisible();
+	await expect(chat).toBeVisible();
+	await expect(chat.locator('.ash-session-status-icon-layer')).toHaveCount(0);
 	await chat.click();
 	await picker.getByRole('combobox', { name: '搜索图标' }).fill('clockface');
 	await picker.getByRole('option', { name: 'clockface', exact: true }).click();
@@ -454,7 +468,8 @@ test('Chat and Work row icons persist independently without a provider write', a
 	await chat.click();
 	await picker.getByRole('button', { name: '恢复默认图标' }).click();
 	await page.reload();
-	await expect(chat.locator('[data-ash-icon-id="chat-session"]')).toBeVisible();
+	await expect(chat).toBeVisible();
+	await expect(chat.locator('.ash-session-status-icon-layer')).toHaveCount(0);
 	await expect(trigger.locator('[data-ash-icon-id="folder"]')).toBeVisible();
 	expect(writes).toEqual([]);
 });

@@ -1713,7 +1713,7 @@ export class SessionsList extends DomWidget {
 			const nested = activeChats.filter(chat => chat !== thread && chat.origin.type !== 'agentSpawn'
 				&& (matchesSession || this.search?.matches(chat.title, chat.workspace?.root, ...fields) !== false));
 			if (!matchesSession && !nested.length && !nestedDrafts.has(session.sessionId)) continue;
-			const item = itemFor(`session:${session.sessionId}`, 'conversation', restingIcon ?? Lxicon.cowork);
+			const item = itemFor(`session:${session.sessionId}`, 'conversation');
 			sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
 			const target = { sessionId: session.sessionId, threadId: alert?.threadId ?? thread.threadId };
 			item.target = target;
@@ -1728,7 +1728,7 @@ export class SessionsList extends DomWidget {
 			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
 			this.updateSessionPreview(item, thread, projectName);
 			const children = nested.map(chat => {
-				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation', restingIcon ?? Lxicon.chatSession);
+				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation');
 				child.target = { sessionId: session.sessionId, threadId: chat.threadId };
 				const selected = current?.threadId === chat.threadId;
 				child.update(chat.title || localize('sessions.list.untitledChat', 'Untitled Chat'), selected,
@@ -2136,8 +2136,8 @@ class SessionListItem extends AbstractDisposable {
 			this.domNode.classList.add('ash-chat-navigation-row');
 			this.button.classList.add('ash-chat-navigation-item');
 		}
-		const icon = entry.iconId && getRegisteredIcon(entry.iconId, this.domNode.ownerDocument);
-		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon || entry.defaultIcon);
+		const icon = entry.iconId ? getRegisteredIcon(entry.iconId, this.domNode.ownerDocument) : undefined;
+		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon);
 		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
 		this.leadingIcon?.setStatus(entry.status);
 		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {

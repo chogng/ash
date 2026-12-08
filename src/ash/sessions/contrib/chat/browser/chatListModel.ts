@@ -954,7 +954,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			status: entry.status,
 			disabled: entry.disabled,
 			actionsDisabled: entry.actionsDisabled,
-			defaultIcon: entry.defaultIcon,
 			forkSource: forkSource && {
 				id: forkSource.id,
 				title: forkSource.title,

@@ -1035,7 +1035,8 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const row = page.locator('.ash-chat-navigation-row[data-item="chatgpt:fixture-chat"]');
 			const title = row.locator('.ash-chat-navigation-item');
 			await expect(title).toBeVisible();
-			await expect(row.locator('.ash-session-leading-icon [data-ash-icon-id="chat-session"]')).toBeVisible();
+			await expect(row.locator('.ash-session-status-icon-layer')).toHaveCount(0);
+			await expect(row.locator('.ash-session-leading-edit-icon')).toBeHidden();
 			for (const direction of ['ltr', 'rtl']) {
 				await page.locator('#navigation').evaluate((element, dir) => { element.setAttribute('dir', dir); }, direction);
 				await page.keyboard.press('Tab');

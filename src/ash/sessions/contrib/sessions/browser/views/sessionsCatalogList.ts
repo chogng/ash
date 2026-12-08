@@ -37,7 +37,6 @@ export interface SessionsCatalogRow {
 	readonly status?: ISessionStatusIcon;
 	readonly disabled?: boolean;
 	readonly actionsDisabled?: boolean;
-	readonly defaultIcon: Icon;
 	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (options?: SessionsCatalogOpenOptions) => void | Promise<void>; };
 	readonly iconId?: string;
 	readonly setIcon?: (icon: Icon | undefined) => void;

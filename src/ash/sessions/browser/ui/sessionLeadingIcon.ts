@@ -2,8 +2,10 @@ import './sessionLeadingIcon.css';
 import { h } from '../../../base/browser/dom.js';
 import { ActionBar } from '../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../base/common/icon.js';
 import { Disposable, MutableDisposable } from '../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../base/common/lxicons.js';
 import { localize } from '../../../nls.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IconPicker } from '../../../workbench/services/userDataProfile/browser/iconPicker.js';
@@ -27,6 +29,9 @@ export class SessionLeadingIcon extends Disposable {
 		this.title = title;
 		this.graphic = h(document, 'span', { className: 'ash-session-leading-graphic', attributes: { 'aria-hidden': 'true' } });
 		this.statusIcon = this._register(this.instantiation.createInstance(SessionStatusIcon, this.graphic));
+		if (onPick) {
+			appendIcon(Lxicon.edit, this.graphic).classList.add('ash-session-leading-edit-icon');
+		}
 		this.element = h(document, 'div', { className: 'ash-session-leading-icon' });
 		this.element.append(this.graphic);
 		this.updateButton();

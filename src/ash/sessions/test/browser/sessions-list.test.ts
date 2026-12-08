@@ -322,7 +322,7 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 	model.pinSession(pinned);
 	const groups = { onDidChange: Event.None, groups: [{ sectionId: 'work', name: 'Work', sessionIds: ['waiting'] }] } as unknown as ISessionGroupsService;
 	const catalogRow = (session: ISession, title: string): SessionsCatalogRow => ({
-		id: `session:${session.sessionId}`, sessionId: session.sessionId, title, selected: false, defaultIcon: Lxicon.chatSession,
+		id: `session:${session.sessionId}`, sessionId: session.sessionId, title, selected: false,
 		organization: () => undefined, getActions: () => [],
 		open: threadId => { opened.push([session.sessionId, threadId]); },
 	});
@@ -492,7 +492,7 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	const updatedAt = new Date('2026-01-05T14:00:00Z');
 	const createdAt = new Date('2026-01-04T13:00:00Z');
 	const row: SessionsCatalogRow = {
-		id: 'chat-preview', title: 'Chat conversation', selected: false, defaultIcon: Lxicon.chatSession,
+		id: 'chat-preview', title: 'Chat conversation', selected: false,
 		createdAt: createdAt.getTime(), updatedAt: updatedAt.getTime(), pinned: true,
 		organization: () => undefined, getActions: () => [], open() { },
 	};
@@ -562,18 +562,22 @@ test('Chat sidebar reuses the session preview and updates it when the catalog ch
 	assert.deepEqual([...updatedProject.children].slice(1).map(child => child.textContent), ['Project notes', '8 chats']);
 });
 
-test('Session preview reads Code branch state synchronously and preserves Chat project detail order', async () => {
+test('Session preview requests Code branch metadata on open and preserves project detail order', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	const { document } = dom.window;
 	const branch = observableValue<SessionGitBranch | undefined>('branch', undefined);
+	const branchHistoryReads: (true | undefined)[] = [];
 	const description = new DeferredPromise<string>();
 	const timestamp = Date.UTC(2026, 0, 5);
 	const renderCode = createSessionPreviewHover(document, {
 		kind: 'codeConversation', title: 'Fix tests', projectName: 'Research', timestamp,
-		branch: { value: branch, resolve: () => { assert.fail('A hover must not resolve Git metadata'); } },
+		branch: { value: branch, resolve: options => { branchHistoryReads.push(options?.allowHistoryRead); } },
 	});
+	renderCode(CancellationToken.Cancelled);
+	assert.deepEqual(branchHistoryReads, []);
 	const code = renderCode(CancellationToken.None);
+	assert.deepEqual(branchHistoryReads, [true]);
 	const chatProject = createSessionPreviewHover(document, {
 		kind: 'project', title: 'Research', details: {
 			conversationCount: 2,
@@ -623,7 +627,7 @@ test('Conversation branches expand independently and keep their state through se
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using locale = toDisposable(resetNlsResolver);
 	const row = (id: string, title: string, source?: SessionsCatalogRow): SessionsCatalogRow => ({
-		id, title, selected: false, defaultIcon: Lxicon.chatSession,
+		id, title, selected: false,
 		forkSource: source && { id: source.id, title: source.title },
 		organization: () => undefined, getActions: () => [], open() { },
 	});
@@ -1483,7 +1487,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	assert.equal(chat.domNode.querySelector('[data-section^="grouping:"]'), null);
 
 	const contributedRow: SessionsCatalogRow = {
-		id: 'catalog-manual', title: manual.title, groupingContext: manual, selected: false, defaultIcon: Lxicon.chatSession,
+		id: 'catalog-manual', title: manual.title, groupingContext: manual, selected: false,
 		open() { }, organization: () => undefined, getActions: () => [],
 	};
 	using contributed = makeList({
