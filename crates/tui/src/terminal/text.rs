@@ -1,5 +1,8 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
+use ratatui::layout::Rect;
+use std::ops::Range;
+use std::ops::RangeInclusive;
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -18,9 +21,44 @@ impl ScreenSelectionRange {
         Self { start, end }
     }
 
-    pub(crate) fn contains(self, position: Position) -> bool {
-        position_index(self.start) <= position_index(position)
-            && position_index(position) <= position_index(self.end)
+    pub(crate) fn rows_in(self, area: Rect) -> Range<u16> {
+        self.start.y.max(area.y)..area.bottom().min(self.end.y.saturating_add(1))
+    }
+
+    /// Clips a selected row to its text, including indentation and complete wide glyphs.
+    pub(crate) fn selected_columns(
+        self,
+        buffer: &Buffer,
+        area: Rect,
+        row: u16,
+    ) -> Option<RangeInclusive<u16>> {
+        let left = if row == self.start.y {
+            self.start.x
+        } else {
+            area.x
+        };
+        let right = if row == self.end.y {
+            self.end.x
+        } else {
+            area.right()
+        };
+        let mut first_text = None;
+        let mut last_text = None;
+        let mut first_selected = None;
+        let mut last_selected = None;
+        for unit in row_units(buffer, row, area.x..area.right()) {
+            if unit.class != TextClass::Whitespace {
+                first_text.get_or_insert(unit.start);
+                last_text = Some(unit.end);
+            }
+            if unit.end >= left && unit.start <= right {
+                first_selected.get_or_insert(unit.start);
+                last_selected = Some(unit.end);
+            }
+        }
+        let start = first_selected?;
+        let end = last_selected?.min(last_text?);
+        (start <= end && first_text? <= end).then_some(start..=end)
     }
 }
 
@@ -29,7 +67,7 @@ pub(crate) fn token_range_at(buffer: &Buffer, position: Position) -> Option<Scre
     if !area.contains(position) {
         return None;
     }
-    let units = row_units(buffer, position.y);
+    let units = row_units(buffer, position.y, area.x..area.right()).collect::<Vec<_>>();
     let selected = units
         .iter()
         .position(|unit| unit.start <= position.x && position.x <= unit.end)?;
@@ -46,7 +84,9 @@ pub(crate) fn token_range_at(buffer: &Buffer, position: Position) -> Option<Scre
         Position::new(units[first].start, position.y),
         Position::new(units[last].end, position.y),
     );
-    text_in_range(buffer, range).map(|_| range)
+    range
+        .selected_columns(buffer, area, position.y)
+        .map(|_| range)
 }
 
 pub(crate) fn line_range_at(buffer: &Buffer, position: Position) -> Option<ScreenSelectionRange> {
@@ -69,34 +109,34 @@ pub(crate) enum TextClass {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct RowUnit {
+struct RowUnit<'a> {
     start: u16,
     end: u16,
     class: TextClass,
+    symbol: &'a str,
 }
 
-fn row_units(buffer: &Buffer, row: u16) -> Vec<RowUnit> {
-    let area = buffer.area;
-    let mut units = Vec::with_capacity(usize::from(area.width));
-    let mut column = area.x;
-    while column < area.right() {
-        let Some(cell) = buffer.cell(Position::new(column, row)) else {
-            column = column.saturating_add(1);
-            continue;
-        };
+fn row_units(buffer: &Buffer, row: u16, columns: Range<u16>) -> impl Iterator<Item = RowUnit<'_>> {
+    let mut column = columns.start;
+    std::iter::from_fn(move || {
+        if column >= columns.end {
+            return None;
+        }
+        let cell = buffer.cell(Position::new(column, row))?;
         let symbol = cell.symbol();
         let width = u16::try_from(symbol.width().max(1)).unwrap_or(u16::MAX);
         let end = column
             .saturating_add(width.saturating_sub(1))
-            .min(area.right().saturating_sub(1));
-        units.push(RowUnit {
+            .min(columns.end - 1);
+        let unit = RowUnit {
             start: column,
             end,
             class: text_class(symbol),
-        });
-        column = end.saturating_add(1);
-    }
-    units
+            symbol,
+        };
+        column = end + 1;
+        Some(unit)
+    })
 }
 
 pub(crate) fn text_class(symbol: &str) -> TextClass {
@@ -119,57 +159,24 @@ pub(crate) fn text_in_range(buffer: &Buffer, range: ScreenSelectionRange) -> Opt
 pub(crate) fn text_in_range_in_area(
     buffer: &Buffer,
     range: ScreenSelectionRange,
-    clip: ratatui::layout::Rect,
+    clip: Rect,
 ) -> Option<String> {
     let area = buffer.area.intersection(clip);
-    if area.is_empty() {
-        return None;
-    }
-    let top = range.start.y.max(area.y);
-    let bottom = range.end.y.min(area.bottom().saturating_sub(1));
-    if top > bottom {
-        return None;
-    }
-
-    let mut lines = Vec::new();
-    for row in top..=bottom {
-        let left = if row == range.start.y {
-            range.start.x.max(area.x)
-        } else {
-            area.x
-        };
-        let right = if row == range.end.y {
-            range.end.x.min(area.right().saturating_sub(1))
-        } else {
-            area.right().saturating_sub(1)
-        };
-        if left > right {
-            lines.push(String::new());
+    let mut text = String::new();
+    let mut previous_row = None;
+    for row in range.rows_in(area) {
+        let Some(columns) = range.selected_columns(buffer, area, row) else {
             continue;
+        };
+        if let Some(previous) = previous_row {
+            text.extend(std::iter::repeat_n('\n', usize::from(row - previous)));
         }
-
-        let mut line = String::new();
-        let mut continuation_cells = 0usize;
-        for column in area.x..=right {
-            let Some(cell) = buffer.cell(Position::new(column, row)) else {
-                continue;
-            };
-            if continuation_cells > 0 {
-                continuation_cells -= 1;
-                continue;
-            }
-            continuation_cells = cell.symbol().width().saturating_sub(1);
-            if column >= left {
-                line.push_str(cell.symbol());
-            }
-        }
-        if right == area.right().saturating_sub(1) {
-            line.truncate(line.trim_end().len());
-        }
-        lines.push(line);
+        text.extend(
+            row_units(buffer, row, *columns.start()..*columns.end() + 1).map(|unit| unit.symbol),
+        );
+        previous_row = Some(row);
     }
-    let text = lines.join("\n");
-    (!text.is_empty()).then_some(text)
+    previous_row.map(|_| text)
 }
 
 const fn position_index(position: Position) -> u32 {

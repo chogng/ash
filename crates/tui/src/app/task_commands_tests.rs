@@ -4,6 +4,7 @@ use crate::config::Event as ConfigEvent;
 use crate::config::TerminalSettings;
 use crate::keymap::KeyEvent;
 use crate::terminal::ScreenMode;
+use crate::test_support::frame_text;
 use crate::thread::Command as ThreadCommand;
 use crate::thread::Event as ThreadEvent;
 use crate::thread::TurnActivity;
@@ -43,17 +44,6 @@ fn render(app: &App) -> String {
         .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn frame_text(buffer: &ratatui::buffer::Buffer) -> String {
-    crate::terminal::text::text_in_range(
-        buffer,
-        crate::terminal::text::ScreenSelectionRange::new(
-            buffer.area.as_position(),
-            ratatui::layout::Position::new(buffer.area.right() - 1, buffer.area.bottom() - 1),
-        ),
-    )
-    .unwrap()
 }
 
 #[test]

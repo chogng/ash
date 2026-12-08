@@ -137,16 +137,15 @@ impl ScreenSelection {
         let foreground = context.screen_selection_foreground();
         let background = context.screen_selection_background();
         let area = buffer.area.intersection(clip);
-        for row in area.y..area.bottom() {
-            for column in area.x..area.right() {
-                let position = Position::new(column, row);
-                if range.contains(position)
-                    && let Some(cell) = buffer.cell_mut(position)
-                {
-                    cell.fg = foreground;
-                    cell.bg = background;
-                    cell.modifier.remove(Modifier::REVERSED);
-                }
+        for row in range.rows_in(area) {
+            let Some(columns) = range.selected_columns(buffer, area, row) else {
+                continue;
+            };
+            for column in columns {
+                let cell = &mut buffer[(column, row)];
+                cell.fg = foreground;
+                cell.bg = background;
+                cell.modifier.remove(Modifier::REVERSED);
             }
         }
     }
@@ -158,10 +157,11 @@ pub(super) fn apply_screen_selection(
     read: impl FnOnce(ScreenSelectionRange) -> Option<String>,
     write: impl FnOnce(&str) -> Result<(), String>,
 ) {
-    app.fullscreen.selection.select(range);
     let Some(text) = read(range) else {
+        app.fullscreen.selection.clear();
         return;
     };
+    app.fullscreen.selection.select(range);
     apply_copied_text(app, &text, write);
 }
 

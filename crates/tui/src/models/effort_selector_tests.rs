@@ -1,6 +1,7 @@
 use super::*;
 use crate::render::RenderTheme;
 use crate::render::ThemePalette;
+use crate::test_support::frame_text as text;
 use ash_terminal_detection::ColorLevel;
 use crossterm::event::KeyModifiers;
 use ratatui::Terminal;
@@ -37,17 +38,6 @@ fn render(selector: &EffortSelector, width: u16, context: RenderContext<'_>) -> 
         .draw(|frame| selector.draw(frame, frame.area(), None, None, context))
         .unwrap();
     terminal.backend().buffer().clone()
-}
-
-fn text(buffer: &Buffer) -> String {
-    crate::terminal::text::text_in_range(
-        buffer,
-        crate::terminal::text::ScreenSelectionRange::new(
-            Position::new(buffer.area.x, buffer.area.y),
-            Position::new(buffer.area.right() - 1, buffer.area.bottom() - 1),
-        ),
-    )
-    .unwrap()
 }
 
 #[test]

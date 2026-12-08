@@ -1121,40 +1121,78 @@ fn fullscreen_handler_ignores_inline_wheel_input() {
 }
 
 #[test]
-fn fullscreen_drag_produces_a_selection_without_a_separate_setting() {
+fn fullscreen_drag_over_blank_transcript_leaves_clipboard_and_screen_unchanged() {
     let mut app = App::new();
+    let mut settings = crate::config::TerminalSettings::default();
+    settings.set_language(crate::nls::Language::Chinese);
+    app.update(crate::config::Event::SettingsReceived(settings));
+    app.insert_text("draft");
     let area = Rect::new(0, 0, 50, 16);
-    let event = |kind, column| MouseEvent {
+    let event = |kind, column, row| MouseEvent {
         kind,
         column,
-        row: 1,
+        row,
         modifiers: KeyModifiers::NONE,
     };
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(area.width, area.height))
+            .unwrap();
 
     handle_mouse(
         &mut app,
         area,
-        event(MouseEventKind::Down(MouseButton::Left), 2),
+        event(MouseEventKind::Down(MouseButton::Left), 2, 1),
     );
     handle_mouse(
         &mut app,
         area,
-        event(MouseEventKind::Drag(MouseButton::Left), 8),
+        event(MouseEventKind::Drag(MouseButton::Left), 8, 4),
     );
-    let outcome = handle_mouse(
-        &mut app,
-        area,
-        event(MouseEventKind::Up(MouseButton::Left), 8),
+    terminal.draw(|frame| frame::draw(frame, &app)).unwrap();
+    assert!(
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .all(|cell| { cell.bg != app.render_context().screen_selection_background() })
     );
 
-    assert!(matches!(
-        outcome,
-        super::MouseAction::Selection(Some(
-            crate::app::fullscreen::selection::ScreenSelectionOutcome::Selection(_)
-        ))
-    ));
+    let super::MouseAction::Selection(Some(super::ScreenSelectionOutcome::Selection(range))) =
+        handle_mouse(
+            &mut app,
+            area,
+            event(MouseEventKind::Up(MouseButton::Left), 8, 4),
+        )
+    else {
+        panic!("releasing a drag must resolve the selected text");
+    };
+    super::super::selection::apply_screen_selection(
+        &mut app,
+        range,
+        |range| crate::terminal::text::text_in_range(terminal.backend().buffer(), range),
+        |_| panic!("dragging over empty rows must not write to the clipboard"),
+    );
+    assert!(app.fullscreen.selection.range().is_none());
     assert!(app.fullscreen.pointer.hovered().is_none());
     assert!(app.fullscreen.pointer.pressed().is_none());
+
+    terminal.draw(|frame| frame::draw(frame, &app)).unwrap();
+    let text = terminal
+        .backend()
+        .buffer()
+        .content
+        .chunks(usize::from(area.width))
+        .map(|row| {
+            row.iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    crate::tui_assert_snapshot!(app = &app; "blank_transcript_after_drag", text);
 }
 
 #[test]

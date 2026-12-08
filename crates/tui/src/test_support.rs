@@ -7,6 +7,7 @@ use ash_app_server_protocol::protocol::config::GrepBackendDto;
 use ash_app_server_protocol::protocol::config::ToolSearchConfigDto;
 use ash_app_server_protocol::protocol::config::ToolSearchEmbeddingStatusDto;
 use ash_app_server_protocol::protocol::config::ToolSearchModeDto;
+use ratatui::buffer::Buffer;
 use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::path::PathBuf;
@@ -14,9 +15,30 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 #[cfg(feature = "in-process-tests")]
 use std::sync::MutexGuard;
+use unicode_width::UnicodeWidthStr;
 
 #[cfg(feature = "in-process-tests")]
 static IN_PROCESS_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// Serializes each display row of a frame, including blank rows.
+pub(crate) fn frame_text(buffer: &Buffer) -> String {
+    let area = buffer.area;
+    (area.y..area.bottom())
+        .map(|row| {
+            let mut text = String::new();
+            let mut column = area.x;
+            while column < area.right() {
+                let symbol = buffer[(column, row)].symbol();
+                text.push_str(symbol);
+                let width = u16::try_from(symbol.width().max(1)).unwrap_or(u16::MAX);
+                column = column.saturating_add(width);
+            }
+            text.truncate(text.trim_end().len());
+            text
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 pub(crate) fn snapshot_settings(
     module_path: &str,

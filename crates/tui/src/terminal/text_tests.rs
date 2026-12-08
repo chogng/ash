@@ -10,17 +10,24 @@ use ratatui::style::Style;
 
 #[test]
 fn selected_screen_text_trims_row_padding_and_preserves_line_boundaries() {
-    let mut buffer = Buffer::empty(Rect::new(0, 0, 8, 3));
-    buffer.set_string(0, 0, "alpha", Style::default());
-    buffer.set_string(0, 1, "  beta", Style::default());
-    buffer.set_string(0, 2, "gamma", Style::default());
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 12, 6));
+    buffer.set_string(0, 1, "  alpha", Style::default());
+    buffer.set_string(0, 3, "beta  gamma", Style::default());
+    buffer.set_string(0, 4, "delta", Style::default());
 
     assert_eq!(
         text_in_range(
             &buffer,
-            ScreenSelectionRange::new(Position::new(2, 0), Position::new(3, 2))
+            ScreenSelectionRange::new(Position::new(2, 0), Position::new(6, 5))
         ),
-        Some("pha\n  beta\ngamm".into())
+        Some("  alpha\n\nbeta  gamma\ndelta".into())
+    );
+    assert_eq!(
+        text_in_range(
+            &buffer,
+            ScreenSelectionRange::new(Position::new(5, 4), Position::new(9, 5))
+        ),
+        None
     );
 }
 
@@ -52,6 +59,13 @@ fn selected_screen_text_does_not_copy_wide_character_continuation_cells() {
         ),
         Some("你 ok".into())
     );
+    assert_eq!(
+        text_in_range(
+            &buffer,
+            ScreenSelectionRange::new(Position::new(1, 0), Position::new(1, 0))
+        ),
+        Some("你".into())
+    );
 }
 
 #[test]
@@ -63,6 +77,7 @@ fn token_selection_distinguishes_words_spaces_symbols_and_wide_characters() {
     assert_eq!(selected_token(&buffer, 5), Some("  ".into()));
     assert_eq!(selected_token(&buffer, 11), Some("::".into()));
     assert_eq!(selected_token(&buffer, 14), Some("你好吗".into()));
+    assert_eq!(selected_token(&buffer, 23), None);
 }
 
 #[test]

@@ -162,6 +162,7 @@ use crate::keymap::KeyEvent;
 use crate::status::StatusLineItem;
 use crate::status::StatusLineSettings;
 use crate::terminal::ScreenMode;
+use crate::test_support::frame_text as visible_text;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyModifiers;
 use ratatui::Terminal;
@@ -464,16 +465,6 @@ fn permission_survives_tips_dictation_and_narrow_widths_in_both_modes() {
 
 #[test]
 fn escape_interrupt_hint_and_cancellation_render_in_both_modes_and_languages() {
-    let visible_text = |buffer: &Buffer| {
-        crate::terminal::text::text_in_range(
-            buffer,
-            crate::terminal::text::ScreenSelectionRange::new(
-                ratatui::layout::Position::new(0, 0),
-                ratatui::layout::Position::new(buffer.area.width - 1, buffer.area.height - 1),
-            ),
-        )
-        .unwrap()
-    };
     for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
         let mut frames = Vec::new();
         for language in [crate::nls::Language::English, crate::nls::Language::Chinese] {
@@ -619,22 +610,6 @@ fn operation_details_are_visible_before_expansion_in_both_modes() {
     use ash_app_server_protocol::protocol::transcript::ThreadTranscriptUpdateEnvelope;
     use ash_protocol::ThreadItem;
     use ash_protocol::ToolActivity;
-
-    let visible_text = |buffer: &Buffer| {
-        (0..buffer.area.height)
-            .map(|y| {
-                let mut text = String::new();
-                let mut x = 0;
-                while x < buffer.area.width {
-                    let symbol = buffer[(x, y)].symbol();
-                    text.push_str(symbol);
-                    x += unicode_width::UnicodeWidthStr::width(symbol).max(1) as u16;
-                }
-                text.trim_end().to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
 
     for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
         let mut app = configured_app(mode);

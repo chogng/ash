@@ -5,7 +5,7 @@ use super::ScreenSelectionRange;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
+use ratatui::style::Style;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -114,33 +114,28 @@ fn slow_click_or_drag_starts_a_new_click_sequence() {
 }
 
 #[test]
-fn selection_highlight_applies_to_every_rendered_surface_cell_in_the_range() {
+fn selection_highlight_follows_glyphs_and_skips_blank_rows_and_padding() {
     let mut selection = ScreenSelection::default();
     selection.begin(Position::new(1, 0));
-    selection.drag(Position::new(2, 1));
-    let mut buffer = Buffer::empty(Rect::new(0, 0, 4, 2));
+    selection.drag(Position::new(4, 2));
+    let area = Rect::new(0, 0, 6, 3);
+    let mut buffer = Buffer::empty(area);
+    buffer.set_string(0, 0, "你 a", Style::default());
+    buffer.set_string(0, 2, " b", Style::default());
 
-    let area = buffer.area;
-    selection.draw(&mut buffer, crate::render::test_context(), area);
+    let context = crate::render::test_context();
+    selection.draw(&mut buffer, context, area);
 
-    let colors = buffer
-        .content()
-        .iter()
-        .map(|cell| (cell.fg, cell.bg))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        colors,
-        vec![
-            (Color::Reset, Color::Reset),
-            (Color::Rgb(13, 17, 23), Color::Rgb(135, 206, 235)),
-            (Color::Rgb(13, 17, 23), Color::Rgb(135, 206, 235)),
-            (Color::Rgb(13, 17, 23), Color::Rgb(135, 206, 235)),
-            (Color::Rgb(13, 17, 23), Color::Rgb(135, 206, 235)),
-            (Color::Rgb(13, 17, 23), Color::Rgb(135, 206, 235)),
-            (Color::Rgb(13, 17, 23), Color::Rgb(135, 206, 235)),
-            (Color::Reset, Color::Reset),
-        ]
-    );
+    for (row, highlighted_columns) in [(0, 4), (1, 0), (2, 2)] {
+        for column in 0..area.width {
+            let cell = &buffer[(column, row)];
+            assert_eq!(
+                cell.bg == context.screen_selection_background(),
+                column < highlighted_columns,
+                "column {column}, row {row}"
+            );
+        }
+    }
 }
 
 fn assert_click(
