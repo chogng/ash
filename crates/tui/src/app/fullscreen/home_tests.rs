@@ -168,7 +168,16 @@ fn home_and_shared_hints_use_the_selected_language() {
     let rendered = text(&render(&app, 80, 24));
     assert_eq!(
         rendered.lines().last().unwrap().replace(' ', ""),
-        "⏸手动·←仪表盘·?查看快捷键"
+        "←仪表盘·?查看快捷键"
+    );
+    assert!(
+        rendered
+            .lines()
+            .rev()
+            .nth(1)
+            .unwrap()
+            .replace(' ', "")
+            .contains("⏸手动")
     );
     crate::tui_assert_snapshot!(app = &app; "home_input_chinese", rendered);
     app.handle_key(key(KeyCode::Tab));
@@ -259,7 +268,7 @@ fn first_character_clears_welcome_and_keeps_the_workspace_statusline() {
     assert!(!rendered.contains("Ash Code v"));
     assert!(!rendered.contains("Resume session"));
     assert!(rendered.contains("> x"));
-    assert_eq!(rendered.lines().last().unwrap().trim(), "⏸ Manual");
+    assert!(rendered.lines().nth(22).unwrap().contains("⏸ Manual"));
     crate::tui_assert_snapshot!(app = &app; "home_after_first_character", rendered);
 
     app.handle_key(key(KeyCode::Backspace));

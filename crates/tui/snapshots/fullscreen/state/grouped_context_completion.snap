@@ -24,5 +24,4 @@ expression: render
   ────────────────────────────────────────────────────────────────────────────
   > @
   ─────────────────────────────────────────────────────────── Automatic model
-  /workspace                                                       [Dashboard]
-  ⏸ Manual
+  /workspace ⏸ Manual                                              [Dashboard]

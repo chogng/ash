@@ -30,15 +30,6 @@ impl Default for TurnApprovalModes {
     }
 }
 
-impl From<ApprovalMode> for TurnApprovalModes {
-    fn from(next: ApprovalMode) -> Self {
-        Self {
-            current: None,
-            next,
-        }
-    }
-}
-
 /// Owns current-Turn lifecycle inputs and retains ordered transcripts across Thread switches.
 #[derive(Debug, Default)]
 pub(crate) struct ThreadState {

@@ -962,12 +962,7 @@ fn model_command_updates_and_clears_model_with_config_revision() {
     assert_eq!(
         app.status_line()
             .top_text_for_width(80, app.status_line_runtime()),
-        "model-one"
-    );
-    assert_eq!(
-        app.status_line()
-            .policy_text_for_width(80, app.approval_mode()),
-        "⏸ Manual"
+        "⏸ Manual · model-one"
     );
 
     let update = crate::models::execute(
@@ -982,8 +977,8 @@ fn model_command_updates_and_clears_model_with_config_revision() {
     assert_eq!(client.read_config().unwrap().model, None);
     assert_eq!(
         app.status_line()
-            .policy_text_for_width(80, app.approval_mode()),
-        "⏸ Manual"
+            .top_text_for_width(80, app.status_line_runtime()),
+        "⏸ Manual · Automatic model"
     );
     assert_eq!(app.status(), &Status::Ready);
 

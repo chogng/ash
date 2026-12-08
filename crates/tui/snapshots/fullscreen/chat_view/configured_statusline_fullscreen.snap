@@ -20,5 +20,4 @@ expression: text(&before)
   ────────────────────────────────────────────────────────────────────────────────────────────────  
   > keep this draft                                                                                 
   ─────────────────────────────────────────────────────────────────────────── Shared model (high)   
-   branch-layout /work/ash                                                  [— / —]   [Dashboard]  
-  ⏸ Manual
+   branch-layout /work/ash ⏸ Manual                                         [— / —]   [Dashboard]

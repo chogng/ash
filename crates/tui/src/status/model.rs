@@ -1,5 +1,4 @@
 use crate::render::display_width;
-use crate::render::truncate_with_ellipsis;
 use crate::thread::TurnApprovalModes;
 use ash_app_server_protocol::protocol::config::ModelRefDto;
 use ash_app_server_protocol::protocol::git::GitDiffStatisticsDto;
@@ -27,6 +26,7 @@ const SEPARATOR: &str = " · ";
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct StatusLineRuntime {
     pub(crate) language: crate::nls::Language,
+    pub(crate) approval: TurnApprovalModes,
     pub(crate) plan: Option<(usize, usize)>,
     pub(crate) subagents: usize,
     pub(crate) process_resources: ProcessUsageView,
@@ -36,7 +36,7 @@ pub(crate) struct StatusLineRuntime {
 enum StatusLineLocation {
     Footer,
     GitChanges,
-    FullscreenStatistics,
+    FullscreenSummary,
 }
 
 impl StatusLineRuntime {
@@ -50,12 +50,6 @@ impl StatusLineRuntime {
         }
         segments.join(SEPARATOR)
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ApprovalModeDisplay {
-    pub(super) icon: &'static str,
-    pub(super) label: &'static str,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,6 +89,7 @@ struct FittedValues {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum StatusLineSegmentKind {
     Chrome,
+    Permission(ApprovalMode),
     Inserted,
     Removed,
     Progress,
@@ -358,21 +353,21 @@ impl StatusLineModel {
             .segments
     }
 
-    pub(super) fn fullscreen_statistics_segments_for_width(
+    pub(super) fn fullscreen_summary_segments_for_width(
         &self,
         width: usize,
         runtime: StatusLineRuntime,
     ) -> Vec<StatusLineSegment> {
-        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenStatistics)
+        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenSummary)
             .segments
     }
 
-    pub(crate) fn fullscreen_statistics_process_resources(
+    pub(crate) fn fullscreen_summary_process_resources(
         &self,
         width: usize,
         runtime: StatusLineRuntime,
     ) -> Option<ProcessResourceMetrics> {
-        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenStatistics)
+        self.top_layout_for_width(width, runtime, StatusLineLocation::FullscreenSummary)
             .process_resources
     }
 
@@ -425,15 +420,12 @@ impl StatusLineModel {
         }
     }
 
-    pub(crate) fn policy_text_for_width(
-        &self,
-        width: usize,
-        approval: impl Into<TurnApprovalModes>,
-    ) -> String {
-        if !self.settings.enabled(StatusLineItem::Permissions) {
-            return String::new();
+    pub(crate) fn permission_width(&self, runtime: StatusLineRuntime) -> usize {
+        if self.item_enabled(StatusLineItem::Permissions) {
+            display_width(&permission_segment(runtime).text)
+        } else {
+            0
         }
-        truncate_with_ellipsis(&approval_mode_text(approval.into()), width)
     }
 
     fn configured_values(
@@ -447,9 +439,10 @@ impl StatusLineModel {
             let visible_here = match location {
                 StatusLineLocation::Footer => true,
                 StatusLineLocation::GitChanges => matches!(item, StatusLineItem::GitChanges),
-                StatusLineLocation::FullscreenStatistics => matches!(
+                StatusLineLocation::FullscreenSummary => matches!(
                     item,
-                    StatusLineItem::CacheHitRate
+                    StatusLineItem::Permissions
+                        | StatusLineItem::CacheHitRate
                         | StatusLineItem::ReferenceCost
                         | StatusLineItem::Memory
                         | StatusLineItem::Cpu
@@ -461,7 +454,14 @@ impl StatusLineModel {
             let start = values.len();
             match item {
                 StatusLineItem::Context => values.push(self.context_display()),
-                StatusLineItem::Permissions => {}
+                StatusLineItem::Permissions => {
+                    let permission = permission_segment(runtime);
+                    values.push(DisplayValue {
+                        full: vec![permission.clone()],
+                        compact: vec![permission],
+                        process_resources: None,
+                    });
+                }
                 StatusLineItem::Model => values.extend(self.model.iter().cloned()),
                 StatusLineItem::CacheHitRate => values.extend(self.cache_hit_rate.iter().cloned()),
                 StatusLineItem::ReferenceCost => values.extend(self.reference_cost.iter().cloned()),
@@ -478,7 +478,7 @@ impl StatusLineModel {
                 StatusLineItem::GitBranch => values.extend(self.git_branch.iter().cloned()),
                 StatusLineItem::GitChanges => values.extend(self.git_changes_display().into_iter()),
             }
-            if self.settings.style() == StatusLineStyle::Rich && item != StatusLineItem::Context {
+            if self.settings.style() == StatusLineStyle::Rich {
                 let icon = match item {
                     StatusLineItem::Model => "🤖",
                     StatusLineItem::CacheHitRate => "⚡",
@@ -487,7 +487,7 @@ impl StatusLineModel {
                     StatusLineItem::Cpu => "🖥️",
                     StatusLineItem::GitBranch => self.branch_marker(),
                     StatusLineItem::GitChanges => "📝",
-                    StatusLineItem::Permissions | StatusLineItem::Context => "",
+                    StatusLineItem::Permissions | StatusLineItem::Context => continue,
                 };
                 for value in &mut values[start..] {
                     value
@@ -866,26 +866,18 @@ fn truncate_segments_with_ellipsis(
     rendered
 }
 
-pub(super) fn approval_mode_text(approval: TurnApprovalModes) -> String {
+fn permission_segment(runtime: StatusLineRuntime) -> StatusLineSegment {
     // A changed selection applies to the next submission, never to the running turn.
-    let mode = approval_mode_display(approval.current.unwrap_or(approval.next));
-    format!("{} {}", mode.icon, mode.label)
-}
-
-pub(super) fn approval_mode_display(approval_mode: ApprovalMode) -> ApprovalModeDisplay {
-    match approval_mode {
-        ApprovalMode::Manual => ApprovalModeDisplay {
-            icon: "⏸",
-            label: approval_mode.definition().label.english,
-        },
-        ApprovalMode::Auto => ApprovalModeDisplay {
-            icon: "⏩",
-            label: approval_mode.definition().label.english,
-        },
-        ApprovalMode::BypassPermissions => ApprovalModeDisplay {
-            icon: "▶",
-            label: approval_mode.definition().label.english,
-        },
+    let mode = runtime.approval.current.unwrap_or(runtime.approval.next);
+    let icon = match mode {
+        ApprovalMode::Manual => "⏸",
+        ApprovalMode::Auto => "⏩",
+        ApprovalMode::BypassPermissions => "▶",
+    };
+    let label = crate::nls::localize(runtime.language, mode.definition().label.english);
+    StatusLineSegment {
+        text: format!("{icon} {label}"),
+        kind: StatusLineSegmentKind::Permission(mode),
     }
 }
 

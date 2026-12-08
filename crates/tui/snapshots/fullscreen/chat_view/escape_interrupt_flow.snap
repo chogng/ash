@@ -21,8 +21,8 @@ English running
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-   branch-layout /work/ash                              [— / —]   [Dashboard]
-  ⏸ Manual
+   branch-layout /work/ash ⏸ Manual                     [— / —]   [Dashboard]
+
 
 English cancelling
 
@@ -43,8 +43,8 @@ English cancelling
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-   branch-layout /work/ash                              [— / —]   [Dashboard]
-  ⏸ Manual
+   branch-layout /work/ash ⏸ Manual                     [— / —]   [Dashboard]
+
 
 Chinese running
 
@@ -65,8 +65,8 @@ Chinese running
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-   branch-layout /work/ash                                  [— / —]  [仪表盘]
-  ⏸ 手动
+   branch-layout /work/ash ⏸ 手动                           [— / —]  [仪表盘]
+
 
 Chinese cancelling
 
@@ -87,5 +87,4 @@ Chinese cancelling
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────── Shared model (high)
-   branch-layout /work/ash                                  [— / —]  [仪表盘]
-  ⏸ 手动
+   branch-layout /work/ash ⏸ 手动                           [— / —]  [仪表盘]

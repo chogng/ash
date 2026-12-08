@@ -18,5 +18,5 @@ expression: text(&buffer)
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────── Shared model (high)   
-   branch-layout /work/ash                              [— / —]   [Dashboard]  
-  ⏸ Manual · ← Dashboard · ? for shortcuts
+   branch-layout /work/ash ⏸ Manual                     [— / —]   [Dashboard]  
+  ← Dashboard · ? for shortcuts

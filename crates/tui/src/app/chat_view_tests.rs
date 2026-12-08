@@ -238,9 +238,9 @@ fn statusline_items_keep_their_configured_locations_and_switches_in_both_modes()
             regions.footer.statusline.bottom(),
             regions.footer.hintline.y
         );
-        assert!(row(&before, regions.footer.hintline.y).starts_with("  ⏸ Manual"));
-        assert!(!row(&before, regions.footer.statusline.y).contains("Manual"));
-        assert_eq!(before[(2, regions.footer.hintline.y)].symbol(), "⏸");
+        assert!(!row(&before, regions.footer.hintline.y).contains("Manual"));
+        assert!(row(&before, regions.footer.statusline.y).contains("⏸ Manual"));
+        assert_eq!(text(&before).matches("⏸ Manual").count(), 1);
         assert!(!text(&before).contains("Enter send"));
         let model_row = match mode {
             ScreenMode::Fullscreen => crate::app::fullscreen::layout(&app, area).input.bottom() - 1,
@@ -342,7 +342,7 @@ fn accounting_stays_in_the_bottom_statusline_in_both_modes() {
             row(&buffer, regions.footer.statusline.y).contains("cache hit 75.0% · cost $0.01008")
         );
         assert!(!row(&buffer, regions.footer.hintline.y).contains("cost"));
-        assert!(row(&buffer, regions.footer.hintline.y).contains("Manual"));
+        assert!(row(&buffer, regions.footer.statusline.y).contains("Manual"));
         assert_eq!(text(&buffer).matches("cost $0.01008").count(), 1);
         match mode {
             ScreenMode::Fullscreen => crate::tui_assert_snapshot!(
@@ -358,7 +358,7 @@ fn accounting_stays_in_the_bottom_statusline_in_both_modes() {
 }
 
 #[test]
-fn permission_does_not_reduce_the_statistics_sampling_budget_in_either_mode() {
+fn statistics_sampling_follows_the_available_width_with_permissions_in_both_modes() {
     use ash_memory_diagnostics::ProcessResourceDemand;
     use ash_memory_diagnostics::ProcessResourceMetrics;
     for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
@@ -376,20 +376,19 @@ fn permission_does_not_reduce_the_statistics_sampling_budget_in_either_mode() {
             ProcessResourceDemand::Summary(ProcessResourceMetrics::Memory)
         );
         let narrow = Rect::new(0, 0, 15, 18);
-        let demand = crate::app::frame::process_resource_demand(&app, narrow);
         assert_eq!(
-            demand,
-            match mode {
-                ScreenMode::Fullscreen => ProcessResourceDemand::Disabled,
-                ScreenMode::Inline =>
-                    ProcessResourceDemand::Summary(ProcessResourceMetrics::Memory),
-            }
+            crate::app::frame::process_resource_demand(&app, narrow),
+            ProcessResourceDemand::Disabled
         );
         settings.set(StatusLineItem::Permissions, false);
         app.update(crate::status::Event::LineSettingsReceived(settings));
         assert_eq!(
             crate::app::frame::process_resource_demand(&app, narrow),
-            demand
+            match mode {
+                ScreenMode::Fullscreen => ProcessResourceDemand::Disabled,
+                ScreenMode::Inline =>
+                    ProcessResourceDemand::Summary(ProcessResourceMetrics::Memory),
+            }
         );
         assert_eq!(
             crate::app::frame::process_resource_demand(&app, Rect::new(0, 0, 80, 1)),
@@ -409,10 +408,17 @@ fn permission_survives_tips_dictation_and_narrow_widths_in_both_modes() {
             let regions = areas(&app, area);
             let buffer = render(&app, area);
             assert!(row(&buffer, regions.tipline.y).contains("Copied"));
-            assert!(row(&buffer, regions.footer.hintline.y).contains("Manual"));
+            let status_y = regions.footer.statusline.y;
+            let permission_column = (0..width)
+                .find(|&x| buffer[(x, status_y)].symbol() == "⏸")
+                .unwrap();
             assert_eq!(
-                buffer[(2, regions.footer.hintline.y)].fg,
+                buffer[(permission_column, status_y)].fg,
                 app.render_context().warning()
+            );
+            assert_eq!(
+                row(&buffer, status_y).contains("Manual"),
+                mode == ScreenMode::Inline || width == 80
             );
         }
         for _ in 0..app.input().chars().count() {
@@ -437,7 +443,7 @@ fn permission_survives_tips_dictation_and_narrow_widths_in_both_modes() {
         let buffer = render(&app, area);
         assert!(row(&buffer, regions.tipline.y).contains("Dictation · loading model"));
         assert!(row(&buffer, regions.tipline.y).contains("ctrl+c to stop dictation"));
-        assert!(row(&buffer, regions.footer.hintline.y).contains("Manual"));
+        assert!(row(&buffer, regions.footer.statusline.y).contains("Manual"));
         assert!(!row(&buffer, regions.footer.hintline.y).contains("stop dictation"));
         match mode {
             ScreenMode::Fullscreen => {
@@ -452,7 +458,7 @@ fn permission_survives_tips_dictation_and_narrow_widths_in_both_modes() {
             Some(AppCommand::DictationStop { resource_id })
         );
         assert!(!text(&render(&app, area)).contains("ctrl+c to stop dictation"));
-        assert!(row(&render(&app, area), regions.footer.hintline.y).contains("Manual"));
+        assert!(row(&render(&app, area), regions.footer.statusline.y).contains("Manual"));
     }
 }
 

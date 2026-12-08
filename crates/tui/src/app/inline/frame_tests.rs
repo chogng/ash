@@ -723,7 +723,7 @@ fn key_hint_style_applies_to_inline_panels_without_changing_hint_text() {
 }
 
 #[test]
-fn context_hints_replace_the_second_statusline_and_restore_permission() {
+fn context_hints_leave_statusline_visible_until_a_panel_opens() {
     let mut app = app();
     app.insert_text("keep this draft");
     app.chat_panel
@@ -746,10 +746,17 @@ fn context_hints_replace_the_second_statusline_and_restore_permission() {
             .unwrap()
             .contains("Fixture model")
     );
-    assert!(normal_text.lines().last().unwrap().contains("⏸ Manual"));
+    assert!(
+        normal_text
+            .lines()
+            .rev()
+            .nth(1)
+            .unwrap()
+            .contains("⏸ Manual")
+    );
     assert!(!normal_text.contains("Enter send"));
     assert_eq!(
-        normal[(2, regions.footer.hintline.y)].fg,
+        normal[(2, regions.footer.statusline.y)].fg,
         app.render_context().warning()
     );
 
@@ -764,7 +771,14 @@ fn context_hints_replace_the_second_statusline_and_restore_permission() {
             .unwrap()
             .contains("Enter to answer")
     );
-    assert!(!question_text.contains("Manual"));
+    assert!(
+        question_text
+            .lines()
+            .rev()
+            .nth(1)
+            .unwrap()
+            .contains("⏸ Manual")
+    );
     assert!(question_text.contains("Fixture model"));
     let Some(AppCommand::Thread(ThreadCommand::ResolveRequest(response))) =
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
@@ -781,7 +795,7 @@ fn context_hints_replace_the_second_statusline_and_restore_permission() {
             .unwrap()
             .contains("Waiting for the request result")
     );
-    assert!(!waiting.contains("Manual"));
+    assert!(waiting.lines().rev().nth(1).unwrap().contains("⏸ Manual"));
     app.update(ThreadEvent::RequestResolved(response.identity()));
     assert!(app.query_view().is_none());
     assert_eq!(app.input(), "keep this draft");
@@ -819,7 +833,7 @@ fn policy_stays_below_input_and_inline_tips_do_not_fade() {
     assert!(
         text(&before)
             .lines()
-            .nth(usize::from(areas.footer.hintline.y))
+            .nth(usize::from(areas.footer.statusline.y))
             .unwrap()
             .contains("⏸ Manual")
     );
@@ -838,7 +852,7 @@ fn policy_stays_below_input_and_inline_tips_do_not_fade() {
     assert!(
         text(&after)
             .lines()
-            .nth(usize::from(areas.footer.hintline.y))
+            .nth(usize::from(areas.footer.statusline.y))
             .unwrap()
             .contains("⏸ Manual")
     );

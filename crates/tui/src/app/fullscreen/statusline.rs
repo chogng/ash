@@ -12,6 +12,7 @@ use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 const DASHBOARD: &str = "Dashboard";
+const MIN_ENVIRONMENT_WIDTH: u16 = 14;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::app) enum Target {
@@ -56,7 +57,7 @@ struct StatuslineLayout {
     branch: Rect,
     workspace: Rect,
     git_changes: Rect,
-    statistics: Rect,
+    summary: Rect,
     context: Rect,
     dashboard: Rect,
 }
@@ -124,14 +125,14 @@ pub(in crate::app) fn draw(
         frame.render_widget(Paragraph::new(status), areas.git_changes);
     }
 
-    if !areas.statistics.is_empty() && crate::app::footer::chat_visible(app) {
-        let line = crate::status::fullscreen_statistics_line(
-            usize::from(areas.statistics.width),
+    if !areas.summary.is_empty() && crate::app::footer::chat_visible(app) {
+        let line = crate::status::fullscreen_summary_line(
+            usize::from(areas.summary.width),
             app.status_line(),
             app.status_line_runtime(),
             context,
         );
-        frame.render_widget(Paragraph::new(line), areas.statistics);
+        frame.render_widget(Paragraph::new(line), areas.summary);
     }
 
     if !areas.context.is_empty() {
@@ -168,9 +169,9 @@ pub(in crate::app) fn visible_process_resources(
     app: &App,
     area: Rect,
 ) -> Option<ash_memory_diagnostics::ProcessResourceMetrics> {
-    let area = statusline_layout(area, app, app.render_context()).statistics;
+    let area = statusline_layout(area, app, app.render_context()).summary;
     app.status_line()
-        .fullscreen_statistics_process_resources(usize::from(area.width), app.status_line_runtime())
+        .fullscreen_summary_process_resources(usize::from(area.width), app.status_line_runtime())
 }
 
 fn draw_action(
@@ -286,7 +287,9 @@ fn statusline_layout(area: Rect, app: &App, context: RenderContext<'_>) -> Statu
             crate::status::context_action_line(app.status_line(), false, context, Style::default());
         let expanded =
             crate::status::context_action_line(app.status_line(), true, context, Style::default());
-        let maximum = context_end.saturating_sub(area.x).saturating_sub(14);
+        let maximum = context_end
+            .saturating_sub(area.x)
+            .saturating_sub(MIN_ENVIRONMENT_WIDTH);
         let ratio = ratio.width() as u16;
         if ratio <= maximum {
             (expanded.width() as u16).max(ratio).min(maximum)
@@ -299,15 +302,28 @@ fn statusline_layout(area: Rect, app: &App, context: RenderContext<'_>) -> Statu
     let context_area = Rect::new(context_end - context_width, area.y, context_width, 1);
     let left_end = context_area.x.saturating_sub(u16::from(context_width > 0));
     let left_width = left_end.saturating_sub(area.x);
-    let git_budget = left_width.saturating_sub(14).min(24);
+    let runtime = app.status_line_runtime();
+    // Preserve space for branch and workspace navigation, then reserve room for the mode label.
+    let permission_budget = if crate::app::footer::chat_visible(app) {
+        app.status_line().permission_width(runtime).min(usize::from(
+            left_width.saturating_sub(MIN_ENVIRONMENT_WIDTH + 1),
+        )) as u16
+    } else {
+        0
+    };
+    let environment_width =
+        left_width.saturating_sub(permission_budget + u16::from(permission_budget > 0));
+    let git_budget = environment_width
+        .saturating_sub(MIN_ENVIRONMENT_WIDTH)
+        .min(24);
     let git_width = crate::status::git_changes_line(
         app.status_line(),
         usize::from(git_budget),
-        app.status_line_runtime(),
+        runtime,
         context,
     )
     .width() as u16;
-    let identity_width = left_width.saturating_sub(git_width + u16::from(git_width > 0));
+    let identity_width = environment_width.saturating_sub(git_width + u16::from(git_width > 0));
 
     let branch_width = if app.status_line().item_enabled(StatusLineItem::GitBranch) {
         app.status_line().branch_label().map_or(0, |label| {
@@ -326,13 +342,13 @@ fn statusline_layout(area: Rect, app: &App, context: RenderContext<'_>) -> Statu
 
     let git_start = workspace.right() + u16::from(git_width > 0 && path_width > 0);
     let git_changes = Rect::new(git_start, area.y, git_width, 1);
-    let statistics_start = git_changes
+    let summary_start = git_changes
         .right()
         .saturating_add(u16::from(git_changes.right() > area.x));
-    let statistics = Rect::new(
-        statistics_start,
+    let summary = Rect::new(
+        summary_start,
         area.y,
-        left_end.saturating_sub(statistics_start),
+        left_end.saturating_sub(summary_start),
         1,
     );
 
@@ -340,7 +356,7 @@ fn statusline_layout(area: Rect, app: &App, context: RenderContext<'_>) -> Statu
         branch,
         workspace,
         git_changes,
-        statistics,
+        summary,
         context: context_area,
         dashboard,
     }

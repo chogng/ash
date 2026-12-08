@@ -30,20 +30,20 @@ screenMode = "fullscreen" # 或 "inline"
 
 ## 统一布局设计
 
-两种模式共用聊天内容、输入组件、听写反馈和底部提示的组合规则。两种模式都在底部 statusline 显示环境和统计信息；fullscreen 的模型靠近输入框，权限由同一配置控制，两种模式都显示在 footer 第二行，其他操作提示需要时覆盖该行。共同区域的内容、顺序和高度分配规则只维护一份，两种模式各自负责整页或活动视口的空间、滚动与终端输出。
+两种模式共用聊天内容、输入组件、听写反馈和底部提示的组合规则。两种模式都在底部 statusline 显示权限、环境与统计信息，fullscreen 的模型靠近输入框。共同区域的内容、顺序和高度分配规则只维护一份，两种模式各自负责整页或活动视口的空间、滚动与终端输出。
 
 ### StatusLine 配置与显示位置
 
 **StatusLine 配置决定显示什么，屏幕模式决定放在哪里。** 两种模式都使用 `/statusline` 和 `[tui].statusLine` 的同一组显示开关。位于输入框边线的模型仍受原来的开关控制，不新增一套 fullscreen 显示配置。
 
-| 内容                 | 配置项                             | inline 位置                               | fullscreen 位置                           |
-| -------------------- | ---------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| 模型与推理档位       | `model`                            | 输入框下方的 statusline                   | 输入框下分隔线                            |
-| 权限模式             | `permissions`                      | footer 第二行；其他操作提示显示时暂时隐藏 | footer 第二行；其他操作提示显示时暂时隐藏 |
-| Git 分支与变更       | `git-branch`、`git-changes`        | 底部 statusline                           | 底部 statusline                           |
-| 上下文用量           | `context`                          | 底部 statusline                           | 底部 statusline                           |
-| 缓存命中率与参考费用 | `cache-hit-rate`、`reference-cost` | 底部 statusline                           | 底部 statusline                           |
-| 内存与 CPU           | `memory`、`cpu`                    | 底部 statusline                           | 底部 statusline                           |
+| 内容                 | 配置项                             | inline 位置             | fullscreen 位置 |
+| -------------------- | ---------------------------------- | ----------------------- | --------------- |
+| 模型与推理档位       | `model`                            | 输入框下方的 statusline | 输入框下分隔线  |
+| 权限模式             | `permissions`                      | 底部 statusline         | 底部 statusline |
+| Git 分支与变更       | `git-branch`、`git-changes`        | 底部 statusline         | 底部 statusline |
+| 上下文用量           | `context`                          | 底部 statusline         | 底部 statusline |
+| 缓存命中率与参考费用 | `cache-hit-rate`、`reference-cost` | 底部 statusline         | 底部 statusline |
+| 内存与 CPU           | `memory`、`cpu`                    | 底部 statusline         | 底部 statusline |
 
 模型和权限的内容由共用状态组件负责；fullscreen 底部上下文摘要点击或按 Enter 后打开 `/usage` 的“上下文”页。状态项在每种模式中只显示一次；关闭后同时从两种模式隐藏，对应标签、分隔符和标签占用的宽度一起消失。
 
@@ -53,59 +53,29 @@ screenMode = "fullscreen" # 或 "inline"
 
 **statusline、hintline、tipline 按内容命名，不代表每个名称都要独占一行。** 普通聊天页的输入框下方，两种模式都只预留两行；可选的 Agent 切换栏另算。
 
-| 名称       | 内容                                             | fullscreen                                                       | inline                                                           |
-| ---------- | ------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| statusline | 模型、环境与统计等状态信息                       | 底部第一行显示环境、统计与 Dashboard；模型靠近输入框             | 底部第一行显示模型、环境与统计信息                               |
-| hintline   | 权限、当前操作快捷键、等待结果或待完成快捷键提示 | footer 第二行，组合权限与适用的 Dashboard 提示；其他交互覆盖该行 | footer 第二行，组合权限与适用的 Dashboard 提示；其他交互覆盖该行 |
-| progress   | 本轮运行状态、耗时、中断键与长任务技巧           | 输入控制区，位于 tipline 上方；运行时占一至两行                  | 活动视口的输入控制区，位于 tipline 上方；运行时占一至两行        |
-| tipline    | 听写、临时反馈与首页引导                         | 输入框上方一行                                                   | 输入框上方一行                                                   |
+| 名称       | 内容                                       | fullscreen                                                 | inline                                                    |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------- |
+| statusline | 模型、权限、环境与统计                     | 底部第一行显示权限、环境、统计与 Dashboard，模型靠近输入框 | 底部第一行显示模型、权限、环境与统计                      |
+| hintline   | 当前操作快捷键、等待结果或待完成快捷键提示 | footer 第二行                                              | footer 第二行                                             |
+| progress   | 本轮运行状态、耗时、中断键与长任务技巧     | 输入控制区，位于 tipline 上方；运行时占一至两行            | 活动视口的输入控制区，位于 tipline 上方；运行时占一至两行 |
+| tipline    | 听写、临时反馈与首页引导                   | 输入框上方一行                                             | 输入框上方一行                                            |
 
-两种模式空输入时在第二行左侧依次显示权限与 Dashboard 入口；其他交互在权限与 hintline 之间切换，第一行的模型、统计等聊天状态信息保持原位。命令面板和正文详情使用自己的容器，居中面板打开时隐藏背景 statusline。宽屏差异栏保留左侧底部的环境状态；Dashboard 管理页在自己的底部保留导航入口。操作提示由页面 hintline 显示。
+两种模式的 hintline 都从内容区左侧开始，与底部 statusline 对齐。输入框为空且 Dashboard 可用时，hintline 显示 `← Dashboard`。发送和推理档位调整共用一套按键绑定，完整列表可在 `/help` 查看。
 
-两种模式的 hintline 都从内容区左侧开始，与底部 statusline 对齐。两种模式将权限与适用的 Dashboard 提示组成同一行；权限关闭时，Dashboard 从该行起点显示。窄窗口先为 Dashboard 留出宽度，再缩短权限文字。
+`/statusline` 的「权限」项默认开启。任务运行时显示本轮生效的权限，空闲时显示已选择的权限。运行期间调整的选择用于下一次提交。
 
-普通输入状态下，两种模式共用一份快捷键提示，只在入口可用时显示 `← Dashboard`。发送和推理档位调整的按键仍然共用同一套绑定，完整列表可在 `/help` 查看。聚焦菜单、面板、审批等交互时，提示由当前功能和焦点决定。
+### 当前操作提示
 
-权限只显示一项：任务运行时显示当前生效的权限，空闲时显示已选择的权限。运行期间调整的选择用于下一次提交，不另外显示 `current:` 或 `next:`。
+| 当前状态                                                      | 两种模式的 hintline                                      |
+| ------------------------------------------------------------- | -------------------------------------------------------- |
+| 普通输入，或显示命令、文件与技能补全                          | 显示可用的输入操作                                       |
+| 待回答问题或待审批请求                                        | 显示对应按键，例如 `Enter to answer`、`Enter to confirm` |
+| 答案或审批结果正在提交                                        | 显示 `Waiting for the request result`                    |
+| 聚焦队列、选择正文、聚焦 Agent 切换栏，或等待组合键的后续按键 | 显示当前操作的按键                                       |
+| 查看已结束的子任务                                            | 提示选择 Main 或其他 Subagent                            |
+| 打开命令面板、正文详情、管理页或预览                          | 显示当前容器的操作提示                                   |
 
-### Footer 第二行的覆盖与恢复
-
-**普通聊天时 footer 占两行；空输入的 Dashboard 入口与权限共用第二行，需要处理其他交互时，该行显示对应操作提示。** 覆盖只改变显示内容，不改变当前权限策略或 StatusLine 配置。
-
-| 当前状态                                                      | 两种模式的第二行显示什么                                      |
-| ------------------------------------------------------------- | ------------------------------------------------------------- |
-| 普通输入、聊天运行、听写，或显示 tipline 临时反馈             | 权限模式；`permissions` 关闭时留空                            |
-| 输入框聚焦且没有文字、附件，也未进入输入历史搜索              | 左侧显示 `权限 · ← Dashboard`；`permissions` 关闭时仍显示入口 |
-| 仅显示 `/`、`@`、`$` 补全候选                                 | 保持权限显示；候选列表放在自己的补全区域                      |
-| 待回答问题或待审批请求                                        | 对应 hintline，例如 `Enter to answer`、`Enter to confirm`     |
-| 答案或审批结果正在提交                                        | hintline 显示 `Waiting for the request result`                |
-| 聚焦队列、选择正文、聚焦 Agent 切换栏，或等待组合键的后续按键 | 对应操作的 hintline                                           |
-| 查看已结束的子任务                                            | hintline 提示选择 Main 或其他 Subagent                        |
-| 打开命令面板、正文详情、管理页或预览                          | 当前容器的操作提示，聊天权限暂时隐藏                          |
-
-返回普通聊天输入状态后，第二行恢复权限和适用的 Dashboard 入口；若 `permissions` 已关闭，则只显示适用的入口。关闭面板后若仍有后台到达的提问或审批，先显示该请求的 hintline，处理完请求并返回普通输入后再恢复。权限显示开关只控制权限文字，不控制操作提示是否出现；关闭状态项也不缩减预留的底部行数。
-
-下面四个状态中的第一、第二行，始终对应同两个屏幕位置：
-
-```text
-普通聊天
-  statusline 第一行：模型 · 分支 · 统计
-  hintline 第二行：⏸ Manual
-
-等待回答
-  statusline 第一行：模型 · 分支 · 统计
-  hintline 第二行：Enter to answer
-
-提交答案
-  statusline 第一行：模型 · 分支 · 统计
-  hintline 第二行：Waiting for the request result
-
-请求处理完毕，回到普通聊天
-  statusline 第一行：模型 · 分支 · 统计
-  hintline 第二行：⏸ Manual
-```
-
-两种模式第二行的权限或操作提示都不挤占第一行的模型与统计。
+在聊天内处理提问或审批时，statusline 继续显示权限。打开命令面板、正文详情、管理页或预览时隐藏聊天权限，返回聊天后恢复。
 
 ### 两种模式的布局示意
 
@@ -124,8 +94,8 @@ fullscreen：
 │ ──────────────────────────────────────────────────────────     │
 │ > 输入正文                                                     │
 │ ──────────────────────────── 模型 · 推理档位 ─────────────    │
-│ 底部 statusline：分支 · 目录 · Git 变更 · 统计 · 上下文 · Dashboard │
-│ hintline：权限与适用的 Dashboard，或当前操作提示              │
+│ 底部 statusline：分支 · 目录 · Git 变更 · 权限 · 统计 · 上下文 · Dashboard │
+│ hintline：适用的 Dashboard 入口或当前操作提示              │
 │ Agent 切换栏                                       [可选]      │
 └────────────────────────────────────────────────────────────────┘
 ```
@@ -145,13 +115,13 @@ inline：
 │ ──────────────────────────────────────────────────────────  │
 │ > 输入正文                                                  │
 │ ──────────────────────────────────────────────────────────  │
-│ statusline 第一行：模型 · 推理档位 · 分支 · 统计            │
-│ hintline 第二行：权限与适用的 Dashboard，或当前操作提示   │
+│ statusline 第一行：权限 · 模型 · 推理档位 · 分支 · 统计            │
+│ hintline 第二行：适用的 Dashboard 入口或当前操作提示   │
 │ Agent 切换栏                                       [可选]   │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-inline 的 footer 第一行按配置顺序与可用宽度绘制模型、环境与统计信息，第二行组合权限与适用的 Dashboard 提示，其他交互显示对应操作提示。fullscreen 在同一行显示环境、统计和 Dashboard，模型与推理档位留在输入框下分隔线。窄终端优先给交互项留宽度，目录可缩短到末级，资源统计在剩余宽度内显示。第二行的权限与快捷键提示不变。两种模式的底部 statusline 也显示已有的计划与子任务运行摘要。两种模式的听写状态和停止快捷键统一放在 `tipline`；普通聊天页的共享 footer 为 statusline 和 hintline 各分配一行。没有启用的信息时对应状态行留空。
+inline 按配置顺序与可用宽度绘制权限、模型、环境与统计信息。fullscreen 在第一行显示环境、权限、统计与 Dashboard，模型与推理档位留在输入框下分隔线。窄终端优先为导航留宽度，目录可缩短到末级，权限与统计使用剩余宽度。两种模式的底部 statusline 也显示已有的计划与子任务运行摘要。两种模式的听写状态和停止快捷键统一放在 `tipline`；普通聊天页的共享 footer 为 statusline 和 hintline 各分配一行。没有启用的信息时对应状态行留空。
 
 终端历史、鼠标捕获、正文滚动和模态框 / 临时面板的容器仍由各模式负责。两种模式不调用对方的绘制或导航；共享组件不拥有页面焦点或终端生命周期。
 
@@ -159,7 +129,7 @@ inline 的 footer 第一行按配置顺序与可用宽度绘制模型、环境�
 
 [chat_view.rs](src/app/chat_view.rs) 统一分配消息、目标、计划、队列、提问、progress、tipline、输入、底部 footer 和 Agent 切换栏；[footer.rs](src/app/footer.rs) 在底部空间内分配 statusline 与 hintline，统一组合和绘制状态、权限与快捷键，并处理弹窗提示换行、对齐和宽度预算。统计采样需求使用同一份行与宽度预算。模式布局提供可用空间和页面容器，功能模块提供状态内容与动作；导航行为仍由各功能和模式维护。
 
-正常高度的普通聊天页中，两种模式的 `session.footer.statusline` 与 `session.footer.hintline` 都是相邻的两个一行矩形，由共享 footer 分配。两种模式的权限在 hintline 中显示，需要处理其他交互时，该行显示对应操作提示；无需再用重叠的区域表示权限与提示。命令面板和模态容器给 footer 提供仅用于提示的空间。
+正常高度的普通聊天页中，两种模式的 `session.footer.statusline` 与 `session.footer.hintline` 都是相邻的两个一行矩形，由共享 footer 分配。命令面板和模态容器只预留 hintline 空间。
 
 测试分别验证两种模式的完整文本与区域位置：状态项开关、状态项不重复、听写与权限同时可见、运行时显示当前权限、空闲时显示所选权限、窄宽度裁剪，第二行被操作提示覆盖及恢复，以及模式切换后配置与草稿保持不变。页面焦点、历史输出与终端恢复仍由各模式的测试覆盖。
 
@@ -184,7 +154,7 @@ inline 的 footer 第一行按配置顺序与可用宽度绘制模型、环境�
 | 本轮状态、耗时、中断键和长任务技巧 | 固定的 `progress` 区域，位于 tipline 上方，不参与正文滚动 | 活动视口中固定的 `progress` 区域，位于 tipline 上方，不写入终端历史 |
 | 听写阶段与下载字节数               | 输入框上方的 `tipline`                                    | 输入框上方的 `tipline`                                              |
 | 停止听写快捷键                     | 与听写状态一起显示在 `tipline`                            | 与听写状态一起显示在 `tipline`                                      |
-| 输入框下方的固定区域               | statusline 一行，第二行组合权限与操作提示                 | statusline 一行，第二行组合权限与操作提示                           |
+| 输入框下方的固定区域               | statusline 与 hintline 各占一行                           | statusline 与 hintline 各占一行                                     |
 
 [progress.rs](src/thread/progress.rs) 拥有状态行的内容，[chat_view.rs](src/app/chat_view.rs) 分配区域并绘制；[transcript/view.rs](src/thread/transcript/view.rs) 只负责正文及其滚动。两种模式的听写阶段与停止快捷键由共享 tipline 绘制，不替换统计、权限或操作提示。
 
@@ -218,8 +188,8 @@ inline 的 footer 第一行按配置顺序与可用宽度绘制模型、环境�
 │   > 输入正文                                                │
 │   ────────────────────────────── 模型 / 推理档位      │
 ├─────────────────────────────────────────────────────────────┤
-│ 底部 statusline：分支、目录、Git 变更、统计、上下文、Dashboard │
-│ hintline：权限与适用的 Dashboard，或当前操作提示           │
+│ 底部 statusline：分支、目录、Git 变更、权限、统计、上下文、Dashboard │
+│ hintline：适用的 Dashboard 入口或当前操作提示           │
 │ 间隔行（存在 Agent 切换栏时）                               │
 │ Agent 切换栏 agent_thread_switcher               [可选]     │
 └─────────────────────────────────────────────────────────────┘
@@ -231,22 +201,22 @@ inline 的 footer 第一行按配置顺序与可用宽度绘制模型、环境�
 
 `input` 属于 `Layout`；其余下表字段属于 `Layout.session`（`SessionAreas`）。
 
-| 中文叫法         | 代码名称                | 看到的内容 / 边界                                             | 定位入口                                                                                                   |
-| ---------------- | ----------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 消息区           | `transcript`            | 会话内容与滚动视口，占据控制区上方剩余空间                    | [conversation.rs](src/app/fullscreen/conversation.rs)、[transcript/view.rs](src/thread/transcript/view.rs) |
-| 目标区           | `goal`                  | 当前目标信息                                                  | [goal.rs](src/thread/goal.rs)                                                                              |
-| 计划区           | `plan`                  | 当前计划及步骤                                                | [plan.rs](src/thread/plan.rs)                                                                              |
-| 待发送队列       | `queue`                 | 排队等待发送的输入                                            | [queue.rs](src/thread/queue.rs)                                                                            |
-| 提问区           | `request`               | Agent 向用户提出的问题和答案选项                              | [interaction/query.rs](src/thread/interaction/query.rs)                                                    |
-| 底部 statusline  | `footer.statusline`     | 输入框下方、hintline 上方的一行；显示环境、统计与 Dashboard   | [statusline.rs](src/app/fullscreen/statusline.rs)                                                          |
-| 本轮运行状态行   | `progress`              | 固定在 tipline 上方；显示阶段、耗时、中断键和可选技巧         | [chat_view.rs](src/app/chat_view.rs)、[progress.rs](src/thread/progress.rs)                                |
-| 输入框上方提示行 | `tipline`               | 听写、临时提示和首页引导；正常布局预留一行                    | [footer.rs](src/app/fullscreen/footer.rs) 的 `draw_tip()`、[top_tip.rs](src/app/top_tip.rs)                |
-| 输入区域         | `composer`              | 容纳输入框；需要审批时改为显示审批选项                        | [fullscreen/composer.rs](src/app/fullscreen/composer.rs)                                                   |
-| 实际输入框       | `input`                 | 普通情况下位于 `composer` 内；审批时高度为零                  | [composer/surface.rs](src/thread/composer/surface.rs)                                                      |
-| hintline         | `footer.hintline`       | 权限与适用的 Dashboard 提示，或当前操作提示；普通布局预留一行 | [footer.rs](src/app/footer.rs)                                                                             |
-| Agent 切换栏     | `agent_thread_switcher` | Main / Subagent 会话切换，位于快捷键区下方                    | [thread.rs](src/thread.rs) 的 `draw_agent_thread_switcher` 入口                                            |
+| 中文叫法         | 代码名称                | 看到的内容 / 边界                                                 | 定位入口                                                                                                   |
+| ---------------- | ----------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 消息区           | `transcript`            | 会话内容与滚动视口，占据控制区上方剩余空间                        | [conversation.rs](src/app/fullscreen/conversation.rs)、[transcript/view.rs](src/thread/transcript/view.rs) |
+| 目标区           | `goal`                  | 当前目标信息                                                      | [goal.rs](src/thread/goal.rs)                                                                              |
+| 计划区           | `plan`                  | 当前计划及步骤                                                    | [plan.rs](src/thread/plan.rs)                                                                              |
+| 待发送队列       | `queue`                 | 排队等待发送的输入                                                | [queue.rs](src/thread/queue.rs)                                                                            |
+| 提问区           | `request`               | Agent 向用户提出的问题和答案选项                                  | [interaction/query.rs](src/thread/interaction/query.rs)                                                    |
+| 底部 statusline  | `footer.statusline`     | 输入框下方、hintline 上方的一行；显示环境、权限、统计与 Dashboard | [statusline.rs](src/app/fullscreen/statusline.rs)                                                          |
+| 本轮运行状态行   | `progress`              | 固定在 tipline 上方；显示阶段、耗时、中断键和可选技巧             | [chat_view.rs](src/app/chat_view.rs)、[progress.rs](src/thread/progress.rs)                                |
+| 输入框上方提示行 | `tipline`               | 听写、临时提示和首页引导；正常布局预留一行                        | [footer.rs](src/app/fullscreen/footer.rs) 的 `draw_tip()`、[top_tip.rs](src/app/top_tip.rs)                |
+| 输入区域         | `composer`              | 容纳输入框；需要审批时改为显示审批选项                            | [fullscreen/composer.rs](src/app/fullscreen/composer.rs)                                                   |
+| 实际输入框       | `input`                 | 普通情况下位于 `composer` 内；审批时高度为零                      | [composer/surface.rs](src/thread/composer/surface.rs)                                                      |
+| hintline         | `footer.hintline`       | 适用的 Dashboard 入口或当前操作提示；普通布局预留一行             | [footer.rs](src/app/footer.rs)                                                                             |
+| Agent 切换栏     | `agent_thread_switcher` | Main / Subagent 会话切换，位于快捷键区下方                        | [thread.rs](src/thread.rs) 的 `draw_agent_thread_switcher` 入口                                            |
 
-聊天进度与听写状态的位置见[聊天进度与听写状态](#聊天进度与听写状态)。`tipline` 优先显示听写，其余时间显示临时提示或首页引导；权限与适用的 Dashboard 入口提示共用底部 hintline，其他交互显示对应操作提示。输入区下分隔线上的模型与推理档位标签由 [fullscreen/composer.rs](src/app/fullscreen/composer.rs) 绘制。
+聊天进度与听写状态的位置见[聊天进度与听写状态](#聊天进度与听写状态)。`tipline` 优先显示听写，其余时间显示临时提示或首页引导；底部 hintline 显示适用的 Dashboard 入口或当前操作提示。输入区下分隔线上的模型与推理档位标签由 [fullscreen/composer.rs](src/app/fullscreen/composer.rs) 绘制。
 
 底部 statusline 的分支、工作目录、上下文和 Dashboard 是彼此独立的交互项。点击分支打开本地分支选择；点击工作目录打开同一 Project、同一 Environment 下的根目录选择并由 CLI host 重建 workspace 连接；上下文静止时显示 `已用 / 容量`，hover 或键盘焦点时复用 StatusLine 的 Context 进度条，缺少百分比时显示本地化的“上下文”文字入口，激活后打开 `/usage` 的“上下文”页；Dashboard 打开 Session 管理页。空输入时按 `F6` 聚焦底部状态行，左右键移动，`Enter` 激活，`Esc` 返回输入。
 
@@ -329,8 +299,8 @@ fullscreen 底部选择器由 [modal.rs](src/app/fullscreen/modal.rs) 分配空�
 │ ──────────────────────────────────────────────────────    │
 │ > 输入正文                                                │
 │ ──────────────────────────────────────────────────────    │
-│ statusline 第一行：模型、环境与统计信息         │
-│ hintline 第二行：权限与适用的 Dashboard，或当前操作提示 │
+│ statusline 第一行：权限、模型、环境与统计信息         │
+│ hintline 第二行：适用的 Dashboard 入口或当前操作提示 │
 │ Agent 切换栏 agent_thread_switcher               [可选]   │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -339,11 +309,11 @@ fullscreen 底部选择器由 [modal.rs](src/app/fullscreen/modal.rs) 分配空�
 
 inline 与 fullscreen 共用 `SessionAreas`、控制区位置计算和底部 footer，由 inline 的页面入口提供活动视口范围。相关入口如下：
 
-| 职责                                                                                                                                                                        | 实现入口                                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| 定稿历史与活动尾部分开输出，记录已写出的单元身份                                                                                                                            | [output.rs](src/app/inline/output.rs)、[scrollback.rs](src/terminal/scrollback.rs) |
-| 欢迎信息在普通主屏输出时写入一次                                                                                                                                            | [header.rs](src/app/inline/header.rs)                                              |
-| 底部第一行显示模型等配置信息，第二行组合权限与适用的 Dashboard 提示，其他操作提示覆盖该行；听写使用输入框上方的 tipline，本轮运行状态固定在 tipline 上方，由 chat_view 绘制 | [footer.rs](src/app/footer.rs)                                                     |
+| 职责                                                                                                                                                                | 实现入口                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| 定稿历史与活动尾部分开输出，记录已写出的单元身份                                                                                                                    | [output.rs](src/app/inline/output.rs)、[scrollback.rs](src/terminal/scrollback.rs) |
+| 欢迎信息在普通主屏输出时写入一次                                                                                                                                    | [header.rs](src/app/inline/header.rs)                                              |
+| 底部第一行显示权限、模型等配置信息，第二行显示适用的 Dashboard 入口或当前操作提示；听写使用输入框上方的 tipline，本轮运行状态固定在 tipline 上方，由 chat_view 绘制 | [footer.rs](src/app/footer.rs)                                                     |
 
 `Output` 在当前 Thread 内按稳定单元身份去重，普通重绘和重复快照不会再次写出已定稿块；旧分页内容留在正文浏览器中，避免插入较早消息打乱主屏输出顺序。切换 Thread 会重置输出记录，并绘制目标 Thread。
 

@@ -16,5 +16,4 @@ expression: text
   ────────────────────────────────────────────────────────  
   > copy me                                                 
   ─────────────────────────────────────── Automatic model   
-  .                                            [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                                   [Dashboard]

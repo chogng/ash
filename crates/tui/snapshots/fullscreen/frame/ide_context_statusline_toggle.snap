@@ -21,8 +21,8 @@ Connected
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-  . IDE context                                                    [Dashboard]  
-  ⏸ Manual · ← Dashboard · ? for shortcuts                                      
+  . IDE context · ⏸ Manual                                         [Dashboard]  
+  ← Dashboard · ? for shortcuts                                                 
 
 Disconnected
                                                                                 
@@ -43,5 +43,5 @@ Disconnected
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-  .                                                                [Dashboard]  
-  ⏸ Manual · ← Dashboard · ? for shortcuts
+  . ⏸ Manual                                                       [Dashboard]  
+  ← Dashboard · ? for shortcuts

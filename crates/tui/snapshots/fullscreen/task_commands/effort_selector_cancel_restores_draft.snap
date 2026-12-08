@@ -24,5 +24,4 @@ expression: render_effort(&app)
   > keep this draft
     and this line
   ─────────────────────────────────────────────────────────── Automatic model
-  .                                                                [Dashboard]
-  ⏸ Manual
+  . ⏸ Manual                                                       [Dashboard]

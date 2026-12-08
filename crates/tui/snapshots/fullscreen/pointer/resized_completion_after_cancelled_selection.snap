@@ -12,5 +12,4 @@ expression: text
   ────────────────────────────────────  
   > /q                                  
   ─────────────────── Automatic model   
-  .                        [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual               [Dashboard]

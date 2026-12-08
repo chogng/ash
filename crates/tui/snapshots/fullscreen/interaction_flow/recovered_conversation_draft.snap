@@ -20,5 +20,4 @@ expression: "render(&restored, 80, 20)"
   ────────────────────────────────────────────────────────────────────────────
   > conversation draft
   ─────────────────────────────────────────────────────────── Automatic model
-  .                                                                [Dashboard]
-  ⏸ Manual
+  . ⏸ Manual                                                       [Dashboard]

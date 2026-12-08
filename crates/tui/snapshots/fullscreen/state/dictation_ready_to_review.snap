@@ -24,5 +24,4 @@ expression: render_dictation_frame(&app)
   ────────────────────────────────────────────────────────────────────────────  
   > Please fix the parser and run tests                                         
   ─────────────────────────────────────────────────────────── Automatic model   
-  .                                                                [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                                                       [Dashboard]

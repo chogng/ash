@@ -69,6 +69,5 @@ pub(crate) use setup::StatusLineSelectionAction;
 pub(crate) use setup::list_selection as status_line_choices;
 pub(crate) use view::context_action_line;
 pub(crate) use view::draw_info;
-pub(crate) use view::fullscreen_statistics_line;
+pub(crate) use view::fullscreen_summary_line;
 pub(crate) use view::git_changes_line;
-pub(crate) use view::policy_line;

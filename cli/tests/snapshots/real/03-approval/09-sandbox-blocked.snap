@@ -32,5 +32,5 @@ expression: screen
   ────────────────────────────────────────────────────────────────────────────────────────────────
   >
   ───────────────────────────────────────────────────────────────────────────── ash-real-scenario
-  <FIXTURE>/workspace         [Dashboard]
-  ▶ Bypass permissions · ← Dashboard · ? for shortcuts
+  …/workspace ▶ Bypass permissions                                                     [Dashboard]
+  ← Dashboard · ? for shortcuts

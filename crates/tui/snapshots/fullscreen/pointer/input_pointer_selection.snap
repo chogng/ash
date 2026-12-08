@@ -16,5 +16,4 @@ expression: text
   ────────────────────────────────────────────────────────  
   > ab你 cd                                                  
   ─────────────────────────────────────── Automatic model   
-  .                                            [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                                   [Dashboard]

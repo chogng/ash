@@ -21,10 +21,10 @@ expression: screen
 
   公告：运行 ash update 升级：ANNOUNCEMENT-PTY。
 
-
-
-
-
+    ▄  ▄     Ash Code v0.1.0
+  ▗█▛██▜█▖   openai-compatible/ash-real-scenario
+  ▝▜████▛▘   <FIXTURE>/workspace
+    ▝  ▘
 
 
 
@@ -32,5 +32,4 @@ expression: screen
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 > Keep this draft
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-  ash-real-scenario
-  ⏸ 手动
+  ⏸ 手动 · ash-real-scenario

@@ -24,5 +24,5 @@ expression: render_effort(&app)
   ────────────────────────────────────────────────────────────────────────────
   >
   ─────────────────────────────────────────────────────────── Automatic model
-  .                                                                [Dashboard]
-  ⏸ Manual · ← Dashboard · ? for shortcuts
+  . ⏸ Manual                                                       [Dashboard]
+  ← Dashboard · ? for shortcuts

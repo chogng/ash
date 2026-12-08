@@ -56,40 +56,23 @@ fn expressive_status_line_renders_emoji_bars_and_permission_text() {
         plan: Some((1, 3)),
         ..Default::default()
     };
-    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(48, 2)).unwrap();
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(64, 1)).unwrap();
     terminal
         .draw(|frame| {
             let context = crate::render::test_context();
             super::draw_info(
                 frame,
-                ratatui::layout::Rect::new(0, 0, 48, 1),
+                ratatui::layout::Rect::new(0, 0, 64, 1),
                 &model,
                 runtime,
                 context,
             );
-            frame.render_widget(
-                ratatui::widgets::Paragraph::new(super::policy_line(
-                    &model,
-                    48,
-                    ash_protocol::ApprovalMode::Manual.into(),
-                    context,
-                )),
-                ratatui::layout::Rect::new(0, 1, 48, 1),
-            );
         })
         .unwrap();
     let buffer = terminal.backend().buffer();
-    let rows: Vec<String> = (0..2)
-        .map(|y| {
-            (0..48)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-                .trim_end()
-                .to_owned()
-        })
-        .collect();
-    crate::tui_assert_snapshot!("expressive_status_line", rows.join("\n"));
-    let progress = model.top_segments_for_width(48, runtime);
+    let row: String = (0..64).map(|x| buffer[(x, 0)].symbol()).collect();
+    crate::tui_assert_snapshot!("expressive_status_line", row.trim_end());
+    let progress = model.top_segments_for_width(64, runtime);
     let rendered = top_line(progress, crate::render::test_context());
     assert!(rendered.spans.iter().any(|span| span.content == "███"
         && span.style.fg == Some(crate::render::test_context().accent())));

@@ -2,10 +2,7 @@ use super::StatusLineModel;
 use super::StatusLineRuntime;
 use super::model::StatusLineSegment;
 use super::model::StatusLineSegmentKind;
-use super::model::approval_mode_display;
-use super::model::approval_mode_text;
 use crate::render::RenderContext;
-use crate::thread::TurnApprovalModes;
 use ash_protocol::ApprovalMode;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -30,14 +27,14 @@ pub(crate) fn draw_info(
     );
 }
 
-pub(crate) fn fullscreen_statistics_line(
+pub(crate) fn fullscreen_summary_line(
     width: usize,
     status_line: &StatusLineModel,
     runtime: StatusLineRuntime,
     context: RenderContext<'_>,
 ) -> Line<'static> {
     top_line(
-        status_line.fullscreen_statistics_segments_for_width(width, runtime),
+        status_line.fullscreen_summary_segments_for_width(width, runtime),
         context,
     )
 }
@@ -58,6 +55,7 @@ fn styled_segments(
                 let (text, kind) = segment.into_parts();
                 let color = match kind {
                     StatusLineSegmentKind::Chrome => context.chat_input_chrome(),
+                    StatusLineSegmentKind::Permission(mode) => mode_color(mode, context),
                     StatusLineSegmentKind::Inserted => context.inserted_marker(),
                     StatusLineSegmentKind::Removed => context.removed_marker(),
                     StatusLineSegmentKind::Progress => context.accent(),
@@ -91,46 +89,6 @@ pub(crate) fn git_changes_line(
         status_line.git_changes_segments_for_width(width, runtime),
         context,
     )
-}
-
-pub(crate) fn policy_line(
-    status_line: &StatusLineModel,
-    width: usize,
-    approval: TurnApprovalModes,
-    context: RenderContext<'_>,
-) -> Line<'static> {
-    styled_policy_line(
-        status_line.policy_text_for_width(width, approval),
-        approval,
-        context,
-    )
-}
-
-fn styled_policy_line(
-    policy: String,
-    approval: TurnApprovalModes,
-    context: RenderContext<'_>,
-) -> Line<'static> {
-    let permission_prefix = approval_mode_text(approval);
-    if policy != permission_prefix {
-        return Line::styled(
-            context.localize(&policy).into_owned(),
-            Style::default().fg(context.chat_input_chrome()),
-        );
-    }
-    let mode = approval.current.unwrap_or(approval.next);
-    let permission = approval_mode_display(mode);
-    let spans = vec![
-        Span::styled(
-            permission.icon,
-            Style::default().fg(mode_color(mode, context)),
-        ),
-        Span::styled(
-            format!(" {}", context.localize(permission.label)),
-            Style::default().fg(mode_color(mode, context)),
-        ),
-    ];
-    Line::from(spans)
 }
 
 fn mode_color(approval_mode: ApprovalMode, context: RenderContext<'_>) -> ratatui::style::Color {

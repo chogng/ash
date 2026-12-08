@@ -16,5 +16,5 @@ expression: "text(&render(&app, 40, 16))"
   ────────────────────────────────────  
   > Build anything                      
   ─────────────────── Automatic model   
-  .                        [Dashboard]  
+  . ⏸ Manual               [Dashboard]  
   Enter select · Esc input

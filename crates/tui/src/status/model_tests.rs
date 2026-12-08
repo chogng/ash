@@ -29,11 +29,7 @@ fn status_line_combines_plan_subagents_model_branch_and_changes() {
                 ..StatusLineRuntime::default()
             }
         ),
-        "plan 1/3 · subagents 1 · claude-sonnet · main · 1 change"
-    );
-    assert_eq!(
-        status_line.policy_text_for_width(100, ApprovalMode::Manual),
-        "⏸ Manual"
+        "plan 1/3 · subagents 1 · ⏸ Manual · claude-sonnet · main · 1 change"
     );
 }
 
@@ -119,6 +115,7 @@ fn runtime_status_hides_resource_demand_when_it_uses_the_available_width() {
 #[test]
 fn git_changes_can_show_added_and_deleted_lines() {
     let mut settings = StatusLineSettings::default();
+    settings.set(StatusLineItem::Permissions, false);
     settings.set_show_git_changes_as_diff(true);
     let mut status_line = StatusLineModel::new();
     status_line.apply_settings(settings);
@@ -163,6 +160,7 @@ fn git_changes_can_show_added_and_deleted_lines() {
 #[test]
 fn stale_git_line_statistics_do_not_replace_a_newer_status() {
     let mut settings = StatusLineSettings::default();
+    settings.set(StatusLineItem::Permissions, false);
     settings.set_show_git_changes_as_diff(true);
     let mut status_line = StatusLineModel::new();
     status_line.apply_settings(settings);
@@ -254,19 +252,25 @@ fn accounting_settings() -> StatusLineSettings {
 #[test]
 fn approval_modes_use_pause_fast_forward_and_play_symbols() {
     let status_line = StatusLineModel::new();
-
-    assert_eq!(
-        status_line.policy_text_for_width(80, ApprovalMode::Manual),
-        "⏸ Manual"
-    );
-    assert_eq!(
-        status_line.policy_text_for_width(80, ApprovalMode::Auto),
-        "⏩ Auto"
-    );
-    assert_eq!(
-        status_line.policy_text_for_width(80, ApprovalMode::BypassPermissions),
-        "▶ Bypass permissions"
-    );
+    for (mode, expected) in [
+        (ApprovalMode::Manual, "⏸ Manual"),
+        (ApprovalMode::Auto, "⏩ Auto"),
+        (ApprovalMode::BypassPermissions, "▶ Bypass permissions"),
+    ] {
+        assert_eq!(
+            status_line.top_text_for_width(
+                80,
+                StatusLineRuntime {
+                    approval: TurnApprovalModes {
+                        current: None,
+                        next: mode,
+                    },
+                    ..Default::default()
+                }
+            ),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -274,11 +278,14 @@ fn running_turn_permission_stays_visible_when_the_next_selection_differs() {
     let status_line = StatusLineModel::new();
 
     assert_eq!(
-        status_line.policy_text_for_width(
+        status_line.top_text_for_width(
             100,
-            TurnApprovalModes {
-                current: Some(ApprovalMode::Manual),
-                next: ApprovalMode::Auto,
+            StatusLineRuntime {
+                approval: TurnApprovalModes {
+                    current: Some(ApprovalMode::Manual),
+                    next: ApprovalMode::Auto,
+                },
+                ..Default::default()
             },
         ),
         "⏸ Manual"
@@ -300,8 +307,8 @@ fn configured_items_can_be_hidden_independently() {
         "claude-sonnet · 1 change"
     );
     assert_eq!(
-        status_line.policy_text_for_width(80, ApprovalMode::Auto),
-        ""
+        status_line.permission_width(StatusLineRuntime::default()),
+        0
     );
 }
 
@@ -360,10 +367,6 @@ fn status_line_with_every_item_disabled_is_empty() {
 
     assert_eq!(
         status_line.top_text_for_width(80, StatusLineRuntime::default()),
-        ""
-    );
-    assert_eq!(
-        status_line.policy_text_for_width(80, ApprovalMode::Manual),
         ""
     );
 }
@@ -537,7 +540,7 @@ fn context_progress_requires_matching_model_and_clears_on_thread_switch() {
 fn status_line_truncation_preserves_combined_emoji_and_accents() {
     for text in ["👩‍💻 developer", "🖥️ cpu", "éclair"] {
         for width in 0..20 {
-            let plain = super::truncate_with_ellipsis(text, width);
+            let plain = crate::render::truncate_with_ellipsis(text, width);
             assert!(unicode_width::UnicodeWidthStr::width(plain.as_str()) <= width);
             let segments = super::truncate_segments_with_ellipsis(
                 &[super::StatusLineSegment::chrome(text)],

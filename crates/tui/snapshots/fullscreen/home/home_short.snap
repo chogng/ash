@@ -12,5 +12,5 @@ expression: text(&buffer)
   ────────────────────────────────────  
   > Build anything                      
   ─────────────────── Automatic model   
-  .                        [Dashboard]  
+  . ⏸ Manual               [Dashboard]  
   Enter select · Esc input

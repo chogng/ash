@@ -24,5 +24,4 @@ expression: render_dictation_frame(&app)
   ────────────────────────────────────────────────────────────────────────────  
   > Draft hello                                                                 
   ─────────────────────────────────────────────────────────── Automatic model   
-  .                                                                [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                                                       [Dashboard]

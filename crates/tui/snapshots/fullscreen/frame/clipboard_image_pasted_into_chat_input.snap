@@ -20,5 +20,4 @@ expression: rendered_after_paste
   ────────────────────────────────────────────────────────────────────────────  
   > [Image #1]                                                                  
   ─────────────────────────────────────────────────────────── Automatic model   
-  .                                                                [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                                                       [Dashboard]

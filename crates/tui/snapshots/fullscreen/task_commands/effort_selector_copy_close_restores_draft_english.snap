@@ -24,5 +24,4 @@ expression: frame_text(terminal.backend().buffer())
   ────────────────────────────────────────────────────────────────────────────
   > keep this draft
   ─────────────────────────────────────────────────────────── Automatic model
-  .                                                                [Dashboard]
-  ⏸ Manual
+  . ⏸ Manual                                                       [Dashboard]

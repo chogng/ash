@@ -72,7 +72,7 @@ fn permission_text_uses_its_mode_color_in_both_screens_and_languages() {
             ] {
                 app.set_next_approval_mode(approval);
                 let buffer = render(&app, 100, 20);
-                let y = areas(&app, buffer.area).hintline.y;
+                let y = areas(&app, buffer.area).statusline.y;
                 let (icon, label) = label.split_once(' ').unwrap();
                 let label = format!("{icon} {}", crate::nls::localize(language, label));
                 assert!(
@@ -80,7 +80,9 @@ fn permission_text_uses_its_mode_color_in_both_screens_and_languages() {
                         .replace(' ', "")
                         .contains(&label.replace(' ', ""))
                 );
-                let mut x = 2;
+                let mut x = (2..buffer.area.width)
+                    .find(|&x| buffer[(x, y)].symbol() == icon)
+                    .unwrap();
                 for symbol in label.graphemes(true) {
                     assert_eq!(
                         buffer[(x, y)].fg,
@@ -89,16 +91,13 @@ fn permission_text_uses_its_mode_color_in_both_screens_and_languages() {
                     );
                     x += symbol.width() as u16;
                 }
-                let separator = 2 + label.width() as u16 + 1;
-                assert_eq!(buffer[(separator, y)].symbol(), "·");
-                assert_eq!(buffer[(separator, y)].fg, app.render_context().muted());
             }
         }
     }
 }
 
 #[test]
-fn dashboard_shares_the_left_hint_row_and_permission_switch_in_both_modes() {
+fn permission_switch_affects_statusline_without_moving_dashboard_hint() {
     let mut frames = Vec::new();
     for mode in [ScreenMode::Fullscreen, ScreenMode::Inline] {
         for width in [80, 32] {
@@ -124,18 +123,8 @@ fn dashboard_shares_the_left_hint_row_and_permission_switch_in_both_modes() {
                     "{mode:?}: {hints}"
                 );
                 assert_ne!(buffer[(2, footer.hintline.y)].symbol(), " ");
-                let expected = match (permissions, width) {
-                    (true, 32) => "  ⏸ 手动 · ← 仪表盘",
-                    (true, _) => "  ⏸ 手动 · ← 仪表盘 · ? 查看快捷键",
-                    (false, _) => "  ← 仪表盘 · ? 查看快捷键",
-                };
-                assert_eq!(
-                    hints.replace(' ', ""),
-                    expected.replace(' ', ""),
-                    "{mode:?}"
-                );
-                let permission_row = footer.hintline.y;
-                assert!(!row(&buffer, footer.statusline.y).contains("手动"));
+                assert_eq!(hints.replace(' ', ""), "←仪表盘·?查看快捷键", "{mode:?}");
+                let permission_row = footer.statusline.y;
                 assert_eq!(
                     row(&buffer, permission_row)
                         .replace(' ', "")
@@ -145,7 +134,7 @@ fn dashboard_shares_the_left_hint_row_and_permission_switch_in_both_modes() {
                 let key_column = (2..width)
                     .find(|&x| buffer[(x, footer.hintline.y)].symbol() == "←")
                     .unwrap();
-                assert_eq!(key_column, if permissions { 11 } else { 2 });
+                assert_eq!(key_column, 2);
                 let key = &buffer[(key_column, footer.hintline.y)];
                 assert_eq!(key.fg, app.render_context().foreground());
                 assert!(key.modifier.contains(Modifier::BOLD));
@@ -227,12 +216,9 @@ fn permission_keeps_its_position_and_shows_only_the_effective_mode() {
         let footer = areas(&app, running.area);
         assert_eq!(
             row(&running, footer.hintline.y).trim(),
-            "⏸ Manual · ← Dashboard · ? for shortcuts"
+            "← Dashboard · ? for shortcuts"
         );
-        assert_eq!(
-            running[(2, footer.hintline.y)].fg,
-            app.render_context().warning()
-        );
+        assert!(row(&running, footer.statusline.y).contains("⏸ Manual"));
         assert!(!text(&running).contains("Bypass permissions"));
         assert!(!text(&running).contains("current:"));
         assert!(!text(&running).contains("next:"));
@@ -243,13 +229,9 @@ fn permission_keeps_its_position_and_shows_only_the_effective_mode() {
         assert_eq!(areas(&app, idle.area), footer);
         assert_eq!(
             row(&idle, footer.hintline.y).trim(),
-            "▶ Bypass permissions · ← Dashboard · ? for shortcuts"
+            "← Dashboard · ? for shortcuts"
         );
-        assert_eq!(
-            idle[(2, footer.hintline.y)].fg,
-            app.render_context().danger()
-        );
-        assert!(!row(&idle, footer.statusline.y).contains("Bypass permissions"));
+        assert!(row(&idle, footer.statusline.y).contains("▶ Bypass permissions"));
         frames.push(format!("{mode:?} · idle\n{}", text(&idle).trim_end()));
     }
     crate::tui_assert_snapshot!("effective_permission_in_both_modes", frames.join("\n\n"));

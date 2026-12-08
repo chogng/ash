@@ -16,5 +16,4 @@ expression: render(&app)
   ──────────────────────────────────────────────  
   > new task draft                                
   ───────────────────────────── Automatic model   
-  .                                  [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                         [Dashboard]

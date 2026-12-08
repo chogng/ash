@@ -90,7 +90,6 @@ use crate::thread::ThreadPresentationStore;
 use crate::thread::ThreadRequestIdentity;
 use crate::thread::ThreadState;
 use crate::thread::TurnActivity;
-use crate::thread::TurnApprovalModes;
 use crate::thread::composer::ChatComposerOutcome;
 use crate::thread::composer::ChatComposerView;
 use crate::thread::composer::ChatInputCatalog;
@@ -2470,10 +2469,6 @@ impl App {
             .update(ThreadPresentationEvent::FailureReported(error));
     }
 
-    pub(crate) fn approval_mode_status(&self) -> TurnApprovalModes {
-        self.thread.approval_modes()
-    }
-
     pub(crate) fn approval_mode(&self) -> ApprovalMode {
         self.thread.approval_mode()
     }
@@ -2544,6 +2539,7 @@ impl App {
             .unwrap_or(0);
         StatusLineRuntime {
             language: self.language(),
+            approval: self.thread.approval_modes(),
             plan,
             subagents,
             process_resources: self.process_resources.view().local,

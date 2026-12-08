@@ -12,7 +12,6 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Line;
-use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 
 pub(super) fn chat_visible(app: &App) -> bool {
@@ -30,7 +29,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    /// Pages supply the bottom space; the final row belongs to permissions and actions.
+    /// Pages supply the bottom space; the final row belongs to action hints.
     pub(super) fn new(area: Rect) -> Self {
         Self {
             statusline: Rect {
@@ -93,42 +92,15 @@ pub(super) fn draw(frame: &mut Frame<'_>, areas: Layout, app: &App, context: Ren
 pub(super) fn line(app: &App, width: usize, context: RenderContext<'_>) -> Line<'static> {
     match bottom_content(app) {
         BottomContent::Keys(hints) => key_hint::line(hints, width, app.key_hint_style(), context),
-        BottomContent::InputHints => input_line(app, width, context),
+        BottomContent::InputHints => {
+            key_hint::line(&input_hints(app), width, app.key_hint_style(), context)
+        }
         BottomContent::Warning(text) => Line::styled(text, Style::default().fg(context.warning())),
         BottomContent::Muted(text) => Line::styled(
             context.localize(text).into_owned(),
             Style::default().fg(context.muted()),
         ),
     }
-}
-
-fn input_line(app: &App, width: usize, context: RenderContext<'_>) -> Line<'static> {
-    let hints = input_hints(app);
-    if !chat_visible(app) || !app.chat_input_focused() {
-        return key_hint::line(&hints, width, app.key_hint_style(), context);
-    }
-    let policy = crate::status::policy_line(
-        app.status_line(),
-        usize::MAX,
-        app.approval_mode_status(),
-        context,
-    );
-    // Preserve the effective permission alongside the first input action; secondary
-    // hints disappear before either becomes unreadable on a narrow terminal.
-    let hint_width = width.saturating_sub(policy.width() + usize::from(policy.width() > 0) * 3);
-    let hint = key_hint::line(&hints, hint_width, app.key_hint_style(), context);
-    let mut line = crate::status::policy_line(
-        app.status_line(),
-        width.saturating_sub(hint.width() + usize::from(hint.width() > 0) * 3),
-        app.approval_mode_status(),
-        context,
-    );
-    if line.width() > 0 && hint.width() > 0 {
-        line.spans
-            .push(Span::styled(" · ", Style::default().fg(context.muted())));
-    }
-    line.spans.extend(hint.spans);
-    line
 }
 
 /// Sampling follows the same row and width budget as the statistics drawn above.

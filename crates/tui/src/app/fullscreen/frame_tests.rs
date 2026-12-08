@@ -171,7 +171,7 @@ fn conversation_chrome_keeps_home_and_input_visible_without_a_welcome_message() 
                 layout(&App::new(), Rect::new(0, 0, 80, 20))
                     .session
                     .footer
-                    .hintline
+                    .statusline
                     .y
             ))
             .unwrap()
@@ -179,7 +179,7 @@ fn conversation_chrome_keeps_home_and_input_visible_without_a_welcome_message() 
     );
     assert_eq!(
         rendered.lines().last().unwrap().trim(),
-        "⏸ Manual · ← Dashboard · ? for shortcuts"
+        "← Dashboard · ? for shortcuts"
     );
 }
 
@@ -615,7 +615,7 @@ fn empty_session_input_offers_manager_navigation() {
             layout(&app, Rect::new(0, 0, 80, 20))
                 .session
                 .footer
-                .hintline
+                .statusline
                 .y
         )]
         .contains("⏸ Manual")
@@ -640,7 +640,7 @@ fn empty_session_input_offers_manager_navigation() {
 }
 
 #[test]
-fn narrow_session_keeps_permission_in_the_final_row() {
+fn narrow_session_keeps_dashboard_hint_in_the_final_row() {
     let mut app = App::new();
     enter_session(
         &mut app,
@@ -655,8 +655,7 @@ fn narrow_session_keeps_permission_in_the_final_row() {
 
     assert!(!rows[top_tip_row].contains("Manual"));
     assert!(!rows[top_tip_row].contains("shift+tab"));
-    assert!(!rows[18].contains("Manual"));
-    assert!(rows[19].trim_start().starts_with("⏸"));
+    assert!(!rows[19].contains("Manual"));
     assert!(rows[19].contains("← Dashboard"));
 }
 
@@ -753,7 +752,7 @@ fn pending_steer_is_shown_once_in_chat_history() {
 }
 
 #[test]
-fn permission_modes_share_the_final_row_with_dashboard() {
+fn permission_modes_appear_in_the_statusline_above_dashboard_hint() {
     let mut app = App::new();
     for (mode, label) in [
         (ash_protocol::ApprovalMode::Manual, "⏸ Manual"),
@@ -767,7 +766,7 @@ fn permission_modes_share_the_final_row_with_dashboard() {
         let screen = render(&app, 100, 20);
         let hints = screen.lines().last().unwrap().trim_end();
         assert!(hints.contains("← Dashboard"));
-        assert!(hints.contains(label));
+        assert!(!hints.contains(label));
         let top_tip = layout(&app, Rect::new(0, 0, 100, 20)).session.tipline;
         assert!(
             !screen
@@ -776,7 +775,7 @@ fn permission_modes_share_the_final_row_with_dashboard() {
                 .unwrap()
                 .contains(label)
         );
-        assert!(!screen.lines().nth(18).unwrap().contains(label));
+        assert!(screen.lines().nth(18).unwrap().contains(label));
     }
 }
 
@@ -826,7 +825,7 @@ fn turn_activity_does_not_enter_status_line() {
             .progress
             .contains(ratatui::layout::Position::new(0, progress_row))
     );
-    assert!(rows[usize::from(areas.footer.hintline.y)].contains("Manual"));
+    assert!(rows[usize::from(areas.footer.statusline.y)].contains("Manual"));
 }
 
 #[test]
@@ -893,7 +892,7 @@ fn permission_uses_a_distinct_color_for_each_approval_mode() {
     ] {
         app.set_next_approval_mode(mode);
         let buffer = render_buffer(&app, 100, 20);
-        let row = layout(&app, buffer.area).session.footer.hintline.y;
+        let row = layout(&app, buffer.area).session.footer.statusline.y;
         let column = (0..100)
             .find(|x| buffer[(*x, row)].symbol() == icon)
             .unwrap();
@@ -945,7 +944,7 @@ fn composer_shows_the_configured_model_once_at_wide_and_narrow_widths() {
             .contains(" Claude Sonnet (high) ")
     );
     assert!(!wide.contains("anthropic"));
-    assert!(wide.lines().nth(19).unwrap().contains("Manual"));
+    assert!(wide.lines().nth(18).unwrap().contains("Manual"));
 
     let narrow = render(&app, 24, 20);
     let narrow_input = layout(&app, Rect::new(0, 0, 24, 20)).input;
@@ -957,14 +956,7 @@ fn composer_shows_the_configured_model_once_at_wide_and_narrow_widths() {
             .contains(" Claude Sonnet… ")
     );
     assert!(!narrow.contains("anthropic"));
-    assert!(
-        narrow
-            .lines()
-            .nth(19)
-            .unwrap()
-            .trim_start()
-            .starts_with("⏸")
-    );
+    assert!(!narrow.lines().nth(19).unwrap().contains("Manual"));
     assert!(narrow.lines().nth(19).unwrap().contains("← Dashboard"));
 }
 
@@ -1014,18 +1006,23 @@ fn policy_tip_appears_after_first_submission_and_each_policy_change() {
     ));
 
     let buffer = render_buffer(&app, 80, 20);
-    let bottom_row = layout(&app, terminal_area).session.footer.hintline.y;
+    let status_row = areas.footer.statusline.y;
     let hint_column = 78 - "/permission to change permissions".width() as u16;
     let hint = &buffer[(hint_column, top_tip_row)];
 
     assert_eq!(hint.symbol(), "/");
     assert_eq!(hint.fg, test_context().muted());
     assert!(hint.modifier.contains(Modifier::ITALIC));
-    assert_eq!(buffer[(2, bottom_row)].symbol(), "⏸");
-    assert_eq!(buffer[(2, bottom_row)].fg, test_context().warning());
+    let permission_column = (0..80)
+        .find(|&x| buffer[(x, status_row)].symbol() == "⏸")
+        .unwrap();
+    assert_eq!(
+        buffer[(permission_column, status_row)].fg,
+        test_context().warning()
+    );
     assert!(
         !(0..80)
-            .map(|x| buffer[(x, bottom_row)].symbol())
+            .map(|x| buffer[(x, status_row)].symbol())
             .collect::<String>()
             .contains("permissions on")
     );
@@ -1152,9 +1149,15 @@ fn policy_changes_restart_the_fade_without_repeating_the_next_permission() {
     let row = layout(&app, Rect::new(0, 0, 120, 20))
         .session
         .footer
-        .hintline
+        .statusline
         .y;
-    assert_eq!(restarted[(2, row)].fg, test_context().warning());
+    let permission_column = (0..120)
+        .find(|&x| restarted[(x, row)].symbol() == "⏸")
+        .unwrap();
+    assert_eq!(
+        restarted[(permission_column, row)].fg,
+        test_context().warning()
+    );
     assert!(!render(&app, 120, 20).contains("Bypass permissions"));
     assert!(!app.handle_tick(started + Duration::from_secs(7)));
     assert!(app.handle_tick(started + Duration::from_secs(9)));
@@ -1358,7 +1361,7 @@ fn multiline_chat_input_grows_upward_and_keeps_all_lines_visible() {
             layout(&app, Rect::new(0, 0, 80, 20))
                 .session
                 .footer
-                .hintline
+                .statusline
                 .y
         )]
         .contains("⏸ Manual")
@@ -1366,18 +1369,18 @@ fn multiline_chat_input_grows_upward_and_keeps_all_lines_visible() {
 }
 
 #[test]
-fn turn_activity_does_not_replace_the_permission_mode_in_the_final_row() {
+fn turn_activity_does_not_replace_the_permission_mode_in_the_statusline() {
     let mut app = App::new();
     app.update(ThreadEvent::TurnActivityChanged(TurnActivity::Working));
     let rendered = render(&app, 80, 20);
     let rows = rendered.lines().collect::<Vec<_>>();
     let areas = layout(&app, Rect::new(0, 0, 80, 20)).session;
     let statusline = rows[usize::from(areas.footer.statusline.y)];
-    assert!(!statusline.contains("Manual"));
+    assert!(statusline.contains("Manual"));
     assert!(!statusline.contains("Working"));
     assert_eq!(
         rows[usize::from(areas.footer.hintline.y)].trim(),
-        "⏸ Manual · ← Dashboard · ? for shortcuts"
+        "← Dashboard · ? for shortcuts"
     );
 }
 
@@ -1499,7 +1502,7 @@ fn completed_error_remains_visible_in_the_scrollable_transcript() {
             layout(&app, Rect::new(0, 0, 80, 20))
                 .session
                 .footer
-                .hintline
+                .statusline
                 .y
         )]
         .contains("⏸ Manual")
@@ -3510,7 +3513,7 @@ fn chat_progress_stays_above_input_without_hiding_top_tip() {
             .progress
             .contains(ratatui::layout::Position::new(0, progress_row))
     );
-    assert!(rows[usize::from(areas.footer.hintline.y)].contains("Manual"));
+    assert!(rows[usize::from(areas.footer.statusline.y)].contains("Manual"));
     assert!(working.contains("Working..."));
     assert!(working.contains("esc to interrupt"));
     assert!(working.contains("Copied 42 chars"));

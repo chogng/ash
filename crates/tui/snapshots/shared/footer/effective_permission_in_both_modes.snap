@@ -15,8 +15,8 @@ Fullscreen · running
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-  .                                                                [Dashboard]  
-  ⏸ Manual · ← Dashboard · ? for shortcuts
+  . ⏸ Manual                                                       [Dashboard]  
+  ← Dashboard · ? for shortcuts
 
 Fullscreen · idle
                                                                                 
@@ -31,8 +31,8 @@ Fullscreen · idle
   ────────────────────────────────────────────────────────────────────────────  
   >                                                                             
   ─────────────────────────────────────────────────────────── Automatic model   
-  .                                                                [Dashboard]  
-  ▶ Bypass permissions · ← Dashboard · ? for shortcuts
+  . ▶ Bypass permissions                                           [Dashboard]  
+  ← Dashboard · ? for shortcuts
 
 Inline · running
                                                                                 
@@ -47,8 +47,8 @@ Inline · running
 ────────────────────────────────────────────────────────────────────────────────
 >                                                                               
 ────────────────────────────────────────────────────────────────────────────────
-                                                                                
-  ⏸ Manual · ← Dashboard · ? for shortcuts
+  ⏸ Manual                                                                      
+  ← Dashboard · ? for shortcuts
 
 Inline · idle
                                                                                 
@@ -63,5 +63,5 @@ Inline · idle
 ────────────────────────────────────────────────────────────────────────────────
 >                                                                               
 ────────────────────────────────────────────────────────────────────────────────
-                                                                                
-  ▶ Bypass permissions · ← Dashboard · ? for shortcuts
+  ▶ Bypass permissions                                                          
+  ← Dashboard · ? for shortcuts

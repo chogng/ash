@@ -16,5 +16,4 @@ expression: render(&app)
   ──────────────────────────────────────────────  
   > x                                             
   ───────────────────────────── Automatic model   
-  .                                  [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                         [Dashboard]

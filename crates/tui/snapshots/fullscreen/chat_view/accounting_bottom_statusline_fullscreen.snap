@@ -18,5 +18,4 @@ expression: text(&buffer)
   ────────────────────────────────────────────────────────────────────────────  
   > keep this draft                                                             
   ────────────────────────────────────────────────────────────────────────────  
-  /work/ash cache hit 75.0% · cost $0.01008                        [Dashboard]  
-  ⏸ Manual
+  /work/ash ⏸ Manual · cache hit 75.0% · cost $0.01008             [Dashboard]

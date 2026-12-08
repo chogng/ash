@@ -16,5 +16,4 @@ expression: render(&app)
   ──────────────────────────────────────────────  
   > shared draft                                  
   ───────────────────────────── Automatic model   
-  .                                  [Dashboard]  
-  ⏸ Manual
+  . ⏸ Manual                         [Dashboard]

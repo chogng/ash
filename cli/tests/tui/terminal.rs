@@ -771,7 +771,7 @@ fn actual_tui_inline_statusline_stays_at_terminal_bottom() {
     process.wait_for_stable_screen("Manual");
     assert_eq!(
         row_containing(&process, "Manual"),
-        usize::from(SMALL_SIZE.rows - 1),
+        usize::from(SMALL_SIZE.rows - 2),
         "{}",
         process.screen()
     );
@@ -820,7 +820,7 @@ fn actual_tui_screen_mode_switches_live_and_persists() {
     process.wait_for_stable_screen("Manual");
     assert_eq!(
         row_containing(&process, "Manual"),
-        usize::from(LARGE_SIZE.rows - 1),
+        usize::from(LARGE_SIZE.rows - 2),
         "{}",
         process.screen()
     );
@@ -898,21 +898,14 @@ fn actual_tui_input_keeps_its_row_without_blank_line_growth() {
         process.wait_for_stable_screen("? for shortcuts");
         process.confirm_current_permission();
         assert_input_surface_visible(&process);
-        let hint_row = |process: &TuiProcess| {
-            process
-                .screen()
-                .lines()
-                .position(|line| line.contains("Manual"))
-                .expect("hint bar remains visible")
-        };
-        let initial_hint = hint_row(&process);
+        let initial_status = row_containing(&process, "Manual");
         let initial_input = input_top_row(&process);
         for ch in "hello".chars() {
             process.type_text(&ch.to_string());
             assert_eq!(
-                hint_row(&process),
-                initial_hint,
-                "typing must not move the hint bar"
+                row_containing(&process, "Manual"),
+                initial_status,
+                "typing must not move the status line"
             );
         }
         process.enter();

@@ -1,6 +1,5 @@
 ---
 source: crates/tui/src/status/view_tests.rs
-expression: "rows.join(\"\\n\")"
+expression: row.trim_end()
 ---
-📋  plan ███░░░░░░░ 1/3 · 🤖  model
-⏸ Manual
+📋  plan ███░░░░░░░ 1/3 · ⏸ Manual · 🤖  model
