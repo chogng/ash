@@ -214,7 +214,7 @@ test('ChatGPT sidebar groups align rows and keep the selected background when sh
 	const actions = row.locator('.ash-sessions-list-actions');
 	const recent = sidebar.locator('[data-section="recent"]');
 	const pinnedHeader = sidebar.getByRole('button', { name: '置顶', exact: true });
-	const recentHeader = recent.getByRole('button', { name: '最近使用', exact: true });
+	const recentHeader = recent.getByRole('button', { name: '最近', exact: true });
 	await expect(recentHeader).toBeVisible();
 	await expect.poll(() => recent.evaluate(group => {
 		const header = group.querySelector('.ash-sessions-list-section-toggle')!.getBoundingClientRect();

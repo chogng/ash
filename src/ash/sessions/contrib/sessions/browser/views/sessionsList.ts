@@ -54,7 +54,6 @@ import { IProjectsService, type CatalogProjectAppearance } from '../../../projec
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
-import type { TreeIndentGuides } from '../../../../../base/browser/ui/tree/tree.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
@@ -347,7 +346,6 @@ export class SessionsList extends DomWidget {
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, {
 			highlightRows: mode === 'code' || !!contributed,
 			scrolling: this.entry ? 'external' : 'managed',
-			indentGuides: this.projectsOnly ? 'none' : 'always',
 		}, {
 			organization: element => this.getOrganization(element),
 			reference: element => {
@@ -2170,7 +2168,6 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, options: {
 		readonly highlightRows: boolean;
 		readonly scrolling: 'external' | 'managed';
-		readonly indentGuides: TreeIndentGuides;
 	}, dragOptions?: SessionsListDragOptions) {
 		const dnd = dragOptions && new SessionsListDragAndDrop(container.ownerDocument, dragOptions);
 		super(container, {
@@ -2196,7 +2193,7 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 			expandOnDoubleClick: false,
 			indent: 0,
 			defaultIndent: 0,
-			indentGuides: options.indentGuides,
+			indentGuides: 'none',
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
 			modelOptions: { identityProvider: { getId: SessionsListTree.id } },
 			reuseRows: true,

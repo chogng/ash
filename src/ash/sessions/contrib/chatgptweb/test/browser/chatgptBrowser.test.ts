@@ -1476,7 +1476,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 		await expect(sidebar.getByRole('button', { name: '加载更多', exact: true })).toHaveCount(0);
 		await conversation.focus();
 		await conversation.press('Home');
-		const recents = sidebar.getByRole('button', { name: '最近使用', exact: true });
+		const recents = sidebar.getByRole('button', { name: '最近', exact: true });
 		await expect(recents).toBeFocused();
 		await recents.press('ArrowDown');
 		await expect(conversation).toBeFocused();

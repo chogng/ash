@@ -664,6 +664,8 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			expect(project.materials).toEqual([{ kind: 'folder', name: basename(directory), path: pathToFileURL(directory).toString() }]);
 			expect([...project.sessionIds].sort()).toEqual([...sessionIds].sort());
 			expect((await client.request(APP_SERVER_METHODS['project/list'], { scope: 'chat' })).projects).toEqual([]);
+			const guide = page.locator(`.ash-tree-indent-guide[data-tree-parent-id="section:project:${project.projectId}"]`);
+			await expect(guide.first()).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
 
 			const projectRow = () => page.locator(`[data-project-id="${project.projectId}"]`);
 			const header = () => projectRow().getByRole('button', { name: project.name, exact: true });

@@ -1134,7 +1134,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		const list = page.locator('.ash-chat-navigation-list');
 		await expect(list.locator('.ash-chat-navigation-item:visible')).toHaveCount(22);
 		expect(offsets).toEqual([0, 2]);
-		const recent = list.getByRole('button', { name: '最近使用', exact: true });
+		const recent = list.getByRole('button', { name: '最近', exact: true });
 		await recent.click();
 		await page.setViewportSize({ width: 1000, height: 1600 });
 		await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));

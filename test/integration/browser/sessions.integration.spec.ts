@@ -1498,7 +1498,7 @@ for (const locale of ['en', 'zh-CN'])
 		await recent.press('ArrowDown');
 		await expect(recent).toBeFocused();
 		await codeMode.click();
-		await expect(groups).toHaveText(chinese ? ['置顶', '项目', '最近使用'] : ['Pinned', 'Projects', 'Recents']);
+		await expect(groups).toHaveText(chinese ? ['置顶', '项目', '最近'] : ['Pinned', 'Projects', 'Recents']);
 		await expect(recent).toHaveAttribute('aria-expanded', 'true');
 		await expect(pinnedB).toBeVisible();
 		await expect(page.locator('[data-part="sidebar"] .ash-pane-composite-title').getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true })).toBeVisible();

@@ -2531,9 +2531,10 @@ test.describe('Ash project file copies', () => {
 		const page = await workbench.openAgentsWindow('electron');
 		const chatSidebar = page.locator('.ash-chat-navigation-list');
 		const projectGuide = '.ash-tree-indent-guide[data-tree-parent-id^="section:catalog-project:"]';
+		await expect(chatSidebar.getByRole('heading', { name: '最近', exact: true })).toBeVisible();
 		await chatSidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
 		await expect(chatSidebar.getByRole('button', { name: 'First native history', exact: true })).toBeVisible();
-		await expect(chatSidebar.locator(projectGuide).first()).not.toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
+		await expect(chatSidebar.locator(projectGuide).first()).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
 		await expect(chatSidebar.getByRole('button', { name, exact: true })).toHaveCount(0);
 		const more = chatSidebar.getByRole('button', { name: '更多会话操作', exact: true });
 		await more.press('Enter');
@@ -2552,7 +2553,8 @@ test.describe('Ash project file copies', () => {
 		const file = context.getByRole('button', { name, exact: true });
 
 		await projects.click();
-		if (await project.getAttribute('aria-expanded') === 'true') await project.press('ArrowLeft');
+		await expect(project).toHaveAttribute('aria-expanded', 'true');
+		await project.press('ArrowLeft');
 		await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(true));
 		try {
 			await project.press('Enter');

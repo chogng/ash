@@ -24,7 +24,7 @@ suite('Sessions list toolbar', () => {
 	for (const locale of ['en', 'zh-CN']) {
 		const chinese = locale === 'zh-CN';
 		const projectsName = chinese ? '项目' : 'Projects';
-		const recentsName = chinese ? '最近使用' : 'Recents';
+		const recentsName = chinese ? '最近' : 'Recents';
 		const moreName = chinese ? '更多会话操作' : 'More Sessions Actions';
 		const createName = chinese ? '创建项目' : 'Create project';
 

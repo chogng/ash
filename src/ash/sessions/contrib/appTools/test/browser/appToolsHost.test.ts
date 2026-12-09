@@ -153,7 +153,7 @@ suite('appTools browser component', () => {
 		await expect.poll(() => page.evaluate(() => !!window.ashAppToolsIntegration)).toBe(true);
 		expect(await page.evaluate(() => window.ashAppToolsIntegration.call({ type: 'confetti' }))).toEqual({ fired: false });
 		await expect(page.getByRole('searchbox')).toHaveCount(0);
-		await expect(page.locator('[data-section=recent] > h3 button')).toHaveAccessibleName('最近使用');
+		await expect(page.locator('[data-section=recent] > h3 button')).toHaveAccessibleName('最近');
 		const result = await page.evaluate(async () => {
 			try { await window.ashAppToolsIntegration.call({ type: 'checkUpdate' }); return 'accepted'; }
 			catch (error) { return String(error); }
