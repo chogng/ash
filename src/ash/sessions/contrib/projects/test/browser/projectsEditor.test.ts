@@ -17,6 +17,7 @@ suite('Projects toolbar', () => {
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'PDF project', exact: true }).click();
 		const context = page.locator('.ash-projects').getByRole('region', { name: 'Context', exact: true });
 		const card = context.getByRole('button', { name: 'report.pdf', exact: true });
+		await expect(page.locator('.ash-projects-view').getByRole('button', { name: 'report.pdf', exact: true })).toHaveCount(0);
 		await card.press('Enter');
 		const preview = page.getByRole('dialog', { name: 'report.pdf', exact: true });
 		await expect(preview).toHaveAttribute('aria-modal', 'true');
@@ -370,8 +371,6 @@ suite('Projects toolbar', () => {
 				for (const width of [1280, 600]) {
 					await page.setViewportSize({ width, height: 720 });
 					const projectPane = page.locator('.ash-projects');
-					if (width === 600) await expect(projectPane).toHaveClass(/\bstack-project-details\b/);
-					else await expect(projectPane).not.toHaveClass(/\bstack-project-details\b/);
 					await expect.poll(async () => {
 						const bounds = await composer.boundingBox();
 						return bounds ? bounds.x + bounds.width : Number.POSITIVE_INFINITY;
@@ -387,16 +386,14 @@ suite('Projects toolbar', () => {
 					expect(bounds.x + bounds.width / 2).toBeCloseTo(detail.x + detail.width / 2);
 					expect(bounds.width).toBeCloseTo(Math.min(detail.width, 902));
 					await expect(composer).toBeInViewport({ ratio: 1 });
-					const chats = page.locator('.ash-projects-detail-content .ash-projects-chat-content');
-					const card = page.locator('.ash-projects-detail-content .ash-projects-detail-card');
-					await expect(card.getByRole('region', { name: chinese ? '指令' : 'Instructions', exact: true })).toBeVisible();
-					await expect(card.getByRole('region', { name: chinese ? '上下文' : 'Context', exact: true })).toBeVisible();
-					const [chatBounds, cardBounds] = await Promise.all([chats.boundingBox(), card.boundingBox()]);
-					if (width === 600) expect(cardBounds!.y).toBeGreaterThanOrEqual(chatBounds!.y + chatBounds!.height);
-					else {
-						expect(cardBounds!.y).toBeCloseTo(chatBounds!.y);
-						expect(cardBounds!.x).toBeGreaterThan(chatBounds!.x + chatBounds!.width);
-					}
+					const card = projectPane.locator('.ash-projects-detail-card');
+					const instructions = card.getByRole('region', { name: chinese ? '指令' : 'Instructions', exact: true });
+					const files = card.getByRole('region', { name: chinese ? '上下文' : 'Context', exact: true });
+					await expect(instructions).toBeVisible();
+					await expect(files).toBeVisible();
+					const [fileBounds, instructionBounds] = await Promise.all([files.boundingBox(), instructions.boundingBox()]);
+					expect(instructionBounds!.y).toBeGreaterThanOrEqual(fileBounds!.y + fileBounds!.height);
+					expect(fileBounds!.width).toBeCloseTo(instructionBounds!.width);
 					await expect(composer.locator('.ash-chat-input-part')).toHaveCSS('padding', '0px');
 					await page.screenshot({ path: info.outputPath(`project-composer-${locale}-${theme}-${width}.png`) });
 				}

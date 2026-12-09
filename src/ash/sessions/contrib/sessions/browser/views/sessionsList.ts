@@ -2,7 +2,6 @@ import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../services/sessions/browser/sessionsListModelService.js';
-import type { ISessionsSidebarFile } from '../../../../services/layout/common/sessionsEntryService.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
@@ -20,8 +19,6 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
-import { isValidBasename } from '../../../../../base/common/extpath.js';
-import { extname } from '../../../../../base/common/path.js';
 import { Event } from '../../../../../base/common/event.js';
 import { AbstractDisposable, Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
@@ -52,7 +49,6 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ARCHIVE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
-import { confirmProjectFileRemoval, projectFileMenuActions, revealCommand } from '../../../projects/browser/projectFileActions.js';
 import { readCatalogProjectEdit, type ChatProjectEdit } from '../../../projects/browser/projectDialogService.js';
 import { IProjectsService, type CatalogProjectAppearance } from '../../../projects/browser/projectsService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
@@ -62,7 +58,7 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
-import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogOpenOptions, SessionsCatalogProject, SessionsCatalogProjectFile, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
+import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogOpenOptions, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
 import { cancelOnDispose, CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -83,7 +79,6 @@ import { fillChatReferenceDragData } from '../../../../browser/dnd.js';
 import { DragAndDropDataKind } from '../../../../../base/browser/ui/dnd/dnd.js';
 import { ObjectTreeElementCollapseState, type TreeDragAndDrop, type TreeDragData } from '../../../../../base/browser/ui/tree/tree.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import { getBuiltinFileIcon } from '../../../../../workbench/common/fileIcons.js';
 import { IBlockedSessionsIndicatorService, type IBlockedSession } from '../blockedSessionsIndicatorModel.js';
 
 const attentionSection = 'attention';
@@ -131,7 +126,6 @@ export type SessionsListPresentation = 'chat' | 'code'
 		| {
 			readonly projectsOnly: true;
 			readonly containerId: string;
-			readonly activeFile: IObservable<ISessionsSidebarFile | undefined>;
 			readonly revealProjectPage: () => Promise<unknown>;
 			readonly accessibility?: never;
 		});
@@ -248,7 +242,6 @@ export class SessionsList extends DomWidget {
 	private readonly tree: SessionsListTree;
 	private readonly feedback = this._register(new SessionActionFeedback());
 	private readonly rowMenu = this._register(new MutableDisposable<DisposableStore>());
-	private readonly projectFileOperations = new Set<SessionListItem>();
 	readonly domNode: HTMLElement;
 	readonly loading: IObservable<boolean>;
 	private readonly list: HTMLDivElement;
@@ -279,10 +272,6 @@ export class SessionsList extends DomWidget {
 	private readonly catalogMenu = this._register(new MutableDisposable());
 	private readonly inlineRename = this._register(new MutableDisposable<DisposableStore>());
 	private readonly catalogProjects = new Map<string, { readonly load?: () => void; readonly anchor?: HTMLElement; }>();
-	private readonly catalogFileSources = new Map<string, NonNullable<SessionsCatalogProject['files']>>();
-	private readonly catalogFileLoads = this._register(new DisposableMap<string, IDisposable & {
-		readonly source: string; pending: boolean; failed: boolean;
-	}>());
 	private readonly openingCatalogItem = this._register(new MutableDisposable());
 	private readonly catalogPaging = this._register(new RunOnceScheduler(() => {
 		if (!this.domNode.isConnected || !this.domNode.clientHeight) return;
@@ -296,7 +285,6 @@ export class SessionsList extends DomWidget {
 			const anchor = project.anchor ? SessionsListTree.id(project.anchor) : id;
 			if (project.load && this.tree.isCollapsed(id) === false && this.tree.getRelativeTop(anchor) !== null) project.load();
 		}
-		this.loadExpandedProjectFiles();
 	}, 0));
 
 	private readonly instantiation: IInstantiationService;
@@ -402,10 +390,6 @@ export class SessionsList extends DomWidget {
 			}
 			const key = element.dataset.section;
 			if (!collapsed && key && this.catalogProjects.has(key)) this.catalogPaging.schedule();
-			if (key && this.catalogFileSources.has(key)) {
-				if (collapsed) this.catalogFileLoads.deleteAndDispose(key);
-				else this.catalogPaging.schedule();
-			}
 			if (key === undefined || this.search?.hasQuery) return;
 			this.storage.store(this.collapseKey(key), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
 		}));
@@ -520,7 +504,6 @@ export class SessionsList extends DomWidget {
 			this._register(observeResize(this.domNode, () => this.catalogPaging.schedule()));
 			this._register(autorun(reader => {
 				catalog.snapshot.read(reader);
-				this.projectsView?.activeFile.read(reader);
 				this.render();
 			}));
 		}
@@ -596,27 +579,6 @@ export class SessionsList extends DomWidget {
 		}]);
 	}
 
-	private loadExpandedProjectFiles(): void {
-		if (this.search?.hasQuery) return;
-		for (const [key, source] of this.catalogFileSources) {
-			const id = `section:${key}`;
-			const node = this.tree.model.getNode(id);
-			if (!source.load || this.catalogFileLoads.has(key) || !node || node.collapsed || this.tree.getRelativeTop(id) === null) continue;
-			// A known-empty project has no twistie, but can have a saved expanded state.
-			if (!node.collapsible && this.storage.getBoolean(this.collapseKey(key), StorageScope.PROFILE, true)) continue;
-			const controller = new AbortController();
-			const request = Object.assign(toDisposable(() => controller.abort()), { source: source.key, pending: true, failed: false });
-			this.catalogFileLoads.set(key, request);
-			const finish = (failed: boolean): void => {
-				if (controller.signal.aborted) return;
-				request.pending = false;
-				request.failed = failed;
-				if (failed || this.catalogFileSources.get(key)?.rows === undefined) this.render();
-			};
-			void source.load(controller.signal).then(() => finish(false), () => finish(true));
-		}
-	}
-
 	private openCatalogItem(open: (signal: AbortSignal) => void | Promise<void>): void {
 		const controller = new AbortController();
 		const operation = this.openingCatalogItem.value = toDisposable(() => controller.abort());
@@ -625,17 +587,6 @@ export class SessionsList extends DomWidget {
 		}).finally(() => {
 			if (this.openingCatalogItem.value === operation) this.openingCatalogItem.clear();
 		});
-	}
-
-	private openProjectFile(key: string, open: SessionsCatalogProjectFile['open']): void {
-		const restoreFocus = () => {
-			const row = this.items.get(key)?.domNode;
-			if (row && this.domNode.getClientRects().length) {
-				this.tree.reveal(key);
-				this.tree.focusRow(row, true);
-			}
-		};
-		this.openCatalogItem(signal => open({ rowId: key, sidebarContainerId: this.projectsView?.containerId, signal, restoreFocus }));
 	}
 
 	private openCatalogConversation(open: (options?: SessionsCatalogOpenOptions) => void | Promise<void>): void {
@@ -838,51 +789,6 @@ export class SessionsList extends DomWidget {
 		}, creator && createProject ? () => createProject(creator, restoreFocus) : undefined);
 	}
 
-	private async showProjectFileMenu(file: SessionsCatalogProjectFile, item: SessionListItem, anchor: ContextMenuAnchor): Promise<void> {
-		if (this.mode !== 'chat') return;
-		this.catalogMenu.clear();
-		if (file.resolveActions) {
-			const controller = new AbortController();
-			this.catalogMenu.value = toDisposable(() => controller.abort());
-			try {
-				const resolved = await file.resolveActions(controller.signal);
-				if (controller.signal.aborted || !item.domNode.isConnected || !resolved) return;
-				file = resolved;
-			} catch (error) {
-				if (controller.signal.aborted || !item.domNode.isConnected || isCancellationError(error)) return;
-				this.notifications.error(toErrorMessage(error));
-			}
-		}
-		const menu = this.rowMenu.value = new DisposableStore();
-		const context = this.contextKeys && menu.add(this.contextKeys.createScoped(item.domNode));
-		const isCurrent = () => !this.isDisposed && this.mode === 'chat' && item.domNode.isConnected;
-		const run = async (operation: () => Promise<void>) => {
-			if (!isCurrent() || this.projectFileOperations.has(item)) return;
-			this.projectFileOperations.add(item);
-			try { await operation(); }
-			catch (error) { if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error)); }
-			finally {
-				this.projectFileOperations.delete(item);
-				if (isCurrent()) this.tree.focusRow(item.domNode, true);
-			}
-		};
-		const { rename, remove, reveal } = file;
-		this.showRowMenu(item, anchor, {
-			cancellationToken: cancelOnDispose(menu),
-			getActions: () => projectFileMenuActions(this.menus, context, {
-				rename: rename && (() => this.renameConversation(item, file.name, async name => {
-					if (isCurrent() && !this.projectFileOperations.has(item)) await rename(name);
-				}, name =>
-					isValidBasename(name, true) && new TextEncoder().encode(name).length <= 200
-						? undefined : localize('sessions.list.invalidProjectFileName', 'Enter a valid file name.'), localize('sessions.list.projectFileName', 'File name'))),
-				remove: remove && (() => run(async () => {
-					if (await confirmProjectFileRemoval(this.dialogs, [file.name]) && isCurrent()) await remove();
-				})),
-				reveal: reveal && (() => run(() => this.commands.executeCommand(revealCommand, reveal))),
-			}, file.destinations, run),
-		});
-	}
-
 	private showRowMenu(item: SessionListItem, anchor: ContextMenuAnchor,
 		delegate: Omit<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'autoSelectFirstItem'>): void {
 		const trigger = item.getMenuTrigger(anchor);
@@ -1046,7 +952,7 @@ export class SessionsList extends DomWidget {
 
 	private renameConversation(
 		item: SessionListItem, name: string, rename: (title: string) => Promise<void>,
-		validate?: (title: string) => string | undefined, inputLabel?: string,
+		validate?: (title: string) => string | undefined,
 	): void {
 		const row = item.domNode;
 		if (this.isDisposed || !row.isConnected) return;
@@ -1062,7 +968,7 @@ export class SessionsList extends DomWidget {
 		store.add(toDisposable(() => row.classList.remove('renaming')));
 		item.preview.hide();
 		const input = startConversationRename(row, store, this.notifications, {
-			name, rename, validate, label: inputLabel,
+			name, rename, validate,
 			finish: restoreFocus => {
 				if (this.inlineRename.value !== store) return;
 				this.inlineRename.clear();
@@ -1406,28 +1312,27 @@ export class SessionsList extends DomWidget {
 		this.catalogRows.clear();
 		this.catalogForks.clear();
 		this.catalogProjects.clear();
-		this.catalogFileSources.clear();
 		const activeSelection = this.displayedSelection;
 		this.activeUnlistedSessionId = this.unlistedSessionId(activeSelection);
 		let selectedNativeRow: SessionListItem | undefined;
 		const restingIcon = this.mode === 'code' ? quietSessionIcon : undefined;
 		const statusIcons = this.mode === 'code' ? codeManagementIcons : managementIcons;
-		const itemFor = (key: string, kind: 'conversation' | 'draft' | 'project' | 'file', icon = restingIcon, forkReference = false): SessionListItem => {
+		const itemFor = (key: string, kind: 'conversation' | 'draft' | 'project', icon = restingIcon, forkReference = false): SessionListItem => {
 			present.add(key);
 			let item = this.items.get(key);
 			if (!item) {
 				const entry = this.catalogRows.get(key);
 				const setIcon = entry ? entry.setIcon && ((icon: Icon | undefined) => this.catalogRows.get(key)?.setIcon?.(icon))
 					: (icon: Icon | undefined) => this.listModel.setRowIcon(key, icon?.id);
-				const leading = (kind === 'conversation' || kind === 'file')
-					? this.instantiation.createInstance(SessionLeadingIcon, ownerDocument, '', forkReference || kind === 'file' ? undefined : setIcon)
+				const leading = kind === 'conversation'
+					? this.instantiation.createInstance(SessionLeadingIcon, ownerDocument, '', forkReference ? undefined : setIcon)
 					: undefined;
 				item = this.items.set(key, new SessionListItem(ownerDocument, this.contextMenus, statusIcons, kind, icon, leading,
 					(item, id) => this.revealAfterPin(item, { catalogId: id })));
 			}
 			item.domNode.dataset.item = key;
 			if (item.leadingIcon && !forkReference && !this.catalogRows.has(key)) {
-				const customId = kind === 'file' ? undefined : this.listModel.getRowIcon(key);
+				const customId = this.listModel.getRowIcon(key);
 				item.leadingIcon.setRestingIcon((customId ? getRegisteredIcon(customId, ownerDocument) : undefined) ?? icon);
 			}
 			return item;
@@ -1478,8 +1383,6 @@ export class SessionsList extends DomWidget {
 		const contributedGroups = new Map<string, readonly HTMLElement[]>();
 		const contributedRecent: [HTMLElement, SessionGroupingContext | undefined][] = [];
 		const external = this.catalog?.snapshot.get();
-		const activeFile = this.projectsView?.activeFile.get();
-		const activeFileId = activeFile?.sidebarContainerId === this.projectsView?.containerId ? activeFile?.rowId : undefined;
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
 		const conversations = new Map<string, SessionsCatalogRow>();
 		const catalogProjectNames = new Map<string, string>();
@@ -1509,7 +1412,7 @@ export class SessionsList extends DomWidget {
 			const children = forkChildren.get(row.id)?.filter(child => !path.includes(child.id));
 			const hasForks = !!children?.length;
 			const openForkSource = row.forkSource?.open;
-			item.updateCatalogRow(row, !activeFileId && row.selected, () => this.openCatalogConversation(options => row.open(threadId, options)),
+			item.updateCatalogRow(row, row.selected, () => this.openCatalogConversation(options => row.open(threadId, options)),
 				openForkSource && (() => this.openCatalogConversation(openForkSource)),
 				hasForks ? () => this.tree.setRowCollapsed(key) : undefined, reference);
 			item.preview.update(this.hoverService, {
@@ -1575,19 +1478,8 @@ export class SessionsList extends DomWidget {
 				}
 				const children = catalogRowsFor(project.rows, section.key, project);
 				const key = `catalog-project:${project.key}`;
-				const files = this.projectsView ? project.files : undefined;
 				const chatAnchor = children.at(-1);
-				for (const file of files?.rows ?? []) {
-					if (this.search?.matches(file.name, project.title) === false) continue;
-					const fileKey = JSON.stringify(['file', project.key, file.id]);
-					const item = itemFor(fileKey, 'file', getBuiltinFileIcon(file.name));
-					item.update(file.name, activeFileId === fileKey, () => this.openProjectFile(fileKey, file.open));
-					item.setContextMenu(file.resolveActions || file.rename || file.remove || file.reveal || file.destinations?.length
-						? anchor => void this.showProjectFileMenu(file, item, anchor) : undefined);
-					children.push(item.domNode);
-				}
 				if (!children.length && this.search?.matches(project.title) === false) continue;
-				if (files) this.catalogFileSources.set(key, files);
 				if (project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
 				else if (project.loadMore) this.catalogProjects.set(key, { load: project.loadMore, anchor: chatAnchor });
 				// Keep the project expandable while its first page is in flight.
@@ -1598,16 +1490,6 @@ export class SessionsList extends DomWidget {
 				if (action) {
 					const item = itemFor(`${key}:history`, 'project');
 					item.update(action.label, false, action.action);
-					children.push(item.domNode);
-				}
-				const fileLoad = this.catalogFileLoads.get(key);
-				if (files?.load && fileLoad?.source === files.key && fileLoad.failed) {
-					const item = itemFor(`${key}:files-error`, 'project');
-					item.update(localize('sessions.list.retryProjectFiles', 'Could not load project files. Retry'), false, () => {
-						this.sections.get(key)?.button.focus();
-						this.catalogFileLoads.deleteAndDispose(key);
-						this.render();
-					});
 					children.push(item.domNode);
 				}
 				const projectsView = this.projectsView;
@@ -1633,13 +1515,11 @@ export class SessionsList extends DomWidget {
 				node.dataset.projectId = project.key;
 				node.dataset.item = `project:${project.key}`;
 				node.classList.add('ash-chat-navigation-project');
-				const loadingFiles = files?.load && files.rows === undefined && !this.storage.getBoolean(this.collapseKey(key), StorageScope.PROFILE, true)
-					&& (fileLoad?.source !== files.key || fileLoad.pending);
 				const sectionRow = this.sections.get(key)!;
-				sectionRow.setLoading(project.loading || !!loadingFiles);
+				sectionRow.setLoading(project.loading);
 				if (this.projectsOnly) {
 					const { selectedId, conversationProjectId } = this.projectPreferences.state.get();
-					const selected = !activeFileId && (selectedId ?? conversationProjectId) === project.key;
+					const selected = (selectedId ?? conversationProjectId) === project.key;
 					node.classList.toggle('selected', selected);
 					if (selected) sectionRow.button.setAttribute('aria-current', 'true');
 					else sectionRow.button.removeAttribute('aria-current');
@@ -1859,9 +1739,7 @@ export class SessionsList extends DomWidget {
 			const rowChildren = childrenByRow.get(element) ?? [];
 			const projectSection = key === 'projects' || (flat && key === 'recent') || element.dataset.projectId !== undefined;
 			const fork = this.catalogForks.get(element);
-			const files = key === undefined ? undefined : this.catalogFileSources.get(key);
-			const needsFiles = files?.load !== undefined && files.rows === undefined;
-			const collapsible = !!fork || key !== undefined && (!projectSection || rowChildren.length > 0 || this.catalogProjects.has(key) || needsFiles);
+			const collapsible = !!fork || key !== undefined && (!projectSection || rowChildren.length > 0 || this.catalogProjects.has(key));
 			let collapsed: ObjectTreeElementCollapseState | undefined;
 			if (fork) {
 				const id = SessionsListTree.id(element);
@@ -1901,10 +1779,6 @@ export class SessionsList extends DomWidget {
 		this.tree.updateChildren(branches);
 		if (toolbarSection && toolbarSectionChanged && focused && toolbar?.contains(focused)) {
 			this.tree.reveal(SessionsListTree.id(toolbarSection));
-		}
-		for (const [key, request] of this.catalogFileLoads) {
-			const files = this.catalogFileSources.get(key);
-			if (!files?.load || files.key !== request.source) this.catalogFileLoads.deleteAndDispose(key);
 		}
 		if (this.catalog) this.catalogPaging.schedule();
 		if (this.mode === 'code' || this.catalog) this.syncTreeSelection();
@@ -2007,7 +1881,7 @@ class SessionListItem extends AbstractDisposable {
 	describe(children: readonly ISessionsListTreeNode[]): ISessionsListTreeNode {
 		const id = this.domNode.dataset.item!;
 		const kind = id.startsWith('session:') ? 'session' : id.startsWith('chat:') || this.domNode.classList.contains('ash-chat-navigation-row')
-			? 'chat' : this.kind === 'file' ? 'file' : id.startsWith('project:') ? 'project' : 'draft';
+			? 'chat' : id.startsWith('project:') ? 'project' : 'draft';
 		return {
 			id, kind, label: this.row.title, ...this.target,
 			...(children.length ? { children } : {})
@@ -2015,7 +1889,7 @@ class SessionListItem extends AbstractDisposable {
 	}
 
 	constructor(ownerDocument: Document, contextMenus: IContextMenuService, private readonly statusIcons: typeof managementIcons,
-		private readonly kind: 'conversation' | 'draft' | 'project' | 'file', icon: ThemeIcon | undefined, readonly leadingIcon: SessionLeadingIcon | undefined,
+		kind: 'conversation' | 'draft' | 'project', icon: ThemeIcon | undefined, readonly leadingIcon: SessionLeadingIcon | undefined,
 		private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
 	) {
 		super();
@@ -2024,7 +1898,7 @@ class SessionListItem extends AbstractDisposable {
 		this.button = this.row.button;
 		this.preview = new SessionListPreview(this.button, this.domNode);
 		this.actions = new WorkbenchToolBar(this.domNode, contextMenus, {
-			ariaLabel: kind === 'file' ? localize('sessions.list.projectFileActions', 'File actions') : localize('sessions.list.actions', 'Chat actions'),
+			ariaLabel: localize('sessions.list.actions', 'Chat actions'),
 		});
 		this.moreAction = rowMoreAction(() => this.contextMenu?.(this.actions.element), kind === 'project');
 		if (kind === 'project') this.domNode.classList.add('ash-sessions-list-project-row');
@@ -2181,9 +2055,7 @@ class SessionListItem extends AbstractDisposable {
 	}
 
 	private updateRow(title: string, selected: boolean, open: () => void, description: string | undefined): void {
-		const extension = this.kind === 'file' ? extname(title) : '';
-		const label = extension && title.endsWith(extension) ? title.slice(0, -extension.length) : title;
-		this.row.setTitle(title, label);
+		this.row.setTitle(title, title);
 		this.leadingIcon?.setTitle(title);
 		this.managementDescription = description;
 		this.updateDescription();

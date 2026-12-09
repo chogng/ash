@@ -2521,136 +2521,66 @@ test.describe('Ash project file copies', () => {
 		}
 	});
 
-	test('Chat lists project conversations and Projects opens project files', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, testWorkspace }, testInfo) => {
+	test('Projects shows files in the main area and opens conversations from the sidebar', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, testWorkspace }, testInfo) => {
 		const application = browser as ElectronApplication;
-		await installService(application, false, '', false, true, false, { name: 'project-fixture.pdf', body: await readFile(testWorkspace.pdfFile, 'utf8') });
+		const name = 'project-fixture.pdf';
+		await installService(application, false, '', false, true, false, { name, body: await readFile(testWorkspace.pdfFile, 'utf8') });
 		const page = await workbench.openAgentsWindow('electron');
 		const chatSidebar = page.locator('.ash-chat-navigation-list');
-		const chatProject = chatSidebar.getByRole('button', { name: 'File project fixture', exact: true });
-		await chatProject.press('ArrowRight');
+		await chatSidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
 		await expect(chatSidebar.getByRole('button', { name: 'First native history', exact: true })).toBeVisible();
-		await expect(chatSidebar.getByRole('button', { name: 'project-fixture.pdf', exact: true })).toHaveCount(0);
+		await expect(chatSidebar.getByRole('button', { name, exact: true })).toHaveCount(0);
 		const more = chatSidebar.getByRole('button', { name: '更多会话操作', exact: true });
 		await more.press('Enter');
 		await expect(page.getByRole('menuitem', { name: /^分组方式/u })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: /^类型/u })).toHaveCount(0);
-		await page.screenshot({ path: testInfo.outputPath('chat-projects-filter.png') });
 		await page.keyboard.press('Escape');
 		await expect(more).toBeFocused();
 
 		const projects = page.locator('.ash-sessions-activity-content').getByRole('button', { name: '项目', exact: true });
 		const sidebar = page.locator('.ash-projects-view');
 		const project = sidebar.getByRole('button', { name: 'File project fixture', exact: true });
-		const group = page.locator('.ash-code-page-group');
-		const details = group.locator('.ash-projects');
-		const pdf = group.locator('.ash-sessions-pdf-preview');
-		const titlebar = page.locator('[data-part="titlebar"]');
-		const tabs = titlebar.locator('.ash-sessions-titlebar-editor-region');
-		const pdfTab = tabs.getByRole('tab', { name: 'project-fixture.pdf', exact: true });
-		const file = sidebar.getByRole('button', { name: 'project-fixture.pdf', exact: true });
 		const conversation = sidebar.getByRole('button', { name: 'First native history', exact: true });
-		const conversationPart = page.locator('[data-part="sessions"]');
+		const details = page.locator('.ash-projects');
+		const context = details.getByRole('region', { name: '上下文', exact: true });
+		const file = context.getByRole('button', { name, exact: true });
 
 		await projects.click();
 		if (await project.getAttribute('aria-expanded') === 'true') await project.press('ArrowLeft');
-		await project.click();
-		await expect(details).toBeVisible();
-		await project.press('Alt+F1');
-		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/在文件或对话上按 Enter 可在项目树右侧打开/u);
-		await page.keyboard.press('Escape');
-		await expect(project).toBeFocused();
-		const { x, width } = (await group.boundingBox())!;
-		await expect(file.locator('.ash-sessions-list-label')).toHaveText('project-fixture');
-		await expect(file).toHaveAttribute('title', 'project-fixture.pdf');
-		await file.press('Enter');
-		await expect(pdfTab).toHaveAttribute('aria-selected', 'true');
-		await expect(tabs.getByRole('tab')).toHaveCount(1);
-		await expect(group.getByRole('tab', { name: 'project-fixture.pdf', exact: true })).toHaveCount(0);
-		await expect(pdf).toBeVisible();
-		const reader = pdf.locator('.ash-sessions-pdf-page:visible');
-		await expect(reader).toBeFocused();
-		await expect(reader).toHaveCSS('outline-style', 'none');
-		const rowIcon = file.locator('..').locator('.ash-icon-pdf-red');
-		const tabIcon = pdfTab.locator('.ash-icon-pdf-red');
-		await expect(rowIcon).toBeVisible();
-		await expect(tabIcon).toBeVisible();
-		await expect(rowIcon).toHaveAttribute('aria-hidden', 'true');
-		await expect(tabIcon).toHaveAttribute('aria-hidden', 'true');
-		await expect(rowIcon).toHaveAttribute('data-ash-icon-character', /./u);
-		await expect(tabIcon).toHaveAttribute('data-ash-icon-character', (await rowIcon.getAttribute('data-ash-icon-character'))!);
-		const controls = group.getByRole('group', { name: 'PDF 操作', exact: true });
-		await expect(controls).toBeVisible();
-		const controlsBounds = (await controls.boundingBox())!;
-		const titlebarBounds = (await titlebar.boundingBox())!;
-		expect(controlsBounds.y).toBeGreaterThanOrEqual(titlebarBounds.y + titlebarBounds.height);
-		expect(controlsBounds.y + controlsBounds.height).toBeCloseTo((await pdf.boundingBox())!.y, 0);
-		await page.screenshot({ path: testInfo.outputPath('projects-file-titlebar.png') });
-		await expect(details).toBeHidden();
-		await expect(sidebar).toBeVisible();
-		await expect(conversationPart).toBeHidden();
-		const opened = (await group.boundingBox())!;
-		expect(opened.x).toBeCloseTo(x, 0);
-		expect(opened.width).toBeCloseTo(width, 0);
-
-		const textFile = sidebar.getByRole('button', { name: 'other-fixture.txt', exact: true });
-		await textFile.press('Enter');
-		await expect(tabs.getByRole('tab', { name: 'other-fixture.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
-		await expect(tabs.getByRole('tab')).toHaveCount(2);
-		await expect(pdf).toBeHidden();
-		await pdfTab.click();
-		await expect(pdf).toBeVisible();
-		await conversation.press('Enter');
-		await expect(conversationPart).toContainText('History one answer');
-		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expect(sidebar).toBeVisible();
-		await expect(project).toHaveAttribute('aria-expanded', 'true');
-		await expect(group).toBeHidden();
-		await expect(pdfTab).toBeHidden();
-		const conversationBounds = (await conversationPart.boundingBox())!;
-		expect(conversationBounds.x).toBeCloseTo(x, 0);
-		expect(conversationBounds.width).toBeCloseTo(width, 0);
-		await file.click();
-		await expect(pdf).toBeVisible();
-		await expect(conversationPart).toBeHidden();
-		await project.press('Enter');
-		await expect(details).toBeVisible();
-		await project.press('ArrowRight');
-		await file.press('Enter');
-		await expect(pdf).toBeVisible();
-		await pdfTab.locator('..').locator('.ash-tab-close-action button').click();
-		await expect(details).toBeVisible();
-		await expect(sidebar).toBeVisible();
-		await expect(conversationPart).toBeHidden();
-		expect(await application.evaluate(() => ashNativeFixture.sends)).toBe(0);
-	});
-
-	test('Projects sidebar PDF shows a closeable tab while its project download is pending', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench, testWorkspace }) => {
-		const application = browser as ElectronApplication;
-		const name = 'project-fixture.pdf';
-		await installService(application, false, '', false, true, false, { name, body: await readFile(testWorkspace.pdfFile, 'utf8') });
-		const page = await workbench.openAgentsWindow('electron');
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '项目', exact: true }).click();
-		const sidebar = page.locator('.ash-projects-view');
-		await sidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
-		const row = sidebar.getByRole('button', { name, exact: true });
-		const tab = page.getByRole('tab', { name, exact: true });
-		const viewer = page.locator('.ash-sessions-pdf-preview:visible');
 		await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(true));
 		try {
-			await row.click();
-			await expect.poll(() => application.evaluate(() => ashNativeFixture.projectFileDownloads)).toBe(1);
-			await expect(tab).toHaveAttribute('aria-selected', 'true');
-			await expect(viewer.getByRole('status')).toHaveText('正在加载 PDF…');
-			await expect(viewer.getByRole('status')).toHaveCSS('clip-path', 'none');
-			await expect(viewer.locator('.ash-sessions-pdf-stage img')).toHaveCount(0);
-			await tab.locator('..').locator('.ash-tab-close-action button').click();
-			await expect(tab).toHaveCount(0);
+			await project.press('Enter');
+			await expect(file).toBeVisible();
+			await expect(context.getByRole('button', { name: 'other-fixture.txt', exact: true })).toBeVisible();
+			await expect(conversation).toBeVisible();
+			await expect(sidebar.getByRole('button', { name: /^(project-fixture\.pdf|other-fixture\.txt)$/u })).toHaveCount(0);
+			await expect(details.getByRole('button', { name: 'First native history', exact: true })).toHaveCount(0);
+			const instructions = details.getByRole('region', { name: '指令', exact: true });
+			const filesTop = (await context.boundingBox())!.y;
+			expect(filesTop).toBeLessThan((await instructions.boundingBox())!.y);
+			await page.screenshot({ path: testInfo.outputPath('project-files-and-sidebar.png') });
 		} finally {
 			await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(false));
 		}
-		await row.press('Enter');
-		await expect(tab).toHaveAttribute('aria-selected', 'true');
-		await expect(viewer.locator('.ash-sessions-pdf-stage img:visible').first()).toBeVisible();
+		await project.press('Alt+F1');
+		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/在对话上按 Enter 打开对话/u);
+		await page.keyboard.press('Escape');
+		await expect(project).toBeFocused();
+
+		await file.press('Enter');
+		const reader = page.locator('.ash-sessions-pdf-page:visible');
+		await expect(reader).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(reader).toBeHidden();
+
+		await conversation.press('Enter');
+		await expect(page.locator('[data-part="sessions"]')).toContainText('History one answer');
+		await expect(projects).toHaveAttribute('aria-current', 'page');
+		await expect(sidebar).toBeVisible();
+		await expect(details).toBeHidden();
+		await project.press('Enter');
+		await expect(file).toBeVisible();
+		expect(await application.evaluate(() => ashNativeFixture.sends)).toBe(0);
 	});
 
 	test('saves project files locally and changes their Ash folder while ChatGPT is unavailable', { tag: ['@electron-app-server'] }, async ({ application: browser, workbench }, testInfo) => {

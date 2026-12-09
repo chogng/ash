@@ -294,7 +294,6 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		return {
 			key: JSON.stringify([this.chat.native === true, scope, id]),
 			load: online ? signal => this.chat.loadProjectDetails(id, scope, signal) : undefined,
-			loadSidebarFiles: online ? signal => this.chat.loadProjectDetails(id, scope, signal, 'sidebar') : undefined,
 			editMemory: signal => this.chat.editProjectMemory(id, scope, signal),
 			data: this.chat.projectDetails.map(values => {
 				const details = values.get(id);

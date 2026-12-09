@@ -293,7 +293,7 @@ test('navigation order survives a new window and includes new menu contributions
 });
 
 test('navigation and ordering labels use the Chinese language catalog', async () => {
-	const { setNlsResolver, resetNlsResolver, formatNlsMessage } = await import('../../../nls.js');
+	const { localize, setNlsResolver, resetNlsResolver, formatNlsMessage } = await import('../../../nls.js');
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const catalog = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, message, parameters) => formatNlsMessage(catalog.bundles[bundle]?.[key] ?? message, parameters));
@@ -320,6 +320,8 @@ test('navigation and ordering labels use the Chinese language catalog', async ()
 		});
 		services.get(IContextKeyService).setContext('sessions.workspaceMode', 'code');
 		assert.equal(bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')?.textContent, '更多');
+		assert.match(localize('sessions.activity.moreHelp', ''), /固定项显示在主导航之后/u);
+		assert.match(localize('sessions.activity.help', ''), /空间不足会优先将固定入口收进“更多”/u);
 	} finally {
 		resetNlsResolver();
 	}
@@ -352,12 +354,16 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	storage.store('sessions.activityBar.pinnedCodeActions', JSON.stringify(['sessions.open.symphony']), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-navigation .ash-sessions-activity-item')].map(button => button.textContent);
+	const divider = () => bar.domNode.querySelector('[role="separator"]');
 	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Search', 'Projects', 'Customize', 'Scheduled', 'More']);
+	assert.equal(divider(), null);
 	assert.equal(storage.get('sessions.activityBar.codeActionOrder', StorageScope.PROFILE), undefined);
 	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder, ...codeOrder.slice(1)]);
 	const newButton = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.newSession"] button')!;
 	contexts.setContext('sessions.workspaceMode', 'code');
-	assert.deepEqual(labels(), ['New Session', 'Search', 'Customize', 'Symphony', 'Bots', 'More']);
+	assert.deepEqual(labels(), ['New Session', 'Search', 'Customize', 'Bots', 'More', 'Symphony']);
+	assert.equal(divider()?.previousElementSibling?.textContent, 'More');
+	assert.equal(divider()?.nextElementSibling?.textContent, 'Symphony');
 	assert.equal(bar.domNode.querySelector('[data-action-id="sessions.newSession"] button'), newButton);
 	const more = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.activity.more"] button')!;
 	assert.equal(more.getAttribute('aria-haspopup'), 'menu');
@@ -371,17 +377,30 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	setARIAContainer(document.body);
 	bar.domNode.querySelector('[data-action-id="sessions.open.customize"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
 	await shown[0]!.run();
-	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Symphony', 'Bots', 'More']);
+	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'More', 'Symphony']);
 	contexts.setContext('sessions.workspaceMode', 'chat');
 	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Customize', 'Projects', 'Search', 'Scheduled', 'More']);
+	assert.equal(divider(), null);
 	more.click();
 	assert.deepEqual(shown.map(action => action.label), ['Collab']);
 	hideMenu?.();
 	contexts.setContext('sessions.workspaceMode', 'code');
-	bar.domNode.querySelector('[data-action-id="sessions.open.symphony"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
-	await shown.find(action => action.id === 'sessions.activity.unpin')!.run();
-	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'More']);
-	assert.equal(document.activeElement, more);
+	const symphony = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.open.symphony"] button')!;
+	const openOrderingMenu = (button: HTMLElement) => button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
+	using shortcut = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.pinnedCanvas', title: 'Pinned Canvas' }, group: 'pinned' });
+	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'More', 'Symphony', 'Pinned Canvas']);
+	const bots = bar.domNode.querySelector<HTMLElement>('[data-action-id="sessions.open.bots"]')!;
+	bots.getBoundingClientRect = () => new browser.window.DOMRect(0, 36, 36, 36);
+	const dragStart = new browser.window.MouseEvent('dragstart', { bubbles: true });
+	Object.defineProperty(dragStart, 'dataTransfer', { value: { setData() { } } });
+	symphony.parentElement!.dispatchEvent(dragStart);
+	bots.dispatchEvent(new browser.window.MouseEvent('dragover', { bubbles: true, clientY: 40 }));
+	assert.equal(bots.classList.contains('ash-dnd-drop-before'), false);
+	symphony.parentElement!.dispatchEvent(new browser.window.MouseEvent('dragend', { bubbles: true }));
+	openOrderingMenu(symphony);
+	assert.equal(shown.find(action => action.id === 'sessions.activity.moveBefore')?.enabled, false);
+	await shown.find(action => action.id === 'sessions.activity.moveAfter')!.run();
+	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'More', 'Pinned Canvas', 'Symphony']);
 
 	const navigation = bar.domNode.querySelector<HTMLElement>('.ash-sessions-navigation')!;
 	navigation.style.setProperty('--ash-spacing-size240', '24px');
@@ -392,18 +411,26 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	const buttons = () => [...navigation.querySelectorAll<HTMLButtonElement>('button')];
 	const actionIds = () => buttons().map(button => button.closest<HTMLElement>('[data-action-id]')!.dataset.actionId);
 	const wideIds = actionIds();
-	assert.equal(wideIds.length, 6);
+	assert.deepEqual(wideIds.slice(4), ['sessions.activity.more', 'test.pinnedCanvas', 'sessions.open.symphony']);
 	buttons().at(-1)!.focus();
+	width = 152;
+	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
+	assert.deepEqual(actionIds(), wideIds.slice(0, 5));
+	assert.equal(divider(), null);
+	assert.equal(document.activeElement, buttons().at(-1));
+	buttons().at(-1)!.click();
+	assert.deepEqual(shown.map(action => action.label), ['Routines', 'Symphony', 'Pinned Canvas']);
+	hideMenu?.();
 	width = 88;
 	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
 	assert.deepEqual(actionIds(), [...wideIds.slice(0, 2), 'sessions.activity.more']);
-	assert.equal(document.activeElement, buttons().at(-1));
-	buttons().at(-1)!.click();
-	assert.deepEqual(shown.map(action => action.id), wideIds.slice(2));
-	hideMenu?.();
 	width = 300;
 	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
 	assert.deepEqual(actionIds(), wideIds);
+	openOrderingMenu(buttons().at(-1)!);
+	await shown.find(action => action.id === 'sessions.activity.unpin')!.run();
+	assert.deepEqual(actionIds(), wideIds.slice(0, -1));
+	assert.equal(document.activeElement, buttons().at(-2));
 });
 
 test('workspace mode controls switch retained pages and follow their owner selection', async () => {

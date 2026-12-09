@@ -15,7 +15,7 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import type { Project } from '../../../../platform/projects/common/projectService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { getCatalogProjectRename, getProjectSessionRows, groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListEntry, type ChatListGroup } from '../../chat/browser/chatListModel.js';
+import { getCatalogProjectRename, groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IProjectsService, projectsViewId, type ProjectsState } from './projectsService.js';
@@ -26,14 +26,12 @@ import { ProjectMaterials } from './projectMaterials.js';
 import type { ProjectTitleBarContent } from './projectTitleBarWidget.js';
 import { ProjectsActions } from './projectsActions.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { ProjectConversations } from './projectConversations.js';
 import { renderProjectsEmptyState } from './projectsWelcomePage.js';
 import './projects.css';
 
 interface ProjectDetail extends IDisposable {
 	readonly element: HTMLElement;
 	readonly content: HTMLElement;
-	readonly chats: HTMLElement;
 	readonly card: HTMLElement;
 	readonly instructions: HTMLElement;
 	readonly memory: HTMLElement;
@@ -48,7 +46,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private readonly content = this._register(new DisposableStore());
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
 	private projectMaterials!: ProjectMaterials;
-	private conversations!: ProjectConversations;
 	private projectActions!: ProjectsActions;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
@@ -150,14 +147,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		);
 		feedback.prepend(this.message);
 		this.body = h(document, 'div', { className: 'ash-projects-body' });
-		this.conversations = this._register(this.instantiationService.createInstance(ProjectConversations, this.body, {
-			isVisible: () => this.isVisible(),
-			createProjectForConversation: (creator: CatalogProjectCreator, restoreFocus: () => void) => {
-				if (!this.isVisible()) return;
-				restoreFocus();
-				this.projectDialogs.showChatProjectDialog(this.domNode, restoreFocus, undefined, creator);
-			},
-		}));
 		main.append(feedback, this.body);
 		this.domNode.append(main);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
@@ -180,7 +169,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this._register(autorun(reader => {
 			const state = this.projects.state.read(reader);
 			const id = state.conversationProjectId;
-			const snapshots = this.conversationProjects.read(reader);
 			const groups = this.projectGroups.read(reader);
 			const selected = groups.find(group => group.key === id);
 			const details = selected?.project?.details;
@@ -192,9 +180,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			this.projectMaterials.setProject(shown ? materialsKey : undefined, root);
 			const loadedMaterials = shown && load?.key === details?.key && load?.phase === 'loaded'
 				? data?.materials?.filter(file => file.kind === 'file') : undefined;
-			const projectChats = state.selected
-				? getProjectSessionRows(snapshots.flatMap(snapshot => snapshot.entries), state.selected.sessionIds, state.selected.externalConversationIds) : [];
-			this.render(state, groups, selected, projectChats, data, load?.key === details?.key ? load?.phase : undefined);
+			this.render(state, groups, selected, data, load?.key === details?.key ? load?.phase : undefined);
 			const readableMaterials = loadedMaterials?.filter(file => file.read);
 			const materialSyncKey = root && details && readableMaterials?.length
 				? JSON.stringify([root.toString(), details.key, readableMaterials.map(file => [file.id, file.name])]) : undefined;
@@ -266,14 +252,12 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		} else {
 			this.catalogDetailsRequest.clear();
 			this.catalogDetailsLoad.set(undefined);
-			this.conversations.reset();
 			this.projectActions.cancelPendingEdit();
 			this.projectDialogs.close(this.domNode);
 		}
 	}
 	public override layout(dimension: IDimension): void {
 		this.domNode.classList.toggle('narrow', dimension.width < 760);
-		this.domNode.classList.toggle('stack-project-details', dimension.width < 840);
 	}
 	public override focus(): void {
 		const state = this.projects.state.get();
@@ -315,7 +299,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		void details.load(controller.signal).then(() => finish('loaded'), () => finish('error'));
 	}
 
-	private render(state: ProjectsState, groups: readonly ChatListGroup[], selected: ChatListGroup | undefined, projectChats: readonly ChatListEntry[],
+	private render(state: ProjectsState, groups: readonly ChatListGroup[], selected: ChatListGroup | undefined,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
 		const loadingProject = !!state.selectedId && !state.selected && state.loading;
 		const projectName = selected?.title ?? state.selected?.name;
@@ -331,14 +315,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			this.projectMaterials.clearSelection();
 			this.projectDetail.clear();
 		}
-		const scroller = sameProject ? (detail.chats.scrollTop ? detail.chats : detail.content) : undefined;
-		const scrollTop = scroller?.scrollTop ?? 0;
-		const cardScrollTop = sameProject ? detail.card.scrollTop : 0;
-		const viewportTop = scroller?.getBoundingClientRect().top ?? 0;
-		const anchor = scrollTop && scroller ? Array.from(scroller.querySelectorAll<HTMLElement>('.ash-projects-conversation'))
-			.find(row => row.getBoundingClientRect().bottom > viewportTop) : undefined;
-		const anchorTop = anchor?.getBoundingClientRect().top;
-		this.conversations.reset();
+		const scrollTop = sameProject ? detail.content.scrollTop : 0;
 		this.content.clear();
 		const catalogInputs = new Set(groups.flatMap(group => group.project?.composer ? [group.project.composer.key] : []));
 		for (const [key, input] of this.projectInputs) {
@@ -360,8 +337,8 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.retry.enabled = !state.loading && !state.busy;
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
 		if (projectId !== undefined) {
-			const conversations = selected ?? groups.find(group => group.key === state.selectedId);
-			this.renderProject(projectId, [...projectChats, ...(conversations?.rows ?? [])], conversations?.project, state.selected, data, detailsPhase);
+			const project = selected ?? groups.find(group => group.key === state.selectedId);
+			this.renderProject(projectId, project?.project, state.selected, data, detailsPhase);
 		} else if (loadingProject) {
 			this.renderDetailLoading();
 		} else if (!state.selectedId) {
@@ -379,14 +356,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			else if (sameProject) this.domNode.focus({ preventScroll: true });
 			else this.focusPage();
 		}
-		// Restore the visible row after rebuilding the list, including when new rows appear above it.
-		if (scrollTop && scroller) {
-			const replacement = anchor && Array.from(scroller.querySelectorAll<HTMLElement>('.ash-projects-conversation'))
-				.find(row => row.dataset.projectControl === anchor.dataset.projectControl);
-			scroller.scrollTop = replacement && anchorTop !== undefined
-				? scroller.scrollTop + replacement.getBoundingClientRect().top - anchorTop : scrollTop;
-		}
-		if (cardScrollTop && detail) detail.card.scrollTop = cardScrollTop;
+		if (scrollTop && detail) detail.content.scrollTop = scrollTop;
 	}
 
 	private button(parent: HTMLElement, options: IButtonOptions, key?: string): Button {
@@ -397,13 +367,11 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		return button;
 	}
 
-	private renderProject(id: string, chats: readonly ChatListEntry[], conversationProject: ChatListGroup['project'], localProject: Project | undefined,
+	private renderProject(id: string, conversationProject: ChatListGroup['project'], localProject: Project | undefined,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
 		const detail = this.projectDetail.value ?? this.createProjectDetail(id);
-		const { element: layout, card, chats: chatContent, instructions, memory, files } = detail;
+		const { element: layout, card, instructions, memory, files } = detail;
 		const details = conversationProject?.details;
-		chatContent.replaceChildren();
-		this.conversations.renderConversations(chatContent, chats, conversationProject, localProject?.id, this.content);
 		files.replaceChildren();
 		memory.replaceChildren();
 		memory.hidden = true;
@@ -433,6 +401,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 				data?.canEdit && editDetails ? () => { void this.projectActions.editConversationProject(editDetails, true); } : undefined));
 			files.append(this.projectMaterials.renderCatalog(files, details.key, {
 				rows: data?.materials,
+				details,
 				upload: data?.canEdit && data.materials ? details.upload : undefined,
 				isCurrent,
 				status: !details.load ? undefined : failed ? {
@@ -463,15 +432,14 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		const document = this.domNode.ownerDocument;
 		const element = h(document, 'div', { className: 'ash-projects-detail' });
 		element.dataset.projectDetail = id;
-		const chats = h(document, 'div', { className: 'ash-projects-chat-content' });
 		const instructions = h(document, 'div', { className: 'ash-projects-instructions-content' });
 		const memory = h(document, 'section', { className: 'ash-projects-memory-content', properties: { hidden: true } });
 		const files = h(document, 'div', { className: 'ash-projects-file-content' });
-		const card = h(document, 'div', { className: 'ash-projects-detail-card' }, instructions, memory, files);
-		const content = h(document, 'div', { className: 'ash-projects-detail-content' }, chats, card);
+		const card = h(document, 'div', { className: 'ash-projects-detail-card' }, files, instructions, memory);
+		const content = h(document, 'div', { className: 'ash-projects-detail-content' }, card);
 		element.append(content);
 		this.body.append(element);
-		const detail: ProjectDetail = Object.assign(toDisposable(() => element.remove()), { element, content, chats, card, instructions, memory, files });
+		const detail: ProjectDetail = Object.assign(toDisposable(() => element.remove()), { element, content, card, instructions, memory, files });
 		this.projectDetail.value = detail;
 		return detail;
 	}

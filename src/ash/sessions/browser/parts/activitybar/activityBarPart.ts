@@ -96,9 +96,11 @@ export class ActivityBar extends Disposable {
 		run() { },
 	};
 	private readonly actions = new Map<string, ActivityAction>();
+	private readonly pinnedSeparator = new Separator();
 	private order: string[];
 	private readonly pinnedActions = observableValue<ReadonlySet<string>>(this, new Set());
 	private moreActionIds = new Set<string>();
+	private contributedPinIds = new Set<string>();
 	private menuActions: readonly ActivityAction[] = [];
 	private orderedActions: ActivityAction[] = [];
 	private draggedActionId: string | undefined;
@@ -126,8 +128,10 @@ export class ActivityBar extends Disposable {
 			ariaLabel: localize('sessions.activity.navigation', 'Navigation'),
 			orientation: 'vertical',
 			actionViewItemProvider: action => {
+				if (action === this.pinnedSeparator) return undefined;
 				if (action === this.moreAction) {
-					return new MoreActionViewItem(action, contextMenuService, () => this.menuActions, this.labeled, this.horizontal ? undefined : {
+					return new MoreActionViewItem(action, contextMenuService, () => this.menuActions, this.labeled, {
+						canPin: id => this.moreActionIds.has(id),
 						pins: this.pinnedActions,
 						setPinned: (id, pinned) => this.setActionPinned(id, pinned),
 					});
@@ -142,17 +146,18 @@ export class ActivityBar extends Disposable {
 				return new CompositeActionViewItem(action, options);
 			},
 			dragAndDrop: {
-				isDropTarget: target => target !== this.moreAction,
-				canDrop: (_event, target) => this.draggedActionId !== undefined && target !== undefined,
+				isDropTarget: target => target instanceof ActivityAction,
+				canDrop: (_event, target) => this.draggedActionId !== undefined && target instanceof ActivityAction
+					&& this.isPinned(this.draggedActionId) === this.isPinned(target.id),
 				onDragStart: (action, event) => {
 					this.draggedActionId = action.id;
 					event.dataTransfer!.setData('text/plain', action.id);
 					event.dataTransfer!.effectAllowed = 'move';
 				},
 				onDrop: (target, position) => {
-					const id = this.draggedActionId!;
+					const id = this.draggedActionId;
 					this.draggedActionId = undefined;
-					this.moveAction(id, target?.id, position);
+					if (id && target) this.moveAction(id, target.id, position);
 				},
 				onDragEnd: () => { this.draggedActionId = undefined; },
 			},
@@ -167,8 +172,11 @@ export class ActivityBar extends Disposable {
 		const updateActions = (): void => {
 			const groups = menu.getActions();
 			const more = groups.find(([group]) => group === 'more')?.[1] ?? [];
+			const contributedPins = groups.find(([group]) => group === 'pinned')?.[1] ?? [];
 			this.moreActionIds = new Set(more.map(action => action.id));
-			const entries = [...groups.flatMap(([group, actions]) => group === 'more' ? [] : actions), ...more];
+			// Resource shortcuts arrive already pinned by their feature owners.
+			this.contributedPinIds = new Set(contributedPins.map(action => action.id));
+			const entries = [...groups.flatMap(([group, actions]) => group === 'more' || group === 'pinned' ? [] : actions), ...more, ...contributedPins];
 			for (const id of this.actions.keys()) {
 				if (!entries.some(action => action.id === id)) { this.actions.delete(id); }
 			}
@@ -289,7 +297,7 @@ export class ActivityBar extends Disposable {
 			enabled: true,
 			run: () => {
 				this.setActionPinned(id, false);
-				this.navigation.setTabStop(this.horizontal ? id : this.moreAction.id);
+				this.navigation.setTabStop(this.moreAction.id);
 				this.navigation.focus();
 			},
 		}];
@@ -314,24 +322,27 @@ export class ActivityBar extends Disposable {
 
 	private getOrderActions(target: Element): readonly IAction[] {
 		const id = target.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
-		const actions = this.primaryActions;
+		if (!id) return [];
+		const actions = this.getNavigationGroup(id);
 		const index = actions.findIndex(action => action.id === id);
-		if (index < 0) { return []; }
+		if (index < 0) return [];
+		const previous = actions[index - 1];
+		const next = actions[index + 1];
 		return [
-			{ id: 'sessions.activity.moveBefore', label: localize('sessions.activity.moveBefore', 'Move earlier'), tooltip: '', enabled: index > 0, run: () => this.moveAction(id!, actions[index - 1]!.id, 'before') },
-			{ id: 'sessions.activity.moveAfter', label: localize('sessions.activity.moveAfter', 'Move later'), tooltip: '', enabled: index < actions.length - 1, run: () => this.moveAction(id!, actions[index + 1]!.id, 'after') },
+			{ id: 'sessions.activity.moveBefore', label: localize('sessions.activity.moveBefore', 'Move earlier'), tooltip: '', enabled: previous !== undefined, run: () => { if (previous) this.moveAction(id, previous.id, 'before'); } },
+			{ id: 'sessions.activity.moveAfter', label: localize('sessions.activity.moveAfter', 'Move later'), tooltip: '', enabled: next !== undefined, run: () => { if (next) this.moveAction(id, next.id, 'after'); } },
 		];
 	}
 
-	private moveAction(id: string, targetId: string | undefined, position: 'before' | 'after'): void {
-		const action = this.actions.get(id);
-		if (!action || id === targetId || (targetId !== undefined && !this.actions.has(targetId))) { return; }
-		const primaryActions = this.primaryActions;
-		const targetIndex = primaryActions.findIndex(action => action.id === targetId);
+	private moveAction(id: string, targetId: string, position: 'before' | 'after'): void {
+		const group = this.getNavigationGroup(id);
+		const action = group.find(action => action.id === id);
+		const targetIndex = group.findIndex(action => action.id === targetId);
+		if (!action || id === targetId || targetIndex < 0) return;
 		// Dropping on either side of the same gap must not move any hidden actions.
-		if (targetIndex >= 0 && primaryActions[targetIndex + (position === 'before' ? -1 : 1)] === action) { return; }
+		if (group[targetIndex + (position === 'before' ? -1 : 1)] === action) return;
 		const actions = this.orderedActions.filter(action => action.id !== id);
-		const index = targetId === undefined ? actions.length : actions.findIndex(action => action.id === targetId) + (position === 'after' ? 1 : 0);
+		const index = actions.findIndex(action => action.id === targetId) + (position === 'after' ? 1 : 0);
 		actions.splice(index, 0, action);
 		this.orderedActions = actions;
 		// Keep the slots of actions contributed only in the other workspace mode.
@@ -342,14 +353,22 @@ export class ActivityBar extends Disposable {
 		this.renderNavigation();
 		this.restoreNavigationTabStop(id);
 		this.navigation.focus();
-		const visible = this.primaryActions;
-		status(localize('sessions.activity.moved', '{0}, position {1} of {2}', action.label, visible.findIndex(action => action.id === id) + 1, visible.length));
+		const updatedGroup = this.getNavigationGroup(id);
+		status(localize('sessions.activity.moved', '{0}, position {1} of {2}', action.label, updatedGroup.indexOf(action) + 1, updatedGroup.length));
 	}
 
-	private get primaryActions(): readonly ActivityAction[] {
-		return this.horizontal
-			? this.orderedActions
-			: this.orderedActions.filter(action => !this.moreActionIds.has(action.id) || this.pinnedActions.get().has(action.id));
+	private isPrimary(id: string): boolean {
+		return !this.moreActionIds.has(id) && !this.contributedPinIds.has(id);
+	}
+
+	private isPinned(id: string): boolean {
+		return this.contributedPinIds.has(id) || (this.moreActionIds.has(id) && this.pinnedActions.get().has(id));
+	}
+
+	private getNavigationGroup(id: string): readonly ActivityAction[] {
+		return this.isPinned(id)
+			? this.orderedActions.filter(action => this.isPinned(action.id))
+			: this.orderedActions.filter(action => this.isPrimary(action.id));
 	}
 
 	private restoreNavigationTabStop(id: string): void {
@@ -362,27 +381,39 @@ export class ActivityBar extends Disposable {
 	}
 
 	private renderNavigation(options?: { readonly retainOpenDropdowns?: boolean; }): void {
-		const actions = this.primaryActions;
-		let visible = actions;
-		if (!this.horizontal) {
-			this.menuActions = this.orderedActions.filter(action => this.moreActionIds.has(action.id));
-		} else {
+		const primary = this.orderedActions.filter(action => this.isPrimary(action.id));
+		const pinned = this.orderedActions.filter(action => this.isPinned(action.id));
+		const optional = this.orderedActions.filter(action => this.moreActionIds.has(action.id));
+		const separator = pinned.length > 0 && (primary.length > 0 || optional.length > 0) ? [this.pinnedSeparator] : [];
+		let visiblePrimary = primary;
+		let visiblePins = pinned;
+		if (this.horizontal) {
 			const bar = this.navigation.domNode;
 			const availableWidth = bar.getBoundingClientRect().width;
 			const styles = getWindow(bar).getComputedStyle(bar);
 			const actionWidth = Number.parseFloat(styles.getPropertyValue('--ash-spacing-size240'));
-			// A hidden sidebar is measured when it becomes visible again.
-			const count = availableWidth > 0 && actionWidth > 0 ? getFittingActionCount(actions, this.moreAction, {
-				availableWidth,
-				gap: Number.parseFloat(styles.columnGap) || 0,
-				getWidth: () => actionWidth,
-			}) : actions.length;
-			visible = actions.slice(0, count);
-			this.menuActions = actions.slice(count);
+			const separatorWidth = Number.parseFloat(styles.getPropertyValue('--ash-strokeThickness')) || 1;
+			// A hidden sidebar is measured again when it becomes visible.
+			if (availableWidth > 0 && actionWidth > 0) {
+				const count = getFittingActionCount([...primary, ...separator, ...pinned], this.moreAction, {
+					availableWidth,
+					gap: Number.parseFloat(styles.columnGap) || 0,
+					getWidth: action => action === this.pinnedSeparator ? separatorWidth : actionWidth,
+					hasMenuActions: optional.length > 0,
+				});
+				visiblePrimary = primary.slice(0, count);
+				visiblePins = pinned.slice(0, Math.max(0, count - primary.length - separator.length));
+			}
 		}
+		this.menuActions = [...new Set([...primary.slice(visiblePrimary.length), ...optional, ...pinned.slice(visiblePins.length)])];
 		const activeElement = this.domNode.ownerDocument.activeElement;
 		const focusedAction = isHTMLElement(activeElement) ? this.navigation.getAction(activeElement) : undefined;
-		this.navigation.setActions(this.menuActions.length > 0 ? [...visible, this.moreAction] : visible, options);
+		this.navigation.setActions([
+			...visiblePrimary,
+			...(this.menuActions.length ? [this.moreAction] : []),
+			...(visiblePins.length ? separator : []),
+			...visiblePins,
+		], options);
 		if (focusedAction && this.menuActions.some(action => action === focusedAction) && !this.navigation.hasAction(focusedAction)) {
 			this.restoreNavigationTabStop(focusedAction.id);
 			this.navigation.focus();
@@ -426,16 +457,17 @@ export class ActivityBar extends Disposable {
 }
 
 class MoreActionViewItem extends DropdownMenuActionViewItem {
-	constructor(action: IAction, contextMenus: IContextMenuService, getActions: () => readonly IAction[], private readonly labeled: boolean, pinControls?: {
+	constructor(action: IAction, contextMenus: IContextMenuService, getActions: () => readonly IAction[], private readonly labeled: boolean, pinControls: {
+		readonly canPin: (id: string) => boolean;
 		readonly pins: IObservable<ReadonlySet<string>>;
 		readonly setPinned: (id: string, pinned: boolean) => void;
 	}) {
 		super(action, getActions, {
 			showContextMenu: delegate => contextMenus.showContextMenu({
 				...delegate,
-				getActionViewItem: pinControls ? (item, options) => new PinnableMenuActionViewItem(item, options,
+				getActionViewItem: (item, options) => pinControls.canPin(item.id) ? new PinnableMenuActionViewItem(item, options,
 					pinControls.pins.map(ids => ids.has(item.id)), pinned => pinControls.setPinned(item.id, pinned)) : undefined,
-				getMenuClassName: pinControls ? () => 'ash-sessions-navigation-menu' : undefined,
+				getMenuClassName: () => 'ash-sessions-navigation-menu',
 				iconPlacement: 'leading-with-trailing-check',
 				getCheckedActionsRepresentation: () => 'radio',
 			}),

@@ -1,12 +1,10 @@
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { CancellationToken } from '../../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
-import type { URI } from '../../../../../base/common/uri.js';
 import type { IObservable } from '../../../../../base/common/observable.js';
 import type { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import type { ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import type { ISessionStatusIcon } from '../../../../browser/sessionStatusIcon.js';
-import type { ISessionsSidebarFileOpenOptions } from '../../../../services/layout/common/sessionsEntryService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { CatalogProjectAppearance } from '../../../projects/browser/projectsService.js';
 import type { SessionListOrganization } from './sessionsListActions.js';
@@ -67,24 +65,6 @@ export interface SessionsCatalogProject {
 	readonly history?: { readonly label: string; readonly action: () => void; };
 	readonly onExpand?: () => void;
 	readonly loadMore?: () => void;
-	readonly files?: {
-		/** Changes when the file source or the saved local project revision changes. */
-		readonly key: string;
-		readonly rows: readonly SessionsCatalogProjectFile[] | undefined;
-		readonly load?: (signal: AbortSignal) => Promise<void>;
-	};
-}
-
-export interface SessionsCatalogProjectFile {
-	readonly id: string;
-	readonly name: string;
-	open(options: ISessionsSidebarFileOpenOptions): Promise<void>;
-	/** Resolves the available operations when a cached row is first used. */
-	readonly resolveActions?: (signal: AbortSignal) => Promise<SessionsCatalogProjectFile | undefined>;
-	readonly rename?: (name: string) => Promise<void>;
-	readonly remove?: () => Promise<void>;
-	readonly reveal?: () => Promise<URI>;
-	readonly destinations?: readonly { readonly id: string; readonly title: string; move(): Promise<void>; }[];
 }
 
 export type CatalogProjectMemoryMode = 'default' | 'projectOnly';

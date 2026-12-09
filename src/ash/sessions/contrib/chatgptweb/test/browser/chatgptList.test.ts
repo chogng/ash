@@ -134,7 +134,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		expect(historyReads).toEqual(['old-pin']);
 	});
 
-	test('Chat omits project files and the retired type filter while Projects still opens files', async () => {
+	test('Chat omits files and Projects shows file cards with conversations in its sidebar', async () => {
 		const { page } = browserTests;
 		await page.addInitScript(() => {
 			const key = 'ash.storage.profile.chatgpt-navigation-fixture';
@@ -182,16 +182,20 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await expect(more).toBeFocused();
 
 		await page.evaluate(() => window.ashChatGPTIntegration.openProjects());
-		const projects = projectsSidebar(page);
-		const report = projects.getByRole('button', { name: 'report.txt', exact: true });
+		const sidebar = projectsSidebar(page);
+		const projects = page.locator('.ash-projects');
+		const context = projects.getByRole('region', { name: '上下文', exact: true });
+		const research = sidebar.getByRole('button', { name: 'Research', exact: true });
+		if (await research.getAttribute('aria-expanded') === 'true') await research.press('ArrowLeft');
+		await research.press('Enter');
+		await expect(sidebar.getByRole('button', { name: 'Research chat', exact: true })).toBeVisible();
+		await expect(projects.getByRole('button', { name: 'Research chat', exact: true })).toHaveCount(0);
+		await expect(sidebar.getByRole('button', { name: /^(report\.txt|paper\.PDF)$/u })).toHaveCount(0);
+		const report = context.getByRole('button', { name: 'report.txt', exact: true });
 		await expect(report).toBeVisible();
-		await expect(projects.getByRole('button', { name: 'paper.PDF', exact: true })).toBeVisible();
+		await expect(context.getByRole('button', { name: 'paper.PDF', exact: true })).toBeVisible();
 		await report.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.openedMaterial())).toBe('Research report');
-		const local = projects.getByRole('button', { name: 'Local Ash project', exact: true });
-		await local.press('ArrowRight');
-		await projects.getByRole('button', { name: 'notes.txt', exact: true }).press('Enter');
-		await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.openedMaterial())).toBe('fixture notes');
 
 		// Loaded materials also stay out of the Chat tree.
 		await page.evaluate(() => window.ashChatGPTIntegration.showChatSidebar());
@@ -1658,87 +1662,48 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await research.press('Enter');
 			await expect(research).toBeFocused();
 			await expect(projects.getByRole('button', { name: zh ? '查看记忆' : 'View memory', exact: true })).toBeEnabled();
-			const conversations = projects.locator('.ash-projects-conversations');
-			const list = conversations.getByRole('list', { name: zh ? '项目对话' : 'Project conversations' });
-			const rows = list.locator('.ash-projects-conversation');
-			const rowTitles = rows.locator('.ash-button-label');
-			await expect(rowTitles).toHaveText(firstPageTitles);
+			const tree = projectsSidebar(page);
+			const rows = tree.locator('[data-parent-project="project:g-p-one"] > .ash-chat-navigation-item');
+			const context = projects.getByRole('region', { name: zh ? '上下文' : 'Context', exact: true });
+			await expect(rows).toHaveText(firstPageTitles);
+			await expect(projects.getByRole('button', { name: pinned.title, exact: true })).toHaveCount(0);
+			await expect(projects.locator('.ash-projects-conversations')).toHaveCount(0);
 			await expect(projects).toHaveAccessibleName('Research');
-			await projects.focus();
-			await page.keyboard.press('Tab');
-			await expect(rows.first()).toBeFocused();
-			await expect(list).toHaveAttribute('aria-busy', 'true');
-			const loading = conversations.getByRole('status').filter({ hasText: zh ? '正在加载项目聊天…' : 'Loading project chats…' });
-			await expect(loading).toHaveCSS('clip-path', 'inset(50%)');
-			await expect(rows.first()).toHaveCSS('height', '32px');
-			await rows.first().press('ArrowDown');
-			await expect(rows.nth(1)).toBeFocused();
-			await expect(projects.getByRole('heading', { level: 1 })).toHaveCount(0);
+			await expect(context).toBeVisible();
+			await expect(research).toHaveAttribute('aria-busy', 'true');
 			await expect(page.locator('.ash-sessions-titlebar-page-content .ash-project-titlebar-name')).toHaveText('Research');
 			expect(emptyReads).toBe(0);
 			releaseNextPage();
 			await expect.poll(() => historyNotices(page)).toEqual([zh ? '无法同步 ChatGPT 历史，仍可查看已加载的会话。' : 'Could not sync ChatGPT history. Previously loaded chats are still available.']);
 			await expect(research).toHaveAttribute('aria-busy', 'false');
-			await expect(research.locator('.ash-loading-spinner')).toHaveCount(0);
-			await expect(projects.getByRole('button', { name: zh ? '无法加载项目聊天，点击重试' : 'Could not load project chats. Retry', exact: true })).toHaveCount(0);
 			await page.evaluate(() => window.ashChatGPTIntegration.retryHistory());
-			await expect(rowTitles).toHaveText([...firstPageTitles, 'Older research chat']);
-			await expect(rows.nth(1)).toBeFocused();
-			await expect(list).toHaveAttribute('aria-busy', 'false');
-			await page.screenshot({ path: info.outputPath(`project-conversations-${locale}.png`) });
-			await expect.poll(() => historyNotices(page)).toEqual([]);
-			await expect(conversations.getByRole('button', { name: zh ? '加载更多项目聊天' : 'Load more project chats', exact: true })).toHaveCount(0);
 			const olderChat = rows.getByText('Older research chat', { exact: true });
-			if (zh) await rows.nth(1).press('End');
-			else await olderChat.scrollIntoViewIfNeeded();
-			await expect(rowTitles).toHaveText([...firstPageTitles, 'Older research chat', 'Oldest research chat']);
-			await expect(zh ? rows.filter({ hasText: 'Older research chat' }) : rows.nth(1)).toBeFocused();
+			await expect(olderChat).toBeVisible();
+			await olderChat.scrollIntoViewIfNeeded();
+			await expect(rows.getByText('Oldest research chat', { exact: true })).toBeVisible();
 			expect(cursors).toEqual([null, 'page+two', 'page+two', 'page+three']);
-			const first = list.getByRole('button', { name: pinned.title, exact: true });
-			const more = first.locator('..').locator('.ash-projects-conversation-more');
-			const time = first.locator('time');
-			await expect(time).toHaveAttribute('datetime', updatedAt);
-			await expect(first).toHaveAccessibleDescription(zh ? /^最后活动时间为 /u : /^Last active /u);
-			await expect(rows.nth(1).locator('time')).toHaveCount(0);
-			await page.mouse.move(0, 0);
-			await expect(more).toHaveCSS('opacity', '0');
-			await first.hover();
-			await expect(more).toHaveCSS('opacity', '1');
-			await time.hover();
-			await expect(page.getByRole('tooltip')).toHaveText((await time.getAttribute('aria-label'))!);
-			await more.click();
-			const menu = page.getByRole('menu');
-			await expect(menu.getByRole('menuitem')).toHaveText(zh
-				? ['重命名', '复制', '移至项目', '从项目中移除', '归档', '删除']
-				: ['Rename', 'Copy', 'Move to project', 'Remove from project', 'Archive', 'Delete']);
-			await page.keyboard.press('Escape');
-			await expect(more).toBeFocused();
+			await expect.poll(() => historyNotices(page)).toEqual([]);
+
+			const first = tree.getByRole('button', { name: pinned.title, exact: true });
 			await first.press('Shift+F10');
-			await menu.getByRole('menuitem', { name: zh ? '重命名' : 'Rename', exact: true }).press('Enter');
-			const rename = list.getByRole('textbox', { name: zh ? '会话名称' : 'Session name', exact: true });
+			await page.getByRole('menuitem', { name: zh ? '重命名' : 'Rename', exact: true }).press('Enter');
+			const rename = tree.getByRole('textbox', { name: zh ? '会话名称' : 'Session name', exact: true });
 			await expect(rename).toHaveValue(pinned.title);
 			await rename.press('Escape');
 			await expect(rename).toHaveCount(0);
-			await expect(first).toBeFocused();
-			await page.locator('.ash-projects-breadcrumb').getByRole('button', { name: zh ? '项目' : 'Projects', exact: true }).click();
-			await expect(research).toBeFocused();
-			await expect(writing).toHaveAttribute('aria-expanded', 'false');
-			await writing.press('ArrowRight');
+
+			await writing.press('Enter');
 			await expect.poll(() => emptyReads).toBe(1);
-			await writing.click();
-			await expect(conversations.getByRole('status')).toHaveText(zh ? '正在加载项目聊天…' : 'Loading project chats…');
+			await expect(writing).toHaveAttribute('aria-busy', 'true');
 			releaseEmptyPage();
 			await expect(writing).not.toHaveAttribute('aria-expanded');
 			await expect(writing.locator('.ash-sessions-list-project-chevron')).toHaveCount(0);
-			await expect(projectsSidebar(page).getByText(zh ? '此项目中没有聊天' : 'No chats in this project', { exact: true })).toHaveCount(0);
-			const empty = conversations.getByRole('status').filter({ hasText: zh ? '此项目中没有聊天' : 'No chats in this project' });
-			await expect(empty).toBeVisible();
-			await expect(empty).toHaveCSS('text-align', 'center');
-			await expect(projects.getByRole('region', { name: zh ? '上下文' : 'Context', exact: true })).toBeVisible();
+			await expect(context.getByText(zh ? '添加 PDF、文档或其他文件，供此项目参考。' : 'Add PDFs, documents, or other files to reference in this project.', { exact: true })).toBeVisible();
 			await expect(projects.locator('.ash-projects-composer')).toBeVisible();
-			await page.screenshot({ path: info.outputPath(`project-conversations-empty-${locale}.png`) });
+			await page.screenshot({ path: info.outputPath(`project-empty-materials-${locale}.png`) });
 			expect(cursors).toHaveLength(4);
 			expect(emptyReads).toBe(1);
+
 		});
 
 		test(`renames a writable ChatGPT project from the breadcrumb (${locale})`, async () => {
@@ -1993,7 +1958,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await expect(cards).toHaveCount(3);
 			const [first, second, third] = await cards.evaluateAll(elements => elements.map(card => card.getBoundingClientRect().top));
 			expect(second).toBeCloseTo(first);
-			expect(third).toBeGreaterThan(first);
+			expect(third).toBeCloseTo(first);
 			await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.readSavedMaterial('Project notes.md'))).toBe(upload.content);
 			await page.evaluate(() => window.ashChatGPTIntegration.setOffline(true));
 			await note.press('Enter');
@@ -2103,7 +2068,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			expect(attempts).toBe(2);
 		});
 
-		if (locale === 'zh-CN') test('the project file menu renames, moves and deletes the clicked ChatGPT file', async () => {
+		if (locale === 'zh-CN') test('a Projects file card renames, moves and deletes its file', async () => {
 			const { page } = browserTests;
 			await mockChatGPTRequests(page);
 			const source = 'g-p-file-review';
@@ -2149,22 +2114,23 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const annotated = '%PDF-1.4\n% Local annotations';
 			await page.evaluate(annotated => window.ashChatGPTIntegration.writeSavedMaterial('Original.pdf', annotated), annotated);
 			const sidebar = projectsSidebar(page);
-			await sidebar.getByRole('button', { name: 'File review', exact: true }).press('ArrowRight');
-			const original = sidebar.getByRole('button', { name: 'Original.pdf', exact: true });
+			const context = page.locator('.ash-projects').getByRole('region', { name: '上下文', exact: true });
+			const original = context.getByRole('button', { name: 'Original.pdf', exact: true });
 			await original.click({ button: 'right' });
 			await page.getByRole('menuitem', { name: '重命名', exact: true }).click();
 			const input = page.getByRole('textbox', { name: '文件名', exact: true });
 			await input.fill('Renamed.pdf');
 			await input.press('Enter');
-			const renamed = sidebar.getByRole('button', { name: 'Renamed.pdf', exact: true });
+			const renamed = context.getByRole('button', { name: 'Renamed.pdf', exact: true });
 			await expect(original).toHaveCount(0);
 			await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.readSavedMaterial('Renamed.pdf'))).toBe(annotated);
 			await renamed.press('Shift+F10');
 			await page.getByRole('menuitem', { name: '移至项目', exact: true }).press('ArrowRight');
 			await page.getByRole('menuitem', { name: 'File archive', exact: true }).press('Enter');
-			await expect(sidebar.locator(`[data-parent-project-id="${source}"]`).getByRole('button', { name: 'Renamed.pdf', exact: true })).toHaveCount(0);
-			await sidebar.getByRole('button', { name: 'File archive', exact: true }).press('ArrowRight');
-			const moved = sidebar.locator(`[data-parent-project-id="${target}"]`).getByRole('button', { name: 'Renamed.pdf', exact: true });
+			await expect(renamed).toHaveCount(0);
+			await sidebar.getByRole('button', { name: 'File archive', exact: true }).press('Enter');
+			const moved = context.getByRole('button', { name: 'Renamed.pdf', exact: true });
+
 			await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.readSavedMaterial('Renamed.pdf'))).toBe(annotated);
 			await moved.click({ button: 'right' });
 			await page.getByRole('menuitem', { name: '删除', exact: true }).click();
@@ -2200,19 +2166,20 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			});
 
 			await page.goto(`/chatgptNavigation.html?projects&locale=${locale}`);
-			const projects = page.locator('.ash-projects');
-			await projectsSidebar(page).getByRole('button', { name: 'Research', exact: true }).click();
-			const more = projects.getByRole('button', { name: zh ? '加载更多对话' : 'Load more conversations', exact: true });
+			const sidebar = projectsSidebar(page);
+			const project = sidebar.getByRole('button', { name: 'Research', exact: true });
+			await project.press('ArrowRight');
+			const more = sidebar.getByRole('button', { name: zh ? '加载更多对话' : 'Load more conversations', exact: true });
 			await expect(more).toBeVisible();
 			await more.focus();
 			await expect(more).toBeFocused();
 			expect(offsets).toEqual([0, 1, 2]);
 			await more.press('Enter');
-			await expect(projects.getByRole('button', { name: 'Older research chat', exact: true })).toBeVisible();
+			await expect(sidebar.getByRole('button', { name: 'Older research chat', exact: true })).toBeVisible();
 			await expect(more).toBeVisible();
 			expect(offsets).toEqual([0, 1, 2, 3]);
 			await more.press('Enter');
-			await expect(projects.getByRole('button', { name: 'Oldest research chat', exact: true })).toBeVisible();
+			await expect(sidebar.getByRole('button', { name: 'Oldest research chat', exact: true })).toBeVisible();
 			await expect(more).toHaveCount(0);
 			expect(offsets).toEqual([0, 1, 2, 3, 4]);
 		});

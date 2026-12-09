@@ -327,7 +327,7 @@ export interface IChatGPTService {
 	fork(id: string, messageId: string): Promise<void>;
 	readResponseAudio(id: string, messageId: string, signal: AbortSignal): Promise<Blob>;
 	editProjectDetails(id: string, signal: AbortSignal): Promise<ChatGPTProjectEdit>;
-	loadProjectDetails(id: string, scope: string, signal: AbortSignal, reason?: 'sidebar'): Promise<void>;
+	loadProjectDetails(id: string, scope: string, signal: AbortSignal): Promise<void>;
 	addProjectFiles(id: string, scope: string, files: readonly File[], onFileAdded: (file: { readonly id: string; readonly name: string; }) => void | Promise<void>): Promise<void>;
 	editProjectMemory(id: string, scope: string, signal: AbortSignal): Promise<CatalogProjectMemoryEditor>;
 	removeProjectFile(id: string, scope: string, fileId: string): Promise<void>;
@@ -671,17 +671,12 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 		}
 	}
 
-	public loadProjectDetails(id: string, scope: string, signal: AbortSignal, reason?: 'sidebar'): Promise<void> {
+	public loadProjectDetails(id: string, scope: string, signal: AbortSignal): Promise<void> {
 		return this.queueProjectRequest(id, async () => {
 			const request = AbortSignal.any([signal, this.projectRequest(id, scope, 30_000)]);
 			request.throwIfAborted();
 			if (isFreshProjectSnapshot(this.projectDetailsCheckedAt.get(id))) return;
 			const project = this.model.get().projects.find(project => project.id === id)!;
-			const files = this.projectDetails.get().get(id)?.files;
-			if (reason === 'sidebar' && files) {
-				const cached = restoreProjectFiles(this.storage.get(projectFilesKey(scope, id), StorageScope.PROFILE));
-				if (cached && cached.updatedAt === project.updatedAt && cached.title === project.title && equals(cached.files, files)) return;
-			}
 			const details = await this.client.projectDetails(id, request, true);
 			request.throwIfAborted();
 			const current = this.model.get().projects.find(project => project.id === id);

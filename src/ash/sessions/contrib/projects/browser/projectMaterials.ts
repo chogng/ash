@@ -13,6 +13,7 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../bas
 import { Disposable, type DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
+import { isValidBasename } from '../../../../base/common/extpath.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -24,9 +25,12 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { basename } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IMenuService } from '../../../../platform/actions/common/actions.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { getPathForFile } from '../../../../platform/dnd/browser/dnd.js';
 import { ByteSize, FileKind, IFileService } from '../../../../platform/files/common/files.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
@@ -34,6 +38,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { projectMaterialFilesLocation, projectMaterialFilesRoot, projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import type { Project, ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ChatInputAttachMenu } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputAttachMenu.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
@@ -41,7 +46,7 @@ import { IWorkbenchEnvironmentService } from '../../../../workbench/services/env
 import type { CatalogProjectDetails, ProjectMaterialRow } from '../../chat/browser/chatListModel.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
-import { confirmProjectFileRemoval } from './projectFileActions.js';
+import { confirmProjectFileRemoval, projectFileMenuActions, ProjectFileActions, revealCommand } from './projectFileActions.js';
 import { isPreviewableProjectFile, openProjectFile, projectMaterialFile, projectMaterialId, ProjectMaterialFiles, resolveProjectFileReference } from './projectMaterialFiles.js';
 import { IProjectsService } from './projectsService.js';
 import './media/projectMaterials.css';
@@ -51,6 +56,7 @@ interface ProjectMaterialPresentation extends ProjectMaterialRow {
 	readonly previewText?: string;
 	readonly resolveFile?: () => Promise<URI>;
 	readonly selectedFile?: File;
+	readonly fileActions?: () => ReturnType<ProjectFileActions['catalog']>;
 }
 
 interface ProjectMaterialsContent {
@@ -81,6 +87,8 @@ export class ProjectMaterials extends Disposable {
 	private readonly pendingAdds = observableValue<ReadonlyMap<string, number>>(this, new Map());
 	private selection: { readonly key: string; readonly ids: ISettableObservable<ReadonlySet<string>>; } | undefined;
 	private readonly removingFiles = observableValue<ReadonlySet<string>>(this, new Set());
+	private readonly fileOperations = new Set<string>();
+	private readonly fileActions: ProjectFileActions;
 
 	constructor(
 		private readonly owner: HTMLElement,
@@ -97,8 +105,14 @@ export class ProjectMaterials extends Disposable {
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IProjectMaterialFileService private readonly projectFiles: IProjectMaterialFileService,
+		@IContextMenuService private readonly menus: IContextMenuService,
+		@IMenuService private readonly menuService: IMenuService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@ICommandService private readonly commands: ICommandService,
+		@IQuickInputService private readonly quickInput: IQuickInputService,
 	) {
 		super();
+		this.fileActions = this.instantiation.createInstance(ProjectFileActions);
 		this._register(toDisposable(() => this.selectedFiles.clear()));
 		this.fileRoot = observableFromEvent(this, listener => configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(projectMaterialFilesLocation)) listener(event);
@@ -117,17 +131,22 @@ export class ProjectMaterials extends Disposable {
 	}
 
 	renderCatalog(target: HTMLElement, key: string,
-		model: Omit<ProjectMaterialsContent, 'pickFiles' | 'pickFolders' | 'dropFiles' | 'addText' | 'removeFiles'> & { readonly upload?: CatalogMaterialUpload; },
+		model: Omit<ProjectMaterialsContent, 'pickFiles' | 'pickFolders' | 'dropFiles' | 'addText' | 'removeFiles'> & {
+			readonly details?: CatalogProjectDetails;
+			readonly upload?: CatalogMaterialUpload;
+		},
 		content: DisposableStore): HTMLElement {
 		const localFiles = this.localFiles.value;
 		const isCurrent = () => !this.isDisposed && this.localFiles.value === localFiles && model.isCurrent();
 		const rows = model.rows?.map((file): ProjectMaterialPresentation => {
 			if (file.kind !== 'file') return file;
+			const details = model.details;
+			const fileActions = details && (() => this.fileActions.catalog(details, file));
 			const remove = file.remove && (async () => {
 				await file.remove!();
 				if (localFiles) await this.projectFiles.removeCopy(localFiles, file);
 			});
-			if (file.open) return { ...file, remove };
+			if (file.open) return { ...file, remove, fileActions };
 			const resolveFile = localFiles ? async () => {
 				if (!isCurrent()) throw new CancellationError();
 				return localFiles.ensure(file, file.read);
@@ -145,12 +164,12 @@ export class ProjectMaterials extends Disposable {
 				} : undefined;
 				return {
 					...file,
-					readText, resolveFile, remove,
+					readText, resolveFile, remove, fileActions,
 				};
 			}
 			return {
 				...file,
-				resolveFile, remove,
+				resolveFile, remove, fileActions,
 				open: resolveFile ? () => this.openMaterial(resolveFile, isCurrent, true) : undefined,
 			};
 		});
@@ -302,6 +321,9 @@ export class ProjectMaterials extends Disposable {
 					selectedFile: material.kind === 'file' ? this.selectedFiles.get(previewKey(material.resource)) : undefined,
 					open: resolveOpenResource ? () => this.openMaterial(resolveOpenResource, isCurrent) : undefined,
 					remove: material.kind === 'folder' ? () => removeMaterials(new Set([id])) : undefined,
+					fileActions: material.kind === 'file' && !project.archived
+						? () => this.fileActions.local(project.id, material, this.projects.state.get().projects.filter(project => !project.archived))
+						: undefined,
 				};
 			}),
 		}, content);
@@ -391,9 +413,10 @@ export class ProjectMaterials extends Disposable {
 		const ids = new Set(selectable.filter(row => previous.has(row.id)).map(row => row.id));
 		if (ids.size !== previous.size) selection.set(ids, undefined);
 		const removeRows = async (rows: readonly ProjectMaterialPresentation[]) => {
-			if (!rows.length || this.removingFiles.get().has(key) || model.busy || !isCurrent()) return;
+			if (!rows.length || this.removingFiles.get().has(key) || model.busy || !isCurrent()
+				|| rows.some(row => this.fileOperations.has(JSON.stringify([key, row.id])))) return;
 			if (!await confirmProjectFileRemoval(this.dialogs, rows.map(row => row.name)) || this.isDisposed || !isCurrent() || this.selection?.ids !== selection
-				|| this.removingFiles.get().has(key)) return;
+				|| this.removingFiles.get().has(key) || rows.some(row => this.fileOperations.has(JSON.stringify([key, row.id])))) return;
 			this.removingFiles.set(new Set(this.removingFiles.get()).add(key), undefined);
 			try {
 				if (model.removeFiles) {
@@ -461,7 +484,10 @@ export class ProjectMaterials extends Disposable {
 			const isFile = material.kind === 'file';
 			row.classList.toggle('ash-projects-material-card', isFile);
 			if (isFile) {
-				this.renderFileCard(row, material, isCurrent, content, previews.token);
+				const card = this.renderFileCard(row, material, isCurrent, content, previews.token);
+				if (material.fileActions && !model.busy) {
+					this.installFileMenu(row, card, key, material, isCurrent, model.removeFiles || remove ? () => removeRows([material]) : undefined, content);
+				}
 				if (model.removeFiles || remove) {
 					const checkbox = content.add(new Checkbox(row, {
 						...defaultCheckboxStyles,
@@ -534,7 +560,7 @@ export class ProjectMaterials extends Disposable {
 	}
 
 	private renderFileCard(row: HTMLElement, material: ProjectMaterialPresentation, isCurrent: ProjectMaterialsContent['isCurrent'],
-		content: DisposableStore, token: CancellationToken): void {
+		content: DisposableStore, token: CancellationToken): HTMLElement {
 		const document = row.ownerDocument;
 		const { name, readText, open, resolveFile, previewText, selectedFile } = material;
 		const sizeBytes = material.sizeBytes ?? selectedFile?.size;
@@ -566,13 +592,71 @@ export class ProjectMaterials extends Disposable {
 		if (previewText) {
 			preview.append(h(document, 'span', { className: 'ash-projects-material-card-excerpt' }, previewText));
 		}
-		if (!resolveFile || sizeBytes !== undefined && !isImage && !isText) return;
+		if (!resolveFile || sizeBytes !== undefined && !isImage && !isText) return card;
 		const load = selectedFile
 			? this.paintFileCardPreview(selectedFile, preview, mime, isText, token, content)
 			: this.loadFileCardPreview(resolveFile, preview, sizeBytes === undefined ? size : undefined, mime, isText, token, content);
 		void load.catch(() => {
 			// The title and format still identify a file when its preview is unavailable.
 		});
+		return card;
+	}
+
+	private installFileMenu(row: HTMLElement, card: HTMLElement, key: string, material: ProjectMaterialPresentation,
+		isCurrent: () => boolean, remove: (() => Promise<void>) | undefined, content: DisposableStore): void {
+		const fileKey = JSON.stringify([key, material.id]);
+		const restoreFocus = () => {
+			if (!isCurrent() || this.isDisposed) return;
+			const controls = Array.from(this.owner.querySelectorAll<HTMLElement>('[data-project-control]'));
+			const target = controls.find(control => control.dataset.projectControl === material.id)
+				?? controls.find(control => control.dataset.projectControl === 'add-materials') ?? this.owner;
+			target.focus({ preventScroll: true });
+		};
+		const run = async (operation: () => Promise<void>) => {
+			if (!isCurrent() || this.isDisposed || this.fileOperations.has(fileKey) || this.removingFiles.get().has(key)) return;
+			this.fileOperations.add(fileKey);
+			try { await operation(); }
+			catch (error) { if (isCurrent() && !isCancellationError(error)) this.reportError(toErrorMessage(error)); }
+			finally {
+				this.fileOperations.delete(fileKey);
+				restoreFocus();
+			}
+		};
+		const show = (anchor: HTMLElement | { x: number; y: number; }) => {
+			if (!isCurrent() || !card.isConnected) return;
+			const { rename, reveal, destinations } = material.fileActions!();
+			const scope = this.contextKeys.createScoped(row);
+			const actions = projectFileMenuActions(this.menuService, scope, {
+				rename: rename && (() => run(async () => {
+					const name = await this.quickInput.input({
+						placeHolder: localize('projects.fileName', 'File name'), value: material.name,
+						validateInput: async value => isValidBasename(value.trim(), true) && new TextEncoder().encode(value.trim()).length <= 200
+							? undefined : localize('projects.invalidFileName', 'Enter a valid file name.'),
+					});
+					if (name !== undefined && name.trim() !== material.name && isCurrent()) await rename(name.trim());
+				})),
+				remove,
+				reveal: reveal && (() => run(() => this.commands.executeCommand(revealCommand, reveal))),
+			}, destinations, run);
+			scope.dispose();
+			if (!actions.length) return;
+			this.menus.showContextMenu({
+				getAnchor: () => anchor,
+				getActions: () => actions,
+				onHide: cancelled => { if (cancelled) restoreFocus(); },
+			});
+		};
+		content.add(addDisposableListener(card, 'contextmenu', event => {
+			event.preventDefault();
+			event.stopPropagation();
+			show({ x: event.clientX, y: event.clientY });
+		}));
+		content.add(addDisposableListener(card, 'keydown', event => {
+			if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			show(card);
+		}));
 	}
 
 	private async loadFileCardPreview(resolveFile: () => Promise<URI>, preview: HTMLElement, size: HTMLElement | undefined,

@@ -137,6 +137,22 @@
 	--ash-actionBar-gap: var(--ash-spacing-size80);
 }
 
+.ash-sessions-navigation > .ash-action-view-item-separator {
+	flex: none;
+	background: var(--ash-contrastBorder, var(--ash-border));
+	opacity: 1;
+}
+
+.ash-sessions-navigation.vertical > .ash-action-view-item-separator {
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-strokeThickness);
+}
+
+.ash-sessions-navigation.horizontal > .ash-action-view-item-separator {
+	width: var(--ash-strokeThickness);
+	height: var(--ash-spacing-size160);
+}
+
 .ash-sessions-navigation.vertical {
 	/* Include the empty rail above and below the items in the drop area. */
 	flex: 1 0 auto;
@@ -198,6 +214,13 @@
 
 .ash-sessions-activity-content.labeled > .ash-sessions-navigation {
 	--ash-actionBar-gap: var(--ash-spacing-size20);
+}
+
+.ash-sessions-activity-content.labeled
+	.ash-sessions-navigation
+	> .ash-action-view-item-separator {
+	width: 100%;
+	margin-block: var(--ash-spacing-size20);
 }
 
 .ash-sessions-activity-content.labeled .ash-sessions-activity-item,

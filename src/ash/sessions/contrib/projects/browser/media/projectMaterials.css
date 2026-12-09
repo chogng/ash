@@ -122,17 +122,6 @@ section.ash-projects-materials {
 	margin-block-start: var(--ash-spacing-size80);
 }
 
-.ash-projects-detail-card
-	.ash-projects-material-list:has(> .ash-projects-material-card) {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.ash-projects.stack-project-details
-	.ash-projects-detail-card
-	.ash-projects-material-list:has(> .ash-projects-material-card) {
-	grid-template-columns: repeat(2, minmax(0, 152px));
-}
-
 .ash-projects-material:not(.ash-projects-material-card) {
 	grid-column: 1 / -1;
 }

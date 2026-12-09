@@ -12,18 +12,15 @@ import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { extname } from '../../../../base/common/path.js';
-import { ISessionsEntryService, type ISessionsEntry, type ISessionsSidebarFileOpenOptions } from '../../../services/layout/common/sessionsEntryService.js';
+import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
-import { IProjectService, type Project, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { IFileService } from '../../../../platform/files/common/files.js';
-import { projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IProjectsService } from '../../projects/browser/projectsService.js';
-import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectFile, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
+import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableMap, DisposableStore, isDisposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -38,12 +35,6 @@ import { ISessionsListModelService } from '../../../services/sessions/browser/se
 import { sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from '../../sessions/browser/views/sessionsListActions.js';
 import { ChatListForks } from './chatListForks.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import { URI } from '../../../../base/common/uri.js';
-import { getMediaOrTextMime } from '../../../../base/common/mime.js';
-import { isWeb } from '../../../../base/common/platform.js';
-import { projectMaterialFile, projectMaterialId, resolveProjectFileReference } from '../../projects/browser/projectMaterialFiles.js';
-import { IProjectMaterialFileService } from '../../projects/browser/projectMaterialFileService.js';
-import type { IPdfEditorInput } from '../../pdf/browser/pdfDocumentModel.js';
 
 export interface ChatListForkReference {
 	readonly id: string;
@@ -186,7 +177,6 @@ export interface CatalogProjectDetails {
 		readonly memoryMode?: CatalogProjectMemoryMode;
 	} | undefined>;
 	readonly load?: (signal: AbortSignal) => Promise<void>;
-	readonly loadSidebarFiles?: (signal: AbortSignal) => Promise<void>;
 	readonly editMemory?: (signal: AbortSignal) => Promise<CatalogProjectMemoryEditor>;
 	readonly upload?: {
 		readonly limits: { readonly count: number; readonly fileBytes: number; readonly totalBytes: number; };
@@ -547,7 +537,6 @@ interface ProjectMembership {
 }
 
 export interface IChatWorkspaceListModel extends SessionsCatalogListInput {
-	readonly activeFile: ISessionsEntryService['activeSidebarFile'];
 	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
 }
 
@@ -559,7 +548,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 	private readonly membershipVersion = observableValue(this, 0);
 	private readonly opening = this._register(new MutableDisposable());
 	readonly snapshot;
-	get activeFile() { return this.entries.activeSidebarFile; }
 
 	constructor(
 		@IChatListCatalog private readonly catalog: IChatListCatalog,
@@ -570,9 +558,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		@ICommandService private readonly commands: ICommandService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsListModelService private readonly list: ISessionsListModelService,
-		@IFileService private readonly files: IFileService,
-		@IProjectMaterialFileService private readonly projectMaterialFiles: IProjectMaterialFileService,
-		@ISessionsEntryService private readonly entries: ISessionsEntryService,
 	) {
 		super();
 		this.migrateCollapseState(storage);
@@ -595,7 +580,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			const projectEntryIds = new Set<string>();
 			for (const project of projects) {
 				if (selected?.id === project.id && selected.revision === project.revision && this.membership.get(project.id)?.project !== selected) {
-					// The Projects view already has the saved details, including a confirmed empty file list.
+					// Reuse details already read by the Projects editor.
 					this.membership.set(project.id, { revision: selected.revision, project: selected, read: Promise.resolve(selected), failed: false });
 				}
 				const membership = project.sessionIds ? project : project.sessionCount ? this.readProject(project).project : undefined;
@@ -720,202 +705,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 					: undefined,
 			onExpand: history?.state === 'idle' ? history.load : undefined,
 			loadMore: history?.state === 'more' && !history.manual ? history.load : undefined,
-			files: this.projectFiles(localProject, project.project, destinations, reader),
 		};
-	}
-
-	private projectFiles(local: ProjectSummary | undefined, catalog: ChatListProject | undefined, destinations: readonly ProjectSummary[], reader: IReader): SessionsCatalogProject['files'] {
-		if (local) {
-			const current = this.membership.get(local.id);
-			return {
-				key: JSON.stringify(['local', local.id, local.revision]),
-				rows: current?.project?.materials.flatMap(material => material.kind === 'file' ? [this.localProjectFile(local.id, material, destinations)] : []),
-				load: current?.revision === local.revision && current.failed === false ? undefined : async signal => {
-					if (this.membership.get(local.id)?.failed) this.membership.delete(local.id);
-					await this.readProject(local).read;
-					signal.throwIfAborted();
-				},
-			};
-		}
-		const details = catalog?.details;
-		if (!catalog || !details) return undefined;
-		const source = this.catalog.sources.find(source => source.snapshot.read(reader).projects?.some(project => project.details?.key === details.key));
-		const targets = source?.snapshot.read(reader).projects?.filter(project => !project.archived && project.details?.key !== details.key && project.details?.upload && project.details.data.read(reader)?.canEdit !== false) ?? [];
-		const data = details.data.read(reader);
-		const loadActions = data?.canEdit === undefined ? details.load : undefined;
-		return {
-			key: JSON.stringify([details.key, catalog.title, catalog.updatedAt]),
-			rows: data?.materials?.filter(material => material.kind === 'file').map(material => ({
-				...this.catalogProjectFile(details, material, targets),
-				resolveActions: loadActions ? async signal => {
-					await loadActions(signal);
-					signal.throwIfAborted();
-					const current = details.data.get()?.materials?.find(file => file.id === material.id && file.kind === 'file');
-					return current && this.catalogProjectFile(details, current, targets);
-				} : undefined,
-			})),
-			load: details.loadSidebarFiles ?? details.load,
-		};
-	}
-
-	private localProjectFile(projectId: string, material: Extract<ProjectMaterial, { kind: 'file'; }>, destinations: readonly ProjectSummary[]): SessionsCatalogProjectFile {
-		const id = projectMaterialId(material);
-		const key = `local:${projectId}`;
-		const read = async () => {
-			const project = await this.projectService.read(projectId, 'chat');
-			const file = project.materials.find(item => item.kind === 'file' && projectMaterialId(item) === id);
-			if (project.archived || file?.kind !== 'file') throw new CancellationError();
-			return { project, file };
-		};
-		return {
-			id, name: material.name,
-			open: async options => {
-				const { signal } = options;
-				using copies = this.projectMaterialFiles.copies(key);
-				const resource = await resolveProjectFileReference(this.files, copies, material, () => !signal.aborted);
-				signal.throwIfAborted();
-				await this.openSidebarFile(resource, resource.scheme === projectMaterialFilesScheme, options);
-			},
-			rename: async name => {
-				const { project, file } = await read();
-				await this.projectService.update(project, project.name, project.description, project.materials.map(item => item === file ? { ...file, name } : item));
-			},
-			remove: async () => {
-				const { project, file } = await read();
-				await this.projectService.update(project, project.name, project.description, project.materials.filter(item => item !== file));
-				using copies = this.projectMaterialFiles.copies(key);
-				if (copies) await this.projectMaterialFiles.removeCopy(copies, projectMaterialFile(file));
-			},
-			reveal: !isWeb && material.resource.scheme === 'file' && !material.resource.authority ? async () => {
-				const { file } = await read();
-				using copies = this.projectMaterialFiles.copies(key);
-				const managed = await copies?.existing(projectMaterialFile(file));
-				return managed && copies ? copies.localResource(managed) : file.resource;
-			} : undefined,
-			destinations: destinations.filter(target => target.id !== projectId).map(target => ({
-				id: target.id, title: target.name,
-				move: async () => {
-					const { project, file } = await read();
-					const destination = await this.projectService.read(target.id, 'chat');
-					if (destination.archived) throw new CancellationError();
-					const existing = destination.materials.find(item => item.kind !== 'text' && item.resource.toString() === file.resource.toString());
-					if (existing && projectMaterialId(existing) !== id) {
-						throw new Error(localize('projects.fileAlreadyInProject', 'This file is already in the destination project.'));
-					}
-					using copies = this.projectMaterialFiles.copies(key);
-					using targetCopies = this.projectMaterialFiles.copies(`local:${destination.id}`);
-					const material = projectMaterialFile(file);
-					const sourceCopy = await copies?.existing(material);
-					let replacement: URI | undefined;
-					if (sourceCopy && targetCopies) {
-						await this.projectMaterialFiles.prepareTransfer(sourceCopy);
-						const { bytes } = await this.files.readFileBytes(sourceCopy);
-						replacement = await targetCopies.ensure(material, async () => new Blob([new Uint8Array(bytes).buffer]));
-						const targetBytes = (await this.files.readFileBytes(replacement)).bytes;
-						if (targetBytes.length !== bytes.length || !targetBytes.every((byte, index) => byte === bytes[index])) {
-							throw new Error(localize('projects.fileCopyConflict', 'The destination already has a local copy with different contents.'));
-						}
-					}
-					if (!existing) await this.projectService.update(destination, destination.name, destination.description, [...destination.materials, file]);
-					try {
-						await this.projectService.update(project, project.name, project.description, project.materials.filter(item => item !== file));
-						if (copies) await this.projectMaterialFiles.removeCopy(copies, material, replacement);
-					} catch (error) { throw incompleteFileTransfer(error); }
-				},
-			})),
-		};
-	}
-
-	private catalogProjectFile(details: CatalogProjectDetails, file: ProjectMaterialRow, targets: readonly ChatListProject[]): SessionsCatalogProjectFile {
-		const remove = file.remove && (async (replacement?: URI) => {
-			await file.remove!();
-			using copies = this.projectMaterialFiles.copies(details.key);
-			if (copies) await this.projectMaterialFiles.removeCopy(copies, file, replacement);
-		});
-		const transfer = async (target: CatalogProjectDetails, name: string) => {
-			const source = details.data.get();
-			if (!remove || !target.upload || !source?.canEdit || !source.materials?.some(item => item.id === file.id)) throw new CancellationError();
-			const controller = new AbortController();
-			await target.load?.(controller.signal);
-			const destination = target.data.get();
-			if (!destination?.canEdit) throw new Error(localize('projects.fileDestinationReadOnly', 'The destination project only allows viewing files.'));
-			if (destination.materials?.some(item => item.name === name)) {
-				throw new Error(localize('projects.fileNameInUse', 'A file with that name already exists in the destination project.'));
-			}
-			using copies = this.projectMaterialFiles.copies(details.key);
-			const resource = await copies?.existing(file);
-			if (resource) await this.projectMaterialFiles.prepareTransfer(resource);
-			const remote = await file.read?.(controller.signal);
-			if (!remote) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
-			// PDF edits in the managed copy stay local when the provider file is replaced.
-			const local = resource ? await this.readProjectCopy(resource, file.name) : remote;
-			using targetCopies = this.projectMaterialFiles.copies(target.key);
-			let replacement: URI | undefined;
-			await target.upload.addFiles([new File([remote], name, { type: remote.type || getMediaOrTextMime(name) })], async added => {
-				replacement = await targetCopies?.ensure(added, async () => local);
-			});
-			try { await remove(replacement); }
-			catch (error) { throw incompleteFileTransfer(error); }
-		};
-		return {
-			id: file.id, name: file.name, remove,
-			open: file.open ?? (options => this.openCatalogFile(details.key, file, options)),
-			rename: remove && details.upload ? name => transfer(details, name) : undefined,
-			reveal: !isWeb && (file.read || this.files.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))) ? async () => {
-				using copies = this.projectMaterialFiles.copies(details.key);
-				if (!copies) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
-				return copies.localResource(await copies.ensure(file, file.read));
-			} : undefined,
-			destinations: remove ? targets.flatMap(project => project.details ? [{
-				id: project.id, title: project.title, move: () => transfer(project.details!, file.name),
-			}] : []) : undefined,
-		};
-	}
-
-	private async readProjectCopy(resource: URI, name: string): Promise<Blob> {
-		const { bytes } = await this.files.readFileBytes(resource);
-		return new Blob([new Uint8Array(bytes).buffer], { type: getMediaOrTextMime(name) });
-	}
-
-	private async openCatalogFile(key: string, file: ProjectMaterialRow, options: ISessionsSidebarFileOpenOptions): Promise<void> {
-		const { signal } = options;
-		using copies = this.projectMaterialFiles.copies(key);
-		if (!copies) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
-		const download = file.read;
-		const target = copies.resource(file);
-		if (extname(target.path).toLowerCase() === '.pdf') {
-			signal.throwIfAborted();
-			this.checkCatalogProject(key);
-			await this.openSidebarFile(target, true, options, async loadSignal => {
-				// The tab owns this download. The sidebar operation ends as soon as the tab opens.
-				loadSignal.throwIfAborted();
-				using source = this.projectMaterialFiles.copies(key);
-				if (source?.resource(file).toString() !== target.toString()) throw new CancellationError();
-				await raceCancellationError(source.ensure(file, download), loadSignal);
-				this.checkCatalogProject(key);
-			});
-			return;
-		}
-		const resource = await copies.ensure(file, download && (request => download(AbortSignal.any([signal, request]))));
-		signal.throwIfAborted();
-		this.checkCatalogProject(key);
-		await this.openSidebarFile(resource, true, options);
-	}
-
-	private checkCatalogProject(key: string): void {
-		if (!this.catalog.sources.some(source => source.snapshot.get().projects?.some(project => project.details?.key === key))) throw new CancellationError();
-	}
-
-	private openSidebarFile(resource: URI, readOnly: boolean, options: ISessionsSidebarFileOpenOptions, prepareSource?: (signal: AbortSignal) => Promise<void>): Promise<void> {
-		const pdf = extname(resource.path).toLowerCase() === '.pdf';
-		const projectView = options.sidebarContainerId !== undefined;
-		const image = !projectView && getMediaOrTextMime(resource.path)?.startsWith('image/') === true;
-		const input: IPdfEditorInput = {
-			resource, showBreadcrumbs: projectView || pdf || readOnly || image ? false : undefined,
-			readOnly: !pdf && (readOnly || image),
-			...(pdf && { backgroundLoad: { prepareSource } }),
-		};
-		return this.entries.openSidebarFile(input, options);
 	}
 
 	private openConversation(open: (signal: AbortSignal) => Promise<void>): void {
@@ -975,8 +765,4 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			getActions: (signal, sidebarContainerId) => getChatListEntryActions(entry, signal, this.commands, this.configuration, sidebarContainerId),
 		};
 	}
-}
-
-function incompleteFileTransfer(error: unknown): Error {
-	return new Error(localize('projects.fileTransferIncomplete', 'The file was added to the destination. The source could not be fully removed: {0}', toErrorMessage(error)), { cause: error });
 }

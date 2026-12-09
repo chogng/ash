@@ -383,7 +383,7 @@ suite('ChatGPT shared service', () => {
 	});
 
 	for (const updatedAt of [undefined, new Date(200_000).toISOString()]) {
-		test(`reuses older sidebar file caches with ${updatedAt ? 'an unchanged' : 'no'} project timestamp`, async () => {
+		test(`restores cached project files before refreshing with ${updatedAt ? 'an unchanged' : 'no'} project timestamp`, async () => {
 			mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
 			using clock = toDisposable(() => mock.timers.reset());
 			const id = 'g-p-project';
@@ -404,13 +404,12 @@ suite('ChatGPT shared service', () => {
 			};
 			using original = fixture(respond, { values });
 			await original.reload();
-			await original.loadProjectDetails(id, scope, signal, 'sidebar');
+			await original.loadProjectDetails(id, scope, signal);
 			assert.equal(reads, 1);
 
 			mock.timers.tick(2 * 24 * 60 * 60_000);
 			using restored = fixture(respond, { values });
 			await restored.reload();
-			await restored.loadProjectDetails(id, scope, signal, 'sidebar');
 			assert.equal(reads, 1);
 			assert.deepEqual(restored.projectDetails.get().get(id), { description: '', files: [] });
 
