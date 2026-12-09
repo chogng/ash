@@ -6,6 +6,11 @@
 	color: var(--ash-foreground);
 }
 
+.ash-ai-customization-management.embedded {
+	overflow: visible;
+	padding: 0;
+}
+
 .ash-ai-customization-management[hidden],
 .ash-hooks-event[hidden],
 .ash-hooks-declaration[hidden] {

@@ -33,6 +33,7 @@ import { ITextFileService } from '../../../../services/textfile/common/textfiles
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
 import { PromptsService } from '../../common/promptSyntax/service/promptsServiceImpl.js';
 import { AICustomizationManagementEditor } from '../../browser/aiCustomization/aiCustomizationManagementEditor.js';
+import { HooksManagementWidget } from '../../browser/aiCustomization/hooksManagementWidget.js';
 
 const document = browserEnvironment.window.document;
 const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/config.toml', hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
@@ -59,7 +60,7 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), getOpenAriaHint: () => undefined, show: () => false, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 	services.registerInstance(IThemeService, theme);
 	services.registerInstance(IStorageService, { onWillSaveState: Event.None } as IStorageService);
-	assert.throws(() => services.createInstance(AICustomizationManagementEditor), /textFileService/u);
+	assert.throws(() => services.createInstance(HooksManagementWidget, document.body, {}), /textFileService/u);
 	services.registerInstance(ITextFileService, { onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Management must not resolve text files itself'), save: async () => assert.fail('Management must not persist text files itself') });
 	const pane = resources.add(services.createInstance(AICustomizationManagementEditor));
 	const container = document.createElement('main');
