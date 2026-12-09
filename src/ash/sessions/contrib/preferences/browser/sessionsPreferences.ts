@@ -78,7 +78,12 @@ import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../common/chatLayout.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../layout/common/sessionsLayoutConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { archivedChatsSettingsTitle, SessionsSettingsRenderers, storageSettingsTitle } from './sessionsSettingsRenderers.js';
+import { AccountSettings } from './accountSettings.js';
+import { AgentsSettingsWidget } from './agentsSettingsWidget.js';
+import { ArchivedChatsSettings, archivedChatsSettingsTitle } from './archivedChatsSettings.js';
+import { DeviceStorageSettings, storageSettingsTitle } from './deviceStorageSettings.js';
+import { HooksSettingsWidget } from './hooksSettingsWidget.js';
+import { WorktreesSettings } from './worktreesSettings.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
@@ -263,7 +268,7 @@ export class SessionsPreferences extends Disposable {
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.settings.help', 'Search and categories are in the sidebar. When the sidebar is hidden, they appear above the settings. In Appearance, use Interface font, Message body font, and Code block font to choose typography for each part of the window. Use the arrow keys to browse font choices and Enter to select one. In Appearance, Automatically follow new replies controls whether chat follows replies at the bottom. In General, Terminal default location chooses where new terminals open. Interface language takes effect after restarting Ash or refreshing the page. Voice contains settings for dictation and two-way voice conversations. Account contains connected subscription accounts, their usage and reset times. Use Connect or Disconnect beside an account name to sign in or out. External client accounts are read-only. Models contains chat models and API connections. In Your Ash, use Manage under Code conversation defaults to edit and save your personal or workspace defaults. Run Developer: Show Agent Tool Catalog to inspect a grouped read-only tool snapshot. Coding contains Hooks, Git, Code Review and Codex PR cloud review. Git contains branch, push, pull request and review defaults followed by multiline instructions. Use Tab to move between controls. Press Enter to add a line to an instruction and Tab to save it. Agents contains the Advisor model, conversation title and recap settings, Agent definitions, and Teams. Teams manages fixed members, roles, tasks and discussion. Select a model to enable Advisor or Disable to turn it off. Execution trace shows the running recorder, detailed recording switch and save directory. Save trace settings explicitly, then restart the owning App Server to apply them. Other changes are saved immediately. Design contains canvas cursor and accessibility settings. The sidebar Customize entry manages plugins, skills and connections. Hooks lists built-in events and declarations in the selected configuration scope. Choose a scope at the top, use Refresh to reload it, or search for an event or Hook. Use Up and Down, Home or End to navigate categories. Browser has the Browser follows session switch, separate opening locations for web links and local development sites, trusted domains and Clear data. Clear data asks for confirmation before removing history, saved passwords, cookies and other built-in browser data. Browser settings are grouped into Browser, Downloads and Trusted domains. Browsing history and Download history have separate Manage buttons. In Downloads, Change chooses the save folder and the switch asks where to save each file. In Code Intelligence, edit Codebase settings and control language servers with Enable LSPs and Enable LSPs for Worktrees. Environment contains execution and permissions settings. Use search to filter settings and Down to focus the first result. Right-click a configuration setting, or focus its control and press Shift+F10 to open the setting menu. Choose Copy Setting as JSON to copy the key and current value without saving settings. Local dictation settings list available and installed models. Use the Dictation models selector to switch between installed models. Use Tab to reach Install, Cancel, or Uninstall. Preparation continues after Settings closes. Cloud dictation and Voice Mode use API connections in Models. ChatGPT dictation uses the Codex login in Account. Use Return to App or press Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses which window opens when Ash starts. Project files shows the local save folder. Activate Change to choose a different folder.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + (isNative ? ' ' + localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'In Device Storage, use Refresh to update disk usage and expand Details for local paths. Manage worktrees opens the Worktrees page. Worktrees contains creation and cleanup settings. Use Space to select archived worktrees for manual cleanup. In Archived Chats, use the Chat or Code tab to restore or permanently delete a chat.') : '') + '\n\n'
+					() => localize('sessions.settings.help', 'Search and categories are in the sidebar. When the sidebar is hidden, they appear above the settings. In Appearance, use Interface font, Message body font, and Code block font to choose typography for each part of the window. Use the arrow keys to browse font choices and Enter to select one. In Appearance, Automatically follow new replies controls whether chat follows replies at the bottom. In General, Terminal default location chooses where new terminals open. Interface language takes effect after restarting Ash or refreshing the page. Voice contains settings for dictation and two-way voice conversations. Account contains connected subscription accounts, their usage and reset times. Use Connect or Disconnect beside an account name to sign in or out. External client accounts are read-only. Models contains chat models and API connections. In Your Ash, use Manage under Code conversation defaults to edit and save your personal or workspace defaults. Run Developer: Show Agent Tool Catalog to inspect a grouped read-only tool snapshot. Coding contains Hooks, Git, Code Review and Codex PR cloud review. Git contains branch, push, pull request and review defaults followed by multiline instructions. Use Tab to move between controls. Press Enter to add a line to an instruction and Tab to save it. Agents contains the Advisor model, conversation title and recap settings, Agent definitions, and Teams. Teams manages fixed members, roles, tasks and discussion. Select a model to enable Advisor or Disable to turn it off. Execution trace shows the running recorder, detailed recording switch and save directory. Save trace settings explicitly, then restart the owning App Server to apply them. Other changes are saved immediately. Design contains canvas cursor and accessibility settings. The sidebar Customize entry manages plugins, skills and connections. Hooks lists built-in events and declarations in the selected configuration scope. Choose a scope at the top, use Refresh to reload it, or search for an event or Hook. Use Up and Down, Home or End to navigate categories. Browser has the Browser follows session switch, separate opening locations for web links and local development sites, trusted domains and Clear data. Clear data asks for confirmation before removing history, saved passwords, cookies and other built-in browser data. Browser settings are grouped into Browser, Downloads and Trusted domains. Browsing history and Download history have separate Manage buttons. In Downloads, Change chooses the save folder and the switch asks where to save each file. In Code Intelligence, edit Codebase settings and control language servers with Enable LSPs and Enable LSPs for Worktrees. Environment contains execution and permissions settings. Use search to filter settings and Down to focus the first result. Right-click a configuration setting, or focus its control and press Shift+F10 to open the setting menu. Choose Copy Setting as JSON to copy the key and current value without saving settings. Local dictation settings list available and installed models. Use the Dictation models selector to switch between installed models. Use Tab to reach Install, Cancel, or Uninstall. Preparation continues after Settings closes. Cloud dictation and Voice Mode use API connections in Models. ChatGPT dictation uses the Codex login in Account. Use Return to App or press Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses which window opens when Ash starts. Project files shows the local save folder. Activate Change to choose a different folder.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + (isNative ? ' ' + localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Device Storage shows the last measurement and updates it when local data changes. Use Refresh to measure now, or expand Storage locations to see where files are stored. Use Clear cache beside Desktop app data to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Manage beside Worktrees or Archived Chats to open that settings page. In Worktrees, use Space to select archived worktrees for cleanup. In Archived Chats, use the Chat or Code tab to restore or permanently delete a chat.') : '') + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
@@ -273,7 +278,7 @@ export class SessionsPreferences extends Disposable {
 	}
 
 	public openWorktrees(): Promise<void> {
-		return this.open({ section: 'worktrees', query: '' });
+		return this.open({ section: 'worktrees' });
 	}
 
 	public async open(options: IOpenSettingsOptions = {}): Promise<void> {
@@ -580,16 +585,30 @@ export class SessionsPreferences extends Disposable {
 		management.set(MEMORY_SETTINGS_CATEGORY, memoryContent);
 		const codeDefaults = resources.add(contentServices.createInstance(CodeConversationDefaultsEntry, content));
 		const sessions = this.instantiationService.invokeFunction(accessor => accessor.get(ISessionsService));
-		const widgets = resources.add(contentServices.createInstance(SessionsSettingsRenderers, {
-			container: list,
-			openWorktrees: () => { void this.openWorktrees(); },
-			beforeOpenAgent: async () => { if (await closeSettings()) await this.showEditor(); },
-			openTeamRun: (run: TeamRun) => handoff(async () => {
+		const account = resources.add(contentServices.createInstance(AccountSettings, list));
+		management.set(account.categoryId, account);
+		const archivedChats = resources.add(contentServices.createInstance(ArchivedChatsSettings, list));
+		management.set(archivedChats.categoryId, archivedChats);
+		const agents = resources.add(contentServices.createInstance(AgentsSettingsWidget, list,
+			async () => { if (await closeSettings()) await this.showEditor(); },
+			(run: TeamRun) => handoff(async () => {
 				await runCommand('sessions.open.code');
 				await sessions.openThread(run.sessionId, run.coordinatorThreadId);
 			}, false),
-			onOpenAgentFailed: (error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
-		}));
+			(error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
+		));
+		management.set(agents.categoryId, agents);
+		const hooks = resources.add(contentServices.createInstance(HooksSettingsWidget, ownerDocument));
+		management.set(hooks.categoryId, hooks);
+		if (isNative) {
+			const storage = resources.add(contentServices.createInstance(DeviceStorageSettings, list,
+				() => { void this.openWorktrees(); },
+				() => { void this.open({ section: 'archived-chats' }); },
+			));
+			management.set(storage.categoryId, storage);
+			const worktrees = resources.add(contentServices.createInstance(WorktreesSettings, list));
+			management.set(worktrees.categoryId, worktrees);
+		}
 		const sections = this.sections(modelContent, dictationContent, githubContent, traceContent, management);
 		const categories = sections.flatMap(section => section.categories);
 		const categoryContents = (category: SettingsCategory): readonly SettingsPageRenderer[] => {
@@ -602,7 +621,7 @@ export class SessionsPreferences extends Disposable {
 				...category.id === MEMORY_SETTINGS_CATEGORY ? [codeDefaults] : [],
 			];
 		};
-		resources.add(renderer.registerPages([widgets, ...categories.flatMap(categoryContents)]));
+		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
@@ -655,12 +674,9 @@ export class SessionsPreferences extends Disposable {
 		}
 		const render = (): void => {
 			const query = new SettingsSearchQuery(searchInput.value);
-			const widgetNodes = new Map(widgets.getNodes(query).map(group => [group.element.id, group.children ?? []]));
 			const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = categories.map(category => {
 				const id = `sessions.category.${category.id}`;
-				const sections = categoryContents(category).flatMap(content => content.getNodes(query));
-				const builtInWidgets = [...widgetNodes.get(id) ?? []];
-				const categoryNodes = category.id === 'agents' ? [...sections, ...builtInWidgets] : [...builtInWidgets, ...sections];
+				const categoryNodes = categoryContents(category).flatMap(content => content.getNodes(query));
 				const children = groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
 					...category.settings.map(settingsLayoutItem),
 					...categoryNodes.flatMap(node => {
@@ -680,9 +696,8 @@ export class SessionsPreferences extends Disposable {
 			for (const [index, category] of categories.entries()) {
 				for (const content of categoryContents(category)) content.setVisible(!query.isEmpty || index === activeCategory);
 			}
-			widgets.setVisible(true, query.isEmpty ? categories[activeCategory].id : undefined);
 			const showHooksHeader = query.isEmpty && categories[activeCategory].id === 'hooks';
-			widgets.setHooksControlsContainer(showHooksHeader ? hooksHeader : undefined);
+			hooks.setControlsContainer(showHooksHeader ? hooksHeader : undefined);
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
 			heading.hidden = showHooksHeader || treeModel.visibleItems.length === 0;
 			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
@@ -694,7 +709,6 @@ export class SessionsPreferences extends Disposable {
 			}
 			pageScrollable.layout();
 		};
-		resources.add(widgets.onDidChange(render));
 		for (const [index, category] of categories.entries()) {
 			for (const content of categoryContents(category)) {
 				resources.add(content.onDidChange(render));
@@ -796,14 +810,13 @@ export class SessionsPreferences extends Disposable {
 			setMounted: (mounted: boolean) => {
 				if (mounted) render();
 				else {
-					widgets.setVisible(false);
 					for (const category of categories) {
 						for (const content of categoryContents(category)) content.setVisible(false);
 					}
 				}
 			},
 			focus: () => {
-				if (hooksHeader.childElementCount) { widgets.focusHooks(); }
+				if (hooksHeader.childElementCount) { hooks.focus(); }
 				else { (heading.hidden ? content : heading).focus({ preventScroll: true }); }
 			},
 			focusSearch: () => searchInput.focus(),
@@ -890,21 +903,21 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
-				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [] },
+				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [], content: management.get('account') },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
+				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [], content: management.get('archived-chats') },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: [], content: dictationContent },
 				...isNative ? [{
 					id: 'desktop-app',
 					title: desktopAppSettingsTitle(),
 					icon: Lxicon.layout,
 					settings: defaults.all.filter(setting => setting.id === STARTUP_WINDOW_SETTING),
-				}, { id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [] }] : [],
+				}, { id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [], content: management.get('storage') }] : [],
 			],
 		}, {
 			title: localize('sessions.settings.section.development', 'Development'),
 			categories: [
-				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
+				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [], content: management.get('agents') },
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [], content: management.get(MEMORY_SETTINGS_CATEGORY) },
 				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [], content: traceContent },
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
@@ -924,7 +937,7 @@ export class SessionsPreferences extends Disposable {
 		}, {
 			title: localize('sessions.settings.section.coding', 'Coding'),
 			categories: [
-				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [] },
+				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [], content: management.get('hooks') },
 				...isNative ? [{ id: 'connections', title: localize('sessions.settings.connections', 'Connections'), icon: Lxicon.remote, settings: [], content: management.get('connections') }] : [],
 				{
 					id: 'github', title: localize('sessions.settings.codexCloudReview', 'Codex PR cloud review'), icon: Lxicon.global,
@@ -948,6 +961,7 @@ export class SessionsPreferences extends Disposable {
 				...isNative ? [{
 					id: 'worktrees', title: localize('sessions.settings.worktrees', 'Worktrees'), icon: Lxicon.worktree,
 					settings: [defaults.get(SessionsConfiguration.storageCleanupSuggestion)],
+					content: management.get('worktrees'),
 				}] : [],
 				{ id: 'code-intelligence', title: localize('sessions.settings.codeIntelligence', 'Code Intelligence'), icon: Lxicon.code, settings: [], content: management.get('code-intelligence') },
 				{ id: 'environment', title: localize('sessions.settings.environment', 'Environment'), icon: Lxicon.terminal, settings: [] },

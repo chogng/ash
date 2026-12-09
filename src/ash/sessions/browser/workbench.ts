@@ -359,7 +359,7 @@ import { ITeamsManagementService } from '../../workbench/services/teams/common/t
 import { SessionsAccountMenu } from '../contrib/accounts/browser/sessionsAccountMenu.js';
 import { SessionsModernUIContribution } from '../contrib/modernUI/browser/modernUI.contribution.js';
 import { ISessionsPreferences, SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
-import { registerWorktreeStorageSuggestion } from '../contrib/preferences/browser/sessionsSettingsRenderers.js';
+import { registerWorktreeStorageSuggestion } from '../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { IProfileStorageService } from '../../platform/storage/common/profileStorageService.js';
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';

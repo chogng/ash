@@ -10,7 +10,7 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../platform/models/common/agentModels.js';
 import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
-import { autorun, constObservable } from '../../../base/common/observable.js';
+import { autorun, constObservable, observableValue } from '../../../base/common/observable.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
 import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
@@ -85,7 +85,7 @@ import { Severity, type INotification, type INotificationService } from '../../.
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
-import { registerWorktreeStorageSuggestion } from '../../contrib/preferences/browser/sessionsSettingsRenderers.js';
+import { registerWorktreeStorageSuggestion } from '../../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';
 import { ILocaleService, LocalizationConfiguration } from '../../../workbench/services/localization/common/locale.js';
@@ -101,7 +101,7 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	mock.timers.enable({ apis: ['setTimeout'] });
 	using timers = toDisposable(() => mock.timers.reset());
 	const overview: ProfileStorageOverview = {
-		profileRoot: '/profile', worktreeRoot: '/worktrees', desktopRoot: undefined, worktreeBytes: 1024, sessionBytes: 0, otherBytes: 0, complete: true,
+		profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: undefined, worktreeBytes: 1024, sessionBytes: 0, otherBytes: 0, complete: true,
 		worktreeAvailableBytes: 1024, worktrees: [{ sessionId: 'session', threadId: 'thread', revision: 1, path: '/worktrees/one', title: 'Archived', sizeBytes: 1024 }],
 	};
 	const sessions = {
@@ -115,7 +115,10 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	const openStorage = async () => { opened++; };
 	const storage: IProfileStorageService = {
 		_serviceBrand: undefined,
+		overview: constObservable(overview),
 		readOverview: async () => overview,
+		refreshOverview: async () => assert.fail('Unexpected storage refresh'),
+		clearDesktopCache: async () => assert.fail('Unexpected desktop cache cleanup'),
 		readWorktrees: async () => assert.fail('Unexpected worktree preferences read'),
 		configureWorktrees: async () => assert.fail('Unexpected worktree preferences update'),
 		cleanWorktree: async () => assert.fail('Cleanup needs confirmation'),
@@ -445,18 +448,29 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IFileService, { hasProvider: () => false } as unknown as IFileService);
 	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), webviewExternalEndpoint: '' });
 	let storageReads = 0;
+	let cacheCleanups = 0;
 	let archivedWorktrees = ['clean', 'dirty', 'replaced', 'unselected'].map(id => ({
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
 	}));
 	let worktreeRevision = 1;
 	let worktreePreferences = { root: null, fetchBeforeCreate: false, autoCleanupEnabled: true, keepCount: 15, confirmDelete: true };
 	const cleanupRequests: string[] = [];
+	const storageOverview = observableValue<ProfileStorageOverview | undefined>('device storage', undefined);
+	const measureStorage = async (): Promise<ProfileStorageOverview> => {
+		storageReads++;
+		const snapshot: ProfileStorageOverview = {
+			profileRoot: '/profile', worktreeRoot: '/worktrees', desktop: { root: '/desktop', bytes: 4_000 },
+			worktreeBytes: 1_000, sessionBytes: 2_000, otherBytes: 3_000, complete: true, worktrees: archivedWorktrees,
+		};
+		storageOverview.set(snapshot);
+		return snapshot;
+	};
 	services.registerInstance(IProfileStorageService, {
 		_serviceBrand: undefined,
-		readOverview: async () => {
-			storageReads++;
-			return { profileRoot: '/profile', worktreeRoot: '/worktrees', desktopRoot: '/desktop', worktreeBytes: 0, sessionBytes: 0, otherBytes: 0, complete: true, worktrees: archivedWorktrees };
-		},
+		overview: storageOverview,
+		readOverview: async () => storageOverview.get() ?? measureStorage(),
+		refreshOverview: measureStorage,
+		clearDesktopCache: async () => { cacheCleanups++; await measureStorage(); },
 		readWorktrees: async () => ({
 			revision: worktreeRevision, defaultRoot: '/worktrees',
 			items: [{ title: 'active', path: '/worktrees/active', active: true, cleanup: undefined }, ...archivedWorktrees.map(worktree => ({
@@ -1157,12 +1171,44 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		const storagePanel = window.document.querySelector<HTMLElement>('.ash-sessions-storage')!;
 		assert.equal(categoryButton('storage').textContent, '设备存储');
 		assert.equal(storageReads, 1);
+		const header = storagePanel.querySelector('.ash-sessions-storage-header')!;
+		assert.equal(header.querySelector('.ash-sessions-storage-usage h3')?.textContent, '磁盘占用');
+		const kb = (bytes: number) => new Intl.NumberFormat(undefined, { style: 'unit', unit: 'kilobyte', unitDisplay: 'short' }).format(bytes / 1000);
+		assert.equal(header.querySelector('.ash-sessions-storage-usage .ash-sessions-storage-total')?.textContent, kb(10_000));
+		assert.deepEqual([...storagePanel.querySelectorAll('.ash-sessions-storage-legend > li')].map(row => row.textContent), [
+			`工作树 · ${kb(1_000)}`, `会话数据 · ${kb(2_000)}`, `其他 Ash 资料 · ${kb(3_000)}`, `桌面应用数据 · ${kb(4_000)}`,
+		]);
+		await preferences.open({ section: 'desktop-app' });
+		await preferences.open({ section: 'storage' });
+		assert.equal(header.querySelector('.ash-sessions-storage-total')?.textContent, kb(10_000));
+		assert.equal(storageReads, 1, 'returning to storage shows the previous measurement');
+		const refresh = header.querySelector<HTMLButtonElement>('button')!;
+		assert.equal(refresh.textContent?.trim(), '刷新');
+		refresh.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(storageReads, 2);
 		const pathDetails = storagePanel.querySelector<HTMLDetailsElement>('details')!;
 		assert.equal(pathDetails.open, false);
-		assert.equal(pathDetails.querySelector('summary')?.textContent, '详情');
-		assert.equal(pathDetails.querySelector('p')?.textContent, '配置目录位于 /profile\n工作树位于 /worktrees\n桌面数据位于 /desktop');
+		assert.equal(pathDetails.querySelector('summary')?.textContent, '存储位置');
+		assert.deepEqual([...pathDetails.querySelectorAll('p')].map(row => row.textContent), [
+			'Ash 资料目录（设置、本地聊天数据和缓存）\n/profile',
+			'工作树目录\n/worktrees',
+			'桌面应用数据（Chromium 缓存、网站数据和日志）\n/desktop',
+		]);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
-		[...storagePanel.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '管理工作树')!.click();
+		const management = storagePanel.querySelector('.ash-sessions-storage-management')!;
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档聊天', '桌面应用数据']);
+		assert.deepEqual([...management.querySelectorAll('button')].map(button => button.textContent), ['管理', '管理', '清理缓存']);
+		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
+		clearCache.click();
+		clearCache.click();
+		assert.equal(clearCache.getAttribute('aria-disabled'), 'true');
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(cacheCleanups, 1);
+		assert.equal(storageReads, 3, 'cleanup remeasures storage');
+		assert.equal(management.querySelector('[role="status"]')?.textContent, 'Chromium 缓存已清理。');
+		assert.equal(clearCache.getAttribute('aria-disabled'), null);
+		management.querySelector<HTMLButtonElement>('button[aria-label="管理工作树"]')!.click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('worktrees').getAttribute('aria-current'), 'page');
 		const worktreePanel = window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
@@ -1190,8 +1236,13 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.deepEqual(checkboxes().map(checkbox => checkbox.checked), [true, false, false]);
 		await cleanSelection();
 		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced', 'dirty']);
-		await preferences.open({ section: 'archived-chats' });
+		await preferences.open({ section: 'storage' });
+		management.querySelector<HTMLButtonElement>('button[aria-label="管理已归档聊天"]')!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(categoryButton('archived-chats').textContent, '已归档聊天');
+		assert.equal(categoryButton('archived-chats').getAttribute('aria-current'), 'page');
+		assert.equal(window.document.activeElement?.textContent, '已归档聊天');
+		assert.deepEqual([...window.document.querySelectorAll('[role="tablist"] [role="tab"]')].map(tab => tab.textContent), ['Chat', 'Code']);
 		await preferences.open({ section: 'memory' });
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));

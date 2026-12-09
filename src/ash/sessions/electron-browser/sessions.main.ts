@@ -27,6 +27,7 @@ import { URI } from '../../base/common/uri.js';
 import { IFileService } from '../../platform/files/common/files.js';
 import { FileService } from '../../platform/files/common/fileService.js';
 import { InstantiationService } from '../../platform/instantiation/common/instantiationService.js';
+import { SyncDescriptor } from '../../platform/instantiation/common/descriptors.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
@@ -167,15 +168,8 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 		serviceCollection.set(IBrowserViewService, ProxyChannel.toService<IBrowserViewService>(mainProcessService.getChannel(ipcBrowserViewChannelName)));
 		logger = sessions.add(profileServices.createInstance(NativeLogService, 'agents'));
 		serviceCollection.set(ILoggerService, logger);
-		serviceCollection.set(IProfileStorageService, {
-			_serviceBrand: undefined,
-			readOverview: async () => { throw new Error('Local App Server is unavailable'); },
-			readWorktrees: async () => { throw new Error('Local App Server is unavailable'); },
-			configureWorktrees: async () => { throw new Error('Local App Server is unavailable'); },
-			cleanWorktree: async () => { throw new Error('Local App Server is unavailable'); },
-		});
+		const desktopStorage = mainProcessService.getChannel(desktopStorageChannelName);
 		api = await createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {
-			serviceCollection.set(IProfileStorageService, new DesktopProfileStorageService(localClient, mainProcessService.getChannel(desktopStorageChannelName)));
 			const localTrust = createAppServerWorkspaceTrustApi(localClient);
 			serviceCollection.set(ISessionFolderAuthorizationService, {
 				isTrusted: async path => {
@@ -199,6 +193,7 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 			return registerLocalTranscriptionService(transcriptionServices, localClient);
 		}], { window: 'agentWindow', browser: true, textDocuments: true, appTools: true, agentHosts: true, backupClientId: 'ash-sessions' }, workspaceTrust, mainProcessService);
 		sessions.add(api);
+		serviceCollection.set(IProfileStorageService, new SyncDescriptor(DesktopProfileStorageService, [desktopStorage, localBrowserClient]));
 		const profileFiles = sessions.add(profileServices.createInstance(FileService));
 		sessions.add(profileFiles.registerProvider(api.userDataHome.scheme, api.localFiles));
 		profileServices.registerInstance(IFileService, profileFiles);

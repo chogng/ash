@@ -680,7 +680,8 @@ export class AshApplication extends Disposable {
 		throwIfCancelled(token);
 		this.activeLanguagePack = catalog;
 		setNlsMessages(catalog.locale, catalog.bundles);
-		const storage = this.storageMainService = this._register(new StorageMainService(join(app.getPath('userData'), 'workbench-state.json')));
+		const workbenchStatePath = join(app.getPath('userData'), 'workbench-state.json');
+		const storage = this.storageMainService = this._register(new StorageMainService(workbenchStatePath));
 		await storage.initialize();
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		const invitationItems = (await storage.getItems(invitationStorage)).entries;
@@ -732,7 +733,15 @@ export class AshApplication extends Disposable {
 		this.windowServices.registerInstance(IBrowserDownloadService, browserDownloads);
 		this.mainProcessIpcServer.registerChannel(BrowserDownloadsChannel, browserDownloadsChannel(browserDownloads));
 		this.mainProcessIpcServer.registerChannel('storage', new StorageDatabaseChannel(storage));
-		this.mainProcessIpcServer.registerChannel(desktopStorageChannelName, new DesktopStorageChannel(app.getPath('userData'), this.profileRoot));
+		this.mainProcessIpcServer.registerChannel(desktopStorageChannelName, this._register(new DesktopStorageChannel(
+			app.getPath('userData'), this.profileRoot, workbenchStatePath,
+			async () => [
+				electronSession.defaultSession,
+				...(await getPersistentBrowserSessionIds()).map(id => electronSession.fromPartition('persist:ash-browser-' + id)),
+			],
+			context => context === `window:${this.windowsMainService.managedWindow(AGENTS_WINDOW_KEY)?.id}`,
+			error => this.logService.warn('files', 'Failed to watch desktop storage', error),
+		)));
 		const launchServices = this._register(new InstantiationService());
 		launchServices.registerInstance(IStateService, this.services.state);
 		this.workspacesHistory = this._register(launchServices.createInstance(WorkspacesHistoryMainService));
@@ -2315,16 +2324,7 @@ export class AshApplication extends Disposable {
 				authority: network.authority,
 				tunnels: new BrowserNetworkProxy(this.mainProcessIpcServer.getChannel('browserNetwork', client => client.ctx === context), network),
 			}),
-			getPersistentSessionIds: async () => {
-				try {
-					const partitions = await readdir(join(app.getPath('sessionData'), 'Partitions'), { withFileTypes: true });
-					return partitions.filter(entry => entry.isDirectory() && /^ash-browser-[a-f0-9]{64}$/u.test(entry.name))
-						.map(entry => entry.name.slice('ash-browser-'.length));
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-					throw error;
-				}
-			},
+			getPersistentSessionIds: getPersistentBrowserSessionIds,
 			createSession: (partition: string) => {
 				const session = electronSession.fromPartition(partition);
 				return session;
@@ -3063,6 +3063,17 @@ export class AshApplication extends Disposable {
 		} finally {
 			this.tracking?.[Symbol.dispose]();
 		}
+	}
+}
+
+async function getPersistentBrowserSessionIds(): Promise<readonly string[]> {
+	try {
+		const partitions = await readdir(join(app.getPath('sessionData'), 'Partitions'), { withFileTypes: true });
+		return partitions.filter(entry => entry.isDirectory() && /^ash-browser-[a-f0-9]{64}$/u.test(entry.name))
+			.map(entry => entry.name.slice('ash-browser-'.length));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+		throw error;
 	}
 }
 

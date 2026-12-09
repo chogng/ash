@@ -1,21 +1,124 @@
+import type { Session } from 'electron/main';
 import { lstat, opendir, realpath, statfs } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { RunOnceScheduler } from '../../../base/common/async.js';
 import { CancellationToken, throwIfCancelled } from '../../../base/common/cancellation.js';
+import type { Event } from '../../../base/common/event.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { URI } from '../../../base/common/uri.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
-import type { DesktopStorageUsage } from '../common/profileStorageService.js';
+import { DiskFileSystemProvider } from '../../files/node/diskFileSystemProvider.js';
+import type { DesktopStorageUsage, DesktopStorageWatchEvent } from '../common/profileStorageService.js';
 
-/** Measures only Electron-owned data. The shared backend accounts for the profile and worktrees. */
-export class DesktopStorageChannel implements IServerChannel {
-	constructor(private readonly userDataRoot: string, private readonly profileRoot: string) { }
+/** Owns desktop storage operations. The shared backend accounts for the profile and worktrees. */
+export class DesktopStorageChannel extends Disposable implements IServerChannel {
+	private clearingCache: Promise<void> | undefined;
+	private readonly watches = this._register(new DisposableMap<string, DisposableStore & { setWorktreeRoot(root: string): void; }>());
 
-	async call<T>(_context: string, command: string, value: unknown, token = CancellationToken.None): Promise<T> {
-		if (command !== 'measure' || typeof value !== 'string' || !isAbsolute(value) || value.length > 32_768 || value.includes('\0')) {
-			throw new TypeError('Invalid desktop storage request');
+	constructor(
+		private readonly userDataRoot: string,
+		private readonly profileRoot: string,
+		private readonly workbenchStatePath: string,
+		private readonly getSessions: () => Promise<readonly Pick<Session, 'clearCache' | 'clearCodeCaches'>[]>,
+		private readonly canWatch: (context: string) => boolean,
+		private readonly onWatchError: (error: string) => void,
+	) { super(); }
+
+	async call<T>(context: string, command: string, value: unknown, token = CancellationToken.None): Promise<T> {
+		if (command === 'measure' && typeof value === 'string' && isAbsolute(value) && value.length <= 32_768 && !value.includes('\0')) {
+			throwIfCancelled(token);
+			this.watches.get(context)?.setWorktreeRoot(value);
+			return await this.measure(value, token) as T;
 		}
-		return await this.measure(value, token) as T;
+		if (command === 'clearCache' && value === undefined) {
+			throwIfCancelled(token);
+			// A started cleanup outlives its requesting window, and simultaneous clicks share it.
+			this.clearingCache ??= this.clearCache().finally(() => { this.clearingCache = undefined; });
+			return await this.clearingCache as T;
+		}
+		throw new TypeError('Invalid desktop storage request');
 	}
 
-	listen(): never { throw new Error('Desktop storage does not publish events'); }
+	listen<T>(context: string, event: string, value: unknown): Event<T> {
+		if (event !== 'watchOverview' || value !== undefined || !this.canWatch(context)) {
+			throw new TypeError('Invalid desktop storage subscription');
+		}
+		return (listener, thisArgs, disposables) => {
+			if (this.watches.has(context)) throw new Error('Desktop storage is already watched');
+			const lifetime = new DisposableStore();
+			const send = (message: DesktopStorageWatchEvent) => listener.call(thisArgs, message as T);
+			const notify = lifetime.add(new RunOnceScheduler(() => send('changed'), 100));
+			const changed = () => { if (!notify.isScheduled()) notify.schedule(); };
+			// A missing root should not block explicit measurement while its watch waits for recreation.
+			const ready = lifetime.add(new RunOnceScheduler(() => send('ready'), 1_000));
+			ready.schedule();
+			const roots = isWithin(this.userDataRoot, this.profileRoot)
+				? [this.userDataRoot]
+				: isWithin(this.profileRoot, this.userDataRoot) ? [this.profileRoot] : [this.userDataRoot, this.profileRoot];
+			lifetime.add(this.watchRoots(roots, changed, () => {
+				if (ready.isScheduled()) ready.flush();
+				else changed();
+			}));
+			const external = lifetime.add(new MutableDisposable<DisposableStore>());
+			let worktreeRoot: string | undefined;
+			this.watches.set(context, Object.assign(lifetime, {
+				setWorktreeRoot: (root: string) => {
+					if (root === worktreeRoot) return;
+					worktreeRoot = root;
+					// Observe the same worktree root used by this window's storage measurement.
+					external.value = isWithin(root, this.profileRoot) || roots.some(parent => isWithin(parent, root))
+						? undefined : this.watchRoots([root], changed);
+				},
+			}));
+			const subscription = toDisposable(() => this.watches.deleteAndDispose(context));
+			if (Array.isArray(disposables)) disposables.push(subscription);
+			else disposables?.add(subscription);
+			return subscription;
+		};
+	}
+
+	private watchRoots(paths: readonly string[], changed: () => void, ready?: () => void): DisposableStore {
+		const lifetime = new DisposableStore();
+		const resources = paths.map(path => URI.file(path));
+		const provider = lifetime.add(new DiskFileSystemProvider(resources));
+		const starting = new Set(ready ? resources.map(resource => resource.toString()) : []);
+		const workbenchState = URI.file(this.workbenchStatePath).toString();
+		lifetime.add(provider.onDidChangeFiles(event => {
+			// Saving a usage estimate rewrites the shared Workbench state file. That bookkeeping
+			// alone should not start another measurement, though its bytes count in the estimate.
+			if (event.resources?.length && event.resources.every(resource => {
+				const value = resource.toString();
+				return value === workbenchState || (value.startsWith(`${workbenchState}.`) && value.endsWith('.tmp'));
+			})) return;
+			// The provider emits the watched resource when each native watch first attaches.
+			// The baseline scan covers that registration gap, so only later changes invalidate it.
+			if (starting.size && event.resources?.length === 1 && starting.delete(event.resources[0].toString())) {
+				if (!starting.size) ready?.();
+			} else {
+				changed();
+			}
+		}));
+		lifetime.add(provider.onDidWatchError(error => {
+			this.onWatchError(error);
+			if (starting.size) {
+				starting.clear();
+				ready?.();
+			}
+		}));
+		for (const resource of resources) lifetime.add(provider.watch(resource, { recursive: true, excludes: [] }));
+		return lifetime;
+	}
+
+	private async clearCache(): Promise<void> {
+		const sessions = await this.getSessions();
+		// Cache Storage is site data and may contain offline content. Limit cleanup to these two caches.
+		const results = await Promise.allSettled(sessions.flatMap(session => [
+			Promise.resolve().then(() => session.clearCache()),
+			Promise.resolve().then(() => session.clearCodeCaches({ urls: [] })),
+		]));
+		const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+		if (failures.length) throw new AggregateError(failures, 'Failed to clear some Chromium caches');
+	}
 
 	private async measure(worktreeRoot: string, token: CancellationToken): Promise<DesktopStorageUsage> {
 		const [root, profile, worktrees] = await Promise.all([

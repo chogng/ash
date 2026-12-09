@@ -1,17 +1,105 @@
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
+import { DeferredPromise, raceCancellationError, RunOnceScheduler } from '../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../base/common/cancellation.js';
+import { structuralEquals } from '../../../base/common/equals.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { observableValue, type IObservable } from '../../../base/common/observable.js';
+import { isRecord } from '../../../base/common/types.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
-import type { DesktopStorageUsage, IProfileStorageService, ProfileStorageOverview, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
+import type { DesktopStorageUsage, DesktopStorageWatchEvent, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
+import { IStorageService, StorageScope, StorageTarget } from '../common/storage.js';
 
-export class DesktopProfileStorageService implements IProfileStorageService {
+const overviewStorageKey = 'sessions.deviceStorage.usage.v1';
+
+export class DesktopProfileStorageService extends Disposable implements IProfileStorageService {
 	declare readonly _serviceBrand: undefined;
+	private readonly latestOverview = observableValue<ProfileStorageOverview | ProfileStorageUsage | undefined>(this, undefined);
+	readonly overview: IObservable<ProfileStorageUsage | undefined> = this.latestOverview;
+	private readonly watch = this._register(new MutableDisposable());
+	private readonly watchReady = new DeferredPromise<void>();
+	private dirty = false;
+	private measurement: { controller: AbortController; result: Promise<ProfileStorageOverview>; } | undefined;
+	private readonly backgroundRefresh = this._register(new RunOnceScheduler(() => {
+		// A background failure leaves the last result available. A later change or manual refresh can retry.
+		if (this.dirty && !this.measurement) void this.refreshOverview().catch(() => undefined);
+	}, 1_000));
 
-	constructor(private readonly connection: AppServerProtocolClient, private readonly desktop: IChannel) { }
+	constructor(
+		private readonly desktop: IChannel,
+		private readonly localConnection: AppServerProtocolClient | undefined,
+		@IStorageService private readonly storage: IStorageService,
+	) {
+		super();
+		this.latestOverview.set(readSavedOverview(storage.get(overviewStorageKey, StorageScope.APPLICATION)));
+		this._register(localConnection?.onStateChange(state => { if (state === 'ready') this.invalidate(); }));
+		this._register(toDisposable(() => this.measurement?.controller.abort()));
+	}
+
+	private get connection(): AppServerProtocolClient {
+		if (!this.localConnection) throw new Error('Local App Server is unavailable');
+		return this.localConnection;
+	}
+
+	async clearDesktopCache(): Promise<void> {
+		try {
+			await this.desktop.call('clearCache');
+		} finally {
+			// Partial cleanup can also free space. Keep its result independent of storage measurement.
+			if (!this.isDisposed && this.localConnection) void this.refreshOverview().catch(() => undefined);
+		}
+	}
 
 	async readOverview(signal: AbortSignal): Promise<ProfileStorageOverview> {
-		const { worktrees, ...overview } = await this.connection.request(APP_SERVER_METHODS['storage/overview'], {}, { signal });
+		throwIfCancelled(signal);
+		// File watches do not cover downtime. A restored estimate can be shown immediately,
+		// but only a live measurement supplies the cleanup inventory and establishes a baseline.
+		const live = this.latestOverview.get();
+		if (live && 'worktrees' in live && !this.dirty && !this.measurement) return live;
+		return raceCancellationError(this.measurement?.result ?? this.refreshOverview(), signal);
+	}
+
+	async refreshOverview(): Promise<ProfileStorageOverview> {
+		this.assertNotDisposed();
+		const connection = this.connection;
+		this.watch.value ??= this.desktop.listen<DesktopStorageWatchEvent>('watchOverview')(event => {
+			if (event === 'ready') void this.watchReady.complete();
+			else if (event === 'changed' && this.watchReady.isSettled) this.invalidate();
+		});
+		// An explicit refresh supersedes a measurement that started before the user's action.
+		this.measurement?.controller.abort();
+		this.backgroundRefresh.cancel();
+		this.dirty = false;
+		const controller = new AbortController();
+		const result = this.measureOverview(connection, controller.signal).then(overview => {
+			throwIfCancelled(controller.signal);
+			if (!structuralEquals(this.latestOverview.get(), overview)) {
+				this.latestOverview.set(overview);
+				const { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, otherBytes, complete } = overview;
+				const usage: ProfileStorageUsage = { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, otherBytes, complete };
+				this.storage.store(overviewStorageKey, JSON.stringify(usage), StorageScope.APPLICATION, StorageTarget.MACHINE);
+			}
+			return overview;
+		}).finally(() => {
+			if (this.measurement?.controller !== controller) return;
+			this.measurement = undefined;
+			if (this.dirty && !this.isDisposed) this.backgroundRefresh.schedule();
+		});
+		this.measurement = { controller, result };
+		return result;
+	}
+
+	private invalidate(): void {
+		if (!this.watch.value) return;
+		this.dirty = true;
+		if (!this.measurement && !this.backgroundRefresh.isScheduled()) this.backgroundRefresh.schedule();
+	}
+
+	private async measureOverview(connection: AppServerProtocolClient, signal: AbortSignal): Promise<ProfileStorageOverview> {
+		if (!this.watchReady.isSettled) await raceCancellationError(this.watchReady.p, signal);
+		throwIfCancelled(signal);
+		const { worktrees, ...overview } = await connection.request(APP_SERVER_METHODS['storage/overview'], {}, { signal });
 		throwIfCancelled(signal);
 		using cancellation = new CancellationTokenSource();
 		const cancel = () => cancellation.cancel();
@@ -25,8 +113,8 @@ export class DesktopProfileStorageService implements IProfileStorageService {
 			signal.removeEventListener('abort', cancel);
 		}
 		return {
-			...overview, desktopRoot: desktop?.root, worktreeAvailableBytes: desktop?.worktreeAvailableBytes,
-			otherBytes: overview.otherBytes + (desktop?.bytes ?? 0), complete: overview.complete && (desktop?.complete ?? false), worktrees: worktrees.map(({ title, identity, sizeBytes }) => ({
+			...overview, desktop: desktop && { root: desktop.root, bytes: desktop.bytes }, worktreeAvailableBytes: desktop?.worktreeAvailableBytes,
+			complete: overview.complete && (desktop?.complete ?? false), worktrees: worktrees.map(({ title, identity, sizeBytes }) => ({
 				title, sizeBytes, sessionId: identity.sessionId, threadId: identity.threadId, path: identity.checkoutRoot, revision: identity.expectedSequence,
 			}))
 		};
@@ -49,11 +137,41 @@ export class DesktopProfileStorageService implements IProfileStorageService {
 		await this.connection.request(APP_SERVER_METHODS['storage/worktree/configure'], {
 			commandId: generateUuid(), expectedRevision, preferences,
 		});
+		this.invalidate();
 	}
 
 	async cleanWorktree(worktree: WorktreeCleanupTarget): Promise<void> {
 		await this.connection.request(APP_SERVER_METHODS['storage/worktree/cleanup'], {
 			sessionId: worktree.sessionId, threadId: worktree.threadId, checkoutRoot: worktree.path, expectedSequence: worktree.revision,
 		});
+		this.invalidate();
 	}
+}
+
+function readSavedOverview(raw: string | undefined): ProfileStorageUsage | undefined {
+	if (!raw) return undefined;
+	try {
+		const value: unknown = JSON.parse(raw);
+		if (!isRecord(value)) return undefined;
+		const { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, otherBytes, complete } = value;
+		if (!isStoragePath(profileRoot) || !isStoragePath(worktreeRoot) || typeof complete !== 'boolean'
+			|| !isByteCount(worktreeBytes) || !isByteCount(sessionBytes) || !isByteCount(otherBytes)) return undefined;
+		let desktopUsage: ProfileStorageUsage['desktop'];
+		if (desktop !== undefined) {
+			if (!isRecord(desktop) || !isStoragePath(desktop.root) || !isByteCount(desktop.bytes)) return undefined;
+			desktopUsage = { root: desktop.root, bytes: desktop.bytes };
+		}
+		if (complete && !desktopUsage) return undefined;
+		return { profileRoot, worktreeRoot, desktop: desktopUsage, worktreeBytes, sessionBytes, otherBytes, complete };
+	} catch {
+		return undefined;
+	}
+}
+
+function isStoragePath(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0 && value.length <= 32_768 && !value.includes('\0');
+}
+
+function isByteCount(value: unknown): value is number {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
