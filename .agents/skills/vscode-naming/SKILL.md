@@ -19,6 +19,14 @@ description: 按本地 VS Code 源码的职责和调用链为 Ash 的 TypeScript
 - `layout.ts`、`actions.ts` 等职责文件从实际内容判断。布局模块负责尺寸、位置或布局状态。动作模块负责命令、菜单或动作定义。工具栏文件负责组装和渲染操作控件。
 - 同时检查目录、文件、公开符号和 CSS owner。移动文件时更新静态和动态 import、注册入口、fixture 和相关测试引用。用 `rg` 查旧路径和旧符号，再运行类型检查与从真实入口触发的定向测试。
 
+## Action 文件
+
+按动作直接作用的对象命名。按钮在标题栏、工具栏还是行菜单，不决定文件归属。
+
+- `<feature>ViewActions.ts` 放控制视图本身的动作，例如显示或聚焦视图、切换布局、筛选列表。Changes 的列表／树形切换放在 `changesViewActions.ts`。Projects 的显示／隐藏已归档项目只改变列表筛选，放在 `projectsViewActions.ts`。
+- `<feature>Actions.ts` 放功能操作，例如创建、编辑或归档项目，以及打开变更文件、展开单文件 diff 或预览提交。归档项目改变项目状态，即使从侧栏触发也归 `projectsActions.ts`。创建命令若需要先打开视图以定位表单或恢复焦点，视图入口只转发，共享的创建流程留在功能动作模块。
+- `<feature>.contribution.ts` 注册视图、编辑器等功能入口，并接入动作模块。对照本地 VS Code `../vscode/src/vs/sessions/contrib/changes/browser/` 的注册入口与两类 Action 文件。按实际分工拆分，不要求两类文件成对出现。
+
 ## 注册入口与 Service
 
 - **注册入口**。从生产启动文件追到注册模块，列出该模块直接注册和导入的功能，再判断名称覆盖整个功能还是某个子功能。对照本地 VS Code 中同一注册范围的 `.contribution.ts`。例如，PDF 的入口同时注册编辑器、配置和工作副本恢复，命名为 `pdf.contribution.ts`。配置定义由 `pdfConfiguration.ts` 承载。

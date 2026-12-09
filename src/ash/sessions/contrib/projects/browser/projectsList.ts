@@ -6,11 +6,11 @@ import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { ProjectsActions } from './projectsActions.js';
-import { IProjectsService, type ProjectsState } from './projectsService.js';
+import { IProjectsViewService, type ProjectsState } from './projectsViewService.js';
 
 export class ProjectsList extends Disposable {
 	constructor(private readonly body: HTMLElement, private readonly actions: ProjectsActions,
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 	) {
 		super();
 		this._register(addDisposableListener(body, 'keydown', event => this.navigateArchivedProjects(event)));

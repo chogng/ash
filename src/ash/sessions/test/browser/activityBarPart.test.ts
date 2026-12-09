@@ -34,7 +34,7 @@ const { CommandService } = await import('../../../workbench/services/commands/co
 const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
 const { ISessionsEntryService } = await import('../../services/layout/common/sessionsEntryService.js');
-const { IProjectsService } = await import('../../contrib/projects/browser/projectsService.js');
+const { IProjectsViewService } = await import('../../contrib/projects/browser/projectsViewService.js');
 const { IArtifactCanvasEditorService } = await import('../../contrib/artifact/browser/artifactCanvasEditorService.js');
 const { URI } = await import('../../../base/common/uri.js');
 const { DisposableStore } = await import('../../../base/common/lifecycle.js');
@@ -500,7 +500,7 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 		}
 	} as unknown as import('../../services/layout/common/sessionsEntryService.js').ISessionsEntryService);
 	services.registerInstance(IEditorPart, { activePane: undefined } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
-	services.registerInstance(IProjectsService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../contrib/projects/browser/projectsService.js').IProjectsService);
+	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../contrib/projects/browser/projectsViewService.js').IProjectsViewService);
 	resources.add(registry.register('sessions.open.customize', CommandsRegistry.getCommand('sessions.open.customize')!));
 	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.workspaceMode') === 'code' ? 'code' : 'chat')));
 	for (const id of ['chat', 'collaboration', 'teams', 'code', 'symphony']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }

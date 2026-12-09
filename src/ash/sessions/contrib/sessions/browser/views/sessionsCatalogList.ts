@@ -7,7 +7,7 @@ import type { ProjectSummary } from '../../../../../platform/projects/common/pro
 import type { ISessionStatusIcon } from '../../../../browser/sessionStatusIcon.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { CatalogProjectDetails } from '../../../chat/browser/chatListModel.js';
-import type { CatalogProjectAppearance } from '../../../projects/browser/projectsService.js';
+import type { CatalogProjectAppearance } from '../../../projects/browser/projectsViewService.js';
 import type { SessionListOrganization } from './sessionsListActions.js';
 
 export type SessionGroupingContext = Pick<ISession, 'sessionId' | 'workspace' | 'management'> & Partial<Pick<ISession, 'providerLabel'>>;

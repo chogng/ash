@@ -42,7 +42,7 @@ import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import { showProjectBotsDialog } from './projectBotsDialog.js';
 import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectTextInput } from './projectTextInput.js';
-import { IProjectsService, type CatalogProjectAppearance } from './projectsService.js';
+import { IProjectsViewService, type CatalogProjectAppearance } from './projectsViewService.js';
 import './media/projectForm.css';
 
 function projectMemoryOptions() {
@@ -127,7 +127,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 
 	constructor(
 		private readonly memoryHost: { readonly readEnabled: () => Promise<boolean>; readonly records?: IMemoriesService; } | undefined,
-		@IProjectsService private readonly chatProjects: IProjectsService,
+		@IProjectsViewService private readonly chatProjects: IProjectsViewService,
 		@IProjectService private readonly projects: IProjectService,
 		@IFileDialogService private readonly files: IFileDialogService,
 		@IChatListCatalog private readonly catalog: IChatListCatalog,

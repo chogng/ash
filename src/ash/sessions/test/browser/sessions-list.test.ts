@@ -1,5 +1,5 @@
 import { TestSessionsList } from './testSessionsList.js';
-import type { IProjectsService } from '../../contrib/projects/browser/projectsService.js';
+import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
 import { SidebarProjectIsCodeContext } from '../../contrib/projects/browser/projectsActions.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
@@ -59,7 +59,7 @@ import '../../contrib/sessions/browser/sessionsActions.js';
 
 const noPendingArchives = constObservable<ReadonlySet<string>>(new Set());
 const listCustomViews = { activeCustomView: observableValue('testCustomView', undefined) } as unknown as ICustomViewService;
-const projectPreferences = { state: constObservable(undefined), isPinned: () => false } as unknown as IProjectsService;
+const projectPreferences = { state: constObservable(undefined), isPinned: () => false } as unknown as IProjectsViewService;
 const listLog = new NullLoggerService();
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
 const emptyGroups = { groups: [], onDidChange: Event.None } as unknown as ISessionGroupsService;

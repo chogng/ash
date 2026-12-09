@@ -51,7 +51,7 @@ import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ARCHIVE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
 import { readCatalogProjectEdit, type ChatProjectEdit, type ProjectMemoryTarget } from '../../../projects/browser/projectDialogService.js';
-import { IProjectsService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsService.js';
+import { IProjectsViewService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsViewService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
@@ -314,7 +314,7 @@ export class SessionsList extends DomWidget {
 		@IBlockedSessionsIndicatorService indicator: IBlockedSessionsIndicatorService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@ILogService private readonly logService: ILogService,
-		@IProjectsService private readonly projectPreferences: IProjectsService,
+		@IProjectsViewService private readonly projectPreferences: IProjectsViewService,
 		@IContextKeyService private readonly contextKeys?: IContextKeyService,
 		@IHoverService private readonly hoverService?: IHoverService,
 		@ISessionProviderScopeService private readonly providerScopes?: ISessionProviderScopeService,

@@ -6,7 +6,7 @@ import { localize } from '../../../../nls.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId, ThreadId } from '../../../../workbench/services/sessions/common/session.js';
-import { IProjectsService } from '../../projects/browser/projectsService.js';
+import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 
 export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled' | 'bots';
 export type SearchTarget =
@@ -48,7 +48,7 @@ export class SessionsSearchModel extends Disposable {
 	constructor(
 		sourceResults: IObservable<readonly SearchResult[]>,
 		@ISessionsManagementService sessions: ISessionsManagementService,
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IAutomationService private readonly automations: IAutomationService,
 	) {
 		super();

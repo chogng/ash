@@ -1,5 +1,5 @@
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
-import { ProjectsService } from '../../../../projects/browser/projectsService.js';
+import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { TerminalLocationConfigValue, TerminalSettingId } from '../../../../../../platform/terminal/common/terminal.js';
 import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
@@ -175,7 +175,7 @@ services.registerInstance(IQuickInputService, fixtureOptions.has('leadingIcons')
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(ILogService, new NullLoggerService());
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-resources.add(new TestSessionsList(container, 'Tasks', fixtureOptions.has('chatMode') ? 'chat' : 'code', management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsService(listProjects, storage)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
+resources.add(new TestSessionsList(container, 'Tasks', fixtureOptions.has('chatMode') ? 'chat' : 'code', management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
 services.registerInstance(ISessionsListModelService, listModel);
 services.registerInstance(ISecretStorageService, resources.add(new BaseSecretStorageService()));
 const platform = new URL(location.href).searchParams.get('os') ?? 'linux';

@@ -19,10 +19,10 @@ import { IProjectDialogService, type ChatProjectEdit } from '../projectDialogSer
 import { ProjectsActions } from '../projectsActions.js';
 import { ProjectsEditorPane } from '../projectsEditor.js';
 import { ProjectsList } from '../projectsList.js';
-import { IProjectsService, projectsViewContainerId } from '../projectsService.js';
-import '../media/projectsView.css';
+import { IProjectsViewService, projectsViewContainerId } from '../projectsViewService.js';
+import '../media/projectsViewPane.css';
 
-export class ProjectsView extends ViewPane {
+export class ProjectsViewPane extends ViewPane {
 	private readonly content = this._register(new DisposableStore());
 	private readonly bodyVisible = observableValue(this, false);
 	private readonly showArchived = observableValue(this, false);
@@ -36,7 +36,7 @@ export class ProjectsView extends ViewPane {
 	constructor(
 		parent: HTMLElement,
 		options: IViewPaneOptions,
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IChatListCatalog catalog: IChatListCatalog,
 		@IChatWorkspaceListModel chatList: IChatWorkspaceListModel,
 		@IAccessibleViewService accessible: IAccessibleViewService,

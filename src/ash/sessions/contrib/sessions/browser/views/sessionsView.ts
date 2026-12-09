@@ -13,6 +13,7 @@ import type { SessionsCatalogAccessibility } from './sessionsCatalogList.js';
 import { IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
 import { CHAT_WORKSPACE_NAVIGATION_ID } from '../../../../common/chatWorkspace.js';
 import { IProjectDialogService, type ChatProjectEdit } from '../../../projects/browser/projectDialogService.js';
+import { CREATE_PROJECT_COMMAND } from '../../../projects/browser/projectsActions.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
@@ -50,7 +51,7 @@ export class SessionsView extends ViewPane {
 		this.embedded = embedded;
 		this.contentElement.classList.add('ash-sessions-navigation-view');
 		this.contentElement.classList.toggle('embedded', embedded);
-		const createChatProject = () => commands.executeCommand<void>('sessions.createProject');
+		const createProject = () => commands.executeCommand<void>(CREATE_PROJECT_COMMAND);
 		if (typeof presentation !== 'string' && 'chatAccessibility' in presentation) {
 			this._register(chatCatalog.attach(getWindow(this.element), () => this.isBodyVisible()));
 			this._register(toDisposable(() => this.projectDialogs.close(this.element)));
@@ -58,7 +59,7 @@ export class SessionsView extends ViewPane {
 			presentation = {
 				catalog: chatCatalog,
 				accessibility: presentation.chatAccessibility,
-				createChatProject,
+				createChatProject: createProject,
 				openProjectMemory: (target, isCurrent, restoreFocus) => {
 					if (this.isBodyVisible()) this.projectDialogs.showProjectMemories(this.element, target, isCurrent, restoreFocus);
 				},
@@ -86,10 +87,10 @@ export class SessionsView extends ViewPane {
 			};
 		}
 		if (presentation === 'chat') {
-			presentation = { createChatProject };
+			presentation = { createChatProject: createProject };
 		} else if (presentation === 'code') {
 			presentation = {
-				createProject: () => this.projectDialogs.showCodeProjectDialog(this.element),
+				createProject,
 				editProject: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectDialog(this.element, { id, restoreFocus }),
 				manageProjectBots: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectBotsDialog(this.element, { id, restoreFocus }),
 			};

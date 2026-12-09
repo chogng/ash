@@ -38,7 +38,7 @@ Projects and Artifacts contribute EditorPanes to the retained Sessions EditorPar
 
 Artifacts aggregates independently contributed creation tools. Contributions register their Views against a shared Artifacts container ID; `ViewPaneContainer` owns their arrangement, expansion, sizing and focus. Artifacts owns workspace selection and retained workspace documents. A contribution entry registers capabilities rather than running a window-wide product-mode state machine.
 
-Projects presents the shared Project catalog through `IProjectService`. The backend owns durable project metadata and file or folder references; `ProjectsService` retains only window-local search, sorting and selected-project state. The Chat sidebar and Projects editor share one window attachment to the conversation catalog providers. Material types remain inside a project and do not register separate product entries or view containers.
+Projects presents the shared Project catalog through `IProjectService`. The backend owns durable project metadata and file or folder references; `ProjectsViewService` retains only window-local search, sorting and selected-project state. The Chat sidebar and Projects editor share one window attachment to the conversation catalog providers. Material types remain inside a project and do not register separate product entries or view containers.
 
 ### Artifacts conversation and editor composition
 

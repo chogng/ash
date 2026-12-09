@@ -16,7 +16,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { ChatInputPickerActionViewItem } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ChatInputProjectPill } from '../../projects/browser/chatInputProjectPill.js';
 import { resolveProjectAppearance } from '../../projects/browser/projectAppearance.js';
-import { IProjectsService } from '../../projects/browser/projectsService.js';
+import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 import { chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectPreferenceKey, IChatGPTService, isChatGPTNewDraft, type ChatGPTState } from '../browser/chatGPTService.js';
 
 /** A Web draft can group the chat and choose an attachment source independently. */
@@ -30,7 +30,7 @@ export class ChatGPTProjectFolderPicker extends ChatInputPickerActionViewItem {
 		@IFileDialogService private readonly dialogs: IFileDialogService,
 		@IFileService private readonly files: IFileService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		const label = localize('sessions.chatgpt.projectOrFolder', 'Project or folder');

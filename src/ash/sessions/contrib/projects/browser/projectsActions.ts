@@ -10,7 +10,7 @@ import { IProjectService } from '../../../../platform/projects/common/projectSer
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
 import type { ChatProjectEdit } from './projectDialogService.js';
-import { IProjectsService } from './projectsService.js';
+import { IProjectsViewService } from './projectsViewService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -18,6 +18,7 @@ import type { IContextKeyService } from '../../../../platform/contextkey/browser
 import type { IContextMenuMenuDelegate, IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../browser/menus.js';
 
+export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
 export const ARCHIVE_PROJECT_COMMAND = 'projects.archive';
 
 export const SidebarProjectIsCodeContext = new RawContextKey<boolean>('sidebarProject.isCode', false);
@@ -105,7 +106,7 @@ CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown,
 		return finishProjectArchive(project.title, project.archive);
 	}
 	const projects = accessor.get(IProjectService);
-	const view = scope === 'chat' ? accessor.get(IProjectsService) : undefined;
+	const view = scope === 'chat' ? accessor.get(IProjectsViewService) : undefined;
 	const catalog = scope === 'chat' ? accessor.get(IChatListCatalog) : undefined;
 	const sessions = accessor.get(ISessionsManagementService);
 	const project = await projects.read(id, scope);
@@ -194,7 +195,6 @@ export class ProjectsActions extends Disposable {
 
 	constructor(
 		private readonly options: ProjectsActionOptions,
-		@IProjectsService private readonly projects: IProjectsService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();

@@ -48,7 +48,7 @@ import { IProjectDialogService } from './projectDialogService.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
 import { confirmProjectFileRemoval, projectFileMenuActions, ProjectFileActions, revealCommand } from './projectFileActions.js';
 import { isPreviewableProjectFile, openProjectFile, projectMaterialFile, projectMaterialId, ProjectMaterialFiles, resolveProjectFileReference } from './projectMaterialFiles.js';
-import { IProjectsService } from './projectsService.js';
+import { IProjectsViewService } from './projectsViewService.js';
 import './media/projectMaterials.css';
 
 interface ProjectMaterialPresentation extends ProjectMaterialRow {
@@ -93,7 +93,7 @@ export class ProjectMaterials extends Disposable {
 	constructor(
 		private readonly owner: HTMLElement,
 		private readonly reportError: (message: string) => void,
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IFileDialogService private readonly files: IFileDialogService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IEditorService private readonly editors: IEditorService,

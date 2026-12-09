@@ -23,13 +23,13 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { IProjectsService, type ProjectsState } from './projectsService.js';
+import { IProjectsViewService, type ProjectsState } from './projectsViewService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService, readCatalogProjectEdit, type ChatProjectEdit } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
 import { ProjectsActions } from './projectsActions.js';
-import { renderProjectsEmptyState } from './projectsWelcomePage.js';
+import { ProjectsWelcomePage } from './projectsWelcomePage.js';
 import './projects.css';
 
 type ProjectTab = 'overview' | 'sources';
@@ -51,6 +51,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
 	private projectMaterials!: ProjectMaterials;
 	private projectActions!: ProjectsActions;
+	private welcomePage!: ProjectsWelcomePage;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
 	private retry!: Button;
@@ -75,7 +76,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private readonly shown = observableValue(this, false);
 
 	constructor(
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IThemeService themeService: IThemeService,
@@ -123,7 +124,8 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		);
 		feedback.prepend(this.message);
 		this.body = h(document, 'div', { className: 'ash-projects-body' });
-		main.append(feedback, this.body);
+		this.welcomePage = this._register(new ProjectsWelcomePage(document, () => this.createProject()));
+		main.append(feedback, this.welcomePage.element, this.body);
 		this.domNode.append(main);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
@@ -356,13 +358,12 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.retry.element.hidden = !message;
 		this.retry.enabled = !state.loading && !state.busy;
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
+		this.welcomePage.element.hidden = projectId !== undefined || loadingProject || !!state.selectedId;
 		if (projectId !== undefined) {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
 			this.renderProject(projectId, project, state, data, detailsPhase);
 		} else if (loadingProject) {
 			this.renderDetailLoading();
-		} else if (!state.selectedId) {
-			renderProjectsEmptyState(this.body);
 		}
 		if (projectId === undefined) {
 			this.projectMenu = [];

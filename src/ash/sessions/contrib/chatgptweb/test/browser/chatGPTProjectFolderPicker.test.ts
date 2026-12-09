@@ -11,7 +11,7 @@ import { IFileDialogService } from '../../../../../platform/dialogs/common/dialo
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IProjectsService } from '../../../projects/browser/projectsService.js';
+import { IProjectsViewService } from '../../../projects/browser/projectsViewService.js';
 import { ChatGPTProjectFolderPicker } from '../../electron-browser/chatGPTProjectFolderPicker.js';
 import { IChatGPTService, type ChatGPTState } from '../../browser/chatGPTService.js';
 
@@ -56,10 +56,10 @@ suite('ChatGPTProjectFolderPicker', () => {
 		services.registerInstance(IFileDialogService, {} as unknown as IFileDialogService);
 		services.registerInstance(IFileService, {} as unknown as IFileService);
 		services.registerInstance(INotificationService, { error() { } } as unknown as INotificationService);
-		services.registerInstance(IProjectsService, {
+		services.registerInstance(IProjectsViewService, {
 			state: observableValue('projects', { projects: [] }),
 			reload: async () => { },
-		} as unknown as IProjectsService);
+		} as unknown as IProjectsViewService);
 		services.registerInstance(IActionWidgetService, {
 			show() { },
 			hide() { },

@@ -32,7 +32,7 @@ export interface ProjectsState {
 }
 
 /** Chat Projects navigation and view state; IProjectService owns the durable catalog. */
-export interface IProjectsService {
+export interface IProjectsViewService {
 	readonly state: IObservable<ProjectsState>;
 	setQuery(query: string): void;
 	setSortOrder(sortOrder: ProjectSortOrder): void;
@@ -54,9 +54,9 @@ export interface IProjectsService {
 	getAccessibleContent(): string;
 }
 
-export const IProjectsService = createServiceIdentifier<IProjectsService>('projectsService');
+export const IProjectsViewService = createServiceIdentifier<IProjectsViewService>('projectsService');
 
-export class ProjectsService extends Disposable implements IProjectsService {
+export class ProjectsViewService extends Disposable implements IProjectsViewService {
 	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, query: '', sortOrder: 'updated', loading: false, busy: false, message: undefined });
 	public readonly state: IObservable<ProjectsState> = this.browsing;
 	private loadSequence = 0;

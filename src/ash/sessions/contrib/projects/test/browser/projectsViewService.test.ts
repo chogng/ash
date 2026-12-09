@@ -9,12 +9,12 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../../pla
 import { URI } from '../../../../../base/common/uri.js';
 import { IProjectService, type Project, type ProjectMaterial } from '../../../../../platform/projects/common/projectService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { type IProjectsService, ProjectsService } from '../../browser/projectsService.js';
+import { type IProjectsViewService, ProjectsViewService } from '../../browser/projectsViewService.js';
 
 class ProjectsFixture extends Disposable {
 	public readonly services = this._register(new InstantiationService());
 	public readonly changed = this._register(new Emitter<void>());
-	public readonly projectsView: IProjectsService;
+	public readonly projectsView: IProjectsViewService;
 	public readonly storage: IStorageService;
 	public projects: Project[] = [];
 	public pending: DeferredPromise<readonly Project[]> | undefined;
@@ -64,7 +64,7 @@ class ProjectsFixture extends Disposable {
 				this.changed.fire();
 			},
 		});
-		this.projectsView = this._register(this.services.createInstance(ProjectsService));
+		this.projectsView = this._register(this.services.createInstance(ProjectsViewService));
 	}
 }
 
@@ -75,7 +75,7 @@ suite('Projects browsing', () => {
 		for (const order of ['created', 'name', 'updated'] as const) {
 			fixture.projectsView.setSortOrder(order);
 			assert.equal(fixture.storage.get('sessions.projects.sortOrder', StorageScope.PROFILE), order);
-			using restored = fixture.services.createInstance(ProjectsService);
+			using restored = fixture.services.createInstance(ProjectsViewService);
 			assert.equal(restored.state.get().sortOrder, order);
 			restored.setSortOrder('name');
 			assert.equal(fixture.projectsView.state.get().sortOrder, 'name');
@@ -92,7 +92,7 @@ suite('Projects browsing', () => {
 		assert.equal(fixture.projectsView.state.get().sortOrder, 'created');
 		for (const invalid of ['reverse', '', 'null']) {
 			fixture.storage.store('sessions.projects.sortOrder', invalid, StorageScope.PROFILE, StorageTarget.USER);
-			using restored = fixture.services.createInstance(ProjectsService);
+			using restored = fixture.services.createInstance(ProjectsViewService);
 			assert.equal(restored.state.get().sortOrder, 'updated');
 			assert.equal(fixture.projectsView.state.get().sortOrder, 'updated');
 		}
@@ -119,7 +119,7 @@ suite('Projects browsing', () => {
 		await fixture.projectsView.create('z', 'Zebra', '', []);
 		fixture.projectsView.togglePinned('z');
 		assert.deepEqual(fixture.projectsView.getProjects().map(project => project.id), ['z', 'a']);
-		using restored = fixture.services.createInstance(ProjectsService);
+		using restored = fixture.services.createInstance(ProjectsViewService);
 		assert.equal(restored.isPinned('z'), true);
 		restored.togglePinned('z');
 		assert.equal(fixture.projectsView.isPinned('z'), false);
@@ -149,7 +149,7 @@ suite('Projects browsing', () => {
 		}));
 		assert.equal(await fixture.projectsView.create('research', 'Research', 'Compare the evidence', materials), true);
 		assert.deepEqual(fixture.projectsView.state.get().selected?.materials, materials);
-		using restored = fixture.services.createInstance(ProjectsService);
+		using restored = fixture.services.createInstance(ProjectsViewService);
 		await restored.openProject('research');
 		assert.deepEqual(restored.state.get().selected, fixture.projects[0]);
 		assert.match(restored.getAccessibleContent(), /paper.pdf\nphoto.png\nbudget.xlsx/);
@@ -199,6 +199,6 @@ suite('Projects browsing', () => {
 
 	test('missing project registration fails during production service construction', () => {
 		using services = new InstantiationService();
-		assert.throws(() => services.createInstance(ProjectsService), /projectService/);
+		assert.throws(() => services.createInstance(ProjectsViewService), /projectService/);
 	});
 });

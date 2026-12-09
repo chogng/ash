@@ -8,7 +8,7 @@ import type { ISessionsManagementService } from '../../../../../workbench/contri
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { IAutomationService, AutomationCatalogueState } from '../../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDescriptor } from '../../../../../workbench/services/automation/common/automation.js';
-import type { IProjectsService, ProjectsState } from '../../../projects/browser/projectsService.js';
+import type { IProjectsViewService, ProjectsState } from '../../../projects/browser/projectsViewService.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { SessionsSearchModel, type SearchResult } from '../../browser/searchModel.js';
 
@@ -25,7 +25,7 @@ function fixture() {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
 		query: 'Unrelated page filter', sortOrder: 'updated', loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
 	});
-	const projects = { state: projectState, reload: async () => { } } as unknown as IProjectsService;
+	const projects = { state: projectState, reload: async () => { } } as unknown as IProjectsViewService;
 	const automations = {
 		automations: observableValue<readonly IAutomationDescriptor[]>('plans', []),
 		catalogueState: observableValue<AutomationCatalogueState>('planState', 'ready'), refresh: async () => { },

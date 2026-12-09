@@ -19,7 +19,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { IProjectsService } from '../../projects/browser/projectsService.js';
+import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -542,7 +542,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 
 	constructor(
 		@IChatListCatalog private readonly catalog: IChatListCatalog,
-		@IProjectsService private readonly projects: IProjectsService,
+		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IProjectService private readonly projectService: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IStorageService storage: IStorageService,
