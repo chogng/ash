@@ -389,7 +389,8 @@ part.domNode.style.cssText = 'height:100%;width:100%';
 
 resources.add(autorun(reader => {
 	const opening = custom.activeCustomViewOpen.read(reader);
-	part.setView(opening?.descriptor);
+	const descriptor = opening?.descriptor;
+	part.setView(descriptor?.ctor ? descriptor : undefined);
 	part.setVisible(!!opening);
 	if (opening?.source === 'explicit') part.focusActiveView();
 }));
