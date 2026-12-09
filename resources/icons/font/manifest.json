@@ -403,7 +403,9 @@
     "markdown": "E191",
     "note": "E192",
     "desktop": "E193",
-    "new-chat-session": "E194"
+    "new-chat-session": "E194",
+    "hook": "E195",
+    "paste": "E196"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -479,7 +481,7 @@
     "comment": "e2d75d4728428cf1b6476aad59b9715676c40590c4cf446e07ce49a403091abc",
     "connectors": "dc20fcb94fa695b2ba7dc85e6bfeadcbd2dcb05271e1602c41a12ca2abf62bf7",
     "copy-code": "2c55910bb037e5c713a0bba1f98fdb7f8aecf233408506dcc46495ccc57cf4f9",
-    "copy": "86106334b4e030e3402cf4d866e635a927f52e94def4f1291a86f7767792522a",
+    "copy": "61cc445e76e1c67f20556b22e6b8b201182be68eed9cb790a3ba6ae597b27732",
     "cowork": "14d1221f873d6b74c65da9037f6c6ced82ea0abc416c82436dd8e5cbcbbf80b6",
     "csv-filled": "c80443894d5131062fb64d4dd4fe3b0c94ae52d3cbdcaa24f9b9e74c8dc65b55",
     "csv-green": "451cdd7e5a9ad93eeac1b439376512cefbd7379bd47ec03a22ee1b5a1bbe2299",
@@ -578,6 +580,7 @@
     "history": "14cf0c7547cc45a6faae4561eae8b83985ca94bc33dcd2ca3e25a456a76c666f",
     "home-filled": "a8cf188815f8a3d286e9061bc67eea594c4419ec358acf39e5413bcd5cd78743",
     "home": "cea08fb5d6ce1589d1268ee2fc8e39d4cef95e12228faa502705f3a2ef33a732",
+    "hook": "1365444f93502e9fcd4f55b032516bac32fdd0cb766652b2d89cf100f71bce75",
     "image-filled": "fd3946f119d3e559f907cbba97058d6bc920f79ed130bcd90449e20e67c21b6f",
     "image-simple": "3dbe367f3a08578540629a89c24f4f3ff534fff5c5fb9a23362267fb48a3a41d",
     "image": "042e8d9296272fce8c09318cf379388949557c769e2ce90206a52f714c962ac9",
@@ -652,6 +655,7 @@
     "parameters": "8f6d931c1fb45f7f805cf53ad9c57efc70a9b4fa218bfdb4d4be6602b40dc2d4",
     "pass-filled": "2551ae6553e9efbd8b714251961f683667a16361e3f4b7a66daa858f679e0bb8",
     "pass": "f4f615f0f7a02c087032bac2b0e7818a2b12d63c83787fb7218fda5988a61bfb",
+    "paste": "30b28cd87c73f4b89788d8542a49041e0dc78238d12900f76beb0a50f313614a",
     "pause": "3e7946d79061d693c7e9bda907e353b9b9a5fd99b8e8bc1dcf1b1488a69f0f3a",
     "pdf-filled": "3ff3d3be937a371fb675b9680eb8ab4b7d4a3c13fd2854306b792e35a9e04b81",
     "pdf-red": "c12c91cdaaf73ecfd4189083ec29f5b3974f788f1ae2be643ae37b87fc92c38d",

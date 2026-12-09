@@ -862,6 +862,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "hook",
+      "file": "hook.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "image",
       "file": "image.svg",
       "rendering": "symbolic"
@@ -1229,6 +1234,11 @@
     {
       "id": "pass-filled",
       "file": "pass-filled.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "paste",
+      "file": "paste.svg",
       "rendering": "symbolic"
     },
     {
