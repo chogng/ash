@@ -695,7 +695,6 @@ export abstract class Workbench extends Disposable {
 		const workbenchWindow = this._register(new WorkbenchWindow({
 			root: options.container,
 			workbenchState: WorkbenchState.EMPTY,
-			editUserConfiguration: options.api.editUserConfiguration,
 		}));
 		services.registerInstance(IWorkbenchHostService, workbenchWindow);
 		if (!services.has(IBrowserPasswordService)) { services.registerInstance(IBrowserPasswordService, UnavailableBrowserPasswordService); }

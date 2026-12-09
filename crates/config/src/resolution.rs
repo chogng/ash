@@ -130,7 +130,6 @@ pub enum ConfigDiagnosticCode {
     DirMcpCapabilityRequired,
     DirSkillCapabilityRequired,
     DirPluginCapabilityRequired,
-    DirHookCapabilityRequired,
 }
 
 /// Redacted explanation of why a requested configuration value is not immediately usable.
@@ -234,14 +233,6 @@ pub fn resolve_scoped_config(
                 .cloned()
                 .map(|id| (id, source.clone())),
         );
-        provenance.hooks.extend(
-            dir.document
-                .hooks
-                .hooks
-                .keys()
-                .cloned()
-                .map(|id| (id, source.clone())),
-        );
         diagnostics.extend(dir.document.mcp.servers.keys().map(|id| ConfigDiagnostic {
             code: ConfigDiagnosticCode::DirMcpCapabilityRequired,
             subject: id.to_string(),
@@ -251,10 +242,6 @@ pub fn resolve_scoped_config(
                 code: ConfigDiagnosticCode::DirPluginCapabilityRequired,
                 subject: id.to_string(),
             }
-        }));
-        diagnostics.extend(dir.document.hooks.hooks.keys().map(|id| ConfigDiagnostic {
-            code: ConfigDiagnosticCode::DirHookCapabilityRequired,
-            subject: id.to_string(),
         }));
         diagnostics.extend(
             dir.document
@@ -271,7 +258,6 @@ pub fn resolve_scoped_config(
             mcp: dir.document.mcp.clone(),
             plugin_requests: dir.document.plugin_requests.clone(),
             skills: dir.document.skills.clone(),
-            hooks: dir.document.hooks.clone(),
             exec_policy: dir.document.exec_policy.clone(),
         });
     }

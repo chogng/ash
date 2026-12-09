@@ -125,7 +125,7 @@ impl Panel {
         };
         let mut panel = Self {
             catalog,
-            project_config: context.workspace.join(".ash/config.toml"),
+            project_config: context.workspace.join(".ash/hooks.toml"),
             connection: context.connection,
             page,
             history: Vec::new(),

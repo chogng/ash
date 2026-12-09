@@ -68,6 +68,7 @@ pub use exec_policy::{DirExecPolicyConfig, UserExecPolicyConfig, compose_exec_po
 pub use git::{GitAutoFetchMode, GitConfig};
 pub use hooks::{
     HookAction, HookConfig, HookEnablement, HookEvent, HookId, HookMatcher, HooksConfig,
+    PROJECT_HOOKS_PATH, read_project_hooks,
 };
 pub use language_servers::{
     LanguageServerConfig, LanguageServerId, LanguageServerModeConfig, LanguageServersConfig,

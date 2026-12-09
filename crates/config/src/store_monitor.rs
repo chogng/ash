@@ -20,6 +20,7 @@ struct Observation {
     generation: u64,
     pending: bool,
     file: Option<FileStamp>,
+    hooks: Option<FileStamp>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -32,8 +33,8 @@ struct FileStamp {
     created: u64,
 }
 
-fn observe(connection: &Connection, config_path: &Path) -> Option<Observation> {
-    let file = match fs::metadata(config_path) {
+fn stamp(path: &Path) -> Option<Option<FileStamp>> {
+    let file = match fs::metadata(path) {
         Ok(metadata) => {
             #[cfg(unix)]
             use std::os::unix::fs::MetadataExt;
@@ -56,6 +57,12 @@ fn observe(connection: &Connection, config_path: &Path) -> Option<Observation> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
+    Some(file)
+}
+
+fn observe(connection: &Connection, config_path: &Path, hooks_path: &Path) -> Option<Observation> {
+    let file = stamp(config_path)?;
+    let hooks = stamp(hooks_path)?;
     // The database is shared with other domains. Check this row rather than the global data
     // version so that commits to Thread history or Queue do not trigger a TOML read.
     let (generation, pending) = connection
@@ -72,6 +79,7 @@ fn observe(connection: &Connection, config_path: &Path) -> Option<Observation> {
         generation: u64::try_from(generation).ok()?,
         pending,
         file,
+        hooks,
     })
 }
 use tokio::sync::watch;
@@ -86,6 +94,7 @@ pub(crate) fn start(
     std::thread::Builder::new()
         .name("ash-config-sqlite".into())
         .spawn(move || {
+            let hooks_path = crate::hooks::document_path(&config_path);
             let mut previous = None;
             let mut retry_at = None;
             loop {
@@ -93,7 +102,7 @@ pub(crate) fn start(
                     Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
                 }
-                let mut observed = observe(&connection, &config_path);
+                let mut observed = observe(&connection, &config_path, &hooks_path);
                 if observed.is_some()
                     && observed == previous
                     && retry_at.is_none_or(|deadline| Instant::now() < deadline)

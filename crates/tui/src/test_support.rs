@@ -114,7 +114,7 @@ pub(crate) fn hook_catalog(
     ash_app_server_protocol::protocol::config::HookListResult {
         sources: vec![ash_app_server_protocol::protocol::config::HookSourceDto {
             namespace: "user".into(),
-            config_path: "/profile/config.toml".into(),
+            config_path: "/profile/hooks.toml".into(),
             hooks,
         }],
     }
@@ -148,6 +148,7 @@ pub(crate) fn empty_config_snapshot() -> ConfigReadResult {
         thread_recap_enabled: false,
         code_review_model: None,
         commit_message_model: None,
+        commit_message_instructions: None,
         commit_message_enabled: false,
         commit_message_active_dir_authorized: false,
         issues: ash_app_server_protocol::protocol::issues::IssueConfigDto {

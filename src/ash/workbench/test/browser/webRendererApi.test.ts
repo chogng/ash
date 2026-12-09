@@ -611,19 +611,19 @@ test('Hooks use the shared protocol, retain disabled declarations, and refresh o
 	assert.equal(transport.requests.at(-1)?.method, 'hook/list');
 	transport.respondAt(-1, {
 		sources: [{
-			namespace: 'user', configPath: '/profile/config.toml', hooks: [
+			namespace: 'user', configPath: '/profile/hooks.toml', hooks: [
 				{ id: 'user:hook:check', event: 'preToolUse', enablement: 'disabled', matcher: { toolNames: ['shell-command'] }, action: { type: 'process', program: '/program with spaces', args: ['two words', '"quote"'] } },
 			]
 		}]
 	});
 	assert.deepEqual(await pending, [{
-		namespace: 'user', configPath: '/profile/config.toml', hooks: [
+		namespace: 'user', configPath: '/profile/hooks.toml', hooks: [
 			{ id: 'user:hook:check', event: 'preToolUse', enabled: false, toolNames: ['shell-command'], program: '/program with spaces', args: ['two words', '"quote"'] },
 		]
 	}]);
 	const userRead = connected.api.hooks.list();
 	assert.deepEqual(transport.requests.at(-1)?.params, {});
-	transport.respondAt(-1, { sources: [{ namespace: 'user', configPath: '/profile/config.toml', hooks: [] }] });
+	transport.respondAt(-1, { sources: [{ namespace: 'user', configPath: '/profile/hooks.toml', hooks: [] }] });
 	assert.equal((await userRead)[0]?.hooks.length, 0);
 	let changes = 0;
 	const subscription = connected.api.hooks.onDidChangeHooks(() => changes++);
@@ -632,7 +632,6 @@ test('Hooks use the shared protocol, retain disabled declarations, and refresh o
 	subscription.dispose();
 	transport.emitNotification({ method: 'config/changed', params: { revision: 3, generation: 3 } });
 	assert.equal(changes, 1);
-	assert.equal(connected.api.editUserConfiguration, undefined);
 });
 
 test('review environment adapter preserves scope, provenance, cancellation, and revision conflicts', async () => {

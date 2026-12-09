@@ -47,7 +47,6 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
@@ -162,7 +161,6 @@ class HooksSettingsContent extends SettingsPageRenderer<SettingsSectionReference
 	setVisible(visible: boolean): void {
 		const mounted = visible && this.container.isConnected;
 		if (mounted && !this.widget) {
-			const editors = this.instantiation.invokeFunction(accessor => accessor.get(IEditorService));
 			this.widget = this._register(this.instantiation.createInstance(HooksManagementWidget, this.container, {
 				embedded: true,
 				projects: {
@@ -178,7 +176,7 @@ class HooksSettingsContent extends SettingsPageRenderer<SettingsSectionReference
 						}));
 					},
 				},
-				openEditor: async (resource: URI) => { await editors.openEditor({ resource, languageId: 'toml' }, { pinned: true }, 'modalGroup'); },
+				editorTarget: 'modalGroup',
 			}));
 		}
 		this.widget?.setVisible(mounted);

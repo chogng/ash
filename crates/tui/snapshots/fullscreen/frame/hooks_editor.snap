@@ -6,8 +6,8 @@ expression: "render(&app, 80, 20)"
                                                                                 
         ┌── Hooks › Configure Hooks ───────────────────────────────[✗]─┐        
         │                                                              │        
-        │> User configuration  ·  /profile/config.toml                 │        
-        │  Project configuration  ·  ./.ash/config.toml                │        
+        │> User configuration  ·  /profile/hooks.toml                  │        
+        │  Project configuration  ·  ./.ash/hooks.toml                 │        
         │  Ask Ash to configure                                        │        
         │                                                              │        
         │                                                              │        

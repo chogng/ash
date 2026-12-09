@@ -1,5 +1,8 @@
 import type { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
-import type { IEditorPane, IResourceEditorInput } from '../../../common/editor.js';
+import { isEditorPaneWithSelection, type IEditorPane, type IResourceEditorInput } from '../../../common/editor.js';
+import { TextEditorSelectionSource } from '../../../../platform/editor/common/editor.js';
+import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
+import { isEditorPaneWithViewState } from './editorWithViewState.js';
 import { Composite } from '../../composite.js';
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
 import { addDisposableListener, getActiveElement, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
@@ -24,6 +27,18 @@ import type { IAccessibilityService } from '../../../../platform/accessibility/c
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { MenuId } from '../../../../platform/actions/common/actions.js';
+
+/** Applies pane options after the host has attached its resolved input. */
+export function applyEditorOpenOptions(pane: IEditorPane, options: EditorOpenOptions): void {
+	pane.setOptions?.(options);
+	if (options.viewState && isEditorPaneWithViewState(pane)) { pane.restoreViewState(options.viewState); }
+	if (!options.selection) return;
+	if (isEditorPaneWithSelection(pane)) {
+		pane.restoreSelection(options.selection, options.selectionSource ?? TextEditorSelectionSource.NAVIGATION);
+		return;
+	}
+	pane.revealRange?.(options.selection);
+}
 
 /**
  * One editor implementation hosted by the central Editor Part.

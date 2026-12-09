@@ -52,7 +52,7 @@ let opened = 0;
 let readFailure = false;
 let editOutcome: 'success' | 'failure' | 'cancelled' = 'success';
 let pending: DeferredPromise<readonly HookSource[]> | undefined;
-let sources: readonly HookSource[] = [{ namespace: 'directory:fixture', configPath: '/fixture/.ash/config.toml', hooks: [{ id: 'directory:fixture:hook:review', event: 'preToolUse', enabled: true, program: '/synthetic/review', args: ['<img src=x onerror="throw 1">'], toolNames: ['shell-command'] }] }];
+let sources: readonly HookSource[] = [{ namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', hooks: [{ id: 'directory:fixture:hook:review', event: 'preToolUse', enabled: true, program: '/synthetic/review', args: ['<img src=x onerror="throw 1">'], toolNames: ['shell-command'] }] }];
 services.registerInstance(IAppServerHookApi, {
 	onDidChangeHooks: Event.None,
 	list: async () => { reads++; if (pending) return pending.p; if (readFailure) throw new Error('fixture catalog failed'); return sources; },
@@ -72,7 +72,7 @@ services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), 
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IStorageService, { onWillSaveState: Event.None } as IStorageService);
 services.registerInstance(ITextFileService, { onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => { throw new Error('Unexpected text resolve'); }, save: async () => { throw new Error('Unexpected persistence'); } });
-services.registerInstance(IFileService, { stat: async () => ({}) } as unknown as IFileService);
+services.registerInstance(IFileService, { stat: async () => ({}), hasProvider: () => true } as unknown as IFileService);
 services.registerInstance(IEditorService, { openEditor: async () => { opened++; if (editOutcome === 'failure') throw new Error('fixture editor failed'); if (editOutcome === 'cancelled') throw new CancellationError(); } } as unknown as IEditorService);
 const pane = resources.add(services.createInstance(AICustomizationManagementEditor));
 pane.create(document.body);
@@ -95,7 +95,7 @@ declare global {
 }
 window.ashHookManagementIntegration = {
 	get reads() { return reads; }, get opened() { return opened; },
-	save() { sources = sources.map(source => ({ ...source, hooks: source.hooks.map(hook => ({ ...hook, enabled: false })) })); saved.fire({ resource: URI.file('/fixture/.ash/config.toml'), content: '', revision: 'fixture-2' }); },
+	save() { sources = sources.map(source => ({ ...source, hooks: source.hooks.map(hook => ({ ...hook, enabled: false })) })); saved.fire({ resource: URI.file('/fixture/.ash/hooks.toml'), content: '', revision: 'fixture-2' }); },
 	setEditOutcome(outcome) { editOutcome = outcome; },
 	reopen() { pane.setVisible(false); pane.setVisible(true); },
 	beginDelayedRead() { pending = new DeferredPromise<readonly HookSource[]>(); },

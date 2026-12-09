@@ -31,6 +31,7 @@ fn dir_config_path(label: &str) -> std::path::PathBuf {
 fn remove_config_files(path: &Path) {
     let _ = std::fs::remove_file(path);
     let _ = std::fs::remove_file(path.with_extension("toml"));
+    let _ = std::fs::remove_file(path.with_extension("hooks.toml"));
     let _ = std::fs::remove_file(format!("{}-shm", path.display()));
     let _ = std::fs::remove_file(format!("{}-wal", path.display()));
 }
@@ -1378,7 +1379,6 @@ fn dir_document(model: Option<ModelRef>) -> DirConfigDocument {
     let namespace = format!("dir:{}", directory_grant_id());
     let mcp_id = format!("{namespace}:mcp:github");
     let skill_id = format!("{namespace}:skill-source:review");
-    let hook_id = format!("{namespace}:hook:review");
     let mcp_server = DirMcpServerConfig {
         id: McpServerId::new(mcp_id).unwrap(),
         display_name: "Project GitHub".into(),
@@ -1414,9 +1414,6 @@ fn dir_document(model: Option<ModelRef>) -> DirConfigDocument {
         },
         skills: DirSkillsConfig {
             sources: BTreeMap::from([(skill_source.id.clone(), skill_source)]),
-        },
-        hooks: HooksConfig {
-            hooks: BTreeMap::from([(HookId::new(&hook_id).unwrap(), hook(&hook_id))]),
         },
         exec_policy: DirExecPolicyConfig::default(),
     }
@@ -2531,9 +2528,103 @@ fn plugin_and_hook_declarations_are_durable_desired_config() {
     );
     let persisted = persisted_config_document(&path);
     assert!(persisted.contains("[plugins.requests"));
-    assert!(persisted.contains("[hooks.hooks"));
+    assert!(!persisted.contains("[hooks"));
+    assert!(
+        std::fs::read_to_string(store.hooks_path())
+            .unwrap()
+            .contains("[\"user:hook:review\"]")
+    );
     drop(store);
     remove_config_files(&path);
+}
+
+#[test]
+fn standalone_hook_edits_publish_without_rewriting_user_settings() {
+    let tmp = config_path("hook-edits").with_extension("");
+    std::fs::create_dir(&tmp).unwrap();
+    let path = tmp.join("config.toml");
+    let source = format!(
+        "schemaVersion = {}\n# User settings stay intact.\n",
+        crate::document_migration::CURRENT_FILE_SCHEMA_VERSION
+    );
+    std::fs::write(&path, &source).unwrap();
+    let hooks_path = tmp.join("hooks.toml");
+    let hook = hook("user:hook:review");
+    let hooks = HooksConfig {
+        hooks: BTreeMap::from([(hook.id.clone(), hook.clone())]),
+    };
+    crate::store_file::write_hooks(&hooks_path, &hooks).unwrap();
+    let store = ConfigStore::open_with_paths(tmp.join("state.sqlite3"), &path).unwrap();
+    assert_eq!(store.hooks_path(), hooks_path);
+    assert_eq!(
+        store.committed_snapshot().values.hooks.hooks[&hook.id],
+        hook
+    );
+
+    let changes = store.subscribe_changes();
+    std::fs::write(&hooks_path, "").unwrap();
+    let change = changes
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .unwrap();
+    assert_eq!(change.revision, ConfigRevision::INITIAL.next());
+    assert!(store.committed_snapshot().values.hooks.hooks.is_empty());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    drop(store);
+    std::fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn user_config_rejects_embedded_hook_tables() {
+    let source = format!(
+        "schemaVersion = {}\n[hooks]\n",
+        crate::document_migration::CURRENT_FILE_SCHEMA_VERSION
+    );
+    let error = crate::document_migration::decode(&source).err().unwrap();
+    assert!(error.to_string().contains("unknown field `hooks`"));
+}
+
+#[test]
+fn project_hooks_load_only_the_namespaced_standalone_document() {
+    let tmp = config_path("project-hooks").with_extension("");
+    std::fs::create_dir_all(tmp.join(".ash")).unwrap();
+    let dir = ash_file_access::Dir::open_local(&tmp).unwrap();
+    let path = dir.canonical_path().join(".ash/config.toml");
+    let hooks_path = dir.canonical_path().join(PROJECT_HOOKS_PATH);
+    let project_hook = hook(&format!("dir:{}:hook:review", dir.id()));
+    let hooks = HooksConfig {
+        hooks: BTreeMap::from([(project_hook.id.clone(), project_hook)]),
+    };
+
+    std::fs::write(&path, "[hooks]\n").unwrap();
+    let error = DirConfigStore::open(&path, DirConfigScope::new(dir.id()))
+        .read_document()
+        .unwrap_err();
+    assert!(error.to_string().contains("unknown field `hooks`"));
+    assert_eq!(
+        read_project_hooks(&dir).unwrap(),
+        (hooks_path.clone(), HooksConfig::default())
+    );
+
+    std::fs::write(&hooks_path, toml::to_string_pretty(&hooks.hooks).unwrap()).unwrap();
+    assert_eq!(
+        read_project_hooks(&dir).unwrap(),
+        (hooks_path.clone(), hooks)
+    );
+
+    let foreign = hook("dir:other:hook:review");
+    std::fs::write(
+        &hooks_path,
+        toml::to_string_pretty(&BTreeMap::from([(foreign.id.clone(), foreign)])).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        read_project_hooks(&dir)
+            .unwrap_err()
+            .to_string()
+            .contains("namespace")
+    );
+    drop(dir);
+    std::fs::remove_dir_all(tmp).unwrap();
 }
 
 #[test]
@@ -2668,7 +2759,6 @@ fn dir_document_is_namespaced_and_cannot_bind_credentials() {
     assert_eq!(document.mcp.servers.len(), 1);
     assert_eq!(document.skills.sources.len(), 1);
     assert_eq!(document.plugin_requests.requests.len(), 1);
-    assert_eq!(document.hooks.hooks.len(), 1);
     assert_eq!(
         document
             .plugin_requests
@@ -2729,26 +2819,6 @@ args = []
             .is_err()
     );
 
-    std::fs::write(
-        &path,
-        r#"
-[hooks.hooks."dir:other:hook:review"]
-id = "dir:other:hook:review"
-event = "beforeTool"
-enablement = "disabled"
-
-[hooks.hooks."dir:other:hook:review".matcher]
-toolNames = []
-
-[hooks.hooks."dir:other:hook:review".action]
-type = "process"
-program = "review-hook"
-args = []
-shell = true
-"#,
-    )
-    .unwrap();
-    assert!(DirConfigStore::open(&path, scope).read_document().is_err());
     remove_config_files(&path);
 }
 
@@ -2811,10 +2881,6 @@ fn dir_resolution_overrides_only_a_user_configured_model_provider() {
     assert!(resolved.diagnostics.iter().any(|diagnostic| {
         diagnostic.code == ConfigDiagnosticCode::DirPluginCapabilityRequired
             && diagnostic.subject == "acme/code-review"
-    }));
-    assert!(resolved.diagnostics.iter().any(|diagnostic| {
-        diagnostic.code == ConfigDiagnosticCode::DirHookCapabilityRequired
-            && diagnostic.subject.ends_with(":hook:review")
     }));
     assert!(resolved.diagnostics.iter().any(|diagnostic| {
         diagnostic.code == ConfigDiagnosticCode::DirSkillCapabilityRequired

@@ -4669,6 +4669,30 @@ test('HistoryService restores cursor, edit, and navigation locations', async () 
 	dom.window.close();
 });
 
+test('modal editors apply the requested selection when opening and reopening a resource', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	dom.window.HTMLElement.prototype.scrollTo = () => undefined;
+	try {
+		const registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(
+			descriptor('stanza.editor.code', '.toml', () => new TestSelectionPane('stanza.editor.code')),
+		);
+		using editor = createEditorPart(dom.window.document.body, { registry });
+		const resource = input('/workspace/hooks.toml');
+		const program = new Range(9, 12, 9, 16);
+		const pane = await editor.openEditor(resource, { selection: program }, 'modalGroup');
+		assert.ok(pane instanceof TestSelectionPane);
+		assert.deepEqual(pane.getSelection(), program);
+		assert.equal(pane.lastRestoreSource, TextEditorSelectionSource.NAVIGATION);
+		const args = new Range(10, 9, 10, 9);
+		assert.equal(await editor.openEditor(resource, { selection: args, selectionSource: TextEditorSelectionSource.JUMP }, 'modalGroup'), pane);
+		assert.deepEqual(pane.getSelection(), args);
+		assert.equal(pane.lastRestoreSource, TextEditorSelectionSource.JUMP);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('singleton canvases reveal their original group and cannot create an empty split', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

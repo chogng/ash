@@ -1,8 +1,12 @@
 use crate::ConfigError;
+use ash_file_access::Dir;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::path::PathBuf;
 
 /// Stable namespaced identity for one declarative Hook.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -170,6 +174,68 @@ impl HooksConfig {
         }
         Ok(())
     }
+}
+
+pub(crate) fn document_path(config_path: &Path) -> PathBuf {
+    if config_path
+        .file_name()
+        .is_some_and(|name| name == "config.toml")
+    {
+        config_path.with_file_name("hooks.toml")
+    } else {
+        // Embedders can keep several independent ConfigStores in one directory.
+        config_path.with_extension("hooks.toml")
+    }
+}
+
+pub const PROJECT_HOOKS_PATH: &str = ".ash/hooks.toml";
+
+/// Reads the project Hook document through the caller's directory handle after discovery is authorized.
+pub fn read_project_hooks(dir: &Dir) -> Result<(PathBuf, HooksConfig), ConfigError> {
+    let path = dir.canonical_path().join(PROJECT_HOOKS_PATH);
+    let hooks = read_source(
+        dir.directory().handle().read_to_string(PROJECT_HOOKS_PATH),
+        &path,
+        &format!("dir:{}", dir.id()),
+    )?;
+    Ok((path, hooks))
+}
+
+pub(crate) fn read_document(path: &Path, namespace: &str) -> Result<HooksConfig, ConfigError> {
+    read_source(fs::read_to_string(path), path, namespace)
+}
+
+fn read_source(
+    source: std::io::Result<String>,
+    path: &Path,
+    namespace: &str,
+) -> Result<HooksConfig, ConfigError> {
+    let source = match source {
+        Ok(source) => source,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(HooksConfig::default());
+        }
+        Err(error) => {
+            return Err(ConfigError(format!(
+                "could not read '{}': {error}",
+                path.display()
+            )));
+        }
+    };
+    decode_document(&source, namespace).map_err(|error| {
+        ConfigError(format!(
+            "invalid Hook configuration '{}': {error}",
+            path.display()
+        ))
+    })
+}
+
+pub(crate) fn decode_document(source: &str, namespace: &str) -> Result<HooksConfig, ConfigError> {
+    let hooks = HooksConfig {
+        hooks: toml::from_str(source).map_err(|error| ConfigError(error.to_string()))?,
+    };
+    hooks.validate_for_namespace(namespace)?;
+    Ok(hooks)
 }
 
 fn validate_text(value: &str, label: &str) -> Result<(), ConfigError> {

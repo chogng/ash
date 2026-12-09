@@ -33,7 +33,6 @@ import { IInstantiationService } from '../../platform/instantiation/common/insta
 import { URLHandlerChannel, URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
 import type { IOpenURLOptions } from '../../platform/url/common/url.js';
 import { isArtifactLink, parseArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
-import { userConfigurationIpcRoute, openUserConfigurationTextFile } from '../../platform/configuration/electron-main/userConfigurationIpc.js';
 import { pdfLocalRasterRoute } from '../../platform/pdf/electron-main/pdfLocalRaster.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
 import { ThemeMainService } from '../../platform/theme/electron-main/themeMainServiceImpl.js';
@@ -1971,7 +1970,6 @@ export class AshApplication extends Disposable {
 			...windowDisposables.add(new OAuthCallbackHost()).routes(),
 			...rendererSystemHostRoutes(window, this.auxiliaryWindowsMainService, this.opener, request => this.directoryPermissionPrompt(request)),
 			...this.windowScreenshotRoutes(window, windowDisposables),
-			userConfigurationIpcRoute(this.profileRoot, () => !getWorkspaceRemoteAuthority(workspaceContext.getWorkspace()), openUserConfigurationTextFile),
 			...remoteWindowContext.ipcRoutes,
 			windowOperationIpcRoute(this.windowsMainService, window),
 			windowCloseResponseIpcRoute(this.lifecycleMainService, window),
@@ -2516,7 +2514,6 @@ export class AshApplication extends Disposable {
 						...(localSessionsRelay?.routes(window.webContents, () => ({ workspaceId: AGENTS_WINDOW_KEY, workspaceRoot: this.profileRoot })) ?? []),
 						...rendererSystemHostRoutes(window, this.auxiliaryWindowsMainService, this.opener),
 						...this.windowScreenshotRoutes(window, windowDisposables, themeScope),
-						userConfigurationIpcRoute(this.profileRoot, () => !getWorkspaceRemoteAuthority(session.workspaceContext.getWorkspace()), openUserConfigurationTextFile),
 						...remoteWindowContext.ipcRoutes,
 						windowOperationIpcRoute(this.windowsMainService, window),
 						...windowSplashIpcRoutes(this.themeMainService, themeScope, color => window.setBackgroundColor(color)),

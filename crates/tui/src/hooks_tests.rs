@@ -68,7 +68,7 @@ fn hooks_browser_inspects_source_and_arguments_without_mutating_configuration() 
         detail
             .rows()
             .iter()
-            .any(|row| row.label() == "Source file" && row.value() == "/profile/config.toml")
+            .any(|row| row.label() == "Source file" && row.value() == "/profile/hooks.toml")
     );
     assert!(
         detail
@@ -77,7 +77,7 @@ fn hooks_browser_inspects_source_and_arguments_without_mutating_configuration() 
             .any(|row| row.label() == "Arguments" && row.value() == "[\"--fast\"]")
     );
     assert!(
-        matches!(press(&mut panel, key(KeyCode::Enter)), Outcome::Edit(path) if path == PathBuf::from("/profile/config.toml"))
+        matches!(press(&mut panel, key(KeyCode::Enter)), Outcome::Edit(path) if path == PathBuf::from("/profile/hooks.toml"))
     );
     press(&mut panel, key(KeyCode::Esc));
     assert_eq!(panel.page().title(), "PreToolUse");
@@ -132,11 +132,11 @@ fn hooks_configuration_routes_user_project_and_assistant_requests() {
     press(&mut panel, key(KeyCode::Enter));
     assert_eq!(panel.page().title(), "Configure Hooks");
     assert!(
-        matches!(press(&mut panel, key(KeyCode::Enter)), Outcome::Edit(path) if path == PathBuf::from("/profile/config.toml"))
+        matches!(press(&mut panel, key(KeyCode::Enter)), Outcome::Edit(path) if path == PathBuf::from("/profile/hooks.toml"))
     );
     focus(&mut panel, "edit-project-config");
     assert!(
-        matches!(press(&mut panel, key(KeyCode::Enter)), Outcome::Edit(path) if path == PathBuf::from("/workspace/.ash/config.toml"))
+        matches!(press(&mut panel, key(KeyCode::Enter)), Outcome::Edit(path) if path == PathBuf::from("/workspace/.ash/hooks.toml"))
     );
     focus(&mut panel, "ask-ash");
     press(&mut panel, key(KeyCode::Enter));
@@ -145,7 +145,7 @@ fn hooks_configuration_routes_user_project_and_assistant_requests() {
         panic!("expected a draft")
     };
     assert!(prompt.contains("SessionStart"));
-    assert!(prompt.contains("/profile/config.toml"));
+    assert!(prompt.contains("/profile/hooks.toml"));
     assert!(prompt.contains("(user)"));
 }
 
@@ -164,7 +164,7 @@ fn hooks_localizes_counts_details_and_assistant_draft_in_chinese() {
             .0
             .rows()
             .iter()
-            .any(|row| row.label() == "来源文件" && row.value() == "/profile/config.toml")
+            .any(|row| row.label() == "来源文件" && row.value() == "/profile/hooks.toml")
     );
     focus(&mut panel, "ask-ash");
     let Outcome::Draft(prompt) = press(&mut panel, key(KeyCode::Enter)) else {
@@ -216,7 +216,7 @@ fn hooks_project_assistance_resolves_undiscovered_directory_identity() {
     let Outcome::Draft(prompt) = press(&mut panel, key(KeyCode::Enter)) else {
         panic!("expected draft")
     };
-    assert!(prompt.contains("/workspace/.ash/config.toml"));
+    assert!(prompt.contains("/workspace/.ash/hooks.toml"));
     assert!(prompt.contains("Resolve the project directory's namespace through App Server"));
     assert!(!prompt.contains("()"));
 }

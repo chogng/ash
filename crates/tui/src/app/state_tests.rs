@@ -4723,7 +4723,7 @@ fn hooks_assistance_preserves_existing_draft_and_returns_to_input_without_submis
         );
         assert!(app.command_panel().is_none());
         assert!(app.input().starts_with(&original_draft));
-        assert!(app.input().contains("/profile/config.toml"));
+        assert!(app.input().contains("/profile/hooks.toml"));
         assert!(app.input().contains("My requirement:"));
         assert!(app.input().contains("custom Hooks"));
         assert!(app.active_turn().is_none());

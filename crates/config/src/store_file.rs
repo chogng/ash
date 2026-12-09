@@ -1,5 +1,5 @@
 use crate::document_migration::DecodedDocument;
-use crate::{ConfigError, UserConfigDocument};
+use crate::{ConfigError, HooksConfig, UserConfigDocument};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
@@ -30,12 +30,47 @@ pub(crate) fn write_document(
     document: &UserConfigDocument,
 ) -> Result<(), ConfigError> {
     document.validate()?;
+    let encoded = crate::document_migration::encode(document)?;
+    write_text(path, &encoded)
+}
+
+pub(crate) fn write_hooks(path: &Path, hooks: &HooksConfig) -> Result<(), ConfigError> {
+    hooks.validate_for_namespace("user")?;
+    let encoded = toml::to_string_pretty(&hooks.hooks).map_err(io_error)?;
+    write_text(path, &encoded)
+}
+
+pub(crate) fn read_authority_document(path: &Path) -> Result<DecodedDocument, ConfigError> {
+    let mut decoded = read_document(path)?;
+    let hooks_path = crate::hooks::document_path(path);
+    decoded.document.hooks = crate::hooks::read_document(&hooks_path, "user")?;
+    Ok(decoded)
+}
+
+pub(crate) enum StagedDocument {
+    Config(Box<UserConfigDocument>),
+    Hooks(HooksConfig),
+}
+
+pub(crate) fn read_staged_document(path: &Path) -> Result<StagedDocument, ConfigError> {
+    let source = fs::read_to_string(path).map_err(io_error)?;
+    // Config stages have always encoded a version. Standalone Hook stages are keyed by
+    // namespaced Hook ID. Keep one pending filename so rename is the recovery marker.
+    let table = toml::from_str::<toml::Table>(&source).map_err(io_error)?;
+    if table.contains_key("schemaVersion") {
+        let document = crate::document_migration::decode(&source)?.document;
+        Ok(StagedDocument::Config(Box::new(document)))
+    } else {
+        crate::hooks::decode_document(&source, "user").map(StagedDocument::Hooks)
+    }
+}
+
+fn write_text(path: &Path, encoded: &str) -> Result<(), ConfigError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent).map_err(io_error)?;
     }
-    let encoded = crate::document_migration::encode(document)?;
     let temporary = temporary_path(path);
     let result = write_and_replace(path, &temporary, encoded.as_bytes());
     if result.is_err() {
@@ -55,6 +90,8 @@ pub(crate) fn document_digest(document: &UserConfigDocument) -> Result<String, C
     // objects. Hash the complete document in a canonical order, including HashMaps.
     let mut canonical =
         serde_json::to_value(document).map_err(|error| ConfigError(error.to_string()))?;
+    // Reconcile both files against the same revision without serializing Hooks into config.toml.
+    canonical["hooks"] = serde_json::to_value(&document.hooks).map_err(io_error)?;
     canonical.sort_all_objects();
     let encoded = serde_json::to_vec(&canonical).map_err(|error| ConfigError(error.to_string()))?;
     Ok(format!("sha256:{:x}", Sha256::digest(encoded)))
@@ -72,6 +109,9 @@ pub(crate) fn document_matches_digest(
     digest: &str,
 ) -> Result<bool, ConfigError> {
     if is_legacy_digest(digest) {
+        if !document.hooks.hooks.is_empty() {
+            return Ok(false);
+        }
         let encoded =
             serde_json::to_vec(document).map_err(|error| ConfigError(error.to_string()))?;
         Ok(format!("{:x}", Sha256::digest(encoded)) == digest)

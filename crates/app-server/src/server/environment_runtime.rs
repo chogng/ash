@@ -4405,15 +4405,15 @@ pub(super) fn session_hook_bindings(
         let discovery = grant
             .authorize(Permission::DiscoverHooks)
             .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
-        let document = discovery
+        let (_, hooks) = discovery
             .execute(
                 grant.subject(),
                 grant.dir(),
                 Permission::DiscoverHooks,
-                || read_dir_config(grant.dir()),
+                || read_dir_hooks(grant.dir()),
             )
             .map_err(|_| EnvironmentRuntimeError::PermissionRequired)??;
-        bindings.push((document.hooks, grant));
+        bindings.push((hooks, grant));
     }
     Ok(bindings)
 }
@@ -4427,6 +4427,13 @@ pub(super) fn read_dir_config(
     )
     .read_document()
     .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
+}
+
+pub(super) fn read_dir_hooks(
+    root: &Dir,
+) -> Result<(PathBuf, ash_config::HooksConfig), EnvironmentRuntimeError> {
+    ash_config::read_project_hooks(root)
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
 }
 
 fn session_dir_snapshots(access: &DirGrants, session_id: &SessionId) -> SessionDirEntrySnapshotSet {

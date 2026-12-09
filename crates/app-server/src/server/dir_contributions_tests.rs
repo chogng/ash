@@ -1153,15 +1153,15 @@ fn invalid_directory_config_preserves_hooks_until_a_valid_refresh() {
     contributions.bind_hooks(Arc::clone(&hooks));
     let id = format!("dir:{}:hook:review", root.id());
     fs::create_dir(directory.path().join(".ash")).unwrap();
-    let config = directory.path().join(".ash/config.toml");
+    let config = directory.path().join(".ash/hooks.toml");
     fs::write(
         &config,
         format!(
-            r#"[hooks.hooks."{id}"]
+            r#"["{id}"]
 id = "{id}"
 event = "beforeTool"
 enablement = "enabled"
-[hooks.hooks."{id}".action]
+["{id}".action]
 type = "process"
 program = "test-hook"
 "#
@@ -1226,7 +1226,7 @@ program = "test-hook"
         root.canonical_path(),
         &FsChanged::PathsChanged {
             dir_id: None,
-            paths: vec![PathBuf::from(".ash/config.toml")],
+            paths: vec![PathBuf::from(".ash/hooks.toml")],
         },
     );
     assert!(
@@ -1239,7 +1239,7 @@ program = "test-hook"
         root.canonical_path(),
         &FsChanged::PathsChanged {
             dir_id: None,
-            paths: vec![PathBuf::from(".ash/config.toml")],
+            paths: vec![PathBuf::from(".ash/hooks.toml")],
         },
     );
     assert!(!hooks.has_enabled_event(ash_protocol::HookEvent::BeforeTool));

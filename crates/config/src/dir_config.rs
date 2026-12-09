@@ -1,7 +1,7 @@
 use crate::DirExecPolicyConfig;
 use crate::{
-    ConfigError, DirPluginRequests, HooksConfig, McpServerEnablement, McpServerId,
-    McpTransportConfig, SkillSourceConfig, SkillSourceId,
+    ConfigError, DirPluginRequests, McpServerEnablement, McpServerId, McpTransportConfig,
+    SkillSourceConfig, SkillSourceId,
 };
 use ash_file_access::DirId;
 use ash_protocol::ModelRef;
@@ -157,7 +157,6 @@ pub struct DirConfigIntent {
     pub mcp: DirMcpConfig,
     pub plugin_requests: DirPluginRequests,
     pub skills: DirSkillsConfig,
-    pub hooks: HooksConfig,
     pub exec_policy: DirExecPolicyConfig,
 }
 
@@ -174,8 +173,6 @@ pub struct DirConfigDocument {
     #[serde(default)]
     pub skills: DirSkillsConfig,
     #[serde(default)]
-    pub hooks: HooksConfig,
-    #[serde(default)]
     pub exec_policy: DirExecPolicyConfig,
 }
 
@@ -185,7 +182,6 @@ impl DirConfigDocument {
         self.mcp.validate(&namespace)?;
         self.plugin_requests.validate()?;
         self.skills.validate(&namespace)?;
-        self.hooks.validate_for_namespace(&namespace)?;
         self.exec_policy.snapshot_layer(&scope.dir_id)?;
         Ok(())
     }

@@ -78,8 +78,12 @@ fn real_hook_processes_publish_results_and_replay_without_reexecution() {
         let directory = tempfile::tempdir().unwrap();
         let evidence_root = profile.path().join("evidence");
         std::fs::write(profile.path().join("config.toml"), format!(
-            "schemaVersion = 10\n[execPolicy]\nrules = [{{id = \"hook-test\", selector = {{kind = \"source\", source = \"user\", source_id = \"user:hook:test\"}}, effect = {{kind = \"require_sandbox\"}}}}]\n[agent.trace]\nenabled = true\ndirectory = {}\n[hooks.hooks.\"user:hook:test\"]\nid = \"user:hook:test\"\nevent = \"preToolUse\"\nenablement = \"enabled\"\n[hooks.hooks.\"user:hook:test\".matcher]\ntoolNames = [\"shell-command\"]\n[hooks.hooks.\"user:hook:test\".action]\ntype = \"process\"\nprogram = \"/bin/sh\"\nargs = [\"-c\", {}]\n",
-            serde_json::to_string(&evidence_root).unwrap(), serde_json::to_string(script).unwrap(),
+            "schemaVersion = 13\n[execPolicy]\nrules = [{{id = \"hook-test\", selector = {{kind = \"source\", source = \"user\", source_id = \"user:hook:test\"}}, effect = {{kind = \"require_sandbox\"}}}}]\n[agent.trace]\nenabled = true\ndirectory = {}\n",
+            serde_json::to_string(&evidence_root).unwrap(),
+        )).unwrap();
+        std::fs::write(profile.path().join("hooks.toml"), format!(
+            "[\"user:hook:test\"]\nid = \"user:hook:test\"\nevent = \"preToolUse\"\nenablement = \"enabled\"\n[\"user:hook:test\".matcher]\ntoolNames = [\"shell-command\"]\n[\"user:hook:test\".action]\ntype = \"process\"\nprogram = \"/bin/sh\"\nargs = [\"-c\", {}]\n",
+            serde_json::to_string(script).unwrap(),
         )).unwrap();
         let server = crate::open_app_server(
             crate::AppServerOptions::new(profile.path())

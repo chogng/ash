@@ -11,7 +11,7 @@ expression: "render(&app, 80, 20)"
         │  ╭─────────────────────────────────────────────────────────╮ │        
         │  │ Search Hooks                                            │ │        
         │  ╰─────────────────────────────────────────────────────────╯ │        
-        │> user:hook:review  ·  disabled  ·  /profile/config.toml      │        
+        │> user:hook:review  ·  disabled  ·  /profile/hooks.toml       │        
         │                                                              │        
         │                                                              │        
         │                                                              │        

@@ -8,7 +8,7 @@ expression: "render(&app, 80, 20)"
         │                                                              │        
         │  Event:       PreToolUse                                     │        
         │  Enablement:  disabled                                       │        
-        │  Source file: /profile/config.toml                           │        
+        │  Source file: /profile/hooks.toml                            │        
         │  Tool names:  ["exec_command"]                               │        
         │  Program:     review-hook                                    │        
         │  Arguments:   ["--check"]                                    │        

@@ -16,7 +16,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
 import { type EditorGroupOptions, EditorOpenSupersededError } from './editorGroupView.js';
-import { EditorPane, type EditorPaneCreationOptions } from './editorPane.js';
+import { applyEditorOpenOptions, EditorPane, type EditorPaneCreationOptions } from './editorPane.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IEditorPaneRegistry } from '../../editor.js';
@@ -202,7 +202,7 @@ export class ModalEditorPart extends Disposable {
 			this.currentEntry = { input, instance: this.currentEntry.instance };
 			this.updateTitle(input);
 			this.show(openOptions);
-			this.currentEntry.instance.pane.setOptions?.(openOptions);
+			applyEditorOpenOptions(this.currentEntry.instance.pane, openOptions);
 			return this.currentEntry.instance.pane;
 		}
 
@@ -236,7 +236,7 @@ export class ModalEditorPart extends Disposable {
 		this.contentDomNode.replaceChildren(committed.domNode);
 		this.updateTitle(input);
 		this.show(openOptions);
-		pane.setOptions?.(openOptions);
+		applyEditorOpenOptions(pane, openOptions);
 		return pane;
 	}
 

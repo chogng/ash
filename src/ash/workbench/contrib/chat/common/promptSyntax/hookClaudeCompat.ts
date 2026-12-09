@@ -54,7 +54,7 @@ export function parseClaudeHooks(settings: unknown, idPrefix: string): { readonl
 		toml: commands.map(({ id: hookId, program, args, timeoutSeconds }) => {
 			const id = JSON.stringify(hookId);
 			return [
-				`[hooks.hooks.${id}]`,
+				`[${id}]`,
 				`id = ${id}`,
 				'event = "preToolUse"',
 				'enablement = "disabled"',

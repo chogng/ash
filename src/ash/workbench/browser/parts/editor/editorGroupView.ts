@@ -1,7 +1,7 @@
 import { getActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import type { IActiveEditorActions } from '../../../services/editor/common/editorGroupsService.js';
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
-import { EditorPane } from './editorPane.js';
+import { applyEditorOpenOptions, EditorPane } from './editorPane.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { Dimension, type IDimension } from '../../../../base/browser/dom.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
@@ -11,7 +11,7 @@ import { Disposable, DisposableStore, DisposableMap, MutableDisposable, toDispos
 import { localize } from '../../../../nls.js';
 import { getKeybindingLabel } from '../../../../base/common/keybindingLabels.js';
 import { URI } from '../../../../base/common/uri.js';
-import { EditorOpenSource, TextEditorSelectionSource } from '../../../../platform/editor/common/editor.js';
+import { EditorOpenSource } from '../../../../platform/editor/common/editor.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { ITextFileService } from '../../../services/textfile/common/textfiles.js';
@@ -33,7 +33,7 @@ import type { IEditorGroupEmptyState, IEditorGroupView, IEditorGroupViewOptions 
 import { ActiveEditorContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorGroupEditorsCountContext, MultipleEditorsSelectedInGroupContext, ResourceContext, ResourceLanguageIdContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 
-import { EditorCloseDiscards, getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, isEditorPaneWithSelection, isResourceDiffEditorInput, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
+import { EditorCloseDiscards, getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, isResourceDiffEditorInput, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
 import { EditorPanes, type EditorPaneInstance } from './editorPanes.js';
 import { extractExternalEditorInputs } from './editorDropData.js';
@@ -1221,17 +1221,6 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.pendingOpenSequence = undefined;
 		this.panes.cancelPending();
 	}
-}
-
-function applyEditorOpenOptions(pane: IEditorPane, options: EditorOpenOptions): void {
-	pane.setOptions?.(options);
-	if (options.viewState && isEditorPaneWithViewState(pane)) { pane.restoreViewState(options.viewState); }
-	if (!options.selection) return;
-	if (isEditorPaneWithSelection(pane)) {
-		pane.restoreSelection(options.selection, options.selectionSource ?? TextEditorSelectionSource.NAVIGATION);
-		return;
-	}
-	pane.revealRange?.(options.selection);
 }
 
 export class EditorOpenSupersededError extends CancellationError {

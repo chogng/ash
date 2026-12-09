@@ -36,12 +36,13 @@ Runtime snapshot
 
 ## 用户配置
 
-`ConfigStore` 使用 `<profile>/config.toml` 保存 typed 用户文档，使用 SQLite 保存 revision、generation
-和命令回执。修改命令携带 `commandId + expectedRevision`：
+`ConfigStore` 使用 `<profile>/config.toml` 保存通用设置，并使用同目录的 `hooks.toml` 保存 Hook 声明。
+两份文档形成共享快照，SQLite 保存 revision、generation 和命令回执。修改命令携带
+`commandId + expectedRevision`：
 
 - revision 不匹配时拒绝写入；
 - 同一命令重放返回原结果；
-- TOML 替换和回执提交保持原子；
+- 每条命令仅替换它拥有的 TOML 文件，沿用与回执绑定的可恢复提交流程；
 - 成功提交只影响后续安全点，不改写已经冻结的 Turn。
 
 `ConfigStore` 在内存中保留已提交的不可变快照，快照与 revision 一起发布，较早的读取不能覆盖
@@ -53,7 +54,7 @@ v6 将旧 `xai-subscription` 模型引用和提供商配置迁到 `xai`。模型
 v8 将 BigModel 与 Z.AI 的 GLM 模型引用统一为 `glm`，保留四条连接和各自凭据，并移除旧的 `activeConnections` 选择字段。已就绪连接按 BigModel 订阅、Z.AI 订阅、BigModel API、Z.AI API 排序。
 
 用户文档的主要 section 是 `agent`、`gui`、`tui`、`connections`、`mcp`、`skills`、`plugins`、
-`hooks`、`toolSearch`、`execPolicy`、`directoryGrants`、`permissions`、`codebase`、`network` 和 `git`。Config 保存非敏感引用，不保存
+`toolSearch`、`execPolicy`、`directoryGrants`、`permissions`、`codebase`、`network` 和 `git`。Config 保存非敏感引用，不保存
 API key、OAuth token、authorization header 或 refresh 状态。
 
 `[network]` 控制 App Server 内置的模型、鉴权、图片、tokenizer 下载和通话请求。缺省允许所有主机；`allowedHosts` 只接受完整的小写主机名或 IP 地址，不支持通配符。空数组禁止这些出站请求。修改文件后，App Server 会热更新策略，撤销不再允许的在途 HTTP 请求并停止其响应体读取，同时结束对应的 WebSocket 与通话会话。命令执行的网络审批仍由 `execPolicy` 管理。
@@ -191,7 +192,8 @@ stateTokens = 8192
 
 ## 目录配置
 
-`DirConfigStore` 严格读取一个目录中的 `.ash/config.toml`。Host 在文档之外提供 `DirId` 与内容
+`DirConfigStore` 读取目录中的 `.ash/config.toml`。Hook 声明通过 `DiscoverHooks` 读取 `.ash/hooks.toml`。
+Host 在文档之外提供 `DirId` 与内容
 revision；文件不能选择自己的身份或 generation。目录文件中的 Agent 字段同样使用 `model` 和 `modelReasoningEffort`；旧字段需要由目录文件所有者改名，读取过程不会修改受版本控制的目录文件。
 
 由用户目录权限决定的配置来源在每次解析时检查当前 `LoadConfig`，不是在启动时固定是否加载。
@@ -204,12 +206,11 @@ pub struct DirConfigDocument {
     pub mcp: DirMcpConfig,
     pub plugin_requests: DirPluginRequests,
     pub skills: DirSkillsConfig,
-    pub hooks: HooksConfig,
     pub exec_policy: DirExecPolicyConfig,
 }
 ```
 
-目录声明使用 `dir:<dir-id>:` namespace。它可以请求 Provider 已存在时的模型默认值、无凭据的 MCP
+目录声明（包括独立文件中的 Hook）使用 `dir:<dir-id>:` namespace。它可以请求 Provider 已存在时的模型默认值、无凭据的 MCP
 声明、Skill source、Plugin package、Hook 和执行约束，但不能：
 
 - 写入 User Config；
@@ -298,9 +299,12 @@ Turn 的模型与执行快照在创建时冻结。权限 owner 在动作评估�
 ```text
 <profile>/
 ├─ config.toml
+├─ hooks.toml
 └─ state.sqlite3
 
-<dir>/.ash/config.toml
+<dir>/.ash/
+├─ config.toml
+└─ hooks.toml
 ```
 
 公共类型使用 `DirConfigDocument`、`DirectoryGrantsConfig` 等完整名称，因为它们跨模块表达具体配置

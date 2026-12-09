@@ -587,14 +587,14 @@ fn hooks_catalog_reads_only_session_directories_with_configuration_and_hook_perm
     let dir = ash_file_access::Dir::open_local(&workspace).unwrap();
     let id = format!("dir:{}:hook:project-check", dir.id());
     fs::write(
-        workspace.join(".ash/config.toml"),
+        workspace.join(".ash/hooks.toml"),
         format!(
             r#"
-[hooks.hooks."{id}"]
+["{id}"]
 id = "{id}"
 event = "preToolUse"
 enablement = "disabled"
-[hooks.hooks."{id}".action]
+["{id}".action]
 type = "process"
 program = "project-check"
 args = ["--check"]
@@ -639,7 +639,7 @@ args = ["--check"]
     assert_eq!(catalog.sources[1].hooks[0].id, id);
     assert_eq!(
         catalog.sources[1].config_path,
-        dir.canonical_path().join(".ash/config.toml")
+        dir.canonical_path().join(".ash/hooks.toml")
     );
     client
         .set_session_directory_grant(
@@ -652,7 +652,7 @@ args = ["--check"]
         )
         .unwrap();
     // Invalid config must remain unread while discovery is revoked.
-    fs::write(workspace.join(".ash/config.toml"), "invalid TOML").unwrap();
+    fs::write(workspace.join(".ash/hooks.toml"), "invalid TOML").unwrap();
     assert_eq!(
         client
             .list_hooks(HookListParams {

@@ -30,8 +30,8 @@ impl std::error::Error for ConfigError {}
 
 /// TOML-backed user configuration with SQLite transaction metadata and exact command receipts.
 ///
-/// `config_path` is the only desired-document authority. SQLite serializes API writers and owns
-/// revision, generation, and retry receipts, but never stores a second editable document.
+/// General settings and Hooks each have one editable source. SQLite serializes API
+/// writers and owns the shared revision, generation, and retry receipts.
 pub struct ConfigStore {
     database_path: PathBuf,
     config_path: PathBuf,
@@ -103,21 +103,17 @@ impl ConfigStore {
             &mut connection,
             CONFIG_DOCUMENT_SCHEMA_VERSION,
             |legacy| {
-                let document = if !config_path.exists()
+                if !config_path.exists()
                     && let Some(json) = legacy
                 {
                     let document = crate::document_migration::decode_legacy_json(json)?;
-                    document.validate()?;
                     crate::store_file::write_document(&config_path, &document)?;
-                    document
-                } else {
-                    let decoded = crate::store_file::read_document(&config_path)?;
-                    if decoded.rewrite_required || !config_path.exists() {
-                        crate::store_file::write_document(&config_path, &decoded.document)?;
-                    }
-                    decoded.document
-                };
-                crate::store_file::document_digest(&document)
+                }
+                let decoded = crate::store_file::read_authority_document(&config_path)?;
+                if !config_path.exists() {
+                    crate::store_file::write_document(&config_path, &decoded.document)?;
+                }
+                crate::store_file::document_digest(&decoded.document)
             },
         )?;
         let authority = synchronize_authority(&connection, &config_path)?;
@@ -251,10 +247,12 @@ impl ConfigStore {
                     params![command_id, previous_digest, authority.content_digest],
                 )
                 .map_err(sql_error)?;
-            crate::store_file::write_document(
-                &crate::store_file::staged_document_path(&self.config_path),
-                &authority.document,
-            )?;
+            let staged = crate::store_file::staged_document_path(&self.config_path);
+            if authority.document.hooks != document_before.hooks {
+                crate::store_file::write_hooks(&staged, &authority.document.hooks)?;
+            } else {
+                crate::store_file::write_document(&staged, &authority.document)?;
+            }
         }
         transaction.commit().map_err(sql_error)?;
         if changed {
@@ -290,6 +288,11 @@ impl ConfigStore {
     /// Returns the TOML desired-document authority path.
     pub fn config_path(&self) -> &Path {
         &self.config_path
+    }
+
+    /// Returns the editable Hook document for this User profile.
+    pub fn hooks_path(&self) -> PathBuf {
+        crate::hooks::document_path(&self.config_path)
     }
 
     fn publish_snapshot(&self, snapshot: ResolvedConfigSnapshot) {
@@ -431,7 +434,7 @@ fn finish_pending(
     };
     let staged = crate::store_file::staged_document_path(config_path);
     if staged.try_exists().map_err(io_error)? {
-        let observed = crate::store_file::read_document(config_path)?.document;
+        let observed = crate::store_file::read_authority_document(config_path)?.document;
         if !crate::store_file::document_matches_digest(&observed, &previous_digest)? {
             transaction
                 .execute("DELETE FROM config_pending_command WHERE singleton = 1", [])
@@ -444,7 +447,18 @@ fn finish_pending(
                 .map_err(sql_error)?;
             return Ok(PendingCommand::Superseded);
         }
-        let prepared = crate::store_file::read_document(&staged)?.document;
+        let hooks_path = crate::hooks::document_path(config_path);
+        let (prepared, target) = match crate::store_file::read_staged_document(&staged)? {
+            crate::store_file::StagedDocument::Config(mut document) => {
+                document.hooks = observed.hooks.clone();
+                (*document, config_path)
+            }
+            crate::store_file::StagedDocument::Hooks(hooks) => {
+                let mut document = observed.clone();
+                document.hooks = hooks;
+                (document, hooks_path.as_path())
+            }
+        };
         let matches = if crate::store_file::is_legacy_digest(&result_digest) {
             // Legacy hashes depended on JSON insertion order and may no longer
             // match after TOML encoding. Recover only the exact recorded command
@@ -464,7 +478,7 @@ fn finish_pending(
             ));
         }
         result_digest = crate::store_file::document_digest(&prepared)?;
-        crate::store_file::publish_staged_document(config_path, &staged)?;
+        crate::store_file::publish_staged_document(target, &staged)?;
     } else {
         // The rename consumes the staging file. A rollback after rename must finish
         // the original receipt, even if another editor has since changed the TOML.
@@ -508,7 +522,7 @@ fn read_authority(
             metadata.0
         )));
     }
-    let decoded = crate::store_file::read_document(config_path)?;
+    let decoded = crate::store_file::read_authority_document(config_path)?;
     let content_digest = crate::store_file::document_digest(&decoded.document)?;
     Ok(ObservedAuthority {
         content_changed: !crate::store_file::document_matches_digest(

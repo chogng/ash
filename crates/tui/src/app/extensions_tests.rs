@@ -1289,6 +1289,6 @@ fn hooks_detail_pointer_targets_use_the_rendered_action_area() {
         None
     );
     assert!(
-        matches!(panel.activate_pointer_target(target, body, crate::widgets::list_selection::ListSelectionClick::Single), CommandPanelOutcome::Hooks(crate::hooks::Outcome::Edit(path)) if path == std::path::PathBuf::from("/profile/config.toml"))
+        matches!(panel.activate_pointer_target(target, body, crate::widgets::list_selection::ListSelectionClick::Single), CommandPanelOutcome::Hooks(crate::hooks::Outcome::Edit(path)) if path == std::path::PathBuf::from("/profile/hooks.toml"))
     );
 }

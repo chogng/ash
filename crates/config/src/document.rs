@@ -332,7 +332,8 @@ pub struct UserConfigDocument {
     pub skills: SkillsConfig,
     #[serde(default)]
     pub plugins: PluginsConfig,
-    #[serde(default)]
+    /// Filled from the separate Hook document when assembling the user configuration.
+    #[serde(skip)]
     pub hooks: HooksConfig,
     #[serde(default)]
     pub language_servers: LanguageServersConfig,

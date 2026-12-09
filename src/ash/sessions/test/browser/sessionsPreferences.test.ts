@@ -349,7 +349,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IAppServerHookApi, {
 		onDidChangeHooks: Event.None,
 		list: async () => [{
-			namespace: 'user', configPath: '/fixture/config.toml', hooks: [{
+			namespace: 'user', configPath: '/fixture/hooks.toml', hooks: [{
 				id: 'user:hook:fixture', event: 'preToolUse', enabled: false, toolNames: [], program: 'printf', args: ['fixture'],
 			}]
 		}],
@@ -427,7 +427,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 			return undefined;
 		}
 	} as IEditorService);
-	services.registerInstance(IFileService, {} as IFileService);
+	services.registerInstance(IFileService, { hasProvider: () => false } as unknown as IFileService);
 	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), webviewExternalEndpoint: '' });
 	let storageReads = 0;
 	let archivedWorktrees = ['clean', 'dirty', 'replaced', 'unselected'].map(id => ({

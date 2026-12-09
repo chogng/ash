@@ -423,7 +423,8 @@ impl DirContributions {
             },
         );
         let refresh_hooks = matches!(changed, FsChanged::RescanRequired { .. })
-            || matches!(changed, FsChanged::PathsChanged { paths, .. } if paths.iter().any(|path| affects(path, ".ash/config.toml")));
+            || matches!(changed, FsChanged::PathsChanged { paths, .. } if paths.iter().any(|path|
+                affects(path, ash_config::PROJECT_HOOKS_PATH)));
         let mut dirs = self
             .dirs
             .lock()

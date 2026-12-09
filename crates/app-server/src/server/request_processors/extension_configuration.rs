@@ -115,7 +115,7 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
             .map_err(|_| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))?;
         let mut sources = vec![HookSourceDto {
             namespace: "user".into(),
-            config_path: store.config_path().to_path_buf(),
+            config_path: store.hooks_path(),
             hooks: snapshot
                 .values
                 .hooks
@@ -135,16 +135,11 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
                 }
                 let dir = Dir::open_local(&entry.path)
                     .map_err(|_| RpcError::new(-32072, AppServerErrorName::EnvironmentFailed))?;
-                let document = super::environment_runtime::read_dir_config(&dir)?;
+                let (config_path, hooks) = super::environment_runtime::read_dir_hooks(&dir)?;
                 sources.push(HookSourceDto {
                     namespace: format!("dir:{}", dir.id()),
-                    config_path: dir.canonical_path().join(".ash/config.toml"),
-                    hooks: document
-                        .hooks
-                        .hooks
-                        .into_values()
-                        .map(hook_config_dto)
-                        .collect(),
+                    config_path,
+                    hooks: hooks.hooks.into_values().map(hook_config_dto).collect(),
                 });
             }
         }

@@ -945,7 +945,6 @@ export class Workbench extends Disposable {
 		const workbenchWindow = this._register(new WorkbenchWindow({
 			root: workbenchRoot,
 			workbenchState,
-			editUserConfiguration: api.editUserConfiguration,
 		}));
 		services.registerInstance(IWorkbenchHostService, workbenchWindow);
 		const ownerDocument = workbenchWindow.ownerDocument;

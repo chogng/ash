@@ -6,7 +6,7 @@ expression: "text(&render(&app, 48, 14))"
                                                 
   Event:       PreToolUse                       
   Enablement:  disabled                         
-  Source file: /profile/config.toml             
+  Source file: /profile/hooks.toml              
   Tool names:  []                               
   Program:     /project with                    
   spaces/scripts/validate-changes.py            

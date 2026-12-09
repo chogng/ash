@@ -39,7 +39,7 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { ILocalizationService } from '../../../../services/localization/common/localizationService.js';
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
 import { IAppServerRemoteAgentService } from '../../../../services/remote/common/appServerRemoteAgentService.js';
-import { canEditHookConfiguration, getHookConfigurationResource, openHookConfiguration, showConfigureHooksQuickPick, type HookConfigurationTarget } from '../promptSyntax/hookActions.js';
+import { canAddHook, canEditHookConfiguration, getHookConfigurationResource, openHookConfiguration, projectHooksResource, showConfigureHooksQuickPick, type HookConfigurationTarget, type IHookQuickPickOptions } from '../promptSyntax/hookActions.js';
 import '../../../preferences/browser/media/settingsCard.css';
 import './media/aiCustomizationManagement.css';
 
@@ -49,7 +49,7 @@ interface HookConfigurationProject {
 	readonly folders: readonly URI[];
 }
 
-type HooksManagementOptions = { readonly openEditor?: (resource: URI) => Promise<void>; } & (
+type HooksManagementOptions = IHookQuickPickOptions & (
 	| { readonly embedded?: false; }
 	| { readonly embedded: true; readonly projects: { readonly onDidChange: Event<void>; list(): Promise<readonly HookConfigurationProject[]>; }; }
 );
@@ -63,6 +63,7 @@ interface EventRow {
 	readonly empty: HTMLElement;
 	readonly hooks: HTMLElement;
 	readonly action: Button;
+	readonly add?: Button;
 }
 
 interface HookRow {
@@ -194,9 +195,9 @@ export class HooksManagementWidget extends Disposable {
 		for (const event of HookEvents) this.createEventRow(event);
 		this._register(this.prompts.onDidChangeHooks(() => { if (this.visible) void this.refresh(); }));
 		this._register(this.textFiles.onDidSave(event => {
-			if (this.visible && this.sources?.some(source => source.namespace === 'user'
-				? source.configPath === event.resource.fsPath
-				: extUri.isEqual(this.sourceResource(source), event.resource))) this.refreshAfterSave.schedule();
+			if (this.visible && this.sources?.some(source => extUri.isEqual(this.sourceResource(source), event.resource))) {
+				this.refreshAfterSave.schedule();
+			}
 		}));
 		this._register(this.workspace.onDidChangeWorkspace(() => {
 			this.renderScopeTabs();
@@ -313,6 +314,8 @@ export class HooksManagementWidget extends Disposable {
 		let title = summary;
 		let count: EventRow['count'];
 		const action = this.button(actions, this.options.embedded ? 'edit-event' : 'ask-event');
+		const add = this.options.embedded ? this.button(actions, 'add-event') : undefined;
+		if (add) { add.element.dataset.hookTrigger = event; }
 		if (this.options.embedded) {
 			title = h(document, 'span', { className: 'ash-hooks-event-title' });
 			const heading = h(document, 'span', { className: 'ash-hooks-event-heading' });
@@ -339,7 +342,7 @@ export class HooksManagementWidget extends Disposable {
 			action.element.dataset.hookTrigger = event;
 			domNode.append(summary, description, actions, empty, hooks);
 		}
-		const row = { domNode, summary, title, description, count, empty, hooks, action };
+		const row = { domNode, summary, title, description, count, empty, hooks, action, add };
 		this.eventRows.set(event, row);
 		this.events.append(domNode);
 		return row;
@@ -386,6 +389,10 @@ export class HooksManagementWidget extends Disposable {
 			if (this.options.embedded) {
 				row.action.label = this.label('editButton', 'Edit');
 				row.action.element.setAttribute('aria-label', this.label('editEvent', 'Edit {0} configuration', [eventName(event)]));
+				if (row.add) {
+					row.add.label = this.label('addButton', 'Add Hook');
+					row.add.element.setAttribute('aria-label', this.label('addEvent', 'Add {0} Hook', [eventName(event)]));
+				}
 			} else {
 				row.action.label = this.label('ask', 'Ask Ash to configure');
 			}
@@ -524,7 +531,7 @@ export class HooksManagementWidget extends Disposable {
 	}
 
 	private projectConfigResources(): readonly URI[] {
-		return this.selectedProject?.folders.map(folder => URI.joinPath(folder, '.ash', 'config.toml')) ?? [];
+		return this.selectedProject?.folders.map(projectHooksResource) ?? [];
 	}
 
 	private selectedConfiguration(): HookConfigurationTarget | undefined {
@@ -532,9 +539,9 @@ export class HooksManagementWidget extends Disposable {
 		if (id === 'user') { return this.sources?.find(source => source.namespace === 'user'); }
 		const folder = this.workspace.getWorkspace().folders.find(folder => folder.id === id);
 		if (!folder) { return undefined; }
-		const path = URI.joinPath(folder.uri, '.ash', 'config.toml');
+		const path = projectHooksResource(folder.uri);
 		const configPath = path.scheme === Schemas.file ? path.fsPath : path.path;
-		const discovered = this.sources?.find(source => extUri.isEqual(this.sourceResource(source), path));
+		const discovered = this.sources?.find(source => source.namespace !== 'user' && extUri.isEqual(this.sourceResource(source), path));
 		return discovered ?? { configPath, namespace: undefined };
 	}
 
@@ -543,8 +550,8 @@ export class HooksManagementWidget extends Disposable {
 	}
 
 	private editScopeTargets(): readonly HookConfigurationTarget[] {
-		// Main resolves the local profile path independently of catalog reads.
-		if (this.selectedScopeId === 'user') { return [{ namespace: 'user', configPath: '' }]; }
+		// The local profile resource is available even if the catalog cannot load.
+		if (this.selectedScopeId === 'user') { return [this.selectedConfiguration() ?? { namespace: 'user', configPath: '' }]; }
 		if (this.options.embedded) {
 			const sources = this.displayedSources();
 			return this.projectConfigResources()
@@ -575,13 +582,21 @@ export class HooksManagementWidget extends Disposable {
 
 	private updateActions(): void {
 		const source = this.selectedConfiguration();
-		const canEdit = this.editScopeTargets().some(target => this.canEdit(target));
+		const targets = this.editScopeTargets().filter(target => this.canEdit(target));
+		const canEdit = targets.length > 0;
 		if (this.edit && this.ask) {
 			this.edit.enabled = canEdit;
 			this.edit.element.title = source && !this.canEdit(source) ? this.label('editUnavailable', 'Edit this configuration on its owning host, or ask Ash to configure it.') : source?.configPath ?? '';
 			this.ask.enabled = !!source;
 		}
-		for (const row of this.eventRows.values()) row.action.enabled = this.options.embedded ? canEdit : !!source;
+		const canAdd = targets.some(canAddHook);
+		for (const row of this.eventRows.values()) {
+			row.action.enabled = this.options.embedded ? canEdit : !!source;
+			if (row.add) {
+				row.add.enabled = canAdd;
+				row.add.element.title = canAdd ? '' : this.label('addUnavailable', 'Load the Hook configuration before adding a Hook.');
+			}
+		}
 	}
 
 	private async performAction(button: HTMLButtonElement): Promise<void> {
@@ -606,11 +621,12 @@ export class HooksManagementWidget extends Disposable {
 				return;
 			}
 			const scopeId = this.selectedScopeId;
-			const targets = id ? (source ? [source] : []) : this.editScopeTargets().filter(target => this.canEdit(target));
+			const addEvent = button.dataset.hookAction === 'add-event' ? button.dataset.hookTrigger as HookEvent : undefined;
+			const targets = id ? (source ? [source] : []) : this.editScopeTargets().filter(target => this.canEdit(target) && (!addEvent || canAddHook(target)));
 			const target = targets.length > 1 ? await this.pickProjectConfig(targets) : targets[0];
 			if (!target) { return; }
 			if (this.isDisposed || !this.visible || version !== this.loadVersion || scopeId !== this.selectedScopeId) { return; }
-			await this.instantiation.invokeFunction(openHookConfiguration, target, this.options);
+			await this.instantiation.invokeFunction(openHookConfiguration, target, this.options, addEvent);
 			if (!this.isDisposed && version === this.loadVersion && this.visible) { this.setStatus('opened', 'Configuration opened. Save it, then choose Refresh.'); }
 
 		} catch (error) {
@@ -623,9 +639,9 @@ export class HooksManagementWidget extends Disposable {
 
 	private getAccessibilityHelp(): string {
 		if (this.options.embedded) {
-			return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the User and Code project tabs. Press Enter or Space to show Hooks for the focused tab. Use Tab to reach Refresh, search, and event rows. Each row shows when the event triggers. Press Enter or Space on a row to show or hide its Hook declarations. Edit opens the TOML for the selected configuration. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
+			return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the User and Code project tabs. Press Enter or Space to show Hooks for the focused tab. Use Tab to reach Refresh, search, and event rows. Each row shows when the event triggers. Press Enter or Space on a row to show or hide its Hook declarations. Edit opens the selected Hook file. Add Hook opens the file with a disabled draft and selects the program. Search filters event names, descriptions, Hook IDs, commands, and paths. Hooks require execution permission.');
 		}
-		return localize({ bundle: 'ash.settings', key: 'hooks.help' }, 'Agent Hooks\nThis page shows Hook declarations and their Enabled or Disabled configuration state. Use Tab and Shift+Tab to reach search, the configuration scope, Edit TOML, Ask Ash, Refresh, Configure Hooks, and events. Press Enter or Space on an event or Hook to expand its details. Search filters event names, Hook IDs, commands, and paths. Configure Hooks selects an event, then a Hook or configuration scope. Edit TOML opens the selected configuration. Saving a listed configuration refreshes this page when it is visible; Refresh reloads declarations manually. Search and expanded details are preserved for declarations with the same ID. Ask Ash appends a configuration request to the current chat draft without sending it. Configured Hooks still require execution permission. Execution results appear in the conversation as running, allowed to continue, blocked, failed, or cancelled; configuration enablement does not indicate a successful execution.');
+		return localize({ bundle: 'ash.settings', key: 'hooks.help' }, 'Agent Hooks\nThis page shows Hook declarations and their Enabled or Disabled configuration state. Use Tab and Shift+Tab to reach search, the configuration scope, Edit TOML, Ask Ash, Refresh, Configure Hooks, and events. Press Enter or Space on an event or Hook to expand its details. Search filters event names, Hook IDs, commands, and paths. Configure Hooks selects an event, then an existing Hook or a scope for a new draft. Edit TOML opens the selected configuration. Saving a listed configuration refreshes this page when it is visible; Refresh reloads declarations manually. Search and expanded details are preserved for declarations with the same ID. Ask Ash appends a configuration request to the current chat draft without sending it. Configured Hooks still require execution permission. Execution results appear in the conversation as running, allowed to continue, blocked, failed, or cancelled; configuration enablement does not indicate a successful execution.');
 	}
 
 	private getAccessibleContent(): string {

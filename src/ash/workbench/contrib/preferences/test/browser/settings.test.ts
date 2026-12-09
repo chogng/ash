@@ -1,3 +1,6 @@
+import { Schemas } from '../../../../../base/common/network.js';
+import { mock } from 'node:test';
+import { FileUserDataProvider } from '../../../../../platform/userData/common/fileUserDataProvider.js';
 import { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
 import '../../../agentsVoice/browser/agentsVoice.contribution.js';
 import { IWorkbenchHostService } from '../../../../services/host/common/workbenchHostService.js';
@@ -3116,10 +3119,12 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	let hookReads = 0;
 	let hooksFailure = false;
 	let openUserToml = 0;
+	const firstHookEditorOpen = new DeferredPromise<void>();
+	const secondHookEditorOpen = new DeferredPromise<void>();
 	let sources: readonly HookSource[] = [
 		{
 			namespace: 'user',
-			configPath: '/profile/config.toml',
+			configPath: '/profile/hooks.toml',
 			hooks: [
 				{
 					id: 'user:hook:check',
@@ -3401,7 +3406,13 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 			await rm(hooksFolder, { recursive: true, force: true });
 		},
 	};
-	services.registerSingleton(IFileService, () => createTestFileService(disposables.add(new DiskFileSystemProvider([URI.file(hooksFolder)]))));
+	services.registerSingleton(IFileService, () => {
+		const home = URI.file(hooksFolder);
+		const provider = disposables.add(new DiskFileSystemProvider([home]));
+		const files = disposables.add(createTestFileService(provider, [Schemas.file]));
+		disposables.add(files.registerProvider(Schemas.vscodeUserData, disposables.add(new FileUserDataProvider(provider, home))));
+		return files;
+	});
 	services.registerSingleton(ITextFileService, () => disposables.add(createTestTextFileService(services.get(IFileService), configuration)));
 	const editorPanes = new EditorPaneRegistry();
 	disposables.add(editorPanes.registerEditorPane(descriptor));
@@ -3417,7 +3428,16 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	editorServices.registerInstance(IEditorPart, editor);
 	editorServices.registerInstance(ICommandService, disposables.add(new CommandService(editorServices)));
 	editorServices.registerSingleton(IMenuService, () => editorServices.createInstance(MenuService));
-	editorServices.registerInstance(IEditorService, disposables.add(new BrowserEditorService(editor)));
+	const editorService = disposables.add(new BrowserEditorService(editor));
+	editorServices.registerInstance(IEditorService, editorService);
+	const openEditor = editorService.openEditor.bind(editorService);
+	mock.method(editorService, 'openEditor', (...args: Parameters<typeof editorService.openEditor>) => {
+		if (args[0].resource.scheme === Schemas.vscodeUserData && args[0].resource.path === '/user/hooks.toml') {
+			openUserToml++;
+			return (openUserToml === 1 ? firstHookEditorOpen : secondHookEditorOpen).complete();
+		}
+		return openEditor(...args);
+	});
 	const preferences = disposables.add(
 		new PreferencesService(
 			editorServices.get(IEditorService),
@@ -3458,9 +3478,6 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	services.registerInstance(IGitHubReviewModel, disposables.add(services.createInstance(GitHubReviewModel)));
 	services.registerInstance(IWorkbenchHostService, {
 		downloadText: () => assert.fail('Unexpected download'),
-		editUserConfiguration: async () => {
-			openUserToml++;
-		},
 	});
 
 	services.registerInstance(IKeybindingService, {
@@ -3958,7 +3975,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await configuration.updateValue(LocalizationConfiguration.locale, 'zh-CN');
 	assert.equal(hooksRoot.querySelector('[data-hook-action="edit-scope"]')?.textContent, 'Edit TOML');
 	await configuration.updateValue(LocalizationConfiguration.locale, 'en');
-	assert.match(hooksRoot.querySelector('[data-hook-id="user:hook:check"]')?.textContent ?? '', /Disabled.*Source file.*\/profile\/config.toml.*two words/s);
+	assert.match(hooksRoot.querySelector('[data-hook-id="user:hook:check"]')?.textContent ?? '', /Disabled.*Source file.*\/profile\/hooks.toml.*two words/s);
 	const hookSearch = hooksRoot.querySelector<HTMLInputElement>('input[type="search"]');
 	assert.ok(hookSearch);
 	hookSearch.value = 'two words';
@@ -3969,17 +3986,18 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	);
 	hooksRoot.querySelector<HTMLElement>('summary')?.focus();
 	const contentProvider = AccessibleViewRegistry.getImplementations()
-		.find(provider => provider.name.startsWith('aiCustomizationManagement-') && provider.type === AccessibleViewType.View)
+		.find(provider => provider.name.startsWith('hooksManagement-') && provider.type === AccessibleViewType.View)
 		?.getProvider(editorServices);
 	assert.ok(contentProvider);
 	assert.match(contentProvider.provideContent(), /user:hook:check/);
 	contentProvider.dispose();
 	hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="edit-scope"]')?.click();
+	await firstHookEditorOpen.p;
 	await nextTurn();
 	assert.equal(openUserToml, 1);
 	hookSearch.value = '';
 	hookSearch.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
-	sources = [{ namespace: 'user', configPath: '/profile/config.toml', hooks: [] }];
+	sources = [{ namespace: 'user', configPath: '/profile/hooks.toml', hooks: [] }];
 	hooksChanged.fire();
 	await nextTurn();
 	assert.equal(hookReads, 2);
@@ -3988,13 +4006,13 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	nextHooksRead = pendingHooks.p;
 	hooksChanged.fire();
 	managementPane.setVisible(false);
-	await pendingHooks.complete([{ namespace: 'user', configPath: '/stale/config.toml', hooks: [] }]);
+	await pendingHooks.complete([{ namespace: 'user', configPath: '/stale/hooks.toml', hooks: [] }]);
 	await nextTurn();
-	assert.equal(hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="edit-scope"]')?.title, '/profile/config.toml');
+	assert.equal(hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="edit-scope"]')?.title, '/profile/hooks.toml');
 	managementPane.setVisible(true);
 	await nextTurn();
 	assert.equal(hookReads, 4);
-	assert.doesNotMatch(hooksRoot.textContent ?? '', /\/stale\/config.toml/);
+	assert.doesNotMatch(hooksRoot.textContent ?? '', /\/stale\/hooks.toml/);
 	hooksFailure = true;
 	hooksChanged.fire();
 	await nextTurn();
@@ -4002,6 +4020,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const userTomlButton = hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="edit-scope"]');
 	assert.ok(userTomlButton && !userTomlButton.disabled);
 	userTomlButton.click();
+	await secondHookEditorOpen.p;
 	await nextTurn();
 	assert.equal(openUserToml, 2);
 	hooksFailure = false;
@@ -4046,7 +4065,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="ask-scope"]')?.click();
 	await nextTurn();
 	assert.equal(host.hidden, true);
-	assert.match(prompts[0] ?? '', /\/profile\/config.toml.*namespace \(user\)/);
+	assert.match(prompts[0] ?? '', /\/profile\/hooks.toml.*namespace \(user\)/);
 	trigger.focus();
 	await preferences.openSettings();
 	await preferences.openSettings({ section: 'dictation' });

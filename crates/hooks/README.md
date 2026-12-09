@@ -20,16 +20,15 @@ Hooks 在指定事件发生时执行用户配置的程序。Ash 提供 33 种事
 详情显示启用状态、来源 TOML、工具匹配、程序与
 完整参数。搜索支持事件名称、Hook ID、命令和来源路径，禁用声明仍计入数量。
 
-选择用户或项目范围后，**编辑 TOML** 打开该范围的配置：本地用户配置通过系统文本编辑器
-打开，项目配置通过工作区编辑器打开。首次编辑会创建缺失的空文件，已有内容与注释保留。
-远程项目使用远程工作区资源；远程用户配置通过所属主机或助手编辑，不会交给本地编辑器。
+选择用户或项目范围后，可在事件行选择 **编辑**，在 Ash 编辑器中打开该范围的 Hook 文件。
+**新增 Hook** 插入一条禁用的草稿，并选中 `program`。保存后声明才进入配置。远程项目使用
+远程工作区资源。远程用户配置在所属主机编辑。
 
-**Configure Hooks** 命令先选择事件，再选择已有 Hook 或配置范围，打开所属 TOML。
+**Configure Hooks** 命令先选择事件，再打开已有 Hook 或在选定范围新增草稿。
 **让 Ash 配置** 把目标事件、文件和已知来源身份追加到当前聊天草稿。
 原有文字、模式与附件保留，不会自动发送。保存配置后点击 **刷新** 检查修改；用户配置变更
 通知也会刷新当前页面。加载失败显示错误，不会把查询失败显示成“未配置”。
-本地用户 TOML 的编辑入口由桌面主进程提供；即使查询失败或 App Server 离线，也可以打开
-该文件修正配置。浏览器环境和远程用户配置不使用这个本地入口。
+本地用户的 Hook 文件通过桌面 profile 文件系统打开。查询失败时仍可打开已有文件修正配置。
 
 项目声明依赖当前聊天会话的目录发现权限。工作区内可以打开项目 TOML，但只有会话目录
 同时具备 `LoadConfig` 和 `DiscoverHooks` 时，其声明才进入列表。页面只浏览和协助编辑配置，
@@ -48,16 +47,15 @@ Hooks 在指定事件发生时执行用户配置的程序。Ash 提供 33 种事
 
 选择 **Configure Hooks / 配置钩子** 可打开用户配置、项目配置，或者让 Ash 帮助配置。
 “让 Ash 配置”会选择配置范围，并把事件和目标文件填入当前输入框；原有草稿与附件保留，
-用户补充需求后再发送。浏览操作不新增、删除或切换 Hook；旧格式文件的读取遵循 Config 的
-版本迁移规则。
+用户补充需求后再发送。浏览操作不新增、删除或切换 Hook。
 
-| 范围 | 配置位置                                           | 用途                                                 |
-| ---- | -------------------------------------------------- | ---------------------------------------------------- |
-| 用户 | `<profile>/config.toml`，默认 `~/.ash/config.toml` | 跨项目使用；以当前连接的 App Server profile 为准     |
-| 项目 | `<项目>/.ash/config.toml`                          | 项目声明，可随仓库保存；发现与执行仍受目录权限控制   |
-| 脚本 | 建议 `<项目>/.ash/hooks/`                          | 存放程序文件；TOML 显式引用，目录本身不自动注册 Hook |
+| 范围 | 配置位置                                         | 用途                                                 |
+| ---- | ------------------------------------------------ | ---------------------------------------------------- |
+| 用户 | `<profile>/hooks.toml`，默认 `~/.ash/hooks.toml` | 跨项目使用；以当前连接的 App Server profile 为准     |
+| 项目 | `<项目>/.ash/hooks.toml`                         | 项目声明，可随仓库保存；发现与执行仍受目录权限控制   |
+| 脚本 | 建议 `<项目>/.ash/hooks/`                        | 存放程序文件；TOML 显式引用，目录本身不自动注册 Hook |
 
-本地连接通过系统文本编辑器打开 TOML；首次编辑项目配置时创建空文件，已有文件保持原样。
+本地连接通过系统文本编辑器打开 TOML；首次编辑已发现的项目来源时创建缺失文件。
 远程连接显示远程来源路径，通过远程主机编辑或让 Ash 配置，不能把远程路径交给本地编辑器。
 保存后按 `r` 刷新列表。用户配置变化也会触发打开页面的刷新；正在搜索时 `r` 是搜索文字。
 详情使用 `PageUp` / `PageDown` 翻页，长路径和参数自动换行。
@@ -69,17 +67,17 @@ Hooks 在指定事件发生时执行用户配置的程序。Ash 提供 33 种事
 
 ## 用户配置示例
 
-把以下片段加入已有的用户 `config.toml`；不要替换其他配置或删除 `schemaVersion`。
+把以下表加入用户 `hooks.toml`。
 本例在用户提交提示词时调用 Python 程序，初始状态为禁用。确认路径和脚本后可把
 `enablement` 改为 `"enabled"`。
 
 ```toml
-[hooks.hooks."user:hook:prompt-check"]
+["user:hook:prompt-check"]
 id = "user:hook:prompt-check"
 event = "userPromptSubmit"
 enablement = "disabled"
 
-[hooks.hooks."user:hook:prompt-check".action]
+["user:hook:prompt-check".action]
 type = "process"
 program = "python3"
 args = ["/absolute/path/to/prompt-check.py"]
@@ -102,15 +100,15 @@ print(json.dumps({"decision": "continue"}))
 需要限制工具时添加 matcher：
 
 ```toml
-[hooks.hooks."user:hook:tool-check"]
+["user:hook:tool-check"]
 id = "user:hook:tool-check"
 event = "preToolUse"
 enablement = "disabled"
 
-[hooks.hooks."user:hook:tool-check".matcher]
+["user:hook:tool-check".matcher]
 toolNames = ["shell-command"]
 
-[hooks.hooks."user:hook:tool-check".action]
+["user:hook:tool-check".action]
 type = "process"
 program = "/absolute/path/to/tool-check"
 args = []
@@ -142,7 +140,7 @@ Hook，也不授予权限。
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 事件名称及可匹配工具的事件 | [protocol](../protocol/src/hook.rs)                                                                                                                                                                 |
 | TOML、ID、声明校验         | [config](../config/src/hooks.rs)                                                                                                                                                                    |
-| 来源查询与配置命令         | [App Server](../app-server/src/server/extension_config_operations.rs)                                                                                                                               |
+| 来源查询与配置命令         | [App Server](../app-server/src/server/request_processors/extension_configuration.rs)                                                                                                                |
 | 事件列表、详情与配置入口   | [Ash Code](../tui/src/hooks.rs)                                                                                                                                                                     |
 | 桌面管理编辑器与配置入口   | [管理编辑器](../../src/ash/workbench/contrib/chat/browser/aiCustomization/aiCustomizationManagementEditor.ts)、[配置操作](../../src/ash/workbench/contrib/chat/browser/promptSyntax/hookActions.ts) |
 | 执行、进程协议与运行记录   | [运行时说明](docs/runtime.md)                                                                                                                                                                       |

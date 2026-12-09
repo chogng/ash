@@ -1,4 +1,12 @@
+import { Schemas } from '../../../../../base/common/network.js';
 import { IWorkbenchHostService } from '../../../../services/host/common/workbenchHostService.js';
+import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../services/editor/common/editorService.js';
+import type { IResourceEditorInput } from '../../../../common/editor.js';
+import { TextModel } from '../../../../../editor/common/model/textModel.js';
+import { ITextModelService } from '../../../../../editor/common/services/resolverService.js';
+import { IFileService } from '../../../../../platform/files/common/files.js';
+import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
+import { createTestFileService } from '../../../../test/common/testEditorServices.js';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import assert from 'node:assert/strict';
@@ -36,11 +44,13 @@ import { AICustomizationManagementEditor } from '../../browser/aiCustomization/a
 import { HooksManagementWidget } from '../../browser/aiCustomization/hooksManagementWidget.js';
 
 const document = browserEnvironment.window.document;
-const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/config.toml', hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
+const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
 
 function setup(resources: DisposableStore, read: () => Promise<readonly HookSource[]>, localization: ILocalizationService = { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters) }) {
 	const services = resources.add(new InstantiationService());
 	const keys = resources.add(new ContextKeyService());
+	const files = resources.add(createTestFileService(resources.add(new InMemoryFileSystemProvider())));
+	services.registerInstance(IFileService, files);
 	const views = resources.add(new BrowserContextViewService(document.body));
 	const theme = resources.add(new TestThemeService(darkColorTheme));
 	const workspace = resources.add(new TestWorkspaceService({ id: 'fixture', folders: [{ id: 'folder', name: 'fixture', index: 0, uri: URI.file('/fixture') }] }));
@@ -67,7 +77,7 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	document.body.append(container);
 	resources.add(toDisposable(() => container.remove()));
 	pane.create(container);
-	return { pane, container, workspace, saved, services };
+	return { pane, container, workspace, saved, files, services };
 }
 
 async function waitForRefresh(container: HTMLElement): Promise<void> {
@@ -192,19 +202,28 @@ test('Embedded Hooks follows the Code project catalog independently of the curre
 	assert.equal(count.textContent, '0');
 });
 
-test('Embedded Hooks opens User configuration from an empty event row', async () => {
+test('Embedded Hooks drafts a disabled User Hook in the modal editor', async () => {
 	using resources = new DisposableStore();
-	const { container, services } = setup(resources, async () => []);
-	const embeddedServices = resources.add(services.createChild());
-	const opened = new DeferredPromise<void>();
-	embeddedServices.registerInstance(IWorkbenchHostService, {
-		downloadText: () => assert.fail('Unexpected download'),
-		editUserConfiguration: () => opened.complete(),
-	});
+	const { container, services, files } = setup(resources, async () => [{ namespace: 'user', configPath: '/profile/hooks.toml', hooks: [] }]);
+	const resource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/hooks.toml' });
+	const original = '# Existing Hook notes\r\n';
+	await files.createDirectory(URI.from({ scheme: Schemas.vscodeUserData, path: '/user' }));
+	await files.writeFile({ resource, content: original }, { create: true, overwrite: false });
+	const model = resources.add(new TextModel(original, { resource, languageId: 'toml' }));
+	services.registerInstance(ITextModelService, {
+		createModelReference: async (uri: URI) => {
+			assert.equal(uri.toString(), resource.toString());
+			return { ...toDisposable(() => { }), object: { textEditorModel: model } };
+		},
+	} as unknown as ITextModelService);
+	const opened = new DeferredPromise<{ input: IResourceEditorInput; options: EditorOpenOptions; target: EditorOpenTarget; }>();
+	services.registerInstance(IEditorService, {
+		openEditor: (input: IResourceEditorInput, options: EditorOpenOptions, target: EditorOpenTarget) => opened.complete({ input, options, target }),
+	} as IEditorService);
 	const host = document.createElement('div');
 	container.append(host);
-	const widget = resources.add(embeddedServices.createInstance(HooksManagementWidget, host, {
-		embedded: true, projects: { onDidChange: Event.None, list: async () => [] },
+	const widget = resources.add(services.createInstance(HooksManagementWidget, host, {
+		embedded: true, projects: { onDidChange: Event.None, list: async () => [] }, editorTarget: 'modalGroup',
 	}));
 	widget.setVisible(true);
 	await waitForRefresh(host);
@@ -212,12 +231,16 @@ test('Embedded Hooks opens User configuration from an empty event row', async ()
 	assert.equal(row.open, false);
 	assert.equal(row.querySelector('summary .ash-hooks-event-description')?.textContent, 'Before a tool executes');
 	row.open = true;
-	assert.equal(row.querySelectorAll('.ash-hooks-event-description').length, 1);
-	const edit = row.querySelector<HTMLButtonElement>('[data-hook-action="edit-event"]')!;
-	assert.equal(edit.getAttribute('aria-label'), 'Edit PreToolUse configuration');
-	assert.equal(edit.disabled, false);
-	edit.click();
-	await opened.p;
+	const add = row.querySelector<HTMLButtonElement>('[data-hook-action="add-event"]')!;
+	assert.equal(add.getAttribute('aria-label'), 'Add PreToolUse Hook');
+	assert.equal(add.disabled, false);
+	add.click();
+	const { input, options, target } = await opened.p;
+	assert.equal(input.resource.toString(), resource.toString());
+	assert.equal(target, 'modalGroup');
+	assert.match(model.getValue(), /event = "preToolUse"\s+enablement = "disabled"/u);
+	assert.equal(model.getValueInRange(options.selection!), 'echo');
+	assert.equal((await files.readFile(resource)).content, original);
 });
 
 suite('aiCustomization browser component', () => {

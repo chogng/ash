@@ -354,10 +354,10 @@ fn dir_contributions(path: &std::path::Path, permissions: &Permissions) -> DirCo
                 }));
         }
     }
-    let needs_config = permissions.allows(Permission::DiscoverMcp)
-        || permissions.allows(Permission::DiscoverHooks)
-        || permissions.allows(Permission::DiscoverPlugins);
-    if !needs_config {
+    let discover_mcp = permissions.allows(Permission::DiscoverMcp);
+    let discover_hooks = permissions.allows(Permission::DiscoverHooks);
+    let discover_plugins = permissions.allows(Permission::DiscoverPlugins);
+    if !(discover_mcp || discover_hooks || discover_plugins) {
         return result;
     }
     let dir = match Dir::open_local(path) {
@@ -367,31 +367,34 @@ fn dir_contributions(path: &std::path::Path, permissions: &Permissions) -> DirCo
             return result;
         }
     };
-    let document = match super::environment_runtime::read_dir_config(&dir) {
-        Ok(document) => document,
-        Err(error) => {
-            result.diagnostics.push(error.to_string());
-            return result;
+    if discover_mcp || discover_plugins {
+        match super::environment_runtime::read_dir_config(&dir) {
+            Ok(document) => {
+                if discover_mcp {
+                    result
+                        .mcp_servers
+                        .extend(document.mcp.servers.keys().map(ToString::to_string));
+                }
+                if discover_plugins {
+                    result.plugins.extend(
+                        document
+                            .plugin_requests
+                            .requests
+                            .keys()
+                            .map(ToString::to_string),
+                    );
+                }
+            }
+            Err(error) => result.diagnostics.push(error.to_string()),
         }
-    };
-    if permissions.allows(Permission::DiscoverMcp) {
-        result
-            .mcp_servers
-            .extend(document.mcp.servers.keys().map(ToString::to_string));
     }
-    if permissions.allows(Permission::DiscoverHooks) {
-        result
-            .hooks
-            .extend(document.hooks.hooks.keys().map(ToString::to_string));
-    }
-    if permissions.allows(Permission::DiscoverPlugins) {
-        result.plugins.extend(
-            document
-                .plugin_requests
-                .requests
-                .keys()
-                .map(ToString::to_string),
-        );
+    if discover_hooks {
+        match super::environment_runtime::read_dir_hooks(&dir) {
+            Ok((_, hooks)) => result
+                .hooks
+                .extend(hooks.hooks.keys().map(ToString::to_string)),
+            Err(error) => result.diagnostics.push(error.to_string()),
+        }
     }
     result.skills.sort();
     result.skills.dedup();

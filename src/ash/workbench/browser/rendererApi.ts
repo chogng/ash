@@ -73,7 +73,6 @@ export interface IWorkbenchHost extends IAgentConnection, WorkbenchHostCapabilit
 	/** Granted local profile directory; absent in browser-only hosts. */
 	readonly userDataHome?: URI;
 	/** Opens this host's profile TOML; absent when the host cannot edit a local profile. */
-	readonly editUserConfiguration?: () => Promise<void>;
 	readonly remote?: IRemoteAgentApi;
 	/** Optional because web hosts cannot restart into a host-owned SSH connection. */
 	readonly remoteConnections?: IRemoteConnectionApi;

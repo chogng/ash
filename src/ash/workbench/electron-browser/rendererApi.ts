@@ -34,7 +34,6 @@ import type { IExtensionHostApi } from '../../platform/extensions/common/extensi
 import type { IAddress } from '../../platform/remote/common/remoteAgentConnection.js';
 import { IRemoteSocketFactoryService, RemoteSocketFactoryService } from '../../platform/remote/common/remoteSocketFactoryService.js';
 import { AppServerSymphonyService } from '../../platform/symphony/browser/appServerSymphonyService.js';
-import { EDIT_USER_CONFIGURATION_CHANNEL } from '../../platform/native/common/nativeHost.js';
 import { REQUEST_MICROPHONE_ACCESS_CHANNEL } from '../../platform/native/common/native.js';
 import { AppServerBackupService } from '../../platform/backup/browser/appServerBackupService.js';
 import { AppServerCallService } from '../../platform/call/browser/appServerCallService.js';
@@ -411,7 +410,6 @@ export async function createElectronRendererApi(contributions: readonly Electron
 			userKeyboardLayout: local.userKeyboardLayout,
 			nativeContextMenu: local.nativeContextMenu,
 			nativeHost,
-			editUserConfiguration: () => invoke<void>(EDIT_USER_CONFIGURATION_CHANNEL),
 			localFiles,
 			userDataHome,
 			localUserHome,
