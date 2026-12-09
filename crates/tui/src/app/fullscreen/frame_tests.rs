@@ -2330,6 +2330,7 @@ fn config_general_tab_uses_localized_label() {
         crate::config::config_choices(
             &crate::test_support::empty_config_snapshot(),
             &ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
             settings,
@@ -2356,6 +2357,7 @@ fn config_providers_show_subscription_and_api_sections() {
         crate::config::config_choices(
             &crate::test_support::empty_config_snapshot(),
             &ProviderListResult {
+                connection_selection: Default::default(),
                 providers: vec![
                     ProviderCatalogEntryDto {
                         connection: "chatgpt-subscription".into(),
@@ -2528,6 +2530,7 @@ fn config_issues_tab_shows_one_auto_refresh_value() {
         crate::config::config_choices(
             &config,
             &ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
             crate::config::TerminalSettings::default(),
@@ -2555,6 +2558,7 @@ fn custom_provider_app() -> App {
         crate::config::config_choices(
             &crate::test_support::empty_config_snapshot(),
             &ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
             crate::config::TerminalSettings::default(),

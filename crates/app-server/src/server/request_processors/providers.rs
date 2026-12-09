@@ -7,7 +7,9 @@ use ash_app_server_protocol::protocol::provider::ProviderApiKeyRemoveParams;
 use ash_app_server_protocol::protocol::provider::ProviderApiKeySetParams;
 use ash_app_server_protocol::protocol::provider::ProviderApiKeySetResult;
 use ash_app_server_protocol::protocol::provider::ProviderCatalogEntryDto;
+use ash_app_server_protocol::protocol::provider::ProviderConnectionSelectionDto;
 use ash_app_server_protocol::protocol::provider::ProviderListResult;
+use ash_model_provider::ProviderConnectionSelection;
 use ash_model_provider::ProviderCredentialError;
 use ash_protocol::ModelConnectionId;
 use model_provider_info::ApiKeyPolicy;
@@ -95,8 +97,18 @@ impl<'a> ProviderRequestProcessor<'a> {
             .map(|login| login.refresh())
             .transpose()
             .map_err(|_| provider_credentials_unavailable())?;
-        let mut providers: Vec<ProviderCatalogEntryDto> = self
-            .configured_credentials()?
+        let selection = self
+            .provider_runtime
+            .as_ref()
+            .map(|runtime| runtime.resolve_connection_selection(&config.values.connections))
+            .transpose()
+            .map_err(|_| provider_credentials_unavailable())?;
+        let providers = self
+            .provider_credentials
+            .as_ref()
+            .ok_or_else(provider_credentials_unavailable)?
+            .with_configs(config.values.connections.values())
+            .map_err(|_| provider_credentials_unavailable())?
             .catalog()
             .map_err(provider_credential_error)?
             .into_iter()
@@ -113,14 +125,15 @@ impl<'a> ProviderRequestProcessor<'a> {
                         | "zai-start-plan"
                 );
                 let external = matches!(entry.connection.as_str(), "kimi-desktop" | "kimi-cli");
-                let ready = if entry.connection.as_str() == "kimi-desktop" {
-                    self.provider_runtime
-                        .as_ref()
-                        .is_some_and(|runtime| runtime.kimi_desktop_ready())
-                } else if entry.connection.as_str() == "kimi-cli" {
-                    self.provider_runtime
-                        .as_ref()
-                        .is_some_and(|runtime| runtime.kimi_cli_ready())
+                let reason = selection
+                    .as_ref()
+                    .and_then(|selection| selection.reasons.get(&entry.connection));
+                let ready = if let Some(reason) = reason {
+                    matches!(
+                        reason,
+                        ProviderConnectionSelection::Selected
+                            | ProviderConnectionSelection::LowerPriority { .. }
+                    )
                 } else if oauth {
                     accounts.as_ref().is_some_and(|state| {
                         state.accounts.iter().any(|account| {
@@ -129,10 +142,12 @@ impl<'a> ProviderRequestProcessor<'a> {
                         })
                     })
                 } else {
-                    entry.api_key_configured || entry.api_key_policy != ApiKeyPolicy::Required
+                    !external
+                        && (entry.api_key_configured
+                            || entry.api_key_policy != ApiKeyPolicy::Required)
                 };
                 ProviderCatalogEntryDto {
-                    active: false,
+                    active: matches!(reason, Some(ProviderConnectionSelection::Selected)),
                     configured: config.values.connections.contains_key(&entry.connection)
                         || ((oauth || external) && ready),
                     ready,
@@ -152,24 +167,35 @@ impl<'a> ProviderRequestProcessor<'a> {
                 }
             })
             .collect();
-        let mut preferred = std::collections::BTreeMap::new();
-        for entry in providers.iter().filter(|entry| entry.ready) {
-            let rank = model_provider_info::connection_priority(
-                &ModelConnectionId::new(entry.connection.clone()).expect("catalog connection ID"),
-            );
-            let current = preferred
-                .entry(entry.provider.clone())
-                .or_insert((rank, entry.connection.clone()));
-            if rank < current.0 {
-                *current = (rank, entry.connection.clone());
-            }
-        }
-        for entry in &mut providers {
-            entry.active = preferred
-                .get(&entry.provider)
-                .is_some_and(|(_, connection)| connection == &entry.connection);
-        }
-        result(&ProviderListResult { providers })
+        let connection_selection = selection.map_or_else(Default::default, |selection| {
+            selection
+                .reasons
+                .into_iter()
+                .map(|(connection, reason)| {
+                    let dto = match reason {
+                        ProviderConnectionSelection::Selected => {
+                            ProviderConnectionSelectionDto::Selected
+                        }
+                        ProviderConnectionSelection::LowerPriority {
+                            selected_connection,
+                        } => ProviderConnectionSelectionDto::LowerPriority {
+                            selected_connection: selected_connection.to_string(),
+                        },
+                        ProviderConnectionSelection::CredentialsNotReady => {
+                            ProviderConnectionSelectionDto::CredentialsNotReady
+                        }
+                        ProviderConnectionSelection::ConfigurationRequired => {
+                            ProviderConnectionSelectionDto::ConfigurationRequired
+                        }
+                    };
+                    (connection.to_string(), dto)
+                })
+                .collect()
+        });
+        result(&ProviderListResult {
+            providers,
+            connection_selection,
+        })
     }
 
     pub(super) fn provider_api_key_remove(&self, params: Value) -> Result<Value, RpcError> {

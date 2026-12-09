@@ -904,6 +904,149 @@ async fn thread_recovery_ignores_checkouts_owned_by_another_profile() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn nested_destination_failure_rolls_back_every_checkout_and_allows_retry() {
+    let fixture = RepositoryFixture::new();
+    let parent = &fixture.repository;
+    let conflicting = parent.join("z-repository");
+    fs::write(&conflicting, "tracked file\n").unwrap();
+    run_git(parent, &["add", "z-repository"]);
+    run_git(parent, &["commit", "-qm", "add conflicting path"]);
+    fs::remove_file(&conflicting).unwrap();
+    let first = parent.join("a-repository");
+    initialize_repository(&first);
+    initialize_repository(&conflicting);
+
+    let git = GitClient::system();
+    let manager = fixture.manager();
+    let repo = git.open_repository(parent).await.unwrap();
+    let commit = git.resolve_commit(&repo, "HEAD").await.unwrap();
+    let tree = git.resolve_tree(&repo, &commit).await.unwrap();
+    let (source, repository_targets) = manager.resolve_commit_source(parent, tree).await.unwrap();
+    let mut request = ManagedDirProvisionRequest {
+        source,
+        target: ManagedDirTarget::NewBranch {
+            name: "review/rollback".into(),
+            base_object_id: Some(commit),
+        },
+        repository_targets,
+        source_dir_id: "source".into(),
+        owner: thread_owner("retry-multi-repository"),
+    };
+    let error = manager.provision(&request).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("nested repository destination is not a directory"),
+        "{error:#}"
+    );
+    for root in [parent, &first, &conflicting] {
+        assert_eq!(run_git(root, &["worktree", "list"]).lines().count(), 1);
+        assert!(run_git(root, &["for-each-ref", "refs/ash/managed-dirs"]).is_empty());
+    }
+    assert!(run_git(parent, &["branch", "--list", "review/rollback"]).is_empty());
+
+    run_git(parent, &["rm", "--cached", "-f", "--", "z-repository"]);
+    run_git(parent, &["commit", "-qm", "remove conflicting path"]);
+    let commit = git.resolve_commit(&repo, "HEAD").await.unwrap();
+    let tree = git.resolve_tree(&repo, &commit).await.unwrap();
+    (request.source, request.repository_targets) =
+        manager.resolve_commit_source(parent, tree).await.unwrap();
+    request.target = ManagedDirTarget::NewBranch {
+        name: "review/rollback".into(),
+        base_object_id: Some(commit),
+    };
+    let binding = manager.provision(&request).await.unwrap();
+    assert_eq!(binding.repositories().len(), 3);
+    assert_eq!(
+        manager.recover_owner(&request.owner).await.unwrap(),
+        binding
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn committed_source_uses_gitlink_revisions_and_freezes_independent_repositories() {
+    let fixture = RepositoryFixture::new();
+    let manager = fixture.manager();
+    let git = GitClient::system();
+    let submodule = fixture.repository.join("module");
+    let independent = fixture.repository.join("independent");
+    initialize_repository(&submodule);
+    initialize_repository(&independent);
+    let module_repo = git.open_repository(&submodule).await.unwrap();
+    let independent_repo = git.open_repository(&independent).await.unwrap();
+    let module_commit = git.resolve_commit(&module_repo, "HEAD").await.unwrap();
+    let independent_commit = git.resolve_commit(&independent_repo, "HEAD").await.unwrap();
+    run_git(
+        &fixture.repository,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{module_commit},module"),
+        ],
+    );
+    run_git(
+        &fixture.repository,
+        &["commit", "--quiet", "-m", "pin module"],
+    );
+    run_git(
+        &submodule,
+        &[
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "new module version",
+        ],
+    );
+    let parent = git.open_repository(&fixture.repository).await.unwrap();
+    let parent_commit = git.resolve_commit(&parent, "HEAD").await.unwrap();
+    let tree = git.resolve_tree(&parent, &parent_commit).await.unwrap();
+    let (source, repository_targets) = manager
+        .resolve_commit_source(&fixture.repository, tree)
+        .await
+        .unwrap();
+    run_git(
+        &independent,
+        &[
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "advanced after selection",
+        ],
+    );
+    let request = ManagedDirProvisionRequest {
+        source,
+        target: ManagedDirTarget::NewBranch {
+            name: "review/pinned".into(),
+            base_object_id: Some(parent_commit),
+        },
+        repository_targets,
+        source_dir_id: "source".into(),
+        owner: thread_owner("pinned"),
+    };
+    let binding = manager.provision(&request).await.unwrap();
+    for (path, commit) in [
+        ("module", module_commit),
+        ("independent", independent_commit),
+    ] {
+        let repository = binding
+            .repositories()
+            .iter()
+            .find(|repo| repo.relative_path() == Path::new(path))
+            .unwrap();
+        assert_eq!(repository.target_head(), commit);
+        let checkout = git
+            .open_repository(repository.worktree_root())
+            .await
+            .unwrap();
+        assert_eq!(git.resolve_commit(&checkout, "HEAD").await.unwrap(), commit);
+    }
+    assert_eq!(manager.provision(&request).await.unwrap(), binding);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn thread_provision_maps_nested_repositories_to_independent_linked_worktrees() {
     let fixture = RepositoryFixture::new();
     fs::write(fixture.repository.join(".gitignore"), "nested/\n").unwrap();

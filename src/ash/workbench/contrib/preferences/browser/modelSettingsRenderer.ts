@@ -39,7 +39,7 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 	private storageMode: SecretStorageMode | undefined;
 	private storageAvailable = false;
 	private readonly apiRows = this._register(new DisposableMap<string, DisposableStore>());
-	private apiElements: readonly { readonly provider: ModelProviderCredentialStatus; readonly row: HTMLElement; readonly key: ProviderApiKeyInput; }[] = [];
+	private apiElements: readonly { readonly provider: ModelProviderCredentialStatus; readonly row: HTMLElement; readonly status: HTMLElement; readonly key: ProviderApiKeyInput; }[] = [];
 	private readonly providerTitle: HTMLElement;
 	private readonly subscriptionTitle: HTMLElement;
 	private readonly subscriptionStatus: HTMLElement;
@@ -156,7 +156,10 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 					const nodes = [this.providerTitle, this.subscriptionTitle, ...this.subscriptionElements, this.subscriptionStatus, this.storageStatus, ...this.apiElements.map(provider => provider.row), ...[...this.customProviders].map(([, card]) => card.domNode)];
 					if (!nodes.some(node => node.contains(focused))) return undefined;
 					return new AccessibleContentProvider(AccessibleViewProviderId.ChatModelConfiguration, { type },
-						() => type === AccessibleViewType.View ? [this.storageMessage.textContent, [...this.customProviders].map(([, card]) => card.getAccessibleContent()).join('\n\n')].filter(Boolean).join('\n\n') : localize('models.settings.help', 'The Model list card contains all models and their supported settings. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Use account management for subscription sign-in and sign-out. The API access card manages keys and custom endpoints. Search models filters the full list by model name or ID. Clear the search to restore the list. API keys save when the field loses focus; clear the field to remove a key. Ash checks credential storage in the background. If credentials are stored in memory, they are lost when Ash exits. When available, use Authorize system keyring to restore persistent storage. New provider adds a card with provider name, Base URL, API key and API format. Delete provider removes its configuration and saved API key after confirmation. Test models tests the current table, fetching the endpoint list first when empty. Refresh models fetches the list again. Use Add model for a missing ID or to declare its context window. Edit context and delete manual declarations from the row actions. Each Enabled switch controls picker availability independently of test results. Test status: orange means it has not passed and green means it passed. Use Tab and Shift+Tab to move between fields and buttons.'),
+						() => type === AccessibleViewType.View ? this.connectionAccessibleContent() : [
+							localize('models.settings.help', 'The Model list card contains all models and their supported settings. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Use account management for subscription sign-in and sign-out. The API access card manages keys and custom endpoints. Search models filters the full list by model name or ID. Clear the search to restore the list. API keys save when the field loses focus; clear the field to remove a key. Ash checks credential storage in the background. If credentials are stored in memory, they are lost when Ash exits. When available, use Authorize system keyring to restore persistent storage. New provider adds a card with provider name, Base URL, API key and API format. Delete provider removes its configuration and saved API key after confirmation. Test models tests the current table, fetching the endpoint list first when empty. Refresh models fetches the list again. Use Add model for a missing ID or to declare its context window. Edit context and delete manual declarations from the row actions. Each Enabled switch controls picker availability independently of test results. Test status: orange means it has not passed and green means it passed. Use Tab and Shift+Tab to move between fields and buttons.'),
+							localize('models.connections.selectionHelp', 'Connection rows show the profile default or the credentials or setup needed to use the connection.'),
+						].join('\n'),
 						() => focused.focus(), AccessibilityVerbositySettingId.ChatModelConfiguration);
 				},
 			}));
@@ -239,7 +242,16 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		catch { if (!this.isDisposed) { this.notifications.error(localize('models.connections.manageFailed', 'Could not open account management.')); } }
 	}
 
-	private updateSubscriptions(providers: readonly ModelProviderCredentialStatus[]): void {
+	private connectionAccessibleContent(): string {
+		return [
+			this.storageMessage.textContent,
+			...this.subscriptionElements.map(row => Array.from(row.children, child => child.textContent).filter(Boolean).join(', ')),
+			...this.apiElements.map(({ provider, status }) => [provider.displayName, status.textContent].filter(Boolean).join(', ')),
+			...[...this.customProviders].map(([, card]) => card.getAccessibleContent()),
+		].filter(Boolean).join('\n\n');
+	}
+
+	private updateSubscriptions(providers: readonly ModelProviderCredentialStatus[], status: (provider: ModelProviderCredentialStatus) => string): void {
 		const subscriptions = providers.filter(provider => provider.access === 'subscription' && provider.configured);
 		const previous = new Map(this.subscriptionElements.map(row => [row.dataset.connection!, row]));
 		const ids = new Set(subscriptions.map(provider => provider.connection));
@@ -256,9 +268,9 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 				lifetime.add(toDisposable(() => row!.remove()));
 			}
 			row.children[0].textContent = provider.displayName;
-			row.children[1].textContent = provider.configured
+			row.children[1].textContent = status(provider) || (provider.configured
 				? localize('models.connections.connected', 'Account connected')
-				: localize('models.connections.signInRequired', 'Sign in required');
+				: localize('models.connections.signInRequired', 'Sign in required'));
 			return row;
 		});
 		this.subscriptionStatus.textContent = localize('models.connections.none', 'No subscription accounts connected.');
@@ -285,15 +297,28 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 			const custom = available ? await this.languageModels.listCustomModelProviders() : [];
 			if (version !== this.apiLoadVersion || this.isDisposed) return;
 			// Discovery status belongs to the catalog; only connection fields affect these cards.
-			const connections = catalog.map(({ connection, provider, access, displayName, configured, apiKeyPolicy, apiKeyConfigured }) => ({
+			const connections = catalog.map(({ connection, provider, access, displayName, configured, apiKeyPolicy, apiKeyConfigured, selection }) => ({
 				connection, provider, access, displayName,
 				configured: access === 'subscription' ? configured : undefined,
-				apiKeyPolicy, apiKeyConfigured,
+				apiKeyPolicy, apiKeyConfigured, selection,
 			}));
 			const state = JSON.stringify([connections, storage, custom]);
 			if (state === this.connectionState) { return; }
 			changed = true;
-			if (this.showSubscriptions) this.updateSubscriptions(catalog);
+			const byConnection = new Map(catalog.map(provider => [provider.connection, provider]));
+			const status = (provider: ModelProviderCredentialStatus): string => {
+				switch (provider.selection?.type) {
+					case 'selected': return localize('models.connections.selected', 'Profile default');
+					case 'lowerPriority': {
+						const connection = provider.selection.selectedConnection;
+						return localize('models.connections.lowerPriority', 'Profile defaults to {0}', byConnection.get(connection)?.displayName ?? connection);
+					}
+					case 'credentialsNotReady': return localize('models.connections.credentialsNotReady', 'Credentials not ready');
+					case 'configurationRequired': return localize('models.connections.configurationRequired', 'Setup required');
+					case undefined: return '';
+				}
+			};
+			if (this.showSubscriptions) this.updateSubscriptions(catalog, status);
 			this.updateStorageStatus(storage);
 			if (!this.storageAvailable) {
 				this.providersStatus.textContent = '';
@@ -307,12 +332,16 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 				if (!customIds.has(id) && !card.isDraft) { this.forgetProvider(id); }
 			}
 			for (const provider of [...custom].sort((left, right) => left.order - right.order)) {
-				const configured = catalog.some(entry => entry.connection === provider.id && entry.apiKeyConfigured);
+				const connection = byConnection.get(provider.id);
+				const configured = connection?.apiKeyConfigured ?? false;
+				const description = connection ? status(connection) : '';
 				const existing = this.customProviders.get(provider.id);
 				if (existing) {
 					existing.updateKeyConfigured(configured);
+					existing.updateConnectionStatus(description);
 				} else {
 					const card = this.instantiation.createInstance(ModelProviderSettingsRenderer, this.document, provider, configured, false);
+					card.updateConnectionStatus(description);
 					this.trackProvider(provider.id, card);
 					void card.initialize();
 				}
@@ -327,11 +356,13 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 				if (existing) {
 					existing.row.querySelector('h5')!.textContent = provider.displayName;
 					existing.key.updateConfigured(provider.apiKeyConfigured);
-					return { provider, row: existing.row, key: existing.key };
+					existing.status.textContent = status(provider);
+					existing.status.hidden = !existing.status.textContent;
+					return { ...existing, provider };
 				}
 				const resources = new DisposableStore();
 				this.apiRows.set(provider.connection, resources);
-				return { provider, ...this.apiConnectionRow(provider, resources) };
+				return { provider, ...this.apiConnectionRow(provider, status(provider), resources) };
 			});
 			this.providersStatus.textContent = localize('sessions.settings.noApiConnections', 'No API key providers available.');
 			this.connectionState = state;
@@ -399,17 +430,22 @@ export class ModelSettingsRenderer extends SettingsPageRenderer<SettingsSectionR
 		else { this.addProvider.focus(); }
 	}
 
-	private apiConnectionRow(provider: ModelProviderCredentialStatus, resources: DisposableStore): { readonly row: HTMLElement; readonly key: ProviderApiKeyInput; } {
+	private apiConnectionRow(provider: ModelProviderCredentialStatus, description: string, resources: DisposableStore): { readonly row: HTMLElement; readonly status: HTMLElement; readonly key: ProviderApiKeyInput; } {
 		const row = h(this.document, 'div');
 		row.className = 'ash-models-settings-api-row';
 		const name = h(this.document, 'h5');
 		name.textContent = provider.displayName;
 		name.title = provider.displayName;
+		const heading = h(this.document, 'div');
+		const status = h(this.document, 'p', { className: 'ash-models-settings-note' });
+		status.hidden = !description;
+		status.textContent = description;
+		heading.append(name, status);
 		const controls = h(this.document, 'div');
 		controls.className = 'ash-models-settings-api-controls';
 		const key = resources.add(this.instantiation.createInstance(ProviderApiKeyInput, controls, provider.connection, provider.displayName, provider.apiKeyConfigured, async () => { }));
-		row.append(name, controls);
-		return { row, key };
+		row.append(heading, controls);
+		return { row, status, key };
 	}
 
 }

@@ -345,6 +345,7 @@ function modelProviderStatuses(result: AgentModelProviders, statuses: readonly M
 		displayName: provider.displayName,
 		apiKeyPolicy: provider.apiKeyPolicy,
 		apiKeyConfigured: provider.apiKeyConfigured,
+		...(provider.selection ? { selection: provider.selection } : {}),
 		catalog: statuses.find(status => status.connection === provider.connection),
 	}));
 }

@@ -1337,7 +1337,10 @@ fn failed_dictation_stop_keeps_the_draft_without_sending() {
 #[test]
 fn config_can_enable_and_change_the_local_dictation_shortcut() {
     let config = empty_config_snapshot();
-    let providers = ProviderListResult { providers: vec![] };
+    let providers = ProviderListResult {
+        connection_selection: Default::default(),
+        providers: vec![],
+    };
     let choices = || {
         config_choices(
             &config,
@@ -1566,7 +1569,10 @@ fn config_owns_the_advisor_model_picker() {
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
-        &ProviderListResult { providers: vec![] },
+        &ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         StatusLineSettings::default(),
     )));
@@ -1581,7 +1587,10 @@ fn config_owns_the_advisor_model_picker() {
     app.update(ConfigEvent::AdvisorOpened {
         root: config_choices(
             &config,
-            &ProviderListResult { providers: vec![] },
+            &ProviderListResult {
+                connection_selection: Default::default(),
+                providers: vec![],
+            },
             TerminalSettings::default(),
             StatusLineSettings::default(),
         ),
@@ -1650,7 +1659,10 @@ fn screen_mode_keyboard_toggle_emits_a_revision_bound_edit() {
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
-        &ProviderListResult { providers: vec![] },
+        &ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         StatusLineSettings::default(),
     )));
@@ -1675,7 +1687,10 @@ fn config_vim_mode_toggles_on_enter() {
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
-        &ProviderListResult { providers: vec![] },
+        &ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         StatusLineSettings::default(),
     )));
@@ -1695,7 +1710,10 @@ fn config_memory_diagnostics_toggles_on_enter() {
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
-        &ProviderListResult { providers: vec![] },
+        &ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         StatusLineSettings::default(),
     )));
@@ -1718,7 +1736,10 @@ fn config_show_git_changes_as_diff_toggles_on_enter() {
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
-        &ProviderListResult { providers: vec![] },
+        &ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         StatusLineSettings::default(),
     )));
@@ -1740,7 +1761,10 @@ fn config_language_change_emits_a_profile_setting_edit() {
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
-        &ProviderListResult { providers: vec![] },
+        &ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         StatusLineSettings::default(),
     )));
@@ -1759,7 +1783,10 @@ fn config_language_change_emits_a_profile_setting_edit() {
 #[test]
 fn saved_language_rebuilds_the_open_config_page() {
     let config = empty_config_snapshot();
-    let providers = ProviderListResult { providers: vec![] };
+    let providers = ProviderListResult {
+        connection_selection: Default::default(),
+        providers: vec![],
+    };
     let mut app = App::new();
     app.update(ConfigEvent::EditorOpened(config_choices(
         &config,
@@ -1820,6 +1847,7 @@ fn enter_provider_row(app: &mut App, label: &str) -> Option<AppCommand> {
     app.update(ConfigEvent::EditorOpened(config_choices(
         &empty_config_snapshot(),
         &ProviderListResult {
+            connection_selection: Default::default(),
             providers: vec![
                 ProviderCatalogEntryDto {
                     connection: "chatgpt-subscription".into(),
@@ -1975,6 +2003,7 @@ fn api_key_save_reports_catalog_result_in_chinese() {
         choices: config_choices(
             &empty_config_snapshot(),
             &ProviderListResult {
+                connection_selection: Default::default(),
                 providers: vec![ProviderCatalogEntryDto {
                     connection: "openai".into(),
                     provider: "openai".into(),
@@ -2991,7 +3020,10 @@ fn saved_main_screen_mode_clears_pointer_feedback_and_selection() {
         status_line: StatusLineSettings::default(),
         choices: config_choices(
             &empty_config_snapshot(),
-            &ProviderListResult { providers: vec![] },
+            &ProviderListResult {
+                connection_selection: Default::default(),
+                providers: vec![],
+            },
             settings,
             StatusLineSettings::default(),
         ),
@@ -4959,7 +4991,10 @@ fn english_punctuation_config_toggles_and_resets_in_both_modes_in_chinese() {
         let choices = || {
             config_choices(
                 &empty_config_snapshot(),
-                &ProviderListResult { providers: vec![] },
+                &ProviderListResult {
+                    connection_selection: Default::default(),
+                    providers: vec![],
+                },
                 terminal,
                 StatusLineSettings::default(),
             )

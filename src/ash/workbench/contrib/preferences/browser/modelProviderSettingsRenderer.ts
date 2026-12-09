@@ -102,6 +102,7 @@ export class ModelProviderSettingsRenderer extends Disposable {
 	private readonly name: InputBox;
 	private readonly baseUrl: InputBox;
 	private readonly key: ProviderApiKeyInput;
+	private readonly connectionStatus: HTMLElement;
 	private readonly format: SelectBox;
 	private readonly modelBody: HTMLElement;
 	private readonly feedback: HTMLElement;
@@ -135,6 +136,9 @@ export class ModelProviderSettingsRenderer extends Disposable {
 		this.domNode = h(document, 'div');
 		this.domNode.className = 'ash-chat-models-widget';
 		this.domNode.dataset.providerId = provider.id;
+		this.connectionStatus = h(document, 'p', { className: 'ash-models-settings-note' });
+		this.connectionStatus.hidden = true;
+		this.domNode.append(this.connectionStatus);
 		this.name = this.textField(localize('models.provider.name', 'Provider name'), provider.name);
 		this.baseUrl = this.textField(localize('models.provider.baseUrl', 'Base URL'), provider.baseUrl);
 		this.key = this._register(instantiation.createInstance(ProviderApiKeyInput, this.field(localize('models.keys.title', 'API key')), provider.id, provider.name || localize('models.provider.new', 'New provider'), configured, () => this.saveProvider()));
@@ -308,13 +312,17 @@ export class ModelProviderSettingsRenderer extends Disposable {
 	}
 	public get title(): string { return this.name.value.trim() || localize('models.provider.new', 'New provider'); }
 	public updateKeyConfigured(configured: boolean): void { this.key.updateConfigured(configured); }
+	public updateConnectionStatus(status: string): void {
+		this.connectionStatus.textContent = status;
+		this.connectionStatus.hidden = !status;
+	}
 	public setCredentialStorageAvailable(available: boolean): void {
 		this.credentialStorageAvailable = available;
 		this.render();
 	}
 
 	public getAccessibleContent(): string {
-		return [this.title, this.viewModel.message, ...this.viewModel.rows.map(row => {
+		return [this.title, this.connectionStatus.textContent, this.viewModel.message, ...this.viewModel.rows.map(row => {
 			const status = this.rowControls.get(row.id)?.status.textContent ?? '';
 			const enabled = this.viewModel.isEnabled(row.id) ? localize('models.provider.enabled', 'Enabled') : localize('models.provider.disabled', 'Disabled');
 			return `${row.name}, ${row.id}, ${enabled}, ${status}${row.contextWindow ? `, ${localize('models.provider.contextTokens', '{0} tokens', row.contextWindow.toLocaleString())}` : ''}${row.upstreamModel ? `, ${row.upstreamModel}` : ''}`;

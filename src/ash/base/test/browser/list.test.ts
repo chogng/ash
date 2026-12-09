@@ -293,6 +293,26 @@ test('List range selection retains its anchor through pointer, keyboard and row 
 	} finally { dom.window.close(); }
 });
 
+test('List Shift+Arrow starts a new range after label navigation leaves the selection', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using list = new List<string>(dom.window.document.body, {
+			keyboardNavigation: true, multipleSelectionSupport: true,
+			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item },
+			renderItem: item => h(dom.window.document, 'span', undefined, item),
+		});
+		list.items = ['Alpha', 'Beta', 'Charlie', 'Delta'];
+		list.row(0)!.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+		list.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'c', bubbles: true }));
+		assert.deepEqual({ focus: list.activeItem, selection: list.selection }, { focus: 'Charlie', selection: ['Alpha'] });
+		const extend = (key: string) => list.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true }));
+		extend('ArrowDown');
+		assert.deepEqual(list.selection, ['Charlie', 'Delta']);
+		extend('ArrowUp');
+		assert.deepEqual(list.selection, ['Charlie']);
+	} finally { dom.window.close(); }
+});
+
 test('List programmatic selection starts a new keyboard range at the selected item', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

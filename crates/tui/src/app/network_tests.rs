@@ -135,6 +135,7 @@ fn open_config(language: Language, mode: ScreenMode) -> App {
     app.update(ConfigEvent::EditorOpened(config::config_choices(
         &crate::test_support::empty_config_snapshot(),
         &ProviderListResult {
+            connection_selection: Default::default(),
             providers: Vec::new(),
         },
         terminal,
@@ -278,6 +279,7 @@ fn network_diagnostics_reply_uses_the_current_language_after_a_pending_locale_ch
         choices: config::config_choices(
             &crate::test_support::empty_config_snapshot(),
             &ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
             terminal,

@@ -15,6 +15,7 @@ use ash_git::GitHead;
 use ash_git::GitNamedWorktreeRequest;
 use ash_git::GitPrivateRef;
 use ash_git::GitRepository;
+use ash_git::GitTreeId;
 use ash_git::GitWorktreeRemovalMode;
 use ash_protocol::ContentDigest;
 use ignore::WalkBuilder;
@@ -743,6 +744,77 @@ impl WorktreeManager {
         metadata::owner(repository.git_dir())
     }
 
+    /// Freezes a committed source before provisioning. Registered submodules use
+    /// the parent tree's gitlink; independent repositories use their committed HEAD.
+    pub async fn resolve_commit_source(
+        &self,
+        source_directory: &Path,
+        tree: GitTreeId,
+    ) -> Result<(ManagedDirSource, BTreeMap<PathBuf, ManagedDirTarget>)> {
+        let source_directory = dunce::canonicalize(source_directory)?;
+        let primary = self.git.open_repository(&source_directory).await?;
+        let roots = discover_nested_repository_roots(&source_directory, primary.worktree_root());
+        let tree_id = tree.as_str().to_owned();
+        let mut repositories = vec![(primary, tree)];
+        let mut repository_trees = BTreeMap::new();
+        let mut targets = BTreeMap::new();
+        for root in roots {
+            let relative_path = root.strip_prefix(&source_directory)?.to_path_buf();
+            let (parent, parent_tree) = repositories
+                .iter()
+                .rev()
+                .find(|(repository, _)| root.starts_with(repository.worktree_root()))
+                .context("nested repository has no containing repository")?;
+            let gitlink = self
+                .git
+                .read_gitlink(
+                    parent,
+                    root.strip_prefix(parent.worktree_root())?,
+                    parent_tree.as_str(),
+                )
+                .await?;
+            let repository = self.git.open_repository(&root).await?;
+            let (branch, object_id) = match gitlink {
+                Some(object_id) => (None, object_id),
+                None => match self.git.snapshot(&repository).await?.head() {
+                    GitHead::Branch {
+                        name, object_id, ..
+                    } => (Some(name.clone()), object_id.clone()),
+                    GitHead::Detached { object_id } => (None, object_id.clone()),
+                    GitHead::Unborn { .. } => bail!(
+                        "nested repository {} has no commit",
+                        relative_path.display()
+                    ),
+                },
+            };
+            let tree = self
+                .git
+                .resolve_tree(&repository, &object_id)
+                .await
+                .with_context(|| {
+                    format!(
+                        "cannot resolve commit {object_id} in nested repository {}",
+                        relative_path.display()
+                    )
+                })?;
+            repository_trees.insert(relative_path.clone(), tree.as_str().to_owned());
+            let target = match branch {
+                Some(name) => ManagedDirTarget::Branch { name, object_id },
+                None => ManagedDirTarget::Detached { object_id },
+            };
+            targets.insert(relative_path, target);
+            repositories.push((repository, tree));
+        }
+        Ok((
+            ManagedDirSource::ImmutableTree {
+                source_directory,
+                tree_id,
+                repository_trees,
+            },
+            targets,
+        ))
+    }
+
     /// Creates and durably binds one isolated checkout for an exact execution owner.
     pub async fn provision(
         &self,
@@ -848,76 +920,97 @@ impl WorktreeManager {
             ManagedDirTarget::Detached { object_id } => (None, object_id.clone(), false),
         };
         let digest = self.managed_dir_id(&request.owner);
-        let checkout_root = self.settings.root.join(&digest[..4]).join(&digest);
+        let checkout_parent = self.settings.root.join(&digest[..4]);
+        std::fs::create_dir_all(&checkout_parent)?;
+        let checkout_parent = dunce::canonicalize(&checkout_parent)?;
+        let checkout_root = checkout_parent.join(&digest);
+        // The private refs and checkout paths belong to one provisioning attempt at a time.
+        // Keep the lock file at a stable path so another process cannot lock a different inode.
+        let lease = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(checkout_parent.join(format!("{digest}.provision.lock")))?;
+        fs2::FileExt::try_lock_exclusive(&lease)
+            .context("cannot acquire the managed worktree provisioning lock")?;
         if checkout_root.exists() {
             let binding = self.recover_provision(&checkout_root, request).await?;
-            if let ManagedDirTarget::NewBranch { name, .. } = &request.target
-                && binding.target_branch() != Some(name.as_str())
+            if let ManagedDirTarget::NewBranch {
+                name,
+                base_object_id,
+            } = &request.target
+                && (binding.target_branch() != Some(name.as_str())
+                    || base_object_id
+                        .as_deref()
+                        .is_some_and(|base| binding.target_head() != base))
             {
-                bail!("existing managed worktree uses a different branch");
+                bail!("existing managed worktree uses a different branch or starting commit");
             }
             return Ok(binding);
         }
-        std::fs::create_dir_all(
-            checkout_root
-                .parent()
-                .context("managed checkout omitted its parent")?,
-        )?;
         let baseline_ref = GitPrivateRef::new(format!("refs/ash/managed-dirs/{digest}/baseline"))?;
-        self.git
-            .pin_private_ref(&source_repository, &baseline_ref, &baseline_tree)
-            .await?;
-        let created = match &request.target {
-            ManagedDirTarget::NewBranch { name, .. } => {
-                let creation = GitNamedWorktreeRequest::new(
-                    checkout_root.clone(),
-                    target_head.clone(),
-                    name.clone(),
-                )?;
-                self.git
-                    .create_named_worktree(&source_repository, &creation)
-                    .await
-            }
-            _ => {
-                let creation =
-                    GitDetachedWorktreeRequest::new(checkout_root.clone(), target_head.clone())?;
-                self.git
-                    .create_detached_worktree(&source_repository, &creation)
-                    .await
-            }
-        };
-        let linked_repository = match created {
-            Ok(repository) => repository,
-            Err(error) => {
-                let _ = self
-                    .git
-                    .delete_private_ref(&source_repository, &baseline_ref)
-                    .await;
-                return Err(error.into());
-            }
-        };
+        let dir = checkout_root.join(&relative_dir);
+        let mut repositories = Vec::new();
+        let mut created_branch = None;
         let result = async {
+            let primary = ManagedRepositoryBinding {
+                repository_id: local_repository_id(&source_repository)?,
+                relative_path: PathBuf::from("."),
+                worktree_root: checkout_root.clone(),
+                source_repository_root: source_repository.worktree_root().to_path_buf(),
+                target_branch: target_branch.clone(),
+                target_head: target_head.clone(),
+                target_unborn,
+                baseline_tree: baseline_tree.as_str().to_owned(),
+                baseline_ref: baseline_ref.as_str().to_owned(),
+            };
             self.git
-                .install_worktree_tree(&linked_repository, &baseline_tree)
+                .pin_private_ref(&source_repository, &baseline_ref, &baseline_tree)
+                .await?;
+            repositories.push(primary);
+            let linked = match &request.target {
+                ManagedDirTarget::NewBranch { name, .. } => {
+                    let creation = GitNamedWorktreeRequest::new(
+                        checkout_root.clone(),
+                        target_head.clone(),
+                        name.clone(),
+                    )?;
+                    let creation = self
+                        .git
+                        .create_named_worktree(&source_repository, &creation)
+                        .await;
+                    // Git may register the checkout before opening its metadata fails.
+                    if creation.is_ok()
+                        || self
+                            .git
+                            .worktrees(&source_repository)
+                            .await
+                            .is_ok_and(|worktrees| {
+                                worktrees.iter().any(|worktree| {
+                                    worktree.checkout_root() == checkout_root
+                                        && worktree.branch() == Some(name.as_str())
+                                })
+                            })
+                    {
+                        created_branch = Some(name.as_str());
+                    }
+                    creation?
+                }
+                _ => {
+                    let creation = GitDetachedWorktreeRequest::new(
+                        checkout_root.clone(),
+                        target_head.clone(),
+                    )?;
+                    self.git
+                        .create_detached_worktree(&source_repository, &creation)
+                        .await?
+                }
+            };
+            self.git
+                .install_worktree_tree(&linked, &baseline_tree)
                 .await?;
             let metadata_owner_id = request.owner.metadata_owner_id();
-            metadata::bind_thread(linked_repository.git_dir(), &metadata_owner_id)?;
-            binding::write(
-                linked_repository.git_dir(),
-                &binding::BindingRecord::new(
-                    digest.clone(),
-                    request.owner.clone(),
-                    request.source_dir_id.clone(),
-                    source_repository.worktree_root().to_path_buf(),
-                    relative_dir.clone(),
-                    target_branch.clone(),
-                    target_head.clone(),
-                    target_unborn,
-                    baseline_tree.as_str().to_string(),
-                    baseline_ref.as_str().to_string(),
-                    binding::BindingKind::Git,
-                ),
-            )?;
             self.git
                 .lock_worktree(
                     &source_repository,
@@ -925,89 +1018,39 @@ impl WorktreeManager {
                     &format!("Ash managed directory for {metadata_owner_id}"),
                 )
                 .await?;
-            Ok::<(), anyhow::Error>(())
-        }
-        .await;
-        if let Err(error) = result {
-            let _ = self
-                .git
-                .remove_linked_worktree(
-                    &source_repository,
-                    &checkout_root,
-                    GitWorktreeRemovalMode::DiscardVerifiedContents,
-                )
-                .await;
-            if let ManagedDirTarget::NewBranch { name, .. } = &request.target {
-                let _ = self
-                    .git
-                    .delete_branch_at(&source_repository, name, &target_head)
-                    .await;
-            }
-            let _ = self
-                .git
-                .delete_private_ref(&source_repository, &baseline_ref)
-                .await;
-            return Err(error);
-        }
-        let checkout_root = dunce::canonicalize(&checkout_root)?;
-        let repository_binding = ManagedRepositoryBinding {
-            repository_id: local_repository_id(&source_repository)?,
-            relative_path: PathBuf::from("."),
-            worktree_root: checkout_root.clone(),
-            source_repository_root: source_repository.worktree_root().to_path_buf(),
-            target_branch: target_branch.clone(),
-            target_head: target_head.clone(),
-            target_unborn,
-            baseline_tree: baseline_tree.as_str().to_string(),
-            baseline_ref: baseline_ref.as_str().to_string(),
-        };
-        let dir = checkout_root.join(&relative_dir);
-        let nested = match self
-            .provision_nested_repositories(
+            self.provision_nested_repositories(
                 request,
                 &source_directory,
                 source_repository.worktree_root(),
                 &dir,
                 &digest,
+                &mut repositories,
             )
-            .await
-        {
-            Ok(nested) => nested,
-            Err(error) => {
-                let _ = self
-                    .git
-                    .unlock_worktree(&source_repository, &checkout_root)
-                    .await;
-                let _ = self
-                    .git
-                    .remove_linked_worktree(
-                        &source_repository,
-                        &checkout_root,
-                        GitWorktreeRemovalMode::DiscardVerifiedContents,
-                    )
-                    .await;
-                if let ManagedDirTarget::NewBranch { name, .. } = &request.target {
-                    let _ = self
-                        .git
-                        .delete_branch_at(&source_repository, name, &target_head)
-                        .await;
-                }
-                let _ = self
-                    .git
-                    .delete_private_ref(&source_repository, &baseline_ref)
-                    .await;
-                return Err(error);
-            }
-        };
-        let mut repositories = vec![repository_binding];
-        repositories.extend(nested);
-        let record = binding::read(linked_repository.git_dir())?.with_repositories(
-            repositories
-                .iter()
-                .map(repository_record)
-                .collect::<Vec<_>>(),
-        );
-        binding::replace(linked_repository.git_dir(), &record)?;
+            .await?;
+            let record = binding::BindingRecord::new(
+                digest.clone(),
+                request.owner.clone(),
+                request.source_dir_id.clone(),
+                source_repository.worktree_root().to_path_buf(),
+                relative_dir.clone(),
+                target_branch.clone(),
+                target_head.clone(),
+                target_unborn,
+                baseline_tree.as_str().to_owned(),
+                baseline_ref.as_str().to_owned(),
+                binding::BindingKind::Git,
+            )
+            .with_repositories(repositories.iter().map(repository_record).collect());
+            metadata::bind_thread(linked.git_dir(), &metadata_owner_id)?;
+            // Recovery can only admit the root after every nested binding succeeds.
+            binding::write(linked.git_dir(), &record)
+        }
+        .await;
+        if let Err(error) = result {
+            return Err(self
+                .rollback_provision(error, &repositories, created_branch)
+                .await);
+        }
         Ok(ManagedDirBinding {
             owner: request.owner.clone(),
             managed_worktree_id: digest,
@@ -1033,7 +1076,8 @@ impl WorktreeManager {
         primary_repository_root: &Path,
         dir: &Path,
         digest: &str,
-    ) -> Result<Vec<ManagedRepositoryBinding>> {
+        repositories: &mut Vec<ManagedRepositoryBinding>,
+    ) -> Result<()> {
         let roots = discover_nested_repository_roots(source_directory, primary_repository_root);
         let relative_paths = roots
             .iter()
@@ -1054,7 +1098,6 @@ impl WorktreeManager {
         {
             bail!("managed directory repository targets do not match its nested repositories");
         }
-        let mut created = Vec::new();
         for source_root in roots {
             let relative_path = source_root
                 .strip_prefix(source_directory)
@@ -1121,10 +1164,22 @@ impl WorktreeManager {
             let baseline_ref = GitPrivateRef::new(format!(
                 "refs/ash/managed-dirs/{digest}/repositories/{path_digest}/baseline"
             ))?;
+            let destination = dir.join(&relative_path);
+            let repository = ManagedRepositoryBinding {
+                repository_id: local_repository_id(&source_repository)?,
+                relative_path,
+                worktree_root: destination.clone(),
+                source_repository_root: source_root.clone(),
+                target_branch: target_branch.clone(),
+                target_head: target_head.clone(),
+                target_unborn,
+                baseline_tree: baseline_tree.as_str().to_owned(),
+                baseline_ref: baseline_ref.as_str().to_owned(),
+            };
             self.git
                 .pin_private_ref(&source_repository, &baseline_ref, &baseline_tree)
                 .await?;
-            let destination = dir.join(&relative_path);
+            repositories.push(repository);
             if destination.exists() {
                 if destination.is_dir() {
                     std::fs::remove_dir_all(&destination)?;
@@ -1135,90 +1190,83 @@ impl WorktreeManager {
                     );
                 }
             }
-            let linked = match self
+            let creation =
+                GitDetachedWorktreeRequest::new(destination.clone(), target_head.clone())?;
+            let linked = self
                 .git
-                .create_detached_worktree(
+                .create_detached_worktree(&source_repository, &creation)
+                .await?;
+            self.git
+                .install_worktree_tree(&linked, &baseline_tree)
+                .await?;
+            let metadata_owner_id = request.owner.metadata_owner_id();
+            metadata::bind_thread(linked.git_dir(), &metadata_owner_id)?;
+            binding::write(
+                linked.git_dir(),
+                &binding::BindingRecord::new(
+                    digest.to_string(),
+                    request.owner.clone(),
+                    request.source_dir_id.clone(),
+                    source_root.clone(),
+                    PathBuf::from("."),
+                    target_branch,
+                    target_head,
+                    target_unborn,
+                    baseline_tree.as_str().to_string(),
+                    baseline_ref.as_str().to_string(),
+                    binding::BindingKind::Git,
+                ),
+            )?;
+            self.git
+                .lock_worktree(
                     &source_repository,
-                    &GitDetachedWorktreeRequest::new(destination.clone(), target_head.clone())?,
+                    &destination,
+                    &format!("Ash managed nested repository for {}", metadata_owner_id),
                 )
-                .await
-            {
-                Ok(linked) => linked,
-                Err(error) => {
-                    let _ = self
-                        .git
-                        .delete_private_ref(&source_repository, &baseline_ref)
-                        .await;
-                    for repository in created.iter().rev() {
-                        let _ = self.cleanup_repository(repository).await;
-                    }
-                    return Err(error.into());
-                }
-            };
-            let repository = ManagedRepositoryBinding {
-                repository_id: local_repository_id(&source_repository)?,
-                relative_path: relative_path.clone(),
-                worktree_root: destination.clone(),
-                source_repository_root: source_root.clone(),
-                target_branch: target_branch.clone(),
-                target_head: target_head.clone(),
-                target_unborn,
-                baseline_tree: baseline_tree.as_str().to_string(),
-                baseline_ref: baseline_ref.as_str().to_string(),
-            };
-            let setup = async {
-                self.git
-                    .install_worktree_tree(&linked, &baseline_tree)
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn rollback_provision(
+        &self,
+        error: anyhow::Error,
+        repositories: &[ManagedRepositoryBinding],
+        created_branch: Option<&str>,
+    ) -> anyhow::Error {
+        let mut failures = Vec::new();
+        for repository in repositories.iter().rev() {
+            if let Err(error) = self.cleanup_repository(repository).await {
+                failures.push(format!(
+                    "{}: {error:#}",
+                    repository.worktree_root().display()
+                ));
+            }
+        }
+        if let (Some(name), Some(primary)) = (created_branch, repositories.first()) {
+            let deleted = async {
+                let source = self
+                    .git
+                    .open_repository(primary.source_repository_root())
                     .await?;
-                let metadata_owner_id = request.owner.metadata_owner_id();
-                metadata::bind_thread(linked.git_dir(), &metadata_owner_id)?;
-                binding::write(
-                    linked.git_dir(),
-                    &binding::BindingRecord::new(
-                        digest.to_string(),
-                        request.owner.clone(),
-                        request.source_dir_id.clone(),
-                        source_root.clone(),
-                        PathBuf::from("."),
-                        target_branch,
-                        target_head,
-                        target_unborn,
-                        baseline_tree.as_str().to_string(),
-                        baseline_ref.as_str().to_string(),
-                        binding::BindingKind::Git,
-                    ),
-                )?;
                 self.git
-                    .lock_worktree(
-                        &source_repository,
-                        &destination,
-                        &format!("Ash managed nested repository for {}", metadata_owner_id),
-                    )
-                    .await?;
-                Ok::<(), anyhow::Error>(())
+                    .delete_branch_at(&source, name, primary.target_head())
+                    .await
             }
             .await;
-            if let Err(error) = setup {
-                let _ = self
-                    .git
-                    .remove_linked_worktree(
-                        &source_repository,
-                        &destination,
-                        GitWorktreeRemovalMode::DiscardVerifiedContents,
-                    )
-                    .await;
-                let _ = self
-                    .git
-                    .delete_private_ref(&source_repository, &baseline_ref)
-                    .await;
-                for repository in created.iter().rev() {
-                    let _ = self.cleanup_repository(repository).await;
-                }
-                return Err(error);
+            if let Err(error) = deleted {
+                failures.push(format!("{name}: {error:#}"));
             }
-            created.push(repository);
         }
-        Ok(created)
+        if failures.is_empty() {
+            error
+        } else {
+            let message = format!(
+                "{error:#}. Worktree rollback also failed ({})",
+                failures.join(", ")
+            );
+            error.context(message)
+        }
     }
 
     async fn cleanup_repository(&self, binding: &ManagedRepositoryBinding) -> Result<()> {

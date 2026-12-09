@@ -95,6 +95,13 @@ export class AppServerMessagePortTransport extends Disposable {
 		this.mark('initialized', nonce);
 	}
 
+	public async getInitializationDiagnostics(): Promise<string | undefined> {
+		const nonce = this.nonce;
+		if (!nonce) return;
+		const result = await invoke<unknown>(`${this.channelPrefix}:initialization-diagnostics`, { nonce });
+		if (this.nonce === nonce && typeof result === 'string') return result;
+	}
+
 	/** A lease owns its diagnostics; late replies cannot recreate retired marks. */
 	private mark(phase: string, nonce: string | undefined): void {
 		if (nonce !== undefined && nonce === this.nonce && !this.isDisposed) {

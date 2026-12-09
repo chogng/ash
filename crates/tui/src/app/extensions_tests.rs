@@ -871,7 +871,10 @@ fn skills_and_config_chinese_panels_keep_distinct_responsibilities() {
     app.update(crate::config::Event::EditorOpened(
         crate::config::config_choices(
             &crate::test_support::empty_config_snapshot(),
-            &ash_app_server_protocol::protocol::provider::ProviderListResult { providers: vec![] },
+            &ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
+                providers: vec![],
+            },
             terminal,
             crate::status::StatusLineSettings::default(),
         ),

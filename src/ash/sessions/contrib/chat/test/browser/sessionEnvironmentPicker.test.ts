@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { DeferredPromise } from '../../../../../base/common/async.js';
-import { Event } from '../../../../../base/common/event.js';
-import { constObservable } from '../../../../../base/common/observable.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ActionWidgetService, IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionListItemKind } from '../../../../../platform/actionWidget/browser/actionList.js';
-import { IRemoteAgentHostService } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
+import { IRemoteAgentHostService, NullRemoteAgentHostService, type IRemoteAgentHostConnectionInfo } from '../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -40,7 +40,7 @@ async function flush(): Promise<void> {
 	await new Promise<void>(resolve => setImmediate(resolve));
 }
 
-function environmentHarness() {
+function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 	const lifetime = new DisposableStore();
 	const dom = new JSDOM('<body><div id="footer"></div></body>', { url: 'https://ash.test' });
 	lifetime.add(toDisposable(() => dom.window.close()));
@@ -91,7 +91,7 @@ function environmentHarness() {
 	services.registerInstance(ISessionsManagementService, management);
 	const errors: unknown[] = [];
 	services.registerInstance(INotificationService, { error: (error: unknown) => { errors.push(error); } } as unknown as INotificationService);
-	services.registerInstance(IRemoteAgentHostService, { isAvailable: false, connections: [] } as unknown as IRemoteAgentHostService);
+	services.registerInstance(IRemoteAgentHostService, remoteHosts ?? new NullRemoteAgentHostService());
 	services.registerInstance(IRemoteConnectionService, { available: false } as IRemoteConnectionService);
 	services.registerInstance(ICommandService, {} as ICommandService);
 	services.registerInstance(IContextKeyService, { getValue: () => 'code' } as unknown as IContextKeyService);
@@ -291,6 +291,57 @@ test('Switching hosts restores their draft folders and falls back when a remembe
 	assert.deepEqual(fixture.errors, []);
 });
 
+test('Reselecting a disconnected environment recovers its exact host without changing the draft', async () => {
+	using changes = new Emitter<void>();
+	const workspace = { type: 'ssh', host: 'fixture', root: '/remote' } as const;
+	const status = observableValue<'connected' | 'connecting' | 'disconnected'>('remote test', 'disconnected');
+	const connection = { name: 'Build Host', host: workspace.host, workspace: workspace.root };
+	let recovery: 'failed' | 'recovering' | 'idle' = 'failed';
+	const host = { api: { appServer: { recovery: { get status() { return recovery; } } } } } as NonNullable<IRemoteAgentHostConnectionInfo['host']>;
+	const complete = new DeferredPromise<void>();
+	let state: IRemoteAgentHostConnectionInfo['state'] = 'crashed';
+	const reconnected: string[] = [];
+	using fixture = environmentHarness({
+		isAvailable: false,
+		connect: async () => assert.fail('The retained connection must be reused'),
+		listWSLDistros: async () => [],
+		disconnect: () => assert.fail('The retained connection must be reused'),
+		onDidChangeConnections: changes.event,
+		get connections() {
+			return [
+				{ id: 'other', connection: { ...connection, workspace: '/other' }, host, state },
+				{ id: 'retained', connection, host, state },
+			];
+		},
+		async reconnect(id) {
+			reconnected.push(id);
+			state = 'initializing';
+			recovery = 'recovering';
+			status.set('connecting', undefined);
+			changes.fire();
+			await complete.p;
+			state = 'ready';
+			recovery = 'idle';
+			status.set('connected', undefined);
+			changes.fire();
+		},
+	});
+	const remote = { ...fixture.provider, id: 'ssh:fixture', label: connection.name, currentWorkspace: () => workspace, connectionStatus: status };
+	using registration = fixture.providers.registerProvider(remote);
+	const draft = fixture.newDraft();
+	fixture.management.setUntitledSessionWorkspace(draft.untitledSessionId, workspace, { providerId: remote.id });
+	const selected = fixture.management.activeUntitledSession;
+	fixture.button('Run on: Build Host (Disconnected)');
+	await fixture.select('Build Host');
+	assert.deepEqual(reconnected, ['retained']);
+	fixture.button('Run on: Build Host (Reconnecting)');
+	await complete.complete();
+	await flush();
+	fixture.button('Run on: Build Host');
+	assert.equal(fixture.management.activeUntitledSession, selected);
+	assert.deepEqual(fixture.errors, []);
+});
+
 test('Environment discovery yields to an existing or newer workspace menu and can be retried', async () => {
 	using lifetime = new DisposableStore();
 	const dom = new JSDOM('<body><div id="footer"></div><button id="workspace">Workspace</button></body>');
@@ -307,6 +358,7 @@ test('Environment discovery yields to an existing or newer workspace menu and ca
 	let discoveries = 0;
 	services.registerInstance(IRemoteAgentHostService, {
 		isAvailable: true,
+		onDidChangeConnections: Event.None,
 		connections: [],
 		listWSLDistros: () => { discoveries++; return discovery.p; },
 	} as unknown as IRemoteAgentHostService);

@@ -14,7 +14,7 @@ import { WebWorkerRemoteError } from '../../../base/common/worker/webWorker.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, type IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { OperatingSystem } from '../../../base/common/platform.js';
-import { DeferredPromise, TimeoutTimer } from '../../../base/common/async.js';
+import { DeferredPromise, disposableTimeout, TimeoutTimer } from '../../../base/common/async.js';
 import { AppServerFrameDecoder } from './appServerFrameDecoder.js';
 import type { AppServerDecodeContext, DecodedAppServerCall, DecodedAppServerFrame } from './appServerProtocolDecoding.js';
 import { localize } from '../../../nls.js';
@@ -38,6 +38,13 @@ export interface AppServerProtocolClientOptions {
 	readonly requestTimeoutMs?: number;
 	readonly capabilities?: ClientCapabilities;
 	readonly transportHandshake?: boolean;
+	readonly getInitializationDiagnostics?: () => Promise<string | undefined>;
+}
+
+class AppServerInitializationTimeoutError extends Error {
+	constructor(method: 'initialize' | 'transport/hello') {
+		super(localize('appServer.initializeTimeout', 'App Server initialization timed out during {0}.', method));
+	}
 }
 
 export interface AppServerRequestContext {
@@ -116,6 +123,7 @@ export class AppServerProtocolClient {
 			requestTimeoutMs: positiveInteger(options.requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT, 'requestTimeoutMs'),
 			capabilities: { transcriptTextAppends: true, ...options.capabilities, notifications: true, scopedQueueNotifications: true },
 			transportHandshake: options.transportHandshake ?? false,
+			getInitializationDiagnostics: options.getInitializationDiagnostics ?? (async () => undefined),
 		};
 		// Ownership transfers after options have been validated; reconnect resets
 		// the Worker, while disposing the client releases the decoder itself.
@@ -225,6 +233,12 @@ export class AppServerProtocolClient {
 			}
 			return metadata;
 		} catch (error) {
+			if (error instanceof AppServerInitializationTimeoutError && this.isCurrentConnection(generation, 'initializing')) {
+				const deadline = new DeferredPromise<undefined>();
+				using timer = disposableTimeout(() => { void deadline.complete(undefined); }, 250);
+				const diagnostics = await Promise.race([this.options.getInitializationDiagnostics(), deadline.p]).catch(() => undefined);
+				if (diagnostics) error.message = `${error.message}\n${diagnostics}`;
+			}
 			if (this.isCurrentConnection(generation, 'initializing') || this.isCurrentConnection(generation, 'ready')) { this.fail(toError(error)); }
 			throw error;
 		}
@@ -307,6 +321,12 @@ export class AppServerProtocolClient {
 			const timeout = setTimeout(() => {
 				const pending = this.pending.get(id);
 				if (!pending) return;
+				if (this._state === 'initializing' && (definition.method === 'initialize' || definition.method === 'transport/hello')) {
+					// Settle at the deadline while retaining the route for a late reply during diagnostics.
+					pending.resolve = undefined;
+					pending.reject(new AppServerInitializationTimeoutError(definition.method));
+					return;
+				}
 				const error = new Error(`App Server request timed out: ${definition.method}`);
 				if (timeoutBehavior === 'rejectRequest') {
 					// Slow catalog I/O does not imply a dead connection. Keep its ID in

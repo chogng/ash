@@ -7,6 +7,7 @@ fn panel() -> Panel {
     Panel::new(Settings::new(
         &crate::test_support::empty_config_snapshot(),
         &ProviderListResult {
+            connection_selection: Default::default(),
             providers: Vec::new(),
         },
         "",
@@ -34,6 +35,7 @@ fn choices() -> ConfigChoices {
     super::super::config_choices(
         &crate::test_support::empty_config_snapshot(),
         &ProviderListResult {
+            connection_selection: Default::default(),
             providers: Vec::new(),
         },
         TerminalSettings::default(),
@@ -508,7 +510,10 @@ fn enter_autosaves_complete_fields_and_keeps_focus_for_the_next_edit() {
         result: Ok((
             super::super::config_choices(
                 &saved,
-                &ProviderListResult { providers: vec![] },
+                &ProviderListResult {
+                    connection_selection: Default::default(),
+                    providers: vec![],
+                },
                 TerminalSettings::default(),
                 StatusLineSettings::default(),
             ),

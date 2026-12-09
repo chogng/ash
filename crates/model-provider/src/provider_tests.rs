@@ -194,6 +194,34 @@ fn glm_connection_priority_follows_ready_credentials() {
             )
             .unwrap();
     }
+    let resolution = runtime
+        .resolve_connection_selection(&BTreeMap::new())
+        .unwrap();
+    let chosen = &resolution.preferred[&ProviderId::new("glm").unwrap()].connection;
+    for id in ["bigmodel", "zai"] {
+        let connection = ash_protocol::ModelConnectionId::new(id).unwrap();
+        let expected = if &connection == chosen {
+            ProviderConnectionSelection::Selected
+        } else {
+            ProviderConnectionSelection::LowerPriority {
+                selected_connection: chosen.clone(),
+            }
+        };
+        assert_eq!(resolution.reasons[&connection], expected);
+    }
+    for (id, expected) in [
+        ("openai", ProviderConnectionSelection::CredentialsNotReady),
+        (
+            "openai-compatible",
+            ProviderConnectionSelection::ConfigurationRequired,
+        ),
+        ("ollama", ProviderConnectionSelection::Selected),
+    ] {
+        assert_eq!(
+            resolution.reasons[&ash_protocol::ModelConnectionId::new(id).unwrap()],
+            expected
+        );
+    }
     let selected = || {
         let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
         selected[&ProviderId::new("glm").unwrap()]

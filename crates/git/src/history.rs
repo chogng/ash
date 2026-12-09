@@ -560,6 +560,29 @@ impl GitClient {
         object_id: &str,
         maximum_bytes: usize,
     ) -> GitResult<Option<Vec<u8>>> {
+        let Some(target) = self.read_gitlink(repository, path, object_id).await? else {
+            return Ok(None);
+        };
+        let pointer = format!("Subproject commit {target}\n").into_bytes();
+        let limit_bytes = maximum_bytes.min(self.limits().max_output_bytes());
+        if pointer.len() > limit_bytes {
+            return Err(GitError::OutputLimitExceeded {
+                command: "git ls-tree".into(),
+                stream: "stdout",
+                limit_bytes,
+            });
+        }
+        Ok(Some(pointer))
+    }
+
+    /// Reads the exact submodule commit recorded at `path` in a commit or tree.
+    pub async fn read_gitlink(
+        &self,
+        repository: &GitRepository,
+        path: &Path,
+        object_id: &str,
+    ) -> GitResult<Option<String>> {
+        validate_object_id(object_id)?;
         #[cfg(not(windows))]
         let pathspec = path.as_os_str().to_owned();
         #[cfg(windows)]
@@ -601,16 +624,7 @@ impl GitClient {
                 .ok_or_else(|| {
                     GitError::invalid_output(&output.command, "invalid gitlink object id")
                 })?;
-            let pointer = format!("Subproject commit {target}\n").into_bytes();
-            let limit_bytes = maximum_bytes.min(self.limits().max_output_bytes());
-            if pointer.len() > limit_bytes {
-                return Err(GitError::OutputLimitExceeded {
-                    command: output.command,
-                    stream: "stdout",
-                    limit_bytes,
-                });
-            }
-            return Ok(Some(pointer));
+            return Ok(Some(target.to_owned()));
         }
         Ok(None)
     }

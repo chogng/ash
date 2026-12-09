@@ -48,6 +48,8 @@ pub use provider::ModelProvider;
 pub use provider::ModelProviderRuntime;
 pub use provider::ModelRuntimeRequest;
 pub use provider::Provider;
+pub use provider::ProviderConnectionResolution;
+pub use provider::ProviderConnectionSelection;
 pub use provider::UnavailableModel;
 pub use semantic_models::EmbeddingInvoker;
 pub use semantic_models::EmbeddingRequest;

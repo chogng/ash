@@ -2296,6 +2296,8 @@ use crate::protocol::provider::ProviderApiKeySetResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderCatalogEntryDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::provider::ProviderConnectionSelectionDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderListResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::provider::ProviderModelsAuthorityDto;
@@ -7704,6 +7706,7 @@ typescript_bindings! {
     ProviderModelsUpdated,
     ProviderModelsAuthorityDto,
     ProviderCatalogEntryDto,
+    ProviderConnectionSelectionDto,
     ProviderListResult,
     SecretStorageStatus,
     SecretStorageStatusResult,

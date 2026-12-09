@@ -125,6 +125,7 @@ export type AdvisorSelection =
 
 export interface ModelProviderCredentialStatus {
 	readonly catalog?: ModelCatalogStatus;
+	readonly selection?: ModelProviderConnectionSelection;
 	readonly connection: string;
 	readonly access: 'apiKey' | 'subscription' | 'local' | 'enterprise' | 'unknown';
 	readonly active: boolean;
@@ -135,6 +136,13 @@ export interface ModelProviderCredentialStatus {
 	readonly apiKeyPolicy: 'unsupported' | 'optional' | 'required';
 	readonly apiKeyConfigured: boolean;
 }
+
+/** Explains this profile's automatic connection selection for one model vendor. */
+export type ModelProviderConnectionSelection =
+	| { readonly type: 'selected'; }
+	| { readonly type: 'lowerPriority'; readonly selectedConnection: string; }
+	| { readonly type: 'credentialsNotReady'; }
+	| { readonly type: 'configurationRequired'; };
 
 /** Discovery evidence for one connection; it does not certify model invocation readiness. */
 export interface ModelCatalogStatus {

@@ -20,6 +20,7 @@ use crossterm::event::KeyModifiers;
 
 fn providers() -> ProviderListResult {
     ProviderListResult {
+        connection_selection: Default::default(),
         providers: vec![
             ProviderCatalogEntryDto {
                 connection: "chatgpt-subscription".into(),
@@ -238,6 +239,7 @@ fn provider_rows_use_section_names_and_distinct_connection_actions() {
 #[test]
 fn down_from_provider_tab_advances_from_the_highlighted_kimi_row() {
     let catalog = ProviderListResult {
+        connection_selection: Default::default(),
         providers: vec![
             ProviderCatalogEntryDto {
                 connection: "kimi-subscription".into(),

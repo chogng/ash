@@ -169,7 +169,10 @@ fn command_panel_paste_does_not_edit_a_background_query() {
     assert_eq!(app.query_view().unwrap().custom_answer, Some(""));
     app.update(ConfigEvent::EditorOpened(crate::config::config_choices(
         &crate::test_support::empty_config_snapshot(),
-        &ash_app_server_protocol::protocol::provider::ProviderListResult { providers: vec![] },
+        &ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         {
             let mut settings = TerminalSettings::default();
             settings.set_screen_mode(ScreenMode::Inline);
@@ -467,7 +470,10 @@ fn subscription_error_dialog_is_visible_in_the_inline_panel() {
     let mut app = app();
     app.update(ConfigEvent::EditorOpened(crate::config::config_choices(
         &crate::test_support::empty_config_snapshot(),
-        &ash_app_server_protocol::protocol::provider::ProviderListResult { providers: vec![] },
+        &ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         TerminalSettings::default(),
         crate::status::StatusLineSettings::default(),
     )));
@@ -491,7 +497,10 @@ fn config_opens_and_closes_without_reprinting_history() {
     let mut app = app();
     let choices = crate::config::config_choices(
         &crate::test_support::empty_config_snapshot(),
-        &ash_app_server_protocol::protocol::provider::ProviderListResult { providers: vec![] },
+        &ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         {
             let mut settings = TerminalSettings::default();
             settings.set_screen_mode(ScreenMode::Inline);
@@ -685,7 +694,10 @@ fn key_hint_style_applies_to_inline_panels_without_changing_hint_text() {
     let mut app = app();
     let choices = crate::config::config_choices(
         &crate::test_support::empty_config_snapshot(),
-        &ash_app_server_protocol::protocol::provider::ProviderListResult { providers: vec![] },
+        &ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
+            providers: vec![],
+        },
         {
             let mut settings = TerminalSettings::default();
             settings.set_screen_mode(ScreenMode::Inline);

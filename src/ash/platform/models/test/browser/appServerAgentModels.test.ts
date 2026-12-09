@@ -180,6 +180,18 @@ test('Removing a configured custom provider uses the latest config revision and 
 	assert.deepEqual(writes[0], { commandId: (writes[0] as { commandId: string; }).commandId, expectedRevision: 42, connection: 'custom-test' });
 });
 
+test('Provider selection reasons are attached by connection ID', async () => {
+	const api = createAppServerAgentModelsService({
+		request: async () => ({
+			providers: [{ connection: 'bigmodel', provider: 'glm', active: false }, { connection: 'zai', provider: 'glm', active: true }],
+			connectionSelection: { bigmodel: { type: 'lowerPriority', selectedConnection: 'zai' }, zai: { type: 'selected' } },
+		}),
+	} as unknown as AppServerProtocolClient);
+	assert.deepEqual((await api.listProviders()).providers.map(provider => provider.selection), [
+		{ type: 'lowerPriority', selectedConnection: 'zai' }, { type: 'selected' },
+	]);
+});
+
 test('Catalog statuses preserve connection identity and immutable discovery categories', async () => {
 	const issues = ['refreshFailed'];
 	const api = createAppServerAgentModelsService({

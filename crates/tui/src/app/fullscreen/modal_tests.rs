@@ -240,6 +240,7 @@ fn config_choices() -> crate::config::ConfigChoices {
     crate::config::config_choices(
         &crate::test_support::empty_config_snapshot(),
         &ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
             providers: Vec::new(),
         },
         crate::config::TerminalSettings::default(),
@@ -326,6 +327,7 @@ fn page_hintline_follows_modal_focus_wraps_and_restores_input() {
                 crate::config::config_choices(
                     &crate::test_support::empty_config_snapshot(),
                     &ash_app_server_protocol::protocol::provider::ProviderListResult {
+                        connection_selection: Default::default(),
                         providers: Vec::new(),
                     },
                     settings,
@@ -2064,6 +2066,7 @@ fn config_switches_keep_the_selected_language_after_saving() {
         config.features =
             features::resolve(&[(features::Feature::Memories, false)].into_iter().collect());
         let providers = ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
             providers: Vec::new(),
         };
         let mut app = crate::app::App::new();

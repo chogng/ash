@@ -3,6 +3,7 @@ use crate::TS;
 use crate::protocol::model::ModelCatalogEntry;
 use serde::Deserialize;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fmt;
 use zeroize::Zeroize;
 
@@ -29,9 +30,29 @@ pub struct ProviderCatalogEntryDto {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ProviderConnectionSelectionDto {
+    Selected,
+    LowerPriority { selected_connection: String },
+    CredentialsNotReady,
+    ConfigurationRequired,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderListResult {
     pub providers: Vec<ProviderCatalogEntryDto>,
+    /// Profile default selection evidence, keyed by connection ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(
+        as = "Option<BTreeMap<String, ProviderConnectionSelectionDto>>",
+        optional
+    )]
+    pub connection_selection: BTreeMap<String, ProviderConnectionSelectionDto>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

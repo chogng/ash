@@ -48,8 +48,10 @@ fn git_branch_marker_is_edited_under_status_bar_style_in_both_modes() {
     use crate::status::StatusLineSettings;
     use crate::widgets::list_selection::ListSelectionItemId;
     let config = crate::test_support::empty_config_snapshot();
-    let providers =
-        ash_app_server_protocol::protocol::provider::ProviderListResult { providers: vec![] };
+    let providers = ash_app_server_protocol::protocol::provider::ProviderListResult {
+        connection_selection: Default::default(),
+        providers: vec![],
+    };
     for screen in [ScreenMode::Fullscreen, ScreenMode::Inline] {
         let mut app = App::new();
         let mut terminal = TerminalSettings::default();

@@ -732,20 +732,25 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                 .ok_or_else(|| {
                     CoreError::InvalidInput("a pinned worktree requires a new root branch".into())
                 })?;
-            let tree_id = self
+            let (source, repository_targets) = self
                 .dirs
                 .runtime
                 .block_on(async {
                     let git = ash_git::GitClient::system();
                     let repository = git.open_repository(&self.dirs.root).await?;
-                    git.fetch_remote_tree(
-                        &repository,
-                        &start.remote,
-                        &start.remote_identity,
-                        &start.reference,
-                        &start.commit,
-                    )
-                    .await
+                    let tree = git
+                        .fetch_remote_tree(
+                            &repository,
+                            &start.remote,
+                            &start.remote_identity,
+                            &start.reference,
+                            &start.commit,
+                        )
+                        .await?;
+                    self.dirs
+                        .worktrees
+                        .resolve_commit_source(&self.dirs.root, tree)
+                        .await
                 })
                 .map_err(|error| {
                     CoreError::InvalidInput(format!(
@@ -754,15 +759,12 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                 })?;
             return self.provision_source(
                 request,
-                ManagedDirSource::ImmutableTree {
-                    source_directory: self.dirs.root.clone(),
-                    tree_id: tree_id.as_str().to_owned(),
-                    repository_trees: BTreeMap::new(),
-                },
+                source,
                 ManagedDirTarget::NewBranch {
                     name: name.clone(),
                     base_object_id: Some(start.commit.clone()),
                 },
+                repository_targets,
             );
         }
         let (source, mut target) = self.source_for(request)?;
@@ -793,7 +795,23 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
                 base_object_id,
             };
         }
-        self.provision_source(request, source, target)
+        let repository_targets = match &request.origin {
+            ThreadOrigin::Message {
+                workspace: ash_protocol::WorkspaceCheckpoint::Git { repositories, .. },
+                ..
+            } => repositories
+                .iter()
+                .filter(|checkpoint| checkpoint.relative_path != ".")
+                .map(|checkpoint| {
+                    (
+                        PathBuf::from(&checkpoint.relative_path),
+                        checkpoint_target(checkpoint),
+                    )
+                })
+                .collect(),
+            _ => BTreeMap::new(),
+        };
+        self.provision_source(request, source, target, repository_targets)
     }
 }
 
@@ -866,11 +884,12 @@ impl GitTurnChangesRuntime {
             .remove(thread);
     }
 
-    pub(super) fn provision_source(
+    fn provision_source(
         &self,
         request: &ThreadWorktreeBindingRequest,
         source: ManagedDirSource,
         target: ManagedDirTarget,
+        repository_targets: BTreeMap<PathBuf, ManagedDirTarget>,
     ) -> Result<(), CoreError> {
         if let Some(binding) = self.binding(&request.thread_id) {
             if binding.source_dir_id() != self.dirs.id.as_str() {
@@ -881,32 +900,15 @@ impl GitTurnChangesRuntime {
         let binding = self
             .dirs
             .runtime
-            .block_on(
-                self.dirs.worktrees.provision(&ManagedDirProvisionRequest {
-                    source,
-                    target,
-                    repository_targets: match &request.origin {
-                        ThreadOrigin::Message {
-                            workspace: ash_protocol::WorkspaceCheckpoint::Git { repositories, .. },
-                            ..
-                        } => repositories
-                            .iter()
-                            .filter(|checkpoint| checkpoint.relative_path != ".")
-                            .map(|checkpoint| {
-                                (
-                                    PathBuf::from(&checkpoint.relative_path),
-                                    checkpoint_target(checkpoint),
-                                )
-                            })
-                            .collect(),
-                        _ => BTreeMap::new(),
-                    },
-                    source_dir_id: self.dirs.id.to_string(),
-                    owner: ManagedDirOwner::Thread {
-                        thread_id: request.thread_id.to_string(),
-                    },
-                }),
-            )
+            .block_on(self.dirs.worktrees.provision(&ManagedDirProvisionRequest {
+                source,
+                target,
+                repository_targets,
+                source_dir_id: self.dirs.id.to_string(),
+                owner: ManagedDirOwner::Thread {
+                    thread_id: request.thread_id.to_string(),
+                },
+            }))
             .map_err(|error| {
                 worktree_provision_error("cannot provision Thread dir", error.as_ref())
             })?;

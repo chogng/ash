@@ -13,6 +13,7 @@ import type { IpcRoute } from '../../ipc/electron-main/trustedIpcRouter.js';
 import type { AppServerConnectionState } from '../common/appServerApi.js';
 import type { AppServerConnectionLauncher } from './appServerProcessLauncher.js';
 import { ChildProcessJsonlTransport, DEFAULT_MAX_JSONL_FRAME_BYTES } from '../node/childProcessJsonlTransport.js';
+import { localize } from '../../../nls.js';
 
 const readWindowBytes = 1024 * 1024;
 
@@ -90,8 +91,13 @@ export class AppServerConnectionRelay extends Disposable {
 			if (this.state === 'ready') { return; }
 			if (!this.renderer || this.renderer.isDestroyed()) { return; }
 			const initializeTimeoutMs = this.options.processLauncher.initializeTimeoutMs ?? 15_000;
+			const transport = this.transport.value;
 			ready = new Promise<void>((resolve, reject) => {
-				resources.add(disposableTimeout(() => reject(new Error('Renderer initialization timed out')), initializeTimeoutMs));
+				resources.add(disposableTimeout(() => {
+					const message = localize('appServer.rendererInitializeTimeout', 'Renderer initialization timed out.');
+					const diagnostics = transport === this.transport.value ? transport?.diagnostics().trim().slice(-2000) : undefined;
+					reject(new Error(diagnostics ? `${message}\n${diagnostics}` : message));
+				}, initializeTimeoutMs));
 				resources.add(token.onCancellationRequested(() => reject(new CancellationError())));
 				resources.add(this.onStateChange(state => {
 					if (state !== 'ready' && state !== 'crashed') { return; }
@@ -196,6 +202,14 @@ export class AppServerConnectionRelay extends Disposable {
 					this.pendingAcquisitions--;
 				}
 			},
+		}, {
+			channel: `${this.channelPrefix}:initialization-diagnostics`,
+			validate: value => {
+				if (!isRecord(value) || typeof value.nonce !== 'string' || !/^[\da-f-]{36}$/.test(value.nonce)) { throw new Error('Invalid connection nonce'); }
+				return value.nonce;
+			},
+			invoke: nonce => this.state === 'initializing' && nonce === this.nonce
+				? this.transport.value?.diagnostics().trim().slice(-2000) : undefined,
 		}, {
 			channel: `${this.channelPrefix}:recover-runtime`, validate: value => {
 				if (!isRecord(value)) { throw new Error('Invalid runtime incompatibility'); }

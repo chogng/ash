@@ -741,6 +741,74 @@ fn provider_rpc_lists_the_backend_catalog_and_stores_api_keys_without_projecting
 }
 
 #[test]
+fn provider_list_explains_the_same_default_connection_as_config_read() {
+    let profile = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemorySecretStore::default());
+    let registry = model_provider_info::ProviderConfigRegistry::builtin();
+    let credentials =
+        ash_model_provider::ProviderCredentialService::new(registry.clone(), secrets.clone());
+    for id in ["bigmodel", "zai"] {
+        credentials
+            .set_api_key(
+                &ash_protocol::ModelConnectionId::new(id).unwrap(),
+                b"fixture-key".to_vec(),
+            )
+            .unwrap();
+    }
+    let server = server()
+        .with_config_store(Arc::new(
+            ConfigStore::open(profile.path().join("config.sqlite3")).unwrap(),
+        ))
+        .with_provider_runtime(Arc::new(
+            ash_model_provider::ModelProviderRuntime::with_secrets(registry, secrets),
+        ))
+        .with_provider_credentials(Arc::new(credentials));
+    let mut connection = server.connection();
+    initialize(&server, &mut connection);
+    let config = call(
+        &server,
+        &mut connection,
+        serde_json::json!({"jsonrpc":"2.0","id":2,"method":"config/read","params":{}}),
+    );
+    let list = call(
+        &server,
+        &mut connection,
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"provider/list","params":{}}),
+    );
+    let selected = config["result"]["activeConnections"]["glm"]
+        .as_str()
+        .unwrap();
+    let result = &list["result"];
+    for entry in result["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| matches!(entry["connection"].as_str(), Some("bigmodel" | "zai")))
+    {
+        let id = entry["connection"].as_str().unwrap();
+        assert_eq!(entry["ready"], true);
+        assert_eq!(entry["active"], id == selected);
+        assert_eq!(
+            result["connectionSelection"][id],
+            if id == selected {
+                serde_json::json!({"type":"selected"})
+            } else {
+                serde_json::json!({"type":"lowerPriority","selectedConnection":selected})
+            }
+        );
+    }
+    assert_eq!(
+        result["connectionSelection"]["openai"]["type"],
+        "credentialsNotReady"
+    );
+    assert_eq!(
+        result["connectionSelection"]["openai-compatible"]["type"],
+        "configurationRequired"
+    );
+    assert!(!list.to_string().contains("fixture-key"));
+}
+
+#[test]
 fn provider_list_discovers_a_deferred_subscription_before_account_read() {
     let profile = tempfile::tempdir().unwrap();
     let secrets = Arc::new(MemorySecretStore::default());

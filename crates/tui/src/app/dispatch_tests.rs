@@ -1064,6 +1064,7 @@ fn show_git_changes_as_diff_is_persisted_in_the_tui_toml_section() {
             status_line,
             server_config,
             providers: ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
         },
@@ -1099,6 +1100,7 @@ fn language_is_persisted_in_the_tui_toml_section() {
             status_line,
             server_config,
             providers: ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
         },
@@ -1129,6 +1131,7 @@ fn key_hint_style_is_persisted_in_the_tui_toml_section() {
             status_line,
             server_config,
             providers: ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
         },
@@ -1159,6 +1162,7 @@ fn glyph_set_is_persisted_in_the_tui_toml_section() {
             status_line,
             server_config,
             providers: ash_app_server_protocol::protocol::provider::ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
         },
@@ -1506,6 +1510,7 @@ fn status_line_style_persists_and_rejects_stale_edits() {
         status_line,
         server_config,
         providers: ash_app_server_protocol::protocol::provider::ProviderListResult {
+            connection_selection: Default::default(),
             providers: vec![],
         },
     };

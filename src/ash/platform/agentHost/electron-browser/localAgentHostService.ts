@@ -56,7 +56,9 @@ export class LocalAgentHostServiceClient extends Disposable {
 			getAddress: async () => ({ connectTo: new ManagedRemoteConnection(this.connectionId), connectionToken: undefined }),
 			getMetadata: () => this.connectionMetadata,
 		}));
-		this.client = new AppServerProtocolClient(transport, options, createAppServerFrameDecoder(workers));
+		this.client = new AppServerProtocolClient(transport, {
+			...options, getInitializationDiagnostics: () => this.carrier.getInitializationDiagnostics(),
+		}, createAppServerFrameDecoder(workers));
 		this._register(toDisposable(() => this.client.dispose()));
 		this.recovery = this._register(new AppServerConnectionRecovery(
 			this.client,

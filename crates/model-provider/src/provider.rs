@@ -978,6 +978,23 @@ impl Provider {
     }
 }
 
+/// The local evidence used by automatic connection selection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProviderConnectionSelection {
+    Selected,
+    LowerPriority {
+        selected_connection: ash_protocol::ModelConnectionId,
+    },
+    CredentialsNotReady,
+    ConfigurationRequired,
+}
+
+/// One resolution supplies both invocation bindings and connection diagnostics.
+pub struct ProviderConnectionResolution {
+    pub preferred: BTreeMap<ProviderId, ModelProviderConfig>,
+    pub reasons: BTreeMap<ash_protocol::ModelConnectionId, ProviderConnectionSelection>,
+}
+
 /// Process-local runtime that instantiates declarative provider configuration.
 #[derive(Clone)]
 pub struct ModelProviderRuntime {
@@ -1068,12 +1085,26 @@ impl ModelProviderRuntime {
         &self,
         configs: &BTreeMap<ash_protocol::ModelConnectionId, ModelProviderConfig>,
     ) -> Result<BTreeMap<ProviderId, ModelProviderConfig>, ModelProviderError> {
+        Ok(self.resolve_connection_selection(configs)?.preferred)
+    }
+
+    /// Explains the same profile-level selection used to bind an automatic invocation.
+    pub fn resolve_connection_selection(
+        &self,
+        configs: &BTreeMap<ash_protocol::ModelConnectionId, ModelProviderConfig>,
+    ) -> Result<ProviderConnectionResolution, ModelProviderError> {
         let runtime = self.with_configs(configs.values())?;
         let mut selected: BTreeMap<ProviderId, (u8, ModelProviderConfig)> = BTreeMap::new();
+        let mut reasons = BTreeMap::new();
+        let mut ready_connections = Vec::new();
         for connection in runtime.configs.connections() {
             if connection.id.as_str() == "openai-compatible"
                 && !configs.contains_key(&connection.id)
             {
+                reasons.insert(
+                    connection.id,
+                    ProviderConnectionSelection::ConfigurationRequired,
+                );
                 continue;
             }
             let ready = match connection.id.as_str() {
@@ -1122,8 +1153,13 @@ impl ModelProviderRuntime {
                 },
             };
             if !ready {
+                reasons.insert(
+                    connection.id,
+                    ProviderConnectionSelection::CredentialsNotReady,
+                );
                 continue;
             }
+            ready_connections.push((connection.id.clone(), connection.provider.clone()));
             let rank = model_provider_info::connection_priority(&connection.id);
             let provider = connection.provider;
             if selected
@@ -1138,10 +1174,24 @@ impl ModelProviderRuntime {
                 .unwrap_or_else(|| ModelProviderConfig::for_connection(connection.id));
             selected.insert(provider, (rank, config));
         }
-        Ok(selected
-            .into_iter()
-            .map(|(provider, (_, config))| (provider, config))
-            .collect())
+        for (connection, provider) in ready_connections {
+            let preferred = &selected[&provider].1.connection;
+            let selection = if &connection == preferred {
+                ProviderConnectionSelection::Selected
+            } else {
+                ProviderConnectionSelection::LowerPriority {
+                    selected_connection: preferred.clone(),
+                }
+            };
+            reasons.insert(connection, selection);
+        }
+        Ok(ProviderConnectionResolution {
+            preferred: selected
+                .into_iter()
+                .map(|(provider, (_, config))| (provider, config))
+                .collect(),
+            reasons,
+        })
     }
 
     /// Creates an immutable runtime for the exact persisted connection definitions.
@@ -1261,19 +1311,9 @@ impl ModelProviderRuntime {
         self
     }
 
-    pub fn kimi_desktop_ready(&self) -> bool {
-        self.kimi_desktop
-            .as_ref()
-            .is_some_and(|desktop| desktop.is_ready())
-    }
-
     pub fn with_kimi_cli(mut self, cli: Arc<KimiCli>) -> Self {
         self.kimi_cli = Some(cli);
         self
-    }
-
-    pub fn kimi_cli_ready(&self) -> bool {
-        self.kimi_cli.as_ref().is_some_and(|cli| cli.is_ready())
     }
 
     /// Installs the ChatGPT OAuth authority used by subscription model rows.

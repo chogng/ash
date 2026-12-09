@@ -45,6 +45,9 @@ suite('Local Agent Host connection service', () => {
 	let failAcquisition: boolean;
 	let pendingAcquisition: (() => Promise<void>) | undefined;
 	let beforeAcquireReply: ((ports: MessageChannel) => Promise<void>) | undefined;
+	let initializeReceived: (() => void) | undefined;
+	let initializationDiagnostics: (() => Promise<string>) | undefined;
+	let requestedDiagnosticNonce: string | undefined;
 
 	const globals: ISandboxGlobals = {
 		ipcRenderer: {
@@ -63,6 +66,10 @@ suite('Local Agent Host connection service', () => {
 				}
 				if (channel === 'ash:remote:agent-host:close') { closed.push((params as { id: string; }).id); return; }
 				if (channel.endsWith(':initialized')) { initialized++; return; }
+				if (channel.endsWith(':initialization-diagnostics')) {
+					requestedDiagnosticNonce = (params as { nonce: string; }).nonce;
+					return initializationDiagnostics?.();
+				}
 				if (channel.endsWith(':recover-runtime')) { repairs++; return true; }
 				assert.match(channel, /^ash:app-server(?::local|:host:[0-9a-f-]{36})?:acquire$/);
 				acquisitions++;
@@ -77,6 +84,7 @@ suite('Local Agent Host connection service', () => {
 					const frame = JSON.parse(new TextDecoder().decode(value.data).trim());
 					traffic.push({ channel, method: frame.method });
 					if (frame.method === 'initialize') {
+						if (initializeReceived) { initializeReceived(); return; }
 						const result = createTestInitializeResult();
 						if (mismatch && acquisitions === 1) { result.schemaHash = 'incompatible'; }
 						const response = JSON.stringify({ jsonrpc: '2.0', id: frame.id, result }) + '\n';
@@ -120,6 +128,7 @@ suite('Local Agent Host connection service', () => {
 		mismatch = failAcquisition = false;
 		pendingAcquisition = undefined;
 		beforeAcquireReply = undefined;
+		initializeReceived = initializationDiagnostics = requestedDiagnosticNonce = undefined;
 		opened.length = closed.length = 0;
 		openGate = undefined;
 		tracker = new DisposableTracker();
@@ -310,6 +319,32 @@ suite('Local Agent Host connection service', () => {
 			assert.equal(acquisitions, 1);
 		} finally { mock.timers.reset(); }
 	});
+
+	for (const diagnosticAvailable of [true, false]) {
+		test(`initialization timeout settles when diagnostics ${diagnosticAvailable ? 'arrive' : 'stall'}`, async () => {
+			mock.timers.enable({ apis: ['setTimeout'] });
+			try {
+				const received = new DeferredPromise<void>();
+				initializeReceived = () => { void received.complete(); };
+				initializationDiagnostics = () => diagnosticAvailable
+					? Promise.resolve('SSH could not start the runtime') : new Promise(() => { });
+				using services = new InstantiationService();
+				services.registerInstance(IWebWorkerService, new WebWorkerService());
+				using logger = new LogService({ sinks: [] });
+				using service = assemble(services, logger);
+				const rejected = assert.rejects(service.connect(), diagnosticAvailable
+					? /initialization timed out during initialize\.\nSSH could not start the runtime/
+					: /^Error: App Server initialization timed out during initialize\.$/);
+				await received.p;
+				mock.timers.tick(10_000);
+				await Promise.resolve();
+				if (!diagnosticAvailable) mock.timers.tick(250);
+				await rejected;
+				assert.match(requestedDiagnosticNonce ?? '', /^[\da-f-]{36}$/);
+				assert.equal(initialized, 0);
+			} finally { mock.timers.reset(); }
+		});
+	}
 
 	test('restart replaces the local lease once and preserves the protocol client for consumers', async () => {
 		using services = new InstantiationService();

@@ -2720,11 +2720,14 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	const providerObservation = {
 		connection: 'openai', provider: 'openai', displayName: 'OpenAI API', apiKeyPolicy: 'required' as const, apiKeyConfigured: false,
 		access: 'apiKey' as const, configured: false,
+		selection: { type: 'credentialsNotReady' as 'credentialsNotReady' | 'selected' },
 		catalog: { connection: 'openai', provider: 'openai', freshness: 'staticOnly' as 'staticOnly' | 'fresh', issues: [] },
 	};
 	resolveProviders([providerObservation]);
 	await nextTurn();
 	assert.equal(root.querySelector('.ash-models-settings-api-row h5')?.textContent, 'OpenAI API');
+	const connectionStatus = root.querySelector('.ash-models-settings-api-row .ash-models-settings-note')!;
+	assert.equal(connectionStatus.textContent, 'Credentials not ready');
 	assert.equal(root.querySelector('.ash-models-settings-model-row'), retainedModel);
 	assert.equal(root.querySelector('.ash-models-settings-model-copy > span')?.textContent, 'GPT Test Updated');
 	let refreshes = 0;
@@ -2744,6 +2747,11 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	await nextTurn();
 	assert.equal(root.querySelector('.ash-models-settings-api-row h5')?.textContent, 'OpenAI API Updated');
 	assert.equal(refreshes, 1, 'Connection metadata changes still update their Settings section');
+	providerObservation.selection = { type: 'selected' };
+	changed.fire();
+	await nextTurn();
+	assert.equal(connectionStatus.textContent, 'Profile default');
+	assert.equal(root.querySelector('.ash-models-settings-api-row .ash-models-settings-note'), connectionStatus);
 });
 
 test('Models Settings sorts enabled models on entry and keeps their order until the next visit', async () => {

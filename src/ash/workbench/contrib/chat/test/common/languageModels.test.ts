@@ -969,4 +969,8 @@ test('Discovery-only status changes notify consumers, attach to the exact connec
 	await models.refreshModels();
 	assert.equal(changes, initial + 2);
 	assert.equal((await models.listModelProviders())[0].catalog, undefined);
+	providers.connectionSelection = { openai: { type: 'selected' } };
+	await models.refreshModels();
+	assert.equal(changes, initial + 3, 'Connection selection evidence invalidates provider status');
+	assert.deepEqual((await models.listModelProviders())[0].selection, { type: 'selected' });
 });

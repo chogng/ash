@@ -200,7 +200,15 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 				scopes: result.catalog_scopes?.map((scope) => ({ ...scope }))
 			};
 		},
-		listProviders: () => withSecretStorageErrors(appServerRequest(connection, 'provider/list', {})),
+		listProviders: async () => {
+			const result = await withSecretStorageErrors(appServerRequest(connection, 'provider/list', {}));
+			return {
+				providers: result.providers.map(provider => {
+					const selection = result.connectionSelection?.[provider.connection];
+					return selection ? { ...provider, selection: { ...selection } } : { ...provider };
+				})
+			};
+		},
 		listProviderModels: async (provider) => {
 			const result = await appServerRequest(connection, 'provider/models/list', { connection: provider });
 			if (result.type === 'failed') {

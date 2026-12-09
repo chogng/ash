@@ -266,6 +266,8 @@
     "appServer.recoveryUnavailable": "无法恢复 Agent Host 连接。{0}",
     "appServer.webAuthorizationExpired": "Web 授权已过期或被撤销。请打开新的授权链接。",
     "appServer.recoveryTimeout": "自动重新连接在 {0} 毫秒后超时。",
+    "appServer.initializeTimeout": "App Server 初始化超时，当前步骤为 {0}。",
+    "appServer.rendererInitializeTimeout": "渲染进程初始化超时。",
     "appServer.webWorkspaceChanged": "Web 工作区已改变。请打开新的授权链接。",
     "breadcrumbs.icons.title": "面包屑图标",
     "breadcrumbs.icons.description": "在编辑器面包屑中显示文件和符号图标。",

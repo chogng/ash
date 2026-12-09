@@ -111,6 +111,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		lifetime.add(trackChatInputPickerFocus(element));
 		lifetime.add(this.sessions.onDidChange(() => this.update()));
 		lifetime.add(this.providers.onDidChangeProviders(() => { dropdown.hide(); this.update(); }));
+		lifetime.add(this.remoteHosts.onDidChangeConnections(() => this.update(true)));
 		lifetime.add(this.model.onDidChange(() => this.update()));
 		lifetime.add(toDisposable(() => element.remove()));
 		this.update();
@@ -163,16 +164,24 @@ export class SessionEnvironmentPicker extends Disposable {
 		this.update();
 	}
 
-	private update(): void {
+	private update(keepOpen = false): void {
 		const { dropdown, host } = this;
 		if (!dropdown || !host) return;
 		const draft = this.draft;
-		const label = draft?.environment?.name ?? this.label(draft?.providerId, draft?.providerId ? this.providers.getProvider(draft.providerId)?.label : undefined);
+		const provider = draft?.providerId ? this.providers.getProvider(draft.providerId) : undefined;
+		const name = draft?.environment?.name ?? this.label(draft?.providerId, provider?.label);
+		const connection = provider && this.remoteConnection(provider);
+		const status = provider && this.connectionPresentation(provider);
+		const label = status && status.icon !== Lxicon.remote
+			? localize('sessions.environment.labelWithStatus', '{0} ({1})', name, status.label) : name;
 		host.hidden = !this.visible || !draft;
-		const icon = draft?.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? Lxicon.local : Lxicon.remote;
+		const icon = draft?.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? Lxicon.local : status?.icon ?? Lxicon.remote;
 		dropdown.setIcon(icon);
-		dropdown.setLabel(label);
+		dropdown.setLabel(label, { keepOpen });
 		dropdown.element.setAttribute('aria-label', localize('sessions.environment.label', 'Run on: {0}', label));
+		dropdown.element.title = status?.icon === Lxicon.circle && connection
+			? localize('sessions.environment.retrySelected', 'Select {0} again to reconnect.', name)
+			: localize('sessions.environment.label', 'Run on: {0}', label);
 		const enabled = this.visible && !!draft && !this.model.inputState.aiDisabled && this.model.inputState.phase !== 'submitting';
 		dropdown.setEnabled(enabled);
 		this.updateSetup?.(enabled);
@@ -246,7 +255,8 @@ export class SessionEnvironmentPicker extends Disposable {
 				: localize('sessions.environment.remoteHostHelp', 'Run on {0}.', provider.label),
 			group: { title: '', icon: provider.id === LOCAL_AGENT_HOST_PROVIDER_ID ? Lxicon.local : Lxicon.remote },
 			checked: provider.id === draft.providerId && !draft.environment,
-			disabled: provider.connectionStatus?.get() === 'disconnected',
+			badge: this.connectionPresentation(provider)?.label,
+			disabled: provider.connectionStatus?.get() === 'disconnected' && !this.remoteConnection(provider),
 			item: () => this.select(draft, provider),
 		});
 		const local = providers.find(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID);
@@ -285,18 +295,13 @@ export class SessionEnvironmentPicker extends Disposable {
 		const remote = providers.filter(provider => {
 			if (provider === local || wslProviders.includes(provider)) return false;
 			const endpoint = tunnelForProvider(provider);
-			return !endpoint || !savedTunnels.includes(endpoint) || provider.connectionStatus?.get() !== 'disconnected';
+			return !endpoint || !savedTunnels.includes(endpoint) || this.remoteConnection(provider) !== undefined;
 		});
 		const offlineTunnels = savedTunnels.filter(endpoint => !remote.some(provider => tunnelForProvider(provider) === endpoint));
 		if (items.length > 0 && (this.remoteHosts.isAvailable || remote.length || disconnected.length || offlineTunnels.length)) {
 			items.push({ kind: ActionListItemKind.Separator, label: '' });
 		}
-		items.push(...remote.map(provider => ({
-			...providerItem(provider),
-			badge: provider.connectionStatus?.get() === 'connected' ? localize('sessions.environment.connectedStatus', 'Connected')
-				: provider.connectionStatus?.get() === 'connecting' ? localize('sessions.environment.connectingStatus', 'Connecting')
-					: provider.connectionStatus?.get() === 'disconnected' ? localize('sessions.environment.disconnectedStatus', 'Disconnected') : undefined,
-		})), ...disconnected.map(target => ({
+		items.push(...remote.map(providerItem), ...disconnected.map(target => ({
 			kind: ActionListItemKind.Action,
 			id: `ssh:${target.name}`,
 			label: target.name,
@@ -333,7 +338,8 @@ export class SessionEnvironmentPicker extends Disposable {
 			items.push({
 				kind: ActionListItemKind.Action, id: key, label: saved.environment.name,
 				detail: localize('sessions.environment.profileHelp', 'Use the saved environment settings.'),
-				disabled: !provider || provider.connectionStatus?.get() === 'disconnected',
+				badge: provider && this.connectionPresentation(provider)?.label,
+				disabled: !provider || provider.connectionStatus?.get() === 'disconnected' && !this.remoteConnection(provider),
 				checked: draft.environment?.id === saved.environment.id && draft.providerId === saved.providerId,
 				item: async () => { await this.applyEnvironment(draft, saved.providerId, saved.environment, { projectId: saved.projectId }); },
 			});
@@ -384,7 +390,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		const isCurrent = () => !signal?.aborted && this.isCurrent(draft);
 		if (!isCurrent()) return;
 		const provider = this.providers.getProvider(providerId) as IAgentHostSessionsProvider | undefined;
-		if (!provider) return;
+		if (!provider || !await this.ensureConnected(draft, provider) || !isCurrent()) return;
 		const remembered = await this.resolveWorkspace(draft, provider, environment.id);
 		const workspace = remembered?.workspace ?? environment.folders[0] ?? provider.currentWorkspace();
 		const folders = [...environment.folders, ...workspaceTargets(workspace)];
@@ -565,9 +571,45 @@ export class SessionEnvironmentPicker extends Disposable {
 		});
 	}
 
+	private remoteConnection(provider: ISessionsProvider) {
+		const workspace = provider.currentWorkspace();
+		return this.remoteHosts.connections.find(({ connection, host }) => {
+			if (!host || (workspace.type !== 'ssh' && workspace.type !== 'remote') || workspace.root !== connection.workspace) return false;
+			return isSSHAgentHost(connection) ? workspace.type === 'ssh' && workspace.host === connection.host
+				: workspace.type === 'remote' && workspace.authority === host.directory.uri.authority;
+		});
+	}
+
+	private connectionPresentation(provider: ISessionsProvider) {
+		if (provider.id === LOCAL_AGENT_HOST_PROVIDER_ID) return;
+		const connection = this.remoteConnection(provider);
+		const state = connection?.state;
+		if (state === 'restarting' || connection?.host?.api.appServer.recovery?.status === 'recovering') {
+			return { label: localize({ bundle: 'ash.workbench', key: 'agentHosts.status.reconnecting' }, 'Reconnecting'), icon: Lxicon.progress };
+		}
+		if (state === 'crashed' || state === 'stopped' || provider.connectionStatus?.get() === 'disconnected') {
+			return { label: localize('sessions.environment.disconnectedStatus', 'Disconnected'), icon: Lxicon.circle };
+		}
+		if (state === 'starting' || state === 'initializing' || provider.connectionStatus?.get() === 'connecting') {
+			return { label: localize('sessions.environment.connectingStatus', 'Connecting'), icon: Lxicon.progress };
+		}
+		if (state === 'ready' || provider.connectionStatus?.get() === 'connected') {
+			return { label: localize('sessions.environment.connectedStatus', 'Connected'), icon: Lxicon.remote };
+		}
+	}
+
+	private async ensureConnected(draft: IUntitledChatSession, provider: ISessionsProvider): Promise<boolean> {
+		if (!this.isCurrent(draft) || this.providers.getProvider(provider.id) !== provider) return false;
+		const connection = this.remoteConnection(provider);
+		if (connection && (connection.state === 'stopped' || connection.state === 'crashed' || connection.state === 'restarting'
+			|| connection.host?.api.appServer.recovery?.status === 'recovering')) {
+			await this.remoteHosts.reconnect(connection.id);
+		}
+		return this.isCurrent(draft) && this.providers.getProvider(provider.id) === provider && provider.connectionStatus?.get() !== 'disconnected';
+	}
+
 	private async select(draft: IUntitledChatSession, provider: ISessionsProvider): Promise<void> {
-		if ((provider.id === draft.providerId && !draft.environment) || !this.isCurrent(draft)) return;
-		if (this.providers.getProvider(provider.id) !== provider || provider.connectionStatus?.get() === 'disconnected') return;
+		if (!await this.ensureConnected(draft, provider) || (provider.id === draft.providerId && !draft.environment)) return;
 		const remembered = await this.resolveWorkspace(draft, provider);
 		const workspace = remembered?.workspace ?? provider.currentWorkspace();
 		if (!this.isCurrent(draft) || !await this.authorizeFolders(provider as IAgentHostSessionsProvider, workspaceTargets(workspace)) || !this.isCurrent(draft)) return;

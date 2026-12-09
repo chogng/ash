@@ -45,6 +45,7 @@ fn invalid_complete_tui_candidate_is_rejected_before_config_update() {
         crate::config::ConfigEdit {
             server_config: config,
             providers: ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
             terminal: crate::config::TerminalSettings::default(),
@@ -727,6 +728,7 @@ fn config_reset_saves_with_revision_and_preserves_other_values() {
     let mut editor = crate::config::ConfigEditor::new(crate::config::config_choices(
         &current,
         &ProviderListResult {
+            connection_selection: Default::default(),
             providers: Vec::new(),
         },
         terminal,
@@ -806,6 +808,7 @@ fn memories_toggle_updates_backend_features_and_preserves_other_overrides() {
             status_line: Default::default(),
             server_config: current,
             providers: ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
         },
@@ -846,6 +849,7 @@ fn git_settings_update_only_the_shared_git_section() {
             status_line: Default::default(),
             server_config: current,
             providers: ProviderListResult {
+                connection_selection: Default::default(),
                 providers: Vec::new(),
             },
         }),

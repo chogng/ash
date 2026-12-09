@@ -429,6 +429,10 @@ export class List<T> extends Disposable {
 
 	private selectFromInput(index: number, event: MouseEvent | KeyboardEvent): void {
 		if (this.options.multipleSelectionSupport && event.shiftKey) {
+			if (event.type === 'keydown' && this._activeIndex >= 0 && !this._selectionIndexes.includes(this._activeIndex)) {
+				// Focus-only navigation starts the next keyboard range at the focused row.
+				this.selectionAnchor = this._activeIndex;
+			}
 			this.selectionAnchor ??= this._activeIndex >= 0 ? this._activeIndex : index;
 			const start = Math.min(this.selectionAnchor, index);
 			const end = Math.max(this.selectionAnchor, index);
