@@ -23,6 +23,7 @@ use ash_protocol::CommandId;
 use ash_protocol::HookEvent;
 use ash_protocol::SessionExecutionTarget;
 use ash_protocol::SessionId;
+use ash_protocol::ThreadArchiveReason;
 use ash_protocol::ThreadId;
 use core_api::HookEventRequest;
 use core_api::HookEventScope;
@@ -1061,10 +1062,20 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
     pub(super) fn archive_session_request(
         &self,
         mutation: SessionMutation,
+        reason: ThreadArchiveReason,
     ) -> Result<SessionResult, RpcError> {
-        let session_id = mutation.session_id.clone();
-        let result = self.lifecycle_request(mutation)?;
-        self.context.clear_session_dirs(&session_id);
+        let session_id = &mutation.session_id;
+        self.context
+            .agent_runtime()
+            .archive_session(session_id, &mutation.command_id, reason)
+            .map_err(core_error)?;
+        self.notify_session_end(session_id);
+        self.updates.publish_session_changed(session_id);
+        if reason != ThreadArchiveReason::ProjectRemoval {
+            self.enforce_turn_changes_cleanup();
+        }
+        let result = self.context.session_result(session_id)?;
+        self.context.clear_session_dirs(session_id);
         Ok(result)
     }
 
@@ -1169,21 +1180,6 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         self.updates.forget_session(&session_id);
         self.enforce_turn_changes_cleanup();
         Ok(session_id)
-    }
-
-    fn lifecycle_request(&self, mutation: SessionMutation) -> Result<SessionResult, RpcError> {
-        self.context
-            .agent_runtime()
-            .archive_session(
-                &mutation.session_id,
-                &mutation.command_id,
-                ash_protocol::ThreadArchiveReason::Completed,
-            )
-            .map_err(core_error)?;
-        self.notify_session_end(&mutation.session_id);
-        self.updates.publish_session_changed(&mutation.session_id);
-        self.enforce_turn_changes_cleanup();
-        self.context.session_result(&mutation.session_id)
     }
 
     fn enforce_turn_changes_cleanup(&self) {

@@ -41,6 +41,7 @@ use ash_protocol::ContentPart;
 use ash_protocol::HookEvent;
 use ash_protocol::ModelAccess;
 use ash_protocol::Session;
+use ash_protocol::ThreadArchiveReason;
 use ash_protocol::ThreadItem;
 use ash_protocol::ThreadStatus;
 use ash_protocol::UserInput;
@@ -232,6 +233,7 @@ pub(super) trait AgentRequestProcessorContext: Send + Sync {
     fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
+        reason: ThreadArchiveReason,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError>;
     fn attach_instruction(
         &self,
@@ -797,9 +799,16 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     self.session_result(&session_id)?,
                 ))
             }
-            SessionRequest::Archive => result(&SessionRequestResult::Session(
-                self.context.archive_session_request(mutation)?,
-            )),
+            SessionRequest::Archive | SessionRequest::ArchiveProjectMember => {
+                let reason = if matches!(request, SessionRequest::ArchiveProjectMember) {
+                    ThreadArchiveReason::ProjectRemoval
+                } else {
+                    ThreadArchiveReason::Completed
+                };
+                result(&SessionRequestResult::Session(
+                    self.context.archive_session_request(mutation, reason)?,
+                ))
+            }
             SessionRequest::Restore => result(&SessionRequestResult::Session(
                 self.context.restore_session_request(mutation)?,
             )),

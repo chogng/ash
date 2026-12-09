@@ -309,6 +309,8 @@ pub enum SessionRequest {
         source: ash_protocol::ThreadTitleSource,
     },
     Archive,
+    /// Archives the Session and keeps its worktrees out of automatic cleanup while archived.
+    ArchiveProjectMember,
     Restore,
     Delete,
     Stop,

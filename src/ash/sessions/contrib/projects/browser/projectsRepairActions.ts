@@ -1,7 +1,5 @@
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { createUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -115,16 +113,9 @@ async function createRepairFolderProject(projects: IProjectService, resource: UR
 	const key = workspaceFolderKey(resource);
 	const existing = await readCodeProjects(projects);
 	if (existing.some(project => projectFolders(project).some(folder => workspaceFolderKey(folder) === key))) throw repairCandidatesChanged();
-	// Use the same creation identity as migration so concurrent repairs share a new project.
 	const created = await projectForFolder(projects, existing, resource);
-	if ((await projects.list('code')).some(project => project.id === created.id)) {
-		const current = await projects.read(created.id, 'code');
-		if (!current.archived && projectFolders(current).some(folder => workspaceFolderKey(folder) === key)) return current;
-		throw repairCandidatesChanged();
-	}
-	// A create receipt can outlive a deleted project. The selected repair explicitly allows a new one.
-	const name = basename(resource) || resource.fsPath;
-	return projects.create(createUuid(), name, '', [{ kind: 'folder', resource, name }], 'code');
+	if (!created.archived && projectFolders(created).some(folder => workspaceFolderKey(folder) === key)) return created;
+	throw repairCandidatesChanged();
 }
 
 function activePrimarySessions(sessions: ISessionsManagementService) {

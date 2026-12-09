@@ -1,5 +1,6 @@
 use super::git_turn_changes_runtime::GitRuntimeHandle;
 use super::git_turn_changes_runtime::GitTurnChangesRuntime;
+use ash_protocol::ThreadArchiveReason;
 use ash_protocol::ThreadId;
 use ash_protocol::ThreadItem;
 use ash_protocol::ThreadOrigin;
@@ -167,7 +168,9 @@ impl GitTurnChangesRuntime {
             let Ok(thread) = self.threads.read_thread(&thread_id) else {
                 continue;
             };
-            if thread.status == ash_protocol::ThreadStatus::Active {
+            if thread.status == ash_protocol::ThreadStatus::Active
+                || thread.archive_reason == Some(ThreadArchiveReason::ProjectRemoval)
+            {
                 continue;
             }
             if !self.changes_settled(&thread_id)? {

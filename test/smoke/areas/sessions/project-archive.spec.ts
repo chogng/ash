@@ -8,7 +8,7 @@ import type { ChildProcessJsonlTransport } from '../../../../src/ash/platform/ag
 import { expect, test } from '../../../automation/test.js';
 import { connectProfile } from './sessionProfileFixture.js';
 
-test('Project archive runs member archives concurrently and retries a partial failure', { tag: '@electron-app-server' }, async ({ application, target, testWorkspace, workbench }) => {
+test('Code project removal runs member archives concurrently and retries a partial failure', { tag: '@electron-app-server' }, async ({ application, target, testWorkspace, workbench }) => {
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const root = await realpath(testWorkspace.directory);
 	const { client, close } = await connectProfile(application, undefined, root, workbench.page);
@@ -37,12 +37,12 @@ test('Project archive runs member archives concurrently and retries a partial fa
 		try {
 			const page = await workbench.openAgentsWindow(target.kind);
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-			const archiveProject = async () => {
+			const removeProject = async () => {
 				await page.getByRole('button', { name: project.name, exact: true }).press('Shift+F10');
-				await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
-				await page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true }).click();
+				await page.getByRole('menuitem', { name: 'Remove project', exact: true }).click();
+				await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
 			};
-			await archiveProject();
+			await removeProject();
 			await expect.poll(probe.started).toEqual([member, sibling].sort());
 			expect(await statuses()).toEqual(['active', 'active', 'active']);
 			await probe.release(sibling, true);
@@ -50,10 +50,11 @@ test('Project archive runs member archives concurrently and retries a partial fa
 			expect((await readProject()).status).toBe('active');
 
 			await probe.release(member, false);
-			await expect(page.getByText('Could not finish archiving "Archive test project". Try again to continue.', { exact: true }).first()).toBeVisible();
+			await expect(page.getByText('Could not remove "Archive test project". Try again to continue.', { exact: true }).first()).toBeVisible();
 			expect((await readProject()).status).toBe('active');
-			await archiveProject();
-			await expect.poll(async () => (await readProject()).status).toBe('archived');
+			await removeProject();
+			await expect(page.getByRole('button', { name: project.name, exact: true })).toHaveCount(0);
+			await expect(readProject()).rejects.toThrow('ProjectNotFound');
 			expect(await statuses()).toEqual(['archived', 'archived', 'active']);
 		} finally {
 			await probe.release(member, false);
@@ -87,7 +88,7 @@ async function holdArchives(application: ElectronApplication, sessionIds: string
 				transport.sendBytes = async bytes => {
 					if (!probe.pending.size) return send(bytes);
 					const request = JSON.parse(Buffer.from(bytes).toString());
-					if (request.method !== 'session/request' || request.params?.request?.type !== 'archive') return send(bytes);
+					if (request.method !== 'session/request' || request.params?.request?.type !== 'archiveProjectMember') return send(bytes);
 					const gate = probe.pending.get(request.params.sessionId);
 					if (!gate) return send(bytes);
 					probe.started.push(request.params.sessionId);

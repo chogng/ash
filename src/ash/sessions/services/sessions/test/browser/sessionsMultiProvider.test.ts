@@ -16,10 +16,12 @@ import type { SessionWorkspaceSelection } from '../../../../../workbench/service
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
-import { ARCHIVE_PROJECT_COMMAND } from '../../../../contrib/projects/browser/projectsActions.js';
+import { REMOVE_CODE_PROJECT_COMMAND } from '../../../../contrib/projects/browser/projectsActions.js';
+import { SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
@@ -91,7 +93,7 @@ test('moving a chat refreshes both sessions without reading an unrelated provide
 	assert.ok(management.sessions.some(session => session.providerId === remote.id));
 });
 
-test('project archive retries after a partial catalog and only requires the primary host', async () => {
+test('Code project removal retries after a partial catalog and only requires the primary host', async () => {
 	using registry = new SessionsProvidersService();
 	using primary = new Provider('primary');
 	using remote = new Provider('remote');
@@ -99,26 +101,35 @@ test('project archive retries after a partial catalog and only requires the prim
 	using remoteRegistration = registry.registerProvider(remote);
 	using management = new SessionsManagementService(primary.id, registry);
 	let project: Project = { id: 'project', name: 'Project', description: '', archived: false, revision: 1, materials: [], sessionIds: ['same'], createdAtMs: 1, updatedAtMs: 1, sessionCount: 1 };
+	let removed = false;
 	const projects = {
 		read: async () => project,
-		archive: async () => {
+		remove: async (snapshot: Project) => {
+			assert.equal(snapshot.revision, project.revision);
 			assert.equal(management.sessions.find(session => session.sessionId === 'same')?.status, 'archived');
-			return project = { ...project, archived: true };
+			removed = true;
 		},
 	} as unknown as IProjectService;
+	using context = new ContextKeyService();
+	const mode = SessionsWorkspaceModeContext.bindTo(context);
 	using services = new InstantiationService(new ServiceCollection(
 		[IProjectService, projects],
+		[IContextKeyService, context],
 		[ISessionsManagementService, management],
 		[IDialogService, { confirm: async () => ({ confirmed: true }) }],
 	));
-	const archive = async () => services.invokeFunction(CommandsRegistry.getCommand(ARCHIVE_PROJECT_COMMAND)!, project.id, 'code');
+	const remove = async () => services.invokeFunction(CommandsRegistry.getCommand(REMOVE_CODE_PROJECT_COMMAND)!, project.id);
 
+	mode.set('chat');
+	assert.equal(await remove(), false);
+	assert.equal(removed, false);
+	mode.set('code');
 	primary.listError = new Error('Primary host unavailable');
-	await assert.rejects(archive(), /Could not finish archiving/);
+	await assert.rejects(remove(), /Could not remove/);
 	assert.equal(management.state, 'ready');
 	assert.equal(management.primaryCatalogReady, false);
 	assert.deepEqual(management.sessions.map(session => session.providerId), [remote.id]);
-	assert.equal(project.archived, false);
+	assert.equal(removed, false);
 	assert.equal(primary.calls.length, 0);
 
 	primary.listError = undefined;
@@ -130,17 +141,17 @@ test('project archive retries after a partial catalog and only requires the prim
 		void listStarted.complete(undefined);
 		return pending.p;
 	};
-	const staleArchive = archive();
+	const staleRemoval = remove();
 	await listStarted.p;
 	project = { ...project, revision: project.revision + 1 };
 	await pending.complete(primary.items);
-	await assert.rejects(staleArchive, /Could not finish archiving/);
-	assert.equal(project.archived, false);
+	await assert.rejects(staleRemoval, /Could not remove/);
+	assert.equal(removed, false);
 	assert.ok(!primary.calls.some(call => call.startsWith('archive:')));
 	primary.list = list;
-	assert.equal(await archive(), true);
+	assert.equal(await remove(), true);
 	assert.equal(management.primaryCatalogReady, true);
-	assert.equal(project.archived, true);
+	assert.equal(removed, true);
 	assert.deepEqual(primary.calls.filter(call => call.startsWith('archive:')), ['archive:same']);
 	assert.ok(!remote.calls.some(call => call.startsWith('archive:')));
 });

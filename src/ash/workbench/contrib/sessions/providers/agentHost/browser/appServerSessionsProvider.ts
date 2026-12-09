@@ -1,7 +1,7 @@
 import { IAgentConnection, IAgentSessionService, IAgentTurnService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { AgentHostAutomationStore } from './agentHostAutomationStore.js';
-import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, ThreadSubscription, TurnStatus } from '../../../../../../platform/agentHost/common/agent.js';
+import type { AgentExecutionNode, AgentRoleCatalog, AgentSession, SessionArchiveReason, ThreadSubscription, TurnStatus } from '../../../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../../../nls.js';
 import { Emitter, type Event } from '../../../../../../base/common/event.js';
 import { canceled } from '../../../../../../base/common/errors.js';
@@ -502,11 +502,11 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		await this.modelApi.setModel({ commandId: commandId('model'), model });
 	}
 
-	async archive(session: ISession): Promise<ISession> {
+	async archive(session: ISession, reason?: SessionArchiveReason): Promise<ISession> {
 		this.assertNotDisposed();
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		const result = await this.sessionApi.archive({ commandId: commandId('archive-session'), sessionId: session.sessionId });
+		const result = await this.sessionApi.archive({ commandId: commandId('archive-session'), sessionId: session.sessionId, reason });
 		this.assertCurrentConnection(generation, epoch);
 		await this.unsubscribe(session.sessionId);
 		this.assertCurrentConnection(generation, epoch);

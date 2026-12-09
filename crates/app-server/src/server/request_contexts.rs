@@ -948,8 +948,10 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
     fn archive_session_request(
         &self,
         mutation: super::operations::SessionMutation,
+        reason: ash_protocol::ThreadArchiveReason,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().archive_session_request(mutation)
+        self.session_processor()
+            .archive_session_request(mutation, reason)
     }
     fn attach_instruction(
         &self,
@@ -1097,7 +1099,8 @@ impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer 
         &self,
         mutation: super::operations::SessionMutation,
     ) -> Result<ash_app_server_protocol::protocol::session::SessionResult, super::RpcError> {
-        self.session_processor().archive_session_request(mutation)
+        self.session_processor()
+            .archive_session_request(mutation, ash_protocol::ThreadArchiveReason::Completed)
     }
     fn create_session(
         &self,

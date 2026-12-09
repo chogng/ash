@@ -2,6 +2,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from './agentHostSessionsProvider.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
+import type { SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatCreationKind, IActiveSessionThread, IUntitledChatSession, ISession, SessionEnvironmentSelection, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
@@ -81,7 +82,7 @@ export interface ISessionsManagementService {
 	stopSession(sessionId: SessionId): Promise<void>;
 	/** A pending archive can hide the list row while the durable Session stays active. */
 	readonly pendingArchives: IObservable<ReadonlySet<SessionId>>;
-	archiveSession(sessionId: SessionId): Promise<void>;
+	archiveSession(sessionId: SessionId, reason?: SessionArchiveReason): Promise<void>;
 	/** Restores the canonical catalog entry without changing foreground selection or drafts. */
 	restoreSession(sessionId: SessionId): Promise<void>;
 	deleteSession(sessionId: SessionId): Promise<void>;

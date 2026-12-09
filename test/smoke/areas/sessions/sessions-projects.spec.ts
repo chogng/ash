@@ -51,7 +51,7 @@ test('sidebar project menus share actions and retain appearance across window re
 		let page = await workbench.openAgentsWindow(target.kind);
 		const header = (name: string) => page.getByRole('button', { name, exact: true });
 		const expectChatProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['Pin', 'Project settings', 'Project memory', 'Archive', 'Delete']);
-		const expectCodeProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['New conversation in this project', 'Pin', 'Edit', 'Manage Bots', 'Archive', 'Delete']);
+		const expectCodeProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['New conversation in this project', 'Pin', 'Edit', 'Manage Bots', 'Remove project']);
 		const projectRow = (id: string) => page.locator(`.ash-sessions-list:visible [data-project-id="${id}"]`);
 		const more = (id: string) => projectRow(id).getByRole('button', { name: 'More project actions', exact: true });
 		const setPinned = async (id: string, name: string, pinned: boolean) => {
@@ -156,13 +156,12 @@ test('sidebar project menus share actions and retain appearance across window re
 		await renamed.press('Enter');
 		await expect(page.getByRole('menu')).toHaveCount(0);
 		await renamed.press('Shift+F10');
-		await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
-		const archive = page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true });
-		await archive.click();
+		await page.getByRole('menuitem', { name: 'Remove project', exact: true }).press('Enter');
+		const confirmation = page.getByRole('dialog').filter({ hasText: 'Remove project "Renamed Code project"?' });
+		await expect(confirmation).toContainText('The project will be permanently removed. Its conversations will be archived.');
+		await confirmation.getByRole('button', { name: 'Remove', exact: true }).click();
 		await expect(renamed).toHaveCount(0);
-		const archived = await read(code.projectId);
-		expect(archived.status).toBe('archived');
-		expect(archived.sessionIds.toSorted()).toEqual(members.toSorted());
+		await expect(read(code.projectId)).rejects.toThrow('ProjectNotFound');
 		const { sessions } = await client.request(APP_SERVER_METHODS['session/list'], {});
 		expect(members.map(id => sessions.find(session => session.sessionId === id)?.status)).toEqual(['archived', 'archived']);
 		expect(sessions.find(session => session.sessionId === outside)?.status).toBe('active');
@@ -525,6 +524,96 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			await new Promise<void>(resolve => server.close(() => resolve()));
 		}
 	}
+});
+
+test.describe('Code project removal in Simplified Chinese', () => {
+	test.use({
+		backendConfiguration: '[desktop]\nworktree-keep-count = 1\n',
+		electronUserSettings: { 'workbench.locale': 'zh-CN' },
+		gitRepository: true,
+	});
+
+	test('removing a Code project archives its conversations and retains the Git worktrees', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+		const root = testWorkspace.directory;
+		const { client, close } = await connectProfile(application, undefined, root, workbench.page);
+		try {
+			const name = '分页';
+			const createProject = async (projectName = name, withFolder = true) => (await client.request(APP_SERVER_METHODS['project/create'], {
+				commandId: randomUUID(), projectId: randomUUID(), name: projectName, description: '', scope: 'code',
+				materials: withFolder ? [{ kind: 'folder', path: pathToFileURL(root).href, name: basename(root) }] : [],
+			})).project;
+			const project = await createProject();
+			const readProject = async () => (await client.request(APP_SERVER_METHODS['project/read'], { projectId: project.projectId })).project;
+			const createSession = async (title: string) => {
+				const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+					commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root },
+				});
+				const { directory } = await client.request(APP_SERVER_METHODS['session/thread/read'], {
+					sessionId: session.sessionId, threadId: session.threads[0]!.threadId,
+				});
+				if (directory?.type !== 'local' || directory.root === root) throw new Error('Expected a separate Git worktree');
+				return { id: session.sessionId, checkout: directory.root };
+			};
+			const members = [await createSession('分页会话一'), await createSession('分页会话二')];
+			const outside = await createSession('独立会话');
+			expect(new Set([...members, outside].map(session => session.checkout)).size).toBe(3);
+			const otherProject = await createProject('其他项目', false);
+			await client.request(APP_SERVER_METHODS['project/session/link'], {
+				commandId: randomUUID(), projectId: otherProject.projectId, expectedRevision: otherProject.revision, sessionId: outside.id,
+			});
+			for (const member of members) {
+				await client.request(APP_SERVER_METHODS['project/session/link'], {
+					commandId: randomUUID(), projectId: project.projectId, expectedRevision: (await readProject()).revision, sessionId: member.id,
+				});
+			}
+			const generated = join(members[0].checkout, 'generated.txt');
+			await writeFile(generated, 'project output\n');
+			const statuses = async () => {
+				const { sessions } = await client.request(APP_SERVER_METHODS['session/list'], {});
+				return [...members, outside].map(({ id }) => sessions.find(session => session.sessionId === id)?.status);
+			};
+			const page = await workbench.openAgentsWindow(target.kind);
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			const row = page.getByRole('button', { name, exact: true });
+			const dialog = page.getByRole('dialog').filter({ hasText: '移除项目“分页”？' });
+			const openRemove = async () => {
+				await row.press('Shift+F10');
+				await page.getByRole('menuitem', { name: '移除项目', exact: true }).press('Enter');
+				await expect(dialog).toContainText('项目将永久移除，其中的会话将被归档。');
+			};
+			await openRemove();
+			await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+			await dialog.screenshot({ path: testInfo.outputPath('remove-project-zh-CN.png') });
+			await page.keyboard.press('Escape');
+			await expect(dialog).toHaveCount(0);
+			await expect(row).toBeFocused();
+			expect((await readProject()).status).toBe('active');
+			expect(await statuses()).toEqual(['active', 'active', 'active']);
+
+			await openRemove();
+			await dialog.getByRole('button', { name: '移除', exact: true }).press('Enter');
+			await expect(row).toHaveCount(0);
+			await expect(readProject()).rejects.toThrow('ProjectNotFound');
+			expect(await statuses()).toEqual(['archived', 'archived', 'active']);
+			const added = await createProject();
+			await expect(row).toBeVisible();
+			expect(added.projectId).not.toBe(project.projectId);
+			expect(added.sessionIds).toEqual([]);
+			expect(await statuses()).toEqual(['archived', 'archived', 'active']);
+
+			// An ordinary archive invokes cleanup with a keep count below the number of archived worktrees.
+			await client.request(APP_SERVER_METHODS['session/request'], {
+				commandId: randomUUID(), sessionId: outside.id, request: { type: 'archive' },
+			});
+			for (const { checkout } of [...members, outside]) {
+				expect(await readFile(join(checkout, 'main.ts'), 'utf8')).toBe('const value = 1;\n');
+			}
+			expect(await readFile(generated, 'utf8')).toBe('project output\n');
+			expect(await readFile(testWorkspace.file, 'utf8')).toBe('const value = 1;\n');
+		} finally {
+			await close();
+		}
+	});
 });
 
 test.describe('Code folder projects in Simplified Chinese', () => {

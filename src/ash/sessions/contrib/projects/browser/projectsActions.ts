@@ -5,6 +5,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
@@ -14,12 +15,14 @@ import { IProjectsViewService } from './projectsViewService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IContextMenuMenuDelegate, IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../browser/menus.js';
+import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
 export const ARCHIVE_PROJECT_COMMAND = 'projects.archive';
+export const REMOVE_CODE_PROJECT_COMMAND = 'projects.removeCode';
 
 export const SidebarProjectIsCodeContext = new RawContextKey<boolean>('sidebarProject.isCode', false);
 export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
@@ -36,6 +39,7 @@ const sidebarProjectActions = [
 	{ key: 'manageBots', group: '2_bots', order: 1, icon: Lxicon.bot, title: localize('sessions.projectBots.manage', 'Manage Bots') },
 	{ key: 'archive', group: '3_remove', order: 1, icon: Lxicon.archive, title: localize('projects.archive', 'Archive') },
 	{ key: 'remove', group: '3_remove', order: 2, icon: Lxicon.trash, title: localize('projects.delete', 'Delete'), destructive: true },
+	{ key: 'removeCode', group: '3_remove', order: 1, icon: Lxicon.close, title: localize('projects.removeProject', 'Remove project'), destructive: true },
 ] as const;
 
 type SidebarProjectAction = typeof sidebarProjectActions[number]['key'];
@@ -55,10 +59,13 @@ CommandsRegistry.registerMany(sidebarProjectActions.map(({ key }) => ({
 
 function registerSidebarProjectActions(menuId: MenuId, editTitle: string): void {
 	const isChat = menuId === Menus.SidebarChatProjectContext;
-	MenusRegistry.appendMenuItems(sidebarProjectActions.filter(({ key }) => (isChat || key !== 'memory') && (!isChat || key !== 'manageBots')).map(({ key, group, order, title, ...appearance }) => ({
-		id: menuId,
-		item: { command: { id: `sessions.sidebarProject.${key}`, title: key === 'edit' ? editTitle : title, ...appearance }, group, order, when: ContextKeyExpr.has(`sidebarProject.${key}`) },
-	})));
+	for (const { key, group, order, title, ...appearance } of sidebarProjectActions) {
+		if (isChat ? key === 'manageBots' || key === 'removeCode' : key === 'memory' || key === 'archive' || key === 'remove') continue;
+		MenusRegistry.appendMenuItem(menuId, {
+			command: { id: `sessions.sidebarProject.${key}`, title: key === 'edit' ? editTitle : title, ...appearance },
+			group, order, when: ContextKeyExpr.has(`sidebarProject.${key}`),
+		});
+	}
 }
 
 registerSidebarProjectActions(Menus.SidebarChatProjectContext, localize('projects.settings', 'Project settings'));
@@ -95,30 +102,46 @@ export function showSidebarProjectMenu(contextMenus: IContextMenuService, contex
 }
 
 CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown, scope: unknown): Promise<boolean> => {
-	if (typeof id !== 'string' || !id || scope !== 'chat' && scope !== 'code' && scope !== 'catalog') {
+	if (typeof id !== 'string' || !id || scope !== 'chat' && scope !== 'catalog') {
 		throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
 	}
-	const dialogs = accessor.get(IDialogService);
 	if (scope === 'catalog') {
+		const dialogs = accessor.get(IDialogService);
 		const catalog = accessor.get(IChatListCatalog);
 		const project = groupChatList(catalog.sources.map(source => source.snapshot.get()), 'projects').find(group => group.key === id)?.project;
-		if (!project?.archive || !await confirmProjectArchive(dialogs, project.title)) return false;
-		return finishProjectArchive(project.title, project.archive);
+		if (!project?.archive || !await confirmProjectAction(dialogs, project.title, 'archive')) return false;
+		return finishProjectAction(project.title, 'archive', project.archive);
 	}
+	return changeLocalProjectLifecycle(accessor, id, scope);
+});
+
+CommandsRegistry.register(REMOVE_CODE_PROJECT_COMMAND, async (accessor, id: unknown): Promise<boolean> => {
+	if (typeof id !== 'string' || !id) {
+		throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
+	}
+	return changeLocalProjectLifecycle(accessor, id, 'code');
+});
+
+async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: string, scope: 'chat' | 'code'): Promise<boolean> {
+	const codeContext = scope === 'code' ? accessor.get(IContextKeyService) : undefined;
+	if (codeContext && codeContext.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
+	const dialogs = accessor.get(IDialogService);
 	const projects = accessor.get(IProjectService);
 	const view = scope === 'chat' ? accessor.get(IProjectsViewService) : undefined;
 	const catalog = scope === 'chat' ? accessor.get(IChatListCatalog) : undefined;
 	const sessions = accessor.get(ISessionsManagementService);
 	const project = await projects.read(id, scope);
-	if (project.archived || !await confirmProjectArchive(dialogs, project.name)) return false;
-	return finishProjectArchive(project.name, async () => {
+	const action = scope === 'code' ? 'remove' : 'archive';
+	if (project.archived || !await confirmProjectAction(dialogs, project.name, action)) return false;
+	if (codeContext && codeContext.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
+	return finishProjectAction(project.name, action, async () => {
 		const current = await projects.read(id, scope);
-		if (current.archived) return true;
+		if (current.archived) return action === 'archive';
 		if (current.sessionIds.length) {
 			await sessions.refresh();
 			// Membership can change while the catalog is loading.
 			const latest = await projects.read(id, scope);
-			if (latest.archived) return true;
+			if (latest.archived) return action === 'archive';
 			if (latest.revision !== current.revision) return false;
 			if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) return false;
 			// Durable Project membership uses the primary host's raw Session IDs.
@@ -126,11 +149,11 @@ CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown,
 			const active = sessions.sessions.filter(session => !session.backendSessionId && session.status === 'active' && members.has(session.sessionId));
 			const pending = active.values();
 			const failures: unknown[] = [];
-			// Finish all local archives before the project can be marked archived.
+			// Keep the project and its membership available for retry if any archive fails.
 			await Promise.all(Array.from({ length: Math.min(3, active.length) }, async () => {
 				for (const session of pending) {
 					try {
-						await sessions.archiveSession(session.sessionId);
+						await sessions.archiveSession(session.sessionId, scope === 'code' ? 'projectRemoval' : undefined);
 					} catch (error) {
 						failures.push(error);
 					}
@@ -142,7 +165,7 @@ CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown,
 		const external = new Set(current.externalConversationIds);
 		if (external.size) {
 			const latest = await projects.read(id, scope);
-			if (latest.archived) return true;
+			if (latest.archived) return action === 'archive';
 			if (latest.revision !== current.revision) return false;
 			let failure: unknown;
 			for (const source of catalog?.sources ?? []) {
@@ -161,13 +184,18 @@ CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown,
 			}
 		}
 		if (view) return view.archive(current);
-		await projects.archive(current);
+		await projects.remove(current);
 		return true;
 	});
-});
+}
 
-async function confirmProjectArchive(dialogs: IDialogService, title: string): Promise<boolean> {
-	const result = await dialogs.confirm({
+async function confirmProjectAction(dialogs: IDialogService, title: string, action: 'archive' | 'remove'): Promise<boolean> {
+	const result = await dialogs.confirm(action === 'remove' ? {
+		message: localize('projects.removeProjectConfirm', 'Remove project "{0}"?', title),
+		detail: localize('projects.removeProjectDetail', 'The project will be permanently removed. Its conversations will be archived.'),
+		primaryButton: localize('projects.removeProjectButton', 'Remove'),
+		destructive: true,
+	} : {
 		message: localize('projects.archiveConfirm', 'Archive project "{0}" and its conversations?', title),
 		detail: localize('projects.archiveDetail', 'This archives every active conversation in the project. Restoring the project leaves those conversations archived.'),
 		primaryButton: localize('projects.archive', 'Archive'),
@@ -175,13 +203,16 @@ async function confirmProjectArchive(dialogs: IDialogService, title: string): Pr
 	return result.confirmed;
 }
 
-async function finishProjectArchive(title: string, archive: () => Promise<boolean>): Promise<boolean> {
+async function finishProjectAction(title: string, action: 'archive' | 'remove', run: () => Promise<boolean>): Promise<boolean> {
+	const message = action === 'remove'
+		? localize('projects.removeProjectIncomplete', 'Could not remove "{0}". Try again to continue.', title)
+		: localize('projects.archiveIncomplete', 'Could not finish archiving "{0}". Try again to continue.', title);
 	try {
-		if (await archive()) return true;
+		if (await run()) return true;
 	} catch (error) {
-		throw new Error(localize('projects.archiveIncomplete', 'Could not finish archiving "{0}". Try again to continue.', title), { cause: error });
+		throw new Error(message, { cause: error });
 	}
-	throw new Error(localize('projects.archiveIncomplete', 'Could not finish archiving "{0}". Try again to continue.', title));
+	throw new Error(message);
 }
 
 interface ProjectsActionOptions {

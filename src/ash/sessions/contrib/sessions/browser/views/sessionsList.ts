@@ -49,7 +49,7 @@ import { IProjectService, type ProjectSummary } from '../../../../../platform/pr
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { ARCHIVE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
+import { ARCHIVE_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
 import { readCatalogProjectEdit, type ChatProjectEdit, type ProjectMemoryTarget } from '../../../projects/browser/projectDialogService.js';
 import { IProjectsViewService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsViewService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
@@ -794,7 +794,7 @@ export class SessionsList extends DomWidget {
 			if (this.isDisposed || !this.shouldMigrateCodeFolderProjects()) return;
 			const matching = projects.filter(project => projectFolders(project).some(folder => workspaceFolderKey(folder) === key));
 			if (matching.length && matching.every(project => project.archived)) continue;
-			let project = matching.find(project => !project.archived) ?? await projectForFolder(this.projectService, projects, resource);
+			let project = matching.find(project => !project.archived) ?? await projectForFolder(this.projectService, projects, resource, 'migration');
 			for (const id of sessionIds) {
 				if (project.sessionIds.includes(id)) continue;
 				try {
@@ -975,13 +975,14 @@ export class SessionsList extends DomWidget {
 				project: await this.projectService.read(project.id, 'chat'),
 			}), restoreFocus));
 		this.showProjectMenu(project.id, title, {
-			archive: () => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.id, this.mode),
-			remove: {
+			archive: this.mode === 'chat' ? () => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.id, 'chat') : undefined,
+			removeCode: this.mode === 'code' ? () => this.commands.executeCommand<boolean>(REMOVE_CODE_PROJECT_COMMAND, project.id) : undefined,
+			remove: this.mode === 'chat' ? {
 				removesContents: false, run: async () => {
 					if (this.projectsOnly) return this.projectPreferences.remove(project);
 					else await this.projectService.remove(project);
 				}
-			},
+			} : undefined,
 		}, row, anchor, edit, manageBots && (restoreFocus => manageBots(project.id, restoreFocus)));
 	}
 
@@ -992,11 +993,11 @@ export class SessionsList extends DomWidget {
 		restoreFocus();
 	}
 
-	private showProjectMenu(projectId: string, title: string, operations: SessionsCatalogProjectOperations,
+	private showProjectMenu(projectId: string, title: string, operations: SessionsCatalogProjectOperations & { readonly removeCode?: () => Promise<boolean>; },
 		row: SessionListSection, anchor: ContextMenuAnchor, edit?: (restoreFocus: () => void) => Promise<void>,
 		manageBots?: (restoreFocus: () => void) => Promise<void>): void {
 		if (!this.menuContext) return;
-		const { archive, remove } = operations;
+		const { archive, remove, removeCode } = operations;
 		const trigger = row.getMenuTrigger(anchor);
 		const restoreFocus = (preventScroll = true) => {
 			const target = trigger ?? row.button;
@@ -1006,10 +1007,12 @@ export class SessionsList extends DomWidget {
 		const setPinned = (pinned: boolean) => this.setProjectPinned(projectId, pinned, () => restoreFocus(false));
 		const pinned = this.projectPreferences.isPinned(projectId);
 		const busy = this.projectsOnly && this.projectPreferences.state.get().busy;
-		const runRemoval = async (operation: () => Promise<boolean | void>): Promise<void> => {
+		const runRemoval = async (operation: () => Promise<boolean | void>, clearPin = false): Promise<void> => {
 			if (this.isDisposed) return;
 			const completed = await operation();
-			if (completed !== false && !this.isDisposed) this.focus();
+			if (completed === false || this.isDisposed) return;
+			if (clearPin && this.projectPreferences.isPinned(projectId)) this.projectPreferences.togglePinned(projectId);
+			this.focus();
 		};
 		showSidebarProjectMenu(this.contextMenus, this.menuContext, this.mode, {
 			projectId,
@@ -1020,12 +1023,10 @@ export class SessionsList extends DomWidget {
 				memory: this.openCatalogProjectMemory ? () => this.showProjectMemory(projectId, row, restoreFocus) : undefined,
 				manageBots: manageBots && (() => manageBots(restoreFocus)),
 				archive: !busy && archive ? () => runRemoval(archive) : undefined,
+				removeCode: !busy && removeCode ? () => runRemoval(removeCode, true) : undefined,
 				remove: !busy && remove ? async () => {
 					if (!await confirmProjectDelete(this.dialogs, title, remove.removesContents)) return;
-					await runRemoval(async () => {
-						if (await remove.run() === false) return false;
-						if (this.projectPreferences.isPinned(projectId)) this.projectPreferences.togglePinned(projectId);
-					});
+					await runRemoval(() => remove.run(), true);
 				} : undefined,
 			},
 		}, {

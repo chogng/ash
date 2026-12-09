@@ -358,7 +358,7 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 			if (result.type !== 'deleted' || result.value !== params.sessionId) throw new Error(localize('chatSession.delete.wrongIdentity', 'The server returned a different session while deleting. Refresh before trying again.'));
 		},
 		archive: (params) =>
-			appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'archive' }))
+			appServerRequest(connection, 'session/request', sessionRequest(params, { type: params.reason === 'projectRemoval' ? 'archiveProjectMember' : 'archive' }))
 				.then(sessionResult)
 				.then(result => toSessionResult(result, remoteHost)),
 		restore: (params) =>

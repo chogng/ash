@@ -28,7 +28,7 @@ export function projectFolders(project: ProjectSummary | Project): URI[] {
 		.map(folder => [extUriBiasedIgnorePathCase.getComparisonKey(folder), folder])).values()];
 }
 
-export async function projectForFolder(service: IProjectService, projects: readonly Project[], resource: URI): Promise<Project> {
+export async function projectForFolder(service: IProjectService, projects: readonly Project[], resource: URI, intent: 'open' | 'migration' = 'open'): Promise<Project> {
 	const matching = projects.find(project => !project.archived
 		&& projectFolders(project).some(folder => extUriBiasedIgnorePathCase.isEqual(folder, resource)));
 	if (matching) return matching;
@@ -36,5 +36,11 @@ export async function projectForFolder(service: IProjectService, projects: reado
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(extUriBiasedIgnorePathCase.getComparisonKey(resource)));
 	const id = `folder-${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
 	const name = basename(resource) || resource.fsPath;
-	return service.create(projects.some(project => project.id === id) ? createUuid() : id, name, '', [{ kind: 'folder', resource, name }], 'code');
+	const materials = [{ kind: 'folder', resource, name }] as const;
+	const created = await service.create(projects.some(project => project.id === id) ? createUuid() : id, name, '', materials, 'code');
+	if (intent === 'migration') return created;
+	// Creation receipts outlive their projects. An explicit open can start a fresh project for the same folder.
+	const current = (await service.list('code')).find(project => !project.archived
+		&& (project.id === created.id || projectFolders(project).some(folder => extUriBiasedIgnorePathCase.isEqual(folder, resource))));
+	return current ? service.read(current.id, 'code') : service.create(createUuid(), name, '', materials, 'code');
 }

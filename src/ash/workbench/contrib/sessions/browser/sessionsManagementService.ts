@@ -1,7 +1,7 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsRecentWorkspacesService } from './sessionsRecentWorkspacesService.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
-import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
+import { findAgentRoleDefinition, type AgentRoleDefinition, type SessionArchiveReason } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { ISecretStorageService } from '../../../../platform/secrets/common/secrets.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
@@ -802,10 +802,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 	}
 
-	archiveSession(sessionId: SessionId): Promise<void> {
+	archiveSession(sessionId: SessionId, reason?: SessionArchiveReason): Promise<void> {
 		const pending = this.archives.get().get(sessionId);
 		if (pending) return pending;
-		const archive = this.finishSession(sessionId, 'archiving').finally(() => {
+		const archive = this.finishSession(sessionId, 'archiving', reason).finally(() => {
 			const remaining = new Map(this.archives.get());
 			if (remaining.get(sessionId) !== archive) return;
 			remaining.delete(sessionId);
@@ -907,7 +907,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		}
 	}
 
-	private async finishSession(sessionId: SessionId, state: 'archiving' | 'stopping'): Promise<void> {
+	private async finishSession(sessionId: SessionId, state: 'archiving' | 'stopping', reason?: SessionArchiveReason): Promise<void> {
 		const archiveOwner = state === 'archiving' ? this.owner(sessionId) : undefined;
 		await this.initialize();
 		if (archiveOwner) this.assertCurrentProvider(archiveOwner);
@@ -916,7 +916,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this.setState(state);
 		try {
 			const provider = archiveOwner ?? this.owner(sessionId);
-			const result = state === 'archiving' ? await provider.archive(backendSession(session, this.defaultProviderId)) : await provider.stop(backendSession(session, this.defaultProviderId));
+			const target = backendSession(session, this.defaultProviderId);
+			const result = state === 'archiving' ? await provider.archive(target, reason) : await provider.stop(target);
 			this.assertCurrentProvider(provider);
 			this.replaceSession(this.project(result, provider));
 			if (this._active?.session.sessionId === sessionId) this._active = this.firstActiveThread();

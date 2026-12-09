@@ -196,6 +196,7 @@
     "sessions.workspace.searchFolders": "搜索文件夹",
     "sessions.workspace.useContainer": "使用开发容器",
     "sessions.workspace.createProjectHelp": "在桌面端创建 Code 项目时，信任对话框会列出所有仍需授权的源文件夹。确认后会保存项目，并在第一个文件夹中打开新草稿。选择“取消”可返回创建表单并保留已填写的内容。",
+    "sessions.workspace.removeProjectHelp": "在 Code 侧栏中，将焦点移到项目上，再按 Shift+F10 打开菜单。选择“移除项目”会永久移除项目，并归档其中的会话。",
     "sessions.workspace.trustQuestion": "是否信任此工作区？",
     "sessions.workspace.trustFoldersQuestion": "是否信任这些文件夹？",
     "sessions.workspace.trustFolders": "信任文件夹",

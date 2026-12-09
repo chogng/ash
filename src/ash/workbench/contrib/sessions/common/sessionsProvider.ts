@@ -6,7 +6,7 @@ import type { SessionExecutionTarget, SessionWorkspaceSelection } from '../../..
 import type { ChatAgent, DirectoryChatAgent } from '../../../services/chat/common/chatService.js';
 import type { IAutomationStore } from '../../../services/automation/common/automationService.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-import type { AgentRoleCatalog, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
+import type { AgentRoleCatalog, SessionArchiveReason, SessionKind, SessionWorktreeStart } from '../../../../platform/agentHost/common/agent.js';
 import type { GitWorktreeWatchEvent } from '../../../../platform/git/common/localGitService.js';
 
 export interface ISessionWorktree {
@@ -77,7 +77,7 @@ export interface ISessionsProvider extends IDisposable {
 	changeDirectory?(sessionId: SessionId, root: string | null, commandId: string, signal?: AbortSignal, expectedRoot?: string): Promise<void>;
 	moveChat?(sessionId: SessionId, threadId: ThreadId, destination: SessionId, commandId: string): Promise<void>;
 	setModel(model: ModelRef): Promise<void>;
-	archive(session: ISession): Promise<ISession>;
+	archive(session: ISession, reason?: SessionArchiveReason): Promise<ISession>;
 	deleteSession(session: ISession): Promise<void>;
 	renameSession(session: ISession, title: string): Promise<ISession>;
 	restore(session: ISession): Promise<ISession>;

@@ -28,6 +28,8 @@ export interface SessionMutationParams {
 	readonly commandId: string;
 }
 
+export type SessionArchiveReason = 'projectRemoval';
+
 export type AgentInput =
 	| { readonly type: 'text'; readonly text: string; }
 	| { readonly type: 'context'; readonly name: string; readonly content: string; readonly sourceUrl?: string; }
@@ -41,7 +43,7 @@ export type AgentInput =
 
 interface SessionOperations {
 	readonly createThread: { readonly title: string; };
-	readonly archive: {};
+	readonly archive: { readonly reason?: SessionArchiveReason; };
 	readonly rename: { readonly title: string; };
 	readonly delete: {};
 	readonly restore: {};

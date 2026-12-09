@@ -12,8 +12,6 @@ import type { ChildProcessJsonlTransport } from '../../../../src/ash/platform/ag
 import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 import { developmentAshPackagePath } from '../../../../src/ash/platform/environment/node/developmentArtifacts.js';
 import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID, sshAgentHostProviderId } from '../../../../src/ash/workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { sessionIdentity } from '../../../../src/ash/workbench/services/sessions/common/session.js';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { createSshFixture } from '../../../automation/ssh.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
@@ -62,36 +60,39 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 
 		const fault = await installCatalogFault(application, { method: 'session/catalog/subscribe', kind: 'disconnect' });
 
-		let page = await workbench.openAgentsWindow(target.kind);
-		const showCode = async () => page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-
-		await test.step('Reconnect and retry the pending folder migration', async () => {
-			await showCode();
-			try {
-				await expect.poll(fault.read).toEqual({ interrupted: 1, state: 'crashed' });
-				expect((await projects()).map(value => value.projectId)).toEqual([project.projectId]);
-				expect(await statuses(member, migration)).toEqual(['active', 'active']);
-			} finally { await fault.release(); }
+		const enterCode = (window: Page) => window.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		let page = await test.step('Reconnect and retry the pending folder migration', async () => {
+			// Renderer readiness waits on the catalog, so release the startup fault concurrently.
+			const [window] = await Promise.all([workbench.openAgentsWindow(target.kind), (async () => {
+				try {
+					await expect.poll(fault.read).toEqual({ interrupted: 1, state: 'crashed' });
+					expect((await projects()).map(value => value.projectId)).toEqual([project.projectId]);
+					expect(await statuses(member, migration)).toEqual(['active', 'active']);
+				} finally { await fault.release(); }
+			})()]);
+			await enterCode(window);
 			await expect.poll(fault.read).toEqual({ interrupted: 1, state: 'ready' });
-			await expect(page.getByRole('button', { name: 'Migration fixture', exact: true })).toBeVisible();
+			await expect(window.getByRole('button', { name: 'Migration fixture', exact: true })).toBeVisible();
 			const migrated = (await projects()).find(value => value.name === 'Migration fixture');
 			expect(migrated).toBeDefined();
 			expect((await read(migrated!.projectId)).sessionIds).toEqual([migration]);
+			return window;
 		});
+		const showCode = () => enterCode(page);
 
-		await test.step('Archive fails on the interrupted catalog and succeeds on retry', async () => {
+		await test.step('Project removal fails on the interrupted catalog and succeeds on retry', async () => {
 			const before = await read(project.projectId);
 			await fault.arm({ method: 'session/list', kind: 'disconnect' });
 			try {
-				await archiveProject(page, project.name);
+				await removeProject(page, project.name);
 				await expect.poll(fault.read).toEqual({ interrupted: 2, state: 'crashed' });
-				await expect(page.getByText('Could not finish archiving "Archive retry fixture". Try again to continue.', { exact: true }).first()).toBeVisible();
+				await expect(page.getByText('Could not remove "Archive retry fixture". Try again to continue.', { exact: true }).first()).toBeVisible();
 				expect(await read(project.projectId)).toEqual(before);
 				expect(await statuses(member, migration)).toEqual(['active', 'active']);
 			} finally { await fault.release(); }
 			await expect.poll(fault.read).toEqual({ interrupted: 2, state: 'ready' });
-			await archiveProject(page, project.name);
-			await expect.poll(async () => (await read(project.projectId)).status).toBe('archived');
+			await removeProject(page, project.name);
+			await expect.poll(async () => (await projects()).some(value => value.projectId === project.projectId)).toBe(false);
 			expect(await statuses(member, migration)).toEqual(['archived', 'active']);
 		});
 
@@ -148,7 +149,7 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 
 			const projectSnapshot = async () => Promise.all((await projects()).sort((a, b) => a.projectId.localeCompare(b.projectId)).map(value => read(value.projectId)));
 			const before = await projectSnapshot();
-			expect(before.map(value => value.name).sort()).toEqual(['Archive retry fixture', 'Folder repair target', 'Legacy archived fixture', 'Migration fixture']);
+			expect(before.map(value => value.name).sort()).toEqual(['Folder repair target', 'Legacy archived fixture', 'Migration fixture']);
 			expect(before.every(value => !value.sessionIds.includes(folderUnselected))).toBe(true);
 			const faults = await fault.read();
 			const version = await application.evaluate(({ app }) => ({ pid: process.pid, app: app.getVersion(), electron: process.versions.electron }));
@@ -225,8 +226,7 @@ test('Project archive and repair preserve a matching Session through SSH reconne
 		await hosts.getByRole('button', { name: `Connect: ${name}`, exact: true }).click();
 		await expect(hosts.getByRole('row').filter({ hasText: name })).toContainText('Connected', { timeout: 30_000 });
 		await hosts.getByRole('button', { name: 'Close', exact: true }).click();
-		const remoteId = sessionIdentity(sshAgentHostProviderId(definition), sessionId, LOCAL_AGENT_HOST_PROVIDER_ID);
-		const remoteRow = page.locator(`[data-item=${JSON.stringify(`session:${remoteId}`)}]`);
+		const remoteRow = page.locator(`[data-item^="session:"]:not([data-item="session:${sessionId}"])`).filter({ hasText: title });
 		await expect(remoteRow).toBeVisible();
 		await expect(remoteRow).toContainText(title);
 		await expect(page.locator(`[data-item="session:${sessionId}"][data-parent-project-id="${project.projectId}"]`)).toBeVisible();
@@ -235,21 +235,31 @@ test('Project archive and repair preserve a matching Session through SSH reconne
 		const status = async (client: AppServerProtocolClient) => (await client.request(APP_SERVER_METHODS['session/list'], {})).sessions.find(item => item.sessionId === sessionId)?.status;
 		const before = await localProject();
 		await fault.arm({ method: 'session/list', kind: 'reject' });
-		await archiveProject(page, project.name);
+		await removeProject(page, project.name);
 		await expect.poll(fault.read).toEqual({ interrupted: 1, state: 'ready' });
-		await expect(page.getByText(`Could not finish archiving "${project.name}". Try again to continue.`, { exact: true }).first()).toBeVisible();
+		await expect(page.getByText(`Could not remove "${project.name}". Try again to continue.`, { exact: true }).first()).toBeVisible();
 		expect(await localProject()).toEqual(before);
 		expect(await status(local.client)).toBe('active');
 		expect(await status(remote.client)).toBe('active');
 		await expect(remoteRow).toBeVisible();
 
-		await archiveProject(page, project.name);
-		await expect.poll(async () => (await localProject()).status).toBe('archived');
+		await removeProject(page, project.name);
+		await expect(page.getByRole('button', { name: project.name, exact: true })).toHaveCount(0);
+		await expect(localProject()).rejects.toThrow('ProjectNotFound');
 		expect(await status(local.client)).toBe('archived');
 		expect(await status(remote.client)).toBe('active');
 		await expect(remoteRow).toBeVisible();
 
 		await local.client.request(APP_SERVER_METHODS['session/request'], { commandId: randomUUID(), sessionId, request: { type: 'restore' } });
+		const { project: legacy } = await local.client.request(APP_SERVER_METHODS['project/create'], {
+			commandId: randomUUID(), projectId: randomUUID(), name: 'Legacy archived project', description: '', scope: 'code', materials: [],
+		});
+		const { project: linked } = await local.client.request(APP_SERVER_METHODS['project/session/link'], {
+			commandId: randomUUID(), projectId: legacy.projectId, expectedRevision: legacy.revision, sessionId,
+		});
+		await local.client.request(APP_SERVER_METHODS['project/archive'], {
+			commandId: randomUUID(), projectId: legacy.projectId, expectedRevision: linked.revision,
+		});
 		const picker = new QuickAccess(page);
 		await picker.runCommand('projects.repairArchived');
 		const candidate = picker.items.filter({ hasText: title });
@@ -295,10 +305,10 @@ async function createCodeSession(client: AppServerProtocolClient, title: string,
 	})).session;
 }
 
-async function archiveProject(page: Page, name: string): Promise<void> {
+async function removeProject(page: Page, name: string): Promise<void> {
 	await page.getByRole('button', { name, exact: true }).press('Shift+F10');
-	await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
-	const confirmation = page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true });
+	await page.getByRole('menuitem', { name: 'Remove project', exact: true }).click();
+	const confirmation = page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true });
 	await expect(confirmation).toBeVisible();
 	await confirmation.click();
 }
