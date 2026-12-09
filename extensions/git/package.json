@@ -1821,7 +1821,7 @@
           },
           "git.branchPrefix": {
             "type": "string",
-            "default": "",
+            "default": "ash/",
             "title": "%git.branchPrefix.title%",
             "description": "%git.branchPrefix.description%",
             "scope": "resource"

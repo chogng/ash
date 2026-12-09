@@ -1,5 +1,5 @@
 import type { URI } from '../../base/common/uri.js';
-import { isConfigured, type IConfigurationService } from '../../platform/configuration/common/configuration.js';
+import type { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { localize } from '../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../platform/registry/common/platform.js';
@@ -12,12 +12,10 @@ export type SessionsDetailsPosition = (typeof detailsPositions)[number];
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 
-/** Built-in Git owns the configurable prefix. Code retains its default for automatic worktree branches. */
-export function worktreeBranchPrefix(configuration: IConfigurationService, resource: URI): string {
-	const key = 'git.branchPrefix';
-	if (!configurationRegistry.getConfiguration(key)) return 'ash/';
-	const prefix = configuration.inspect<string>(key, { resource });
-	return prefix.policyValue ?? (isConfigured(prefix) ? prefix.value : 'ash/');
+/** Built-in Git owns the setting. Worktree creation also works without the Git extension's configuration registered. */
+export function worktreeBranchPrefix(configuration: IConfigurationService, resource?: URI): string {
+	const prefix = configuration.getValue('git.branchPrefix', { resource });
+	return typeof prefix === 'string' ? prefix : 'ash/';
 }
 
 export const SessionsRunCodeReviewCommandId = 'sessions.codeReview.run';

@@ -215,6 +215,40 @@ test('Git commit policies reach the Rust contract through the Rust extension', a
 	} finally { await page.evaluate(() => window.gitExtensionIntegration.dispose()); }
 });
 
+test('Git branch creation uses the default ash/ prefix and leaves tags unprefixed', async ({ page }) => {
+	await page.goto('/gitExtension.html');
+	try {
+		await page.evaluate(() => window.gitExtensionIntegration.activate('en'));
+		await expect.poll(() => page.evaluate(() => window.gitExtensionIntegration.state().repositories[0]?.paths)).toEqual(['one.ts']);
+		const { calls, requests } = await page.evaluate(async () => {
+			const git = window.gitExtensionIntegration;
+			const commit = { type: 'historyItemViewModel', repositoryId: 'root', historyItemViewModel: { historyItem: { id: 'a'.repeat(40) } } };
+			git.answer(['ash/', 'standard', 'from-graph', 'v1.0.0', 'unprefixed']);
+			await git.invoke('git.branch', ['root']);
+			await git.invoke('git.branch', [commit]);
+			await git.invoke('git.createTag', [commit]);
+			await window.gitPresentationIntegration.update('git.branchPrefix', '');
+			await git.invoke('git.branch', ['root']);
+			return git.state();
+		});
+		expect(calls.filter(call => call.method === 'git/branch/create').map(call => call.params)).toEqual([
+			{ repositoryId: 'root', name: 'ash/standard' },
+			{ repositoryId: 'root', name: 'unprefixed' },
+		]);
+		expect(calls.filter(call => call.method === 'git/command').map(call => call.params)).toMatchObject([
+			{ command: { kind: 'createBranchAt', name: 'ash/from-graph' } },
+			{ command: { kind: 'createTag', name: 'v1.0.0' } },
+		]);
+		expect(requests.filter(request => (request as { method?: string; }).method === 'input')).toMatchObject([
+			{ value: 'ash/' },
+			{ value: 'ash/', validationMessage: 'Enter a branch name.' },
+			{ value: 'ash/', placeHolder: 'Branch name (created at the selected commit without switching)' },
+			{ value: '' },
+			{ value: '' },
+		]);
+	} finally { await page.evaluate(() => window.gitExtensionIntegration.dispose()); }
+});
+
 test('Git naming, stash, history and repository preferences apply in the Rust extension', async ({ page }) => {
 	await page.goto('/gitExtension.html');
 	try {

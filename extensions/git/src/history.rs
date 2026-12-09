@@ -257,31 +257,30 @@ impl GitRuntime {
                     Ok(Value::Null)
                 }
             }
-            "git.branch" | "git.createTag" => {
-                let Some(name) = self.api.input(
-                    if command == "git.branch" {
-                        "git.newBranchName"
-                    } else {
-                        "git.tagName"
-                    },
-                    repository.configuration.text("branchPrefix", ""),
-                    token,
-                )?
+            "git.branch" => {
+                let Some(name) =
+                    self.prompt_branch_name(repository, "git.graph.branchName", token)?
                 else {
                     return Ok(Value::Null);
                 };
                 self.execute(
                     repository,
-                    if command == "git.branch" {
-                        RepositoryCommand::CreateBranchAt {
-                            name: name.trim().into(),
-                            object_id: decode(id.clone())?,
-                        }
-                    } else {
-                        RepositoryCommand::CreateTag {
-                            name: name.trim().into(),
-                            reference: decode(id.clone())?,
-                        }
+                    RepositoryCommand::CreateBranchAt {
+                        name,
+                        object_id: decode(id.clone())?,
+                    },
+                    token,
+                )
+            }
+            "git.createTag" => {
+                let Some(name) = self.api.input("git.tagName", "", token)? else {
+                    return Ok(Value::Null);
+                };
+                self.execute(
+                    repository,
+                    RepositoryCommand::CreateTag {
+                        name: name.trim().into(),
+                        reference: decode(id.clone())?,
                     },
                     token,
                 )

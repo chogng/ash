@@ -16,7 +16,7 @@
   "git.switchBranchRejected": "Git rejected the switch. Check local changes and worktrees.",
   "git.switchBranchFailed": "Could not switch branch: {0}",
   "git.createBranchCommandTitle": "Git: Create Branch",
-  "git.newBranchName": "Name of the new branch at HEAD",
+  "git.newBranchName": "Name of the new branch",
   "git.branchNameRequired": "Enter a branch name.",
   "git.branchAlreadyExists": "This branch already exists.",
   "git.branchCreated": "Created branch {0}. The current branch is unchanged.",

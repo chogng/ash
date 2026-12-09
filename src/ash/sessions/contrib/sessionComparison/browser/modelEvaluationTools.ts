@@ -126,6 +126,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		const synthesis = operation.synthesizer ? select(operation.synthesizer) : undefined;
 		const { comparisonId, attempts: launched } = await startSessionComparison({
 			sessions: this.sessions, groups: this.groups, comparisons: this.comparisons, scopes: this.scopes, chat: this.chat,
+			configuration: this.configuration,
 		}, {
 			session, providerId: LOCAL_AGENT_HOST_PROVIDER_ID, threadId: caller.threadId, snapshot, task: operation.prompt,
 			isolated: operation.workspaceMode === 'worktree', folderless: operation.workspaceMode === 'folderless',

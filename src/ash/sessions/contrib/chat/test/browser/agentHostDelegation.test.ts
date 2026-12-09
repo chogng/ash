@@ -7,7 +7,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IConfigurationService, type IConfigurationOverrides } from '../../../../../platform/configuration/common/configuration.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -61,7 +61,13 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 		},
 	} as unknown as ISessionsService);
 	services.registerInstance(ISessionsProvidersService, { getProvider: () => provider } as unknown as ISessionsProvidersService);
-	services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
+	services.registerInstance(IConfigurationService, {
+		getValue(key: string, overrides?: IConfigurationOverrides) {
+			if (key !== 'git.branchPrefix') return false;
+			assert.equal(overrides?.resource?.path, '/project');
+			return 'evaluation/';
+		},
+	} as unknown as IConfigurationService);
 	services.registerInstance(ILogService, new NullLoggerService());
 	services.registerInstance(INotificationService, { error: (error: unknown) => failures.push(error), warn: assert.fail } as unknown as INotificationService);
 	const grouped: string[] = [];
@@ -103,10 +109,11 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 						assert.equal(options.comparison.sourceSequence, 7);
 						const name = options.comparison.agent.name;
 						if (options.title.startsWith('Synthesis')) {
-							assert.match(options.comparison.branchName, /^ash\/compare-synthesis-/);
+							assert.match(options.comparison.branchName, /^evaluation\/compare-synthesis-/);
 							return { sessionId: 'synthesis', threadId: 'synthesis-thread' };
 						}
 						assert.equal(options.title, `Attempt ${targets.indexOf(name) + 1} · ${name}`);
+						assert.match(options.comparison.branchName, /^evaluation\/compare-/);
 						branches.set(name, options.comparison.branchName);
 						return { sessionId: name, threadId: `${name}-thread` };
 					}

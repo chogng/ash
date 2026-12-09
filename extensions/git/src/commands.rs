@@ -1446,13 +1446,14 @@ impl GitRuntime {
             token,
         )
     }
-    fn prompt_branch_name(
+    pub(crate) fn prompt_branch_name(
         &self,
         repository: &Repository,
+        placeholder: &str,
         token: &CancellationToken,
     ) -> Result<Option<String>, ExtensionError> {
         let config = &repository.configuration;
-        let prefix = config.text("branchPrefix", "");
+        let prefix = config.text("branchPrefix", &self.default_branch_prefix);
         let random = if config.boolean("branchRandomName.enable", false) {
             random_branch(config)?
         } else {
@@ -1471,7 +1472,16 @@ impl GitRuntime {
         let mut validation: Option<String> = None;
         let name = loop {
             token.check_cancelled()?;
-            let entered=self.api.editor(json!({"method":"input","title":self.api.text("git.createBranchCommandTitle",&[]),"placeHolder":self.api.text("git.newBranchName",&[]),"value":value,"validationMessage":validation}),Some(token))?;
+            let entered = self.api.editor(
+                json!({
+                    "method": "input",
+                    "title": self.api.text("git.createBranchCommandTitle", &[]),
+                    "placeHolder": self.api.text(placeholder, &[]),
+                    "value": value,
+                    "validationMessage": validation,
+                }),
+                Some(token),
+            )?;
             let Some(entered) = entered.as_str() else {
                 return Ok(None);
             };
@@ -1480,6 +1490,11 @@ impl GitRuntime {
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(config.text("branchWhitespaceChar", "-"));
+            if entered.is_empty() || entered == prefix {
+                value = prefix.to_owned();
+                validation = Some(self.api.text("git.branchNameRequired", &[]));
+                continue;
+            }
             value = if entered.starts_with(prefix) {
                 entered
             } else {
@@ -1503,7 +1518,8 @@ impl GitRuntime {
         token: &CancellationToken,
     ) -> Result<Value, ExtensionError> {
         if command == "git.branch" || command == "git.branchForCommit" {
-            let Some(name) = self.prompt_branch_name(repository, token)? else {
+            let Some(name) = self.prompt_branch_name(repository, "git.newBranchName", token)?
+            else {
                 return Ok(json!(false));
             };
             self.api.create_branch(repository, &name, token)?;
@@ -1792,7 +1808,8 @@ impl GitRuntime {
                 );
             }
             CheckoutMode::CreateBranchFrom => {
-                let Some(name) = self.prompt_branch_name(repository, token)? else {
+                let Some(name) = self.prompt_branch_name(repository, "git.newBranchName", token)?
+                else {
                     return Ok(Value::Null);
                 };
                 self.execute(

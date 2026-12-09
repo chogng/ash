@@ -806,7 +806,7 @@ test('Enabling a worktree binds the inferred folder and uses the configured bran
 	const uri = URI.file('/project');
 	using f = fixture(undefined, [], [], undefined, { name: 'project', uri }, undefined, undefined, undefined, undefined, undefined, { type: 'current' });
 	Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
-		key: 'git.branchPrefix', scope: ConfigurationScope.RESOURCE, defaultValue: '', parse: value => String(value),
+		key: 'git.branchPrefix', scope: ConfigurationScope.RESOURCE, defaultValue: 'ash/', parse: value => String(value),
 	});
 	await f.configuration.write('{ "git.branchPrefix": "feature/" }');
 	await f.open();
@@ -817,6 +817,9 @@ test('Enabling a worktree binds the inferred folder and uses the configured bran
 	assert.equal(f.items.find(item => item.label === 'New worktree')?.standaloneToggle?.checked, true);
 	await f.choose('New worktree');
 	assert.equal(f.drafts[0]?.branchName, undefined);
+	await f.configuration.write('{ "git.branchPrefix": "" }');
+	await f.choose('New worktree');
+	assert.match(f.drafts[0]?.branchName ?? '', /^[a-f0-9-]{36}$/u);
 });
 
 test('A native folder dialog cannot publish after its conversation was switched or disposed', async () => {

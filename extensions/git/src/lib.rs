@@ -44,6 +44,15 @@ impl Extension for GitExtension {
         "ash.git"
     }
     fn activate(&mut self, context: &mut ExtensionContext) -> Result<(), ExtensionError> {
+        let manifest: Value = serde_json::from_str(include_str!("../package.json"))
+            .map_err(|_| invalid("Invalid product manifest"))?;
+        let default_branch_prefix = manifest["contributes"]["configuration"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|group| group["properties"]["git.branchPrefix"]["default"].as_str())
+            .ok_or_else(|| invalid("Missing default Git branch prefix"))?
+            .to_owned();
         let output = context.window.create_output_channel("git", "Git")?;
         let api = Api::new(
             context.client.clone(),
@@ -57,6 +66,7 @@ impl Extension for GitExtension {
         let publication = scm::Publisher::start(api.background.clone())?;
         let runtime = Arc::new(GitRuntime {
             api,
+            default_branch_prefix,
             state: Mutex::new(State::default()),
             publication,
             discovery: Mutex::new(()),
@@ -84,8 +94,6 @@ impl Extension for GitExtension {
             .register(SCM_ID, Vec::new(), move |payload, token| {
                 provider.scm(payload, &token)
             })?;
-        let manifest: Value = serde_json::from_str(include_str!("../package.json"))
-            .map_err(|_| invalid("Invalid product manifest"))?;
         for declaration in manifest["contributes"]["commands"]
             .as_array()
             .ok_or_else(|| invalid("Missing product commands"))?
@@ -191,6 +199,7 @@ fn editor_resources_need_discovery(state: &State, resources: &[Value]) -> bool {
 
 pub(crate) struct GitRuntime {
     api: Api,
+    default_branch_prefix: String,
     state: Mutex<State>,
     publication: scm::Publisher,
     discovery: Mutex<()>,

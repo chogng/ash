@@ -255,7 +255,7 @@ const backend = lifetime.add(new MainThreadExtensionBackend(catalog, {
 			case 'git/command': {
 				const command = (params as { command: { kind: string; name?: string; remote?: string; }; }).command;
 				if (command.kind === 'addRemote') { configuredRemotes.push(command.name!); return { status: status(), outcome: 'completed', operation: null }; }
-				if (command.kind === 'stash') return { status: status(), outcome: 'completed', operation: null };
+				if (['stash', 'createBranchAt', 'createTag'].includes(command.kind)) return { status: status(), outcome: 'completed', operation: null };
 				if (command.kind !== 'publishBranch') throw new Error(`Unexpected Git command ${command.kind}`);
 				upstream = { name: `${command.remote}/main`, ahead: 0, behind: 0 };
 				revision++;

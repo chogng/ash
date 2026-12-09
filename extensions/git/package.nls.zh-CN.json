@@ -147,7 +147,7 @@
   "git.initTitle": "Git: 初始化仓库",
   "git.createBranchCommandTitle": "Git: 创建分支",
   "git.deleteBranchCommandTitle": "Git: 删除分支",
-  "git.newBranchName": "输入基于 HEAD 创建的新分支名称",
+  "git.newBranchName": "输入新分支名称",
   "git.branchNameRequired": "请输入分支名称。",
   "git.branchAlreadyExists": "该分支已存在。",
   "git.branchCreated": "已创建分支 {0}，当前分支保持不变。",
