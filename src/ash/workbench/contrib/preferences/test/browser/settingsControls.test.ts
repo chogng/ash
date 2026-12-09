@@ -5,6 +5,25 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('table browser component', () => {
 	const browserTests = useBrowserTests();
 
+	test('dragging a settings select does not select its displayed value', async () => {
+		const { page } = browserTests;
+		await page.goto('/table.html?locale=zh-CN');
+		await page.evaluate(() => window.ashTableIntegration.showSelectSettings('general', [
+			{ value: 'long', label: '始终显示完整文件路径' },
+		]));
+		const choice = page.locator('#select-settings').getByRole('combobox', { name: 'choice', exact: true });
+		const label = choice.getByText('始终显示完整文件路径', { exact: true });
+		await expect(label).toBeVisible();
+		const bounds = (await label.boundingBox())!;
+		const y = bounds.y + bounds.height / 2;
+		await page.mouse.move(bounds.x + 2, y);
+		await page.mouse.down();
+		await page.mouse.move(bounds.x + bounds.width - 2, y, { steps: 10 });
+		const selection = await page.evaluate(() => window.getSelection()?.toString());
+		await page.mouse.up();
+		expect(selection).toBe('');
+	});
+
 	for (const [locale, presentation] of [['en', 'editor'], ['zh-CN', 'editor'], ['en', 'general'], ['zh-CN', 'general']] as const) {
 		test(`settings selects follow the selected label within width bounds (${locale}, ${presentation})`, async function () {
 			const { page } = browserTests;

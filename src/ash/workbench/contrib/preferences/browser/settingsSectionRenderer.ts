@@ -266,7 +266,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					} else {
 						const select = this._register(new SelectBox(container, {
 							options: field.options, ariaLabel: field.label, contextViewProvider: this.contextView,
-							presentation: generalRow ? 'field' : undefined,
+							presentation: 'field',
 						}, defaultSelectBoxStyles));
 						if (generalRow) select.element.classList.add('ash-general-setting-control');
 						this._register(select.onDidSelect(({ value }) => { const current = this.fields.get(field.id); if (current?.kind === 'select') { current.setValue(value); } })); control = select;

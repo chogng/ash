@@ -17,6 +17,7 @@
 	border-radius: var(--ash-cornerRadius-small);
 	font: inherit;
 	cursor: pointer;
+	user-select: none;
 }
 
 .ash-dropdown-button:hover,
