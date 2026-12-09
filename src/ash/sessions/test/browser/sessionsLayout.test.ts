@@ -898,14 +898,14 @@ suite('sessions browser component', () => {
 			for (const [section, categories] of [
 				['Basics', ['General', 'Account', 'Appearance', 'Voice']],
 				['Development', ['Agents', 'Design', 'Models', 'Browser']],
-				['Coding', ['Hooks', 'Git', 'Code Review', 'Tab', 'Code Intelligence', 'Environment']],
+				['Coding', ['Hooks', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {
 				const group = navigation.getByRole('group', { name: section });
 				for (const category of categories) {
 					await expect(group.getByRole('button', { name: category, exact: true }).locator('.ash-icon')).toHaveCount(1);
 				}
 			}
-			await expect(navigation.getByRole('button', { name: 'Tab', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'keyboard-tab');
+			await expect(navigation.getByRole('button', { name: 'Tab', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Voice', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'voice-mode');
 			const hooks = navigation.getByRole('button', { name: 'Hooks', exact: true });
@@ -917,7 +917,9 @@ suite('sessions browser component', () => {
 			const refresh = hooksHeader.getByRole('toolbar', { name: 'Hook actions' }).getByRole('button', { name: 'Refresh', exact: true });
 			const tabs = hooksHeader.getByRole('tablist', { name: 'Configuration scope' });
 			await expect(hooksHeader.locator('.ash-tab-list-navigation')).toBeVisible();
-			await expect(tabs.getByRole('tab', { name: 'User', exact: true })).toHaveAttribute('aria-selected', 'true');
+			const globalHooks = tabs.getByRole('tab', { name: 'Global', exact: true });
+			await expect(globalHooks).toHaveAttribute('aria-selected', 'true');
+			await expect(globalHooks).toHaveAccessibleDescription('Current user configuration, applies across projects');
 			await expect(refresh.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'refresh');
 			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			await expect(settings.getByRole('heading', { name: 'Hooks', exact: true })).toHaveCount(0);

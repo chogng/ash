@@ -497,6 +497,7 @@ fn hooks_browser_reads_external_toml_edits_and_refreshes_without_writing() {
             command_id: CommandId::new("configure-review-hook").unwrap(),
             expected_revision: revision,
             hook: HookConfigDto {
+                builtin: None,
                 id: "user:hook:review".into(),
                 event: HookEventDto::PreToolUse,
                 matcher: HookMatcherDto { tool_names: vec![] },
@@ -565,7 +566,14 @@ fn hooks_documented_user_examples_pass_backend_configuration_validation() {
     fs::write(&pending, document).unwrap();
     fs::rename(pending, path).unwrap();
     let catalog = client.list_hooks(Default::default()).unwrap();
-    assert_eq!(catalog.sources[0].hooks.len(), 2);
+    assert_eq!(
+        catalog.sources[0]
+            .hooks
+            .iter()
+            .filter(|hook| hook.builtin.is_none())
+            .count(),
+        2
+    );
     assert!(
         catalog.sources[0]
             .hooks

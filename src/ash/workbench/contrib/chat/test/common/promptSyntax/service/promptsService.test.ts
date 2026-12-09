@@ -175,6 +175,7 @@ test('Prompt Hook discovery preserves every Ash event, disabled declarations, le
 	using changed = new Emitter<void>();
 	const sources: readonly HookSource[] = [{
 		namespace: 'directory:fixture', configPath: '/fixture/.ash/config.toml',
+		pausedEvents: [],
 		hooks: [...HookEvents, 'beforeTool', 'afterTool', 'turnCompleted'].map((event, index) => ({
 			id: `hook:${index}`, event: event as HookSource['hooks'][number]['event'], enabled: false,
 			toolNames: ['shell-command'], program: '/program with spaces', args: ['two words', '"quote"'],

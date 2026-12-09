@@ -11,6 +11,40 @@ pub struct ClaudePreToolUseHook {
     pub timeout_seconds: u32,
 }
 
+/// Identity of a product-owned global Hook. Only its enablement is user-configurable.
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum BuiltinHook {
+    GitStatusOnSessionStart,
+    GitWorktreeCheckOnStop,
+    GitIndexCheckOnStop,
+}
+
+impl BuiltinHook {
+    pub const ALL: [Self; 3] = [
+        Self::GitStatusOnSessionStart,
+        Self::GitWorktreeCheckOnStop,
+        Self::GitIndexCheckOnStop,
+    ];
+
+    pub const fn hook_id(self) -> &'static str {
+        match self {
+            Self::GitStatusOnSessionStart => "builtin:hook:git-status-on-session-start",
+            Self::GitWorktreeCheckOnStop => "builtin:hook:git-worktree-check-on-stop",
+            Self::GitIndexCheckOnStop => "builtin:hook:git-index-check-on-stop",
+        }
+    }
+
+    pub const fn event(self) -> HookEvent {
+        match self {
+            Self::GitStatusOnSessionStart => HookEvent::SessionStart,
+            Self::GitWorktreeCheckOnStop | Self::GitIndexCheckOnStop => HookEvent::Stop,
+        }
+    }
+}
+
 /// Executed Hook state retained in the owning Thread's history.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(
@@ -44,7 +78,9 @@ pub struct HookRunRecord {
 }
 
 /// Safe-point event that may request a Hook execution.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[derive(
+    Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize, TS,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum HookEvent {
     PreToolUse,          // 工具：执行前

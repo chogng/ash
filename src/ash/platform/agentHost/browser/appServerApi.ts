@@ -1,7 +1,8 @@
 import { localize } from '../../../nls.js';
 import { OperatingSystem } from '../../../base/common/platform.js';
-import type { IAppServerApi, IAppServerConnectionRecovery, IAppServerSkillApi, IAppServerHookApi, IResourceApi, IServerEventApi, SkillCatalog, SkillDescriptor, ResourceMetadataResult } from '../common/appServerApi.js';
+import type { IAppServerApi, IAppServerConnectionRecovery, IAppServerSkillApi, IAppServerHookApi, HookSource, IResourceApi, IServerEventApi, SkillCatalog, SkillDescriptor, ResourceMetadataResult } from '../common/appServerApi.js';
 import { Event } from '../../../base/common/event.js';
+import { CancellationError } from '../../../base/common/errors.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { decodeBase64, VSBuffer } from '../../../base/common/buffer.js';
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
@@ -189,7 +190,7 @@ function boundedText(value: unknown, owner: string, maximum: number): string {
 export function createAppServerHookOperations(connection: AppServerProtocolClient): IAppServerHookApi {
 	return {
 		onDidChangeHooks: (listener, thisArgs) => connection.onNotification(event => {
-			if (event.method === 'config/changed') listener.call(thisArgs);
+			if (event.method === 'config/changed' || event.method === 'hook/project/changed') listener.call(thisArgs);
 		}),
 		async captureClaudeHookImport() {
 			const generation = connection.generation;
@@ -229,19 +230,54 @@ export function createAppServerHookOperations(connection: AppServerProtocolClien
 			};
 		},
 		list: async sessionId => {
+			const generation = connection.generation;
 			const result = await appServerRequest(connection, 'hook/list', sessionId ? { sessionId } : {});
-			return result.sources.map(source => ({
-				namespace: source.namespace,
-				configPath: source.configPath,
-				hooks: source.hooks.map(hook => ({
-					id: hook.id,
-					event: hook.event,
-					enabled: hook.enablement === 'enabled',
-					toolNames: hook.matcher.toolNames,
-					program: hook.action.program,
-					args: hook.action.args,
-				})),
-			}));
+			return result.sources.map(source => {
+				const target = source.enablementTarget;
+				const assertCurrent = () => {
+					if (connection.state !== 'ready' || generation !== connection.generation) throw new CancellationError();
+				};
+				return {
+					namespace: source.namespace,
+					configPath: source.configPath,
+					pausedEvents: source.pausedEvents,
+					setEnablement: target && (target.type === 'user' || sessionId) ? async (hookId, enabled) => {
+						assertCurrent();
+						const enablement = enabled ? 'enabled' : 'disabled';
+						if (target.type === 'user') {
+							await appServerRequest(connection, 'hook/enablement/set', {
+								commandId: generateUuid(), expectedRevision: target.revision, hookId, enablement,
+							});
+						} else if (sessionId) {
+							await appServerRequest(connection, 'hook/project/enablement/set', {
+								sessionId, dirId: target.dirId, expectedRevision: target.revision, hookId, enablement,
+							});
+						}
+					} : undefined,
+					setEventEnablement: target && (target.type === 'user' || sessionId) ? async (event, enabled) => {
+						assertCurrent();
+						const enablement = enabled ? 'enabled' : 'disabled';
+						if (target.type === 'user') {
+							await appServerRequest(connection, 'hook/event/enablement/set', {
+								commandId: generateUuid(), expectedRevision: target.revision, event, enablement,
+							});
+						} else if (sessionId) {
+							await appServerRequest(connection, 'hook/project/event/enablement/set', {
+								sessionId, dirId: target.dirId, expectedRevision: target.revision, event, enablement,
+							});
+						}
+					} : undefined,
+					hooks: source.hooks.map(hook => ({
+						id: hook.id,
+						...(hook.builtin && { builtin: hook.builtin }),
+						event: hook.event,
+						enabled: hook.enablement === 'enabled',
+						toolNames: hook.matcher.toolNames,
+						program: hook.action.program,
+						args: hook.action.args,
+					})),
+				} satisfies HookSource;
+			});
 		},
 	};
 }

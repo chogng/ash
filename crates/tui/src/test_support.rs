@@ -116,6 +116,8 @@ pub(crate) fn hook_catalog(
             namespace: "user".into(),
             config_path: "/profile/hooks.toml".into(),
             hooks,
+            paused_events: Vec::new(),
+            enablement_target: None,
         }],
     }
 }

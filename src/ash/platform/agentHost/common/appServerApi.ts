@@ -154,12 +154,17 @@ export interface HookDeclaration {
 	readonly toolNames: readonly string[];
 	readonly program: string;
 	readonly args: readonly string[];
+	readonly builtin?: 'gitStatusOnSessionStart' | 'gitWorktreeCheckOnStop' | 'gitIndexCheckOnStop';
 }
 
 export interface HookSource {
 	readonly namespace: string;
 	readonly configPath: string;
 	readonly hooks: readonly HookDeclaration[];
+	readonly pausedEvents: readonly HookEvent[];
+	/** Writes against this catalog snapshot on its original host when configuration is writable. */
+	readonly setEnablement?: (hookId: string, enabled: boolean) => Promise<void>;
+	readonly setEventEnablement?: (event: HookEvent, enabled: boolean) => Promise<void>;
 }
 
 export interface ClaudeHookImportCommand {

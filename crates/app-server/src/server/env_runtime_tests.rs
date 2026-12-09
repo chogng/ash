@@ -1487,6 +1487,207 @@ fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_term
 }
 
 #[test]
+fn project_hook_enablement_requires_write_access_and_the_displayed_file_revision() {
+    let profile = tempfile::tempdir().unwrap();
+    let primary = TestDir::new("hook-primary", "primary.txt");
+    let project = TestDir::new("hook-project", "project.txt");
+    let server = server()
+        .with_config_store(Arc::new(
+            ConfigStore::open(profile.path().join("state.sqlite3")).unwrap(),
+        ))
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    server
+        .commit_full_environment_runtime(
+            primary.authorization(),
+            test_local_tools(),
+            test_grep(),
+            server.local_environment_host.as_ref().unwrap(),
+        )
+        .unwrap();
+    let session = server
+        .start_thread(StartThreadRequest {
+            kind: ash_protocol::SessionKind::Code,
+            execution_target: None,
+            branch_name: None,
+            worktree_start: None,
+            agent_id: None,
+            agent: None,
+            command_id: CommandId::new("project-hook-scope").unwrap(),
+            title: "Project hooks".into(),
+        })
+        .unwrap();
+    let root = project.root();
+    let dir_id = root.id();
+    let namespace = format!("dir:{dir_id}");
+    let id = format!("{namespace}:hook:review");
+    let other = format!("{namespace}:hook:unrelated");
+    let path = project.path.join(ash_config::PROJECT_HOOKS_PATH);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let declaration = |id: &str| {
+        format!(
+            "[\"{id}\"]\nid = \"{id}\"\nevent = \"preToolUse\"\nenablement = \"disabled\" # keep\n[\"{id}\".action]\ntype = \"process\"\nprogram = \"fixture\"\n"
+        )
+    };
+    let first = declaration(&id);
+    let second = declaration(&other);
+    let source = format!("{first}\n{second}");
+    std::fs::write(&path, &source).unwrap();
+    let discover = [Permission::LoadConfig, Permission::DiscoverHooks];
+    let (_, _, readonly) = server
+        .add_session_dir(
+            &session.session_id,
+            project.path.clone(),
+            ash_file_access::Permissions::new(discover),
+        )
+        .unwrap();
+    let mut connection = server.product_host_connection();
+    let mut request_id = 0;
+    let mut call = |method: &str, params: serde_json::Value| -> serde_json::Value {
+        request_id += 1;
+        serde_json::from_str(
+            &server.handle_json(
+                &mut connection,
+                &serde_json::json!({
+                    "jsonrpc": "2.0", "id": request_id, "method": method, "params": params
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap()
+    };
+    let initialized = call(
+        "initialize",
+        serde_json::json!({"clientInfo": {"name":"ash-code", "version":"1"}}),
+    );
+    assert!(initialized.get("result").is_some(), "{initialized}");
+    let set = |revision| {
+        serde_json::json!({"sessionId": session.session_id, "dirId": dir_id,
+        "expectedRevision": revision, "hookId": id, "enablement": "enabled"})
+    };
+    let set_event = |revision: &str, enablement: &str| {
+        serde_json::json!({"sessionId": session.session_id, "dirId": dir_id,
+        "expectedRevision": revision, "event": "preToolUse", "enablement": enablement})
+    };
+    let list_params = serde_json::json!({"sessionId": session.session_id});
+    let list = call("hook/list", list_params.clone());
+    let find_project = |reply: serde_json::Value| -> serde_json::Value {
+        reply["result"]["sources"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{reply}"))
+            .iter()
+            .find(|row| row["namespace"] == namespace)
+            .unwrap()
+            .clone()
+    };
+    assert!(find_project(list).get("enablementTarget").is_none());
+    let denied = call(
+        "hook/project/enablement/set",
+        set(ash_file_system::file_revision(source.as_bytes())),
+    );
+    assert_eq!(denied["error"]["message"], "PermissionRequired");
+    let denied = call(
+        "hook/project/event/enablement/set",
+        set_event(
+            &ash_file_system::file_revision(source.as_bytes()),
+            "disabled",
+        ),
+    );
+    assert_eq!(denied["error"]["message"], "PermissionRequired");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+    server
+        .set_session_directory_grant(
+            &session.session_id,
+            &project.path,
+            readonly.revision,
+            ash_file_access::Permissions::new(discover.into_iter().chain([Permission::WriteFiles])),
+        )
+        .unwrap();
+    let snapshot = find_project(call("hook/list", list_params.clone()));
+    let stale = snapshot["enablementTarget"]["revision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let external = format!("{source}\n# external edit\n");
+    std::fs::write(&path, &external).unwrap();
+    let event_conflict = call(
+        "hook/project/event/enablement/set",
+        set_event(&stale, "disabled"),
+    );
+    assert_eq!(
+        event_conflict["error"]["message"],
+        "FileSystemRevisionConflict"
+    );
+    let conflict = call("hook/project/enablement/set", set(stale));
+    assert_eq!(conflict["error"]["message"], "FileSystemRevisionConflict");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), external);
+    let snapshot = find_project(call("hook/list", list_params.clone()));
+    let fresh = snapshot["enablementTarget"]["revision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let invalid = call(
+        "hook/project/enablement/set",
+        serde_json::json!({
+            "sessionId": session.session_id, "dirId": dir_id, "expectedRevision": fresh, "hookId": "user:hook:unrelated", "enablement": "enabled",
+        }),
+    );
+    assert!(invalid.get("error").is_some(), "{invalid}");
+    let written = call("hook/project/enablement/set", set(fresh));
+    assert_eq!(
+        written.get("result"),
+        Some(&serde_json::Value::Null),
+        "{written}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!(
+            "{}\n{second}\n# external edit\n",
+            first.replace("\"disabled\"", "\"enabled\"")
+        )
+    );
+    let snapshot = find_project(call("hook/list", list_params.clone()));
+    assert!(
+        snapshot["hooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == id && row["enablement"] == "enabled")
+    );
+    let individual = std::fs::read_to_string(&path).unwrap();
+    let revision = snapshot["enablementTarget"]["revision"].as_str().unwrap();
+    let paused = call(
+        "hook/project/event/enablement/set",
+        set_event(revision, "disabled"),
+    );
+    assert_eq!(
+        paused.get("result"),
+        Some(&serde_json::Value::Null),
+        "{paused}"
+    );
+    let paused_snapshot = find_project(call("hook/list", list_params.clone()));
+    assert_eq!(
+        paused_snapshot["pausedEvents"],
+        serde_json::json!(["preToolUse"])
+    );
+    assert_eq!(paused_snapshot["hooks"], snapshot["hooks"]);
+    let revision = paused_snapshot["enablementTarget"]["revision"]
+        .as_str()
+        .unwrap();
+    let resumed = call(
+        "hook/project/event/enablement/set",
+        set_event(revision, "enabled"),
+    );
+    assert_eq!(
+        resumed.get("result"),
+        Some(&serde_json::Value::Null),
+        "{resumed}"
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), individual);
+}
+
+#[test]
 fn directory_grants_are_revision_bound_and_filter_capability_snapshots() {
     let primary = TestDir::new("add-dir-permission-primary", "primary.txt");
     let session_dir = TestDir::new("add-dir-permission-extra", "extra.txt");

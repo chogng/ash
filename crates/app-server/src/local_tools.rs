@@ -2028,7 +2028,16 @@ static LOCAL_EXEC_POLICY_HOST_LAYER: LazyLock<ExecPolicyLayer> = LazyLock::new(|
     ExecPolicyLayer::new(
         ExecPolicyLayerId::new("local-host"),
         ExecPolicyLayerKind::Host,
-        rules,
+        rules
+            .into_iter()
+            .chain(ash_protocol::BuiltinHook::ALL.map(|hook| {
+                local_rule(
+                    hook.hook_id(),
+                    hook.hook_id(),
+                    ExecPolicyActionKind::LocalProcess,
+                    ExecPolicyEffect::RequireSandbox,
+                )
+            })),
     )
 });
 

@@ -36,7 +36,7 @@ pub(crate) fn write_document(
 
 pub(crate) fn write_hooks(path: &Path, hooks: &HooksConfig) -> Result<(), ConfigError> {
     hooks.validate_for_namespace("user")?;
-    let encoded = toml::to_string_pretty(&hooks.hooks).map_err(io_error)?;
+    let encoded = crate::hooks::encode_document(hooks)?;
     write_text(path, &encoded)
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn document_matches_digest(
     digest: &str,
 ) -> Result<bool, ConfigError> {
     if is_legacy_digest(digest) {
-        if !document.hooks.hooks.is_empty() {
+        if document.hooks != HooksConfig::default() {
             return Ok(false);
         }
         let encoded =

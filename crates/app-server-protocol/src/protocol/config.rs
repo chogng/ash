@@ -510,6 +510,9 @@ pub struct HookConfigDto {
     pub enablement: HookEnablementDto,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub builtin: Option<ash_protocol::BuiltinHook>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub claude_pre_tool_use: Option<ash_protocol::ClaudePreToolUseHook>,
 }
 
@@ -529,6 +532,29 @@ pub struct HookSourceDto {
     pub namespace: String,
     pub config_path: std::path::PathBuf,
     pub hooks: Vec<HookConfigDto>,
+    pub paused_events: Vec<HookEventDto>,
+    /// Present when this source can be changed through the Hook enablement API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub enablement_target: Option<HookEnablementTarget>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum HookEnablementTarget {
+    User {
+        #[schemars(range(min = 0))]
+        #[ts(type = "number")]
+        revision: u64,
+    },
+    Project {
+        dir_id: ash_file_access::DirId,
+        revision: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -1219,6 +1245,42 @@ pub struct HookSetEnablementParams {
     pub expected_revision: u64,
     #[schemars(length(min = 1))]
     pub hook_id: String,
+    pub enablement: HookEnablementDto,
+}
+
+/// Changes one Hook in a directory granted to the Session.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectHookSetEnablementParams {
+    pub session_id: ash_protocol::SessionId,
+    pub dir_id: ash_file_access::DirId,
+    #[schemars(length(min = 64, max = 64))]
+    pub expected_revision: String,
+    pub hook_id: String,
+    pub enablement: HookEnablementDto,
+}
+
+/// Changes the event gate for all user Hooks with this event.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HookEventSetEnablementParams {
+    pub command_id: CommandId,
+    #[schemars(range(min = 0))]
+    #[ts(type = "number")]
+    pub expected_revision: u64,
+    pub event: HookEventDto,
+    pub enablement: HookEnablementDto,
+}
+
+/// Changes the event gate in a directory granted to the Session.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectHookEventSetEnablementParams {
+    pub session_id: ash_protocol::SessionId,
+    pub dir_id: ash_file_access::DirId,
+    #[schemars(length(min = 64, max = 64))]
+    pub expected_revision: String,
+    pub event: HookEventDto,
     pub enablement: HookEnablementDto,
 }
 

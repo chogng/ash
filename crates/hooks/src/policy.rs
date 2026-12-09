@@ -33,7 +33,7 @@ pub(crate) fn execution_authority(
     policy: &dyn ActionPolicyService,
     cancellation: &CancellationToken,
 ) -> Result<CommandExecutionAuthority, CoreError> {
-    let provenance = ActionProvenance::new(ActionSource::User, hook.id.as_str());
+    let provenance = hook_provenance(hook);
     let review = review_request(hook, dir, scope, policy.revision_for(&provenance))?;
     let decision = policy.decide(&review, cancellation)?;
     match decision {
@@ -74,6 +74,29 @@ pub(crate) fn execution_authority(
             hook.id
         ))),
     }
+}
+
+fn hook_provenance(hook: &HookConfig) -> ActionProvenance {
+    let source = if hook.id.builtin().is_some() {
+        ActionSource::BuiltInTool
+    } else {
+        ActionSource::User
+    };
+    ActionProvenance::new(source, hook.id.as_str())
+}
+
+pub(crate) fn builtin_git_sandbox() -> SandboxPolicy {
+    SandboxPolicy::new(FileSystemAccess::ReadOnly, NetworkAccess::Denied)
+        .with_host_acl_changes(if cfg!(windows) {
+            HostAclChanges::ScopedWithTraversal
+        } else {
+            HostAclChanges::Scoped
+        })
+        .with_file_system_isolation(if cfg!(windows) {
+            FileSystemIsolation::WindowsAccount
+        } else {
+            FileSystemIsolation::Strict
+        })
 }
 
 /// An action decision can approve execution but cannot widen a Session directory grant.
@@ -151,7 +174,8 @@ pub(crate) fn review_request(
             dir.canonical_path().display().to_string(),
         ));
     }
-    if access == SandboxDirAccess::ReadWrite {
+    let builtin = hook.id.builtin().is_some();
+    if !builtin && access == SandboxDirAccess::ReadWrite {
         capabilities.push(Capability::new(
             CapabilityKind::FileWrite,
             dir.canonical_path().display().to_string(),
@@ -164,14 +188,16 @@ pub(crate) fn review_request(
             format!("run configured Hook '{}'", hook.id),
             CapabilitySet::new(capabilities),
         ),
-        ActionProvenance::new(ActionSource::User, hook.id.as_str()),
-        SandboxCompatibility::Supported(
+        hook_provenance(hook),
+        SandboxCompatibility::Supported(if builtin {
+            builtin_git_sandbox()
+        } else {
             SandboxPolicy::new(
                 scope.map_or(FileSystemAccess::DirectoryWrite, session_file_access),
                 NetworkAccess::Denied,
             )
-            .with_host_acl_changes(HostAclChanges::Scoped),
-        ),
+            .with_host_acl_changes(HostAclChanges::Scoped)
+        }),
         ActionPolicyRevision::new(policy_revision),
     ))
 }

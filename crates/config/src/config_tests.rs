@@ -2555,6 +2555,7 @@ fn standalone_hook_edits_publish_without_rewriting_user_settings() {
     let hook = hook("user:hook:review");
     let hooks = HooksConfig {
         hooks: BTreeMap::from([(hook.id.clone(), hook.clone())]),
+        ..HooksConfig::default()
     };
     crate::store_file::write_hooks(&hooks_path, &hooks).unwrap();
     let store = ConfigStore::open_with_paths(tmp.join("state.sqlite3"), &path).unwrap();
@@ -2596,6 +2597,7 @@ fn project_hooks_load_only_the_namespaced_standalone_document() {
     let project_hook = hook(&format!("dir:{}:hook:review", dir.id()));
     let hooks = HooksConfig {
         hooks: BTreeMap::from([(project_hook.id.clone(), project_hook)]),
+        ..HooksConfig::default()
     };
 
     std::fs::write(&path, "[hooks]\n").unwrap();
@@ -2603,16 +2605,14 @@ fn project_hooks_load_only_the_namespaced_standalone_document() {
         .read_document()
         .unwrap_err();
     assert!(error.to_string().contains("unknown field `hooks`"));
-    assert_eq!(
-        read_project_hooks(&dir).unwrap(),
-        (hooks_path.clone(), HooksConfig::default())
-    );
+    let empty = read_project_hooks(&dir).unwrap();
+    assert_eq!(empty.path, hooks_path);
+    assert_eq!(empty.hooks, HooksConfig::default());
 
     std::fs::write(&hooks_path, toml::to_string_pretty(&hooks.hooks).unwrap()).unwrap();
-    assert_eq!(
-        read_project_hooks(&dir).unwrap(),
-        (hooks_path.clone(), hooks)
-    );
+    let standalone = read_project_hooks(&dir).unwrap();
+    assert_eq!(standalone.path, hooks_path);
+    assert_eq!(standalone.hooks, hooks);
 
     let foreign = hook("dir:other:hook:review");
     std::fs::write(
@@ -2628,6 +2628,55 @@ fn project_hooks_load_only_the_namespaced_standalone_document() {
     );
     drop(dir);
     std::fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
+fn project_hook_edit_preserves_comments_and_supports_implicit_disablement() {
+    let root = config_path("project-hook-edit").with_extension("");
+    std::fs::create_dir_all(root.join(".ash")).unwrap();
+    let dir = ash_file_access::Dir::open_local(&root).unwrap();
+    let path = root.join(PROJECT_HOOKS_PATH);
+    let id = HookId::new(format!("dir:{}:hook:review", dir.id())).unwrap();
+    let template = format!(
+        "# project hooks\n[\"{id}\"]\nid = \"{id}\"\nevent = \"preToolUse\"\n{{enablement}}\n[\"{id}\".action]\ntype = \"process\"\nprogram = \"review\"",
+    );
+    let source = template.replace(
+        "{enablement}",
+        "enablement = \"disabled\" # keep the comment",
+    );
+    std::fs::write(&path, &source).unwrap();
+    let document = read_project_hooks(&dir).unwrap();
+    assert_eq!(document.source(), source);
+    assert_eq!(
+        document
+            .edit_enablement(&id, HookEnablement::Disabled)
+            .unwrap(),
+        None
+    );
+    let enabled = document
+        .edit_enablement(&id, HookEnablement::Enabled)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        enabled.trim_end_matches('\n'),
+        source.replace("\"disabled\"", "\"enabled\"")
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+
+    let implicit = template.replace("{enablement}", "# The default is disabled.");
+    std::fs::write(&path, implicit).unwrap();
+    let enabled = read_project_hooks(&dir)
+        .unwrap()
+        .edit_enablement(&id, HookEnablement::Enabled)
+        .unwrap()
+        .unwrap();
+    assert!(enabled.contains("# The default is disabled."));
+    std::fs::write(&path, enabled).unwrap();
+    assert_eq!(
+        read_project_hooks(&dir).unwrap().hooks.hooks[&id].enablement,
+        HookEnablement::Enabled
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -2671,6 +2720,80 @@ fn plugin_and_hook_commands_reject_missing_targets_and_unsafe_shapes() {
         .unwrap_err();
     assert!(matches!(error, ConfigCommandError::Config(_)));
     drop(store);
+    remove_config_files(&path);
+}
+
+#[test]
+fn builtin_hooks_are_opt_in_global_choices_and_keep_their_fixed_actions() {
+    use ash_protocol::BuiltinHook;
+    let path = config_path("builtin-hook-enablement");
+    let store = ConfigStore::open(&path).unwrap();
+    let choice = BuiltinHook::GitIndexCheckOnStop;
+    let hook_id = HookId::new(choice.hook_id()).unwrap();
+    let defaults = store.committed_snapshot().values.hooks;
+    assert_eq!(defaults.builtin_declarations().count(), 3);
+    assert!(
+        defaults
+            .builtin_declarations()
+            .all(|hook| hook.enablement == HookEnablement::Disabled)
+    );
+    assert!(!store.hooks_path().exists());
+
+    let change = |expected_revision, name, command| {
+        store.apply(ConfigCommandRequest {
+            expected_revision,
+            command_id: CommandId::new(name).unwrap(),
+            command,
+        })
+    };
+    change(
+        ConfigRevision::INITIAL,
+        "enable-index-hook",
+        UserConfigCommand::SetHookEnablement {
+            hook_id: hook_id.clone(),
+            enablement: HookEnablement::Enabled,
+        },
+    )
+    .unwrap();
+    let committed = store.committed_snapshot();
+    let hooks_file = std::fs::read_to_string(store.hooks_path()).unwrap();
+    assert!(hooks_file.contains("enabledBuiltins"));
+    assert!(!hooks_file.contains("builtin:hook:"));
+    assert_eq!(committed.values.hooks.enabled_builtins, [choice].into());
+    assert!(
+        committed
+            .values
+            .hooks
+            .builtin_declarations()
+            .any(|hook| hook.id == hook_id && hook.enablement == HookEnablement::Enabled)
+    );
+    assert!(crate::hooks::decode_document(&hooks_file, "dir:fixture").is_err());
+    assert!(
+        change(
+            committed.revision,
+            "remove-builtin",
+            UserConfigCommand::RemoveHook { hook_id }
+        )
+        .is_err()
+    );
+    assert!(
+        change(
+            committed.revision,
+            "pause-builtin-event",
+            UserConfigCommand::SetHookEventEnablement {
+                event: choice.event(),
+                enablement: HookEnablement::Disabled,
+            }
+        )
+        .is_ok()
+    );
+    drop(store);
+
+    let reopened = ConfigStore::open(&path).unwrap();
+    let config = reopened.committed_snapshot().values.hooks;
+    assert_eq!(config.enabled_builtins, [choice].into());
+    assert!(config.paused_events.contains(&choice.event()));
+    drop(reopened);
     remove_config_files(&path);
 }
 

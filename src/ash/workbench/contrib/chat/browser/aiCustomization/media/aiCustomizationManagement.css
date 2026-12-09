@@ -42,6 +42,7 @@
 }
 
 .ash-hooks-event summary:focus-visible,
+.ash-hooks-event-disclosure:focus-visible,
 .ash-hooks-declaration summary:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
@@ -79,23 +80,43 @@
 	content: none;
 }
 
-.ash-hooks-card > .ash-hooks-event > summary {
+.ash-hooks-event-header {
 	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+	padding-inline-end: var(--ash-spacing-size160);
+}
+
+.ash-hooks-event-header > .ash-switch {
+	flex: none;
+}
+
+.ash-hooks-event-header > .ash-switch[hidden] {
+	display: none;
+}
+
+.ash-hooks-event-disclosure {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
 	min-block-size: var(--ash-spacing-size400);
 	box-sizing: border-box;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
+	padding: var(--ash-spacing-size80) 0 var(--ash-spacing-size80)
+		var(--ash-spacing-size160);
+	border: 0;
 	border-radius: inherit;
+	background: transparent;
+	color: inherit;
+	font: inherit;
 	font-weight: var(--ash-fontWeight-regular);
-	list-style: none;
+	text-align: start;
+	overflow-wrap: anywhere;
+	cursor: pointer;
 }
 
-.ash-hooks-card > .ash-hooks-event > summary::-webkit-details-marker {
-	display: none;
-}
-
-.ash-hooks-card > .ash-hooks-event > summary > .ash-icon {
+.ash-hooks-event-disclosure > .ash-icon {
 	flex: none;
 	color: var(--ash-description-foreground);
 }
@@ -128,7 +149,7 @@
 	font-size: var(--ash-fontSize-body2);
 }
 
-.ash-hooks-card > .ash-hooks-event[open] > summary > .ash-icon-chevron-down {
+.ash-hooks-event-disclosure[aria-expanded="true"] > .ash-icon-chevron-down {
 	transform: rotate(180deg);
 }
 
@@ -144,6 +165,17 @@
 .ash-hooks-event-body > .ash-hooks-toolbar {
 	justify-content: end;
 	margin: 0;
+}
+
+.ash-hooks-declaration-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-hooks-declaration-heading > .ash-switch {
+	flex-shrink: 0;
 }
 
 .ash-hooks-event-body .ash-hooks-declaration-title {

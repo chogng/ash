@@ -281,14 +281,17 @@ impl super::environment_operations::EnvironmentRequestProcessorContext for AppSe
 }
 
 impl super::extension_config_operations::ExtensionConfigRequestProcessorContext for AppServer {
-    fn list_session_dirs(
+    fn hook_session_grants(
         &self,
         session_id: &ash_protocol::SessionId,
-    ) -> Result<
-        super::environment_runtime::SessionDirEntrySnapshotSet,
-        super::environment_runtime::EnvironmentRuntimeError,
-    > {
-        AppServer::list_session_dirs(self, session_id)
+    ) -> Result<Vec<ash_file_access::Grant>, super::environment_runtime::EnvironmentRuntimeError>
+    {
+        AppServer::hook_session_grants(self, session_id)
+    }
+
+    fn project_hooks_changed(&self, dir: &ash_file_access::Dir) {
+        self.refresh_project_hooks(dir);
+        self.updates.publish_project_hooks_changed();
     }
 }
 

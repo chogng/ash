@@ -240,6 +240,7 @@ fn hooks_inline_details_wrap_and_scroll_without_losing_actions() {
         HookActionDto, HookConfigDto, HookEnablementDto, HookEventDto, HookMatcherDto,
     };
     let hook = HookConfigDto {
+        builtin: None,
         id: "user:hook:check".into(),
         event: HookEventDto::PreToolUse,
         matcher: HookMatcherDto { tool_names: vec![] },

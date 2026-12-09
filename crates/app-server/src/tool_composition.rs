@@ -2280,8 +2280,12 @@ impl ActionPolicyService for CompositeActionPolicyService {
     }
 
     fn revision_for(&self, provenance: &ActionProvenance) -> String {
-        if provenance.source() == &ActionSource::User
-            && ash_config::HookId::new(provenance.source_id()).is_ok()
+        if ((provenance.source() == &ActionSource::User
+            && ash_config::HookId::new(provenance.source_id()).is_ok())
+            || (provenance.source() == &ActionSource::BuiltInTool
+                && ash_protocol::BuiltinHook::ALL
+                    .iter()
+                    .any(|hook| hook.hook_id() == provenance.source_id())))
             && let Some(policy) = &self.local
         {
             return policy.revision_for(provenance);

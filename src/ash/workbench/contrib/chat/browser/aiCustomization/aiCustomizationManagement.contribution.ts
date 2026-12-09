@@ -7,9 +7,12 @@ import { Registry } from '../../../../../platform/registry/common/platform.js';
 import { registerEditorPane } from '../../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
+import { registerHookConfigurationEditorActions } from '../promptSyntax/hookActions.js';
 import { AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID } from './aiCustomizationManagement.js';
 import { AICustomizationManagementEditor } from './aiCustomizationManagementEditor.js';
 import { AICustomizationManagementEditorInput } from './aiCustomizationManagementEditorInput.js';
+
+registerHookConfigurationEditorActions();
 
 registerEditorPane({
 	id: AI_CUSTOMIZATION_MANAGEMENT_EDITOR_ID,

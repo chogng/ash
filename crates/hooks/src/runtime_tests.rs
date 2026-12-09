@@ -140,6 +140,7 @@ fn runtime(
             .into_iter()
             .map(|hook| (hook.id.clone(), hook))
             .collect(),
+        ..HooksConfig::default()
     };
     (
         DeclarativeHookRuntime::with_process(config, Arc::new(TestPolicy), process.clone()),
@@ -240,6 +241,94 @@ fn after_request(tool_name: &str, outcome: ToolExecutionOutcome) -> AfterToolHoo
         tool_name: tool_name.into(),
         outcome,
     }
+}
+
+#[test]
+fn paused_event_skips_enabled_hooks_and_resume_restores_only_enabled_hooks() {
+    let enabled = hook(
+        "user:hook:enabled",
+        ConfigHookEvent::PreToolUse,
+        &[],
+        HookEnablement::Enabled,
+    );
+    let disabled = hook(
+        "user:hook:disabled",
+        ConfigHookEvent::PreToolUse,
+        &[],
+        HookEnablement::Disabled,
+    );
+    let unrelated = hook(
+        "user:hook:unrelated",
+        ConfigHookEvent::PostToolUse,
+        &[],
+        HookEnablement::Enabled,
+    );
+    let mut config = HooksConfig {
+        hooks: [enabled, disabled, unrelated]
+            .into_iter()
+            .map(|hook| (hook.id.clone(), hook))
+            .collect(),
+        paused_events: [ConfigHookEvent::PreToolUse].into(),
+        ..HooksConfig::default()
+    };
+    let (runtime, process) = runtime([]);
+    let source = CancellationSource::new();
+    runtime.replace_config(config.clone());
+    assert!(!runtime.has_enabled_event(ConfigHookEvent::PreToolUse));
+    assert!(runtime.has_enabled_event(ConfigHookEvent::PostToolUse));
+    runtime
+        .before_tool(&before_request("shell-command"), &source.token())
+        .unwrap();
+    assert_eq!(process.calls.load(Ordering::SeqCst), 0);
+    config.paused_events.clear();
+    runtime.replace_config(config);
+    assert!(runtime.has_enabled_event(ConfigHookEvent::PreToolUse));
+    runtime
+        .before_tool(&before_request("shell-command"), &source.token())
+        .unwrap();
+    assert_eq!(process.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(runtime.recent_runs()[0].hook_id, "user:hook:enabled");
+}
+
+#[test]
+fn builtin_hooks_follow_individual_choices_and_the_global_event_gate() {
+    use ash_protocol::BuiltinHook;
+    let choice = BuiltinHook::GitIndexCheckOnStop;
+    let (runtime, process) = runtime([]);
+    let session_id = ash_protocol::SessionId::new("builtin-hooks-session").unwrap();
+    let thread_id = ThreadId::new("builtin-hooks-thread").unwrap();
+    runtime.bind_thread_process(thread_id.clone(), process.clone());
+    let invocation = TurnCompletedHookRequest {
+        session_id,
+        thread_id,
+        turn_id: TurnId::new("builtin-hooks-turn").unwrap(),
+    };
+    let cancellation = CancellationSource::new();
+    assert!(!runtime.has_enabled_event(ConfigHookEvent::Stop));
+    runtime
+        .turn_completed(&invocation, &cancellation.token())
+        .unwrap();
+    assert_eq!(process.calls.load(Ordering::SeqCst), 0);
+
+    let mut config = HooksConfig {
+        enabled_builtins: [choice].into(),
+        paused_events: [choice.event()].into(),
+        ..HooksConfig::default()
+    };
+    runtime.replace_config(config.clone());
+    assert!(!runtime.has_enabled_event(ConfigHookEvent::Stop));
+    runtime
+        .turn_completed(&invocation, &cancellation.token())
+        .unwrap();
+    assert_eq!(process.calls.load(Ordering::SeqCst), 0);
+
+    config.paused_events.clear();
+    runtime.replace_config(config);
+    assert!(runtime.has_enabled_event(ConfigHookEvent::Stop));
+    runtime
+        .turn_completed(&invocation, &cancellation.token())
+        .unwrap();
+    assert_eq!(*process.executions.lock().unwrap(), [choice.hook_id()]);
 }
 
 #[test]
@@ -373,6 +462,7 @@ fn failed_session_hook_refresh_releases_revoked_bindings_and_preserves_live_ones
     );
     let config = HooksConfig {
         hooks: [(hook.id.clone(), hook)].into(),
+        ..HooksConfig::default()
     };
     let runtime = DeclarativeHookRuntime::new(HooksConfig::default(), Arc::new(TestPolicy));
     runtime

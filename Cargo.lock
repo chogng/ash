@@ -1332,6 +1332,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
+ "toml_edit",
  "url",
  "windows-sys 0.59.0",
 ]
@@ -13840,6 +13841,7 @@ dependencies = [
  "indexmap",
  "toml_datetime 1.1.2+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.4",
 ]
 

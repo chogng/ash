@@ -14,6 +14,7 @@ use ash_execpolicy::ExecPolicyRuleId;
 use ash_file_access::DirId;
 use ash_file_access::Permissions;
 use ash_protocol::CommandId;
+use ash_protocol::HookEvent;
 use ash_protocol::ModelConnectionId;
 use ash_protocol::Patch;
 use ash_protocol::ReasoningEffort;
@@ -137,6 +138,10 @@ pub enum UserConfigCommand {
     },
     SetHookEnablement {
         hook_id: HookId,
+        enablement: HookEnablement,
+    },
+    SetHookEventEnablement {
+        event: HookEvent,
         enablement: HookEnablement,
     },
     ConfigureLanguageServer {

@@ -165,6 +165,42 @@ impl SessionExecutionRouter {
         Ok(self.resolve(session_id)?.allows_workspace())
     }
 
+    pub(super) fn hook_workspace_grant(
+        &self,
+        session_id: &SessionId,
+        thread_id: Option<&ash_protocol::ThreadId>,
+        workspace: ash_file_access::Grant,
+    ) -> Option<ash_file_access::Grant> {
+        let route = self.resolve(session_id).ok()?;
+        if !route.allows_workspace() {
+            return None;
+        }
+        let thread_target = if let Some(thread_id) = thread_id {
+            let record = self
+                .threads
+                .upgrade()?
+                .thread_catalog_record(thread_id)
+                .ok()?;
+            if &record.session_id != session_id
+                || (record.directory_configured && record.execution_target.is_none())
+            {
+                return None;
+            }
+            record.execution_target
+        } else {
+            None
+        };
+        match thread_target.or(route.target) {
+            Some(SessionExecutionTarget::Local { root })
+                if root == workspace.dir().canonical_path() =>
+            {
+                Some(workspace)
+            }
+            None => Some(workspace),
+            _ => None,
+        }
+    }
+
     pub(super) fn harness(
         self,
         workspace: Arc<dyn HarnessContextProvider>,

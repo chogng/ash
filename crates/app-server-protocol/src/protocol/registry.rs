@@ -781,6 +781,8 @@ use crate::protocol::config::HookEnablementDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::HookEventDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::config::HookEventSetEnablementParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::config::HookListParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::HookListResult;
@@ -834,6 +836,10 @@ use crate::protocol::config::PluginRequestRemoveParams;
 use crate::protocol::config::PluginRequestSetEnablementParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::PluginRequestUpsertParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::ProjectHookEventSetEnablementParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::config::ProjectHookSetEnablementParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::config::ProviderConfigDto;
 #[cfg(any(test, feature = "export"))]
@@ -5093,6 +5099,21 @@ client_methods! {
         response: ConfigCommandResult,
         serialization: GlobalExclusive,
     },
+    ProjectHookSetEnablement => "hook/project/enablement/set" {
+        params: ProjectHookSetEnablementParams,
+        response: (),
+        serialization: SessionExclusive,
+    },
+    HookEventSetEnablement => "hook/event/enablement/set" {
+        params: HookEventSetEnablementParams,
+        response: ConfigCommandResult,
+        serialization: GlobalExclusive,
+    },
+    ProjectHookEventSetEnablement => "hook/project/event/enablement/set" {
+        params: ProjectHookEventSetEnablementParams,
+        response: (),
+        serialization: SessionExclusive,
+    },
     InstructionImportPreview => "instructions/importPreview" {
         params: InstructionImportPreviewParams,
         response: InstructionImportPreviewResult,
@@ -6675,6 +6696,9 @@ server_notifications! {
     ConfigChanged => "config/changed" {
         params: ConfigChanged,
     },
+    ProjectHooksChanged => "hook/project/changed" {
+        params: EmptyParams,
+    },
     ConnectorsChanged => "connector/changed" {
         params: ConnectorsChanged,
     },
@@ -7326,6 +7350,7 @@ typescript_bindings! {
     HookMatcherDto,
     HookActionDto,
     HookConfigDto,
+    ash_protocol::BuiltinHook,
     ash_protocol::ClaudePreToolUseHook,
     LanguageServerModeDto,
     LanguageServerConfigDto,
@@ -7381,6 +7406,10 @@ typescript_bindings! {
     HookUpsertParams,
     HookRemoveParams,
     HookSetEnablementParams,
+    crate::protocol::config::HookEnablementTarget,
+    ProjectHookSetEnablementParams,
+    HookEventSetEnablementParams,
+    ProjectHookEventSetEnablementParams,
     SkillName,
     SkillSourceId,
     SkillId,

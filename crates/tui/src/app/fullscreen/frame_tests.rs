@@ -1671,6 +1671,7 @@ fn hooks_event_details_and_configuration_render_fullscreen() {
     use ash_app_server_protocol::protocol::config::HookEventDto;
     use ash_app_server_protocol::protocol::config::HookMatcherDto;
     let hook = HookConfigDto {
+        builtin: None,
         id: "user:hook:review".into(),
         event: HookEventDto::PreToolUse,
         matcher: HookMatcherDto {

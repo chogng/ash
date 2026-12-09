@@ -12,6 +12,7 @@ fn press(panel: &mut Panel, key: KeyEvent) -> Outcome {
 }
 fn hook() -> HookConfigDto {
     HookConfigDto {
+        builtin: None,
         id: "user:hook:review".into(),
         event: HookEventDto::PreToolUse,
         matcher: HookMatcherDto {

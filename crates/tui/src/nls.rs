@@ -3490,6 +3490,8 @@ const UI_TRANSLATIONS: &[Translation] = &[
         "Modifier la configuration",
     ),
     translation("Source file", "設定ファイル", "来源文件", "Fichier source"),
+    translation("Source", "提供元", "来源", "Source"),
+    translation("Built into Ash", "Ash に内蔵", "Ash 内置", "Intégré à Ash"),
     translation(
         "No configured Hooks for this event",
         "このイベントのフックは未設定",

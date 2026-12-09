@@ -89,7 +89,7 @@ fn session_hook_launch_obeys_file_permissions_even_with_unrestricted_action_appr
                     .chain(files.iter().copied()),
             ),
         );
-        let mut process = LocalHookProcessExecutor::for_session_grant(&grant).unwrap();
+        let mut process = LocalHookProcessExecutor::for_grant(&grant).unwrap();
         let backend = Arc::new(RecordingSandbox::default());
         process.executor = CommandExecutor::new(
             dir.clone(),
@@ -251,7 +251,7 @@ fn native_session_hook_sandbox_respects_write_grant_changes() {
     };
 
     let no_files_hook =
-        LocalHookProcessExecutor::for_session_grant(access.grant(&dir, source).unwrap()).unwrap();
+        LocalHookProcessExecutor::for_grant(access.grant(&dir, source).unwrap()).unwrap();
     assert_eq!(
         run(&no_files_hook, &mut evidence).unwrap(),
         HookDecision::Continue
@@ -263,7 +263,7 @@ fn native_session_hook_sandbox_respects_write_grant_changes() {
         .set_permissions(&dir, source, 1, readonly.clone())
         .unwrap();
     let read_only_hook =
-        LocalHookProcessExecutor::for_session_grant(access.grant(&dir, source).unwrap()).unwrap();
+        LocalHookProcessExecutor::for_grant(access.grant(&dir, source).unwrap()).unwrap();
     assert_eq!(
         run(&read_only_hook, &mut evidence).unwrap(),
         HookDecision::Continue
@@ -280,7 +280,7 @@ fn native_session_hook_sandbox_respects_write_grant_changes() {
         )
         .unwrap();
     let read_write_hook =
-        LocalHookProcessExecutor::for_session_grant(access.grant(&dir, source).unwrap()).unwrap();
+        LocalHookProcessExecutor::for_grant(access.grant(&dir, source).unwrap()).unwrap();
     assert_eq!(
         run(&read_write_hook, &mut evidence).unwrap(),
         HookDecision::Continue

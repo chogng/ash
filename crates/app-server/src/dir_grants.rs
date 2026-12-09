@@ -606,6 +606,16 @@ impl DirGrants {
             .collect()
     }
 
+    pub(crate) fn sessions_granted_dir(&self, dir: &ash_file_access::Dir) -> Vec<SessionId> {
+        self.session_trees
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(_, access)| access.grant(dir, DirSource::SessionRequest).is_some())
+            .map(|(session_id, _)| session_id.clone())
+            .collect()
+    }
+
     pub(crate) fn revision(&self, session_id: &SessionId) -> u64 {
         self.session_trees
             .read()

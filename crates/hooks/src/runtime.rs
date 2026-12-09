@@ -8,6 +8,7 @@ use crate::protocol::encode_input;
 use crate::records::HookRunLog;
 use crate::records::HookRunRecord;
 use ash_async_utils::CancellationToken;
+use ash_config::HookConfig;
 use ash_config::HookEnablement;
 use ash_config::HooksConfig;
 use ash_file_access::Dir;
@@ -49,6 +50,8 @@ struct ThreadDirHookBinding {
     process: Option<Arc<dyn HookProcessExecutor>>,
 }
 
+type WorkspaceGrantResolver = dyn Fn(&SessionId, Option<&ThreadId>) -> Option<Grant> + Send + Sync;
+
 /// Shared host runtime for declarative Hooks.
 ///
 /// The runtime keeps configuration separate from the current directory executor. A directory
@@ -58,6 +61,7 @@ pub struct DeclarativeHookRuntime {
     config: RwLock<HooksConfig>,
     policy: Arc<dyn ActionPolicyService>,
     process: RwLock<Option<Arc<dyn HookProcessExecutor>>>,
+    workspace_grant: Option<Arc<WorkspaceGrantResolver>>,
     thread_dir_bindings: RwLock<BTreeMap<ThreadId, ThreadDirHookBinding>>,
     session_bindings: RwLock<BTreeMap<SessionId, SessionHookBindings>>,
     execution_observer: RwLock<Arc<dyn HookExecutionObserver>>,
@@ -90,12 +94,22 @@ impl DeclarativeHookRuntime {
             config: RwLock::new(config),
             policy,
             process: RwLock::new(None),
+            workspace_grant: None,
             thread_dir_bindings: RwLock::new(BTreeMap::new()),
             session_bindings: RwLock::new(BTreeMap::new()),
             execution_observer: RwLock::new(Arc::new(NoHookExecutionObserver)),
             run_observer: RwLock::new(None),
             runs: HookRunLog::new(),
         }
+    }
+
+    /// Resolves the host workspace only when a built-in has no attached or managed directory.
+    pub fn with_workspace_grant_resolver(
+        mut self,
+        resolve: impl Fn(&SessionId, Option<&ThreadId>) -> Option<Grant> + Send + Sync + 'static,
+    ) -> Self {
+        self.workspace_grant = Some(Arc::new(resolve));
+        self
     }
 
     /// Replaces the declaration snapshot used by future Hook invocations.
@@ -108,13 +122,12 @@ impl DeclarativeHookRuntime {
 
     /// Binds process execution to an explicitly authorized directory.
     pub fn bind_dir(&self, dir: Dir) -> Result<(), HookDirBindingError> {
-        let has_enabled_hooks = self
-            .config
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .hooks
-            .values()
-            .any(|hook| hook.enablement == HookEnablement::Enabled);
+        let has_enabled_hooks = has_enabled_hooks(
+            &self
+                .config
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         if !has_enabled_hooks {
             self.unbind_dir();
             return Ok(());
@@ -246,7 +259,7 @@ impl DeclarativeHookRuntime {
                 .map_err(|error| HookDirBindingError {
                     message: error.to_string(),
                 })?;
-            let process = LocalHookProcessExecutor::for_session_grant(&grant).map_err(|error| {
+            let process = LocalHookProcessExecutor::for_grant(&grant).map_err(|error| {
                 HookDirBindingError {
                     message: error.to_string(),
                 }
@@ -286,6 +299,7 @@ impl DeclarativeHookRuntime {
             config: RwLock::new(config),
             policy,
             process: RwLock::new(Some(process)),
+            workspace_grant: None,
             thread_dir_bindings: RwLock::new(BTreeMap::new()),
             session_bindings: RwLock::new(BTreeMap::new()),
             execution_observer: RwLock::new(Arc::new(NoHookExecutionObserver)),
@@ -325,22 +339,55 @@ impl DeclarativeHookRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let process = invocation
+        let thread_process = invocation
             .thread_id()
             .map(|thread_id| self.thread_process(thread_id, &config))
             .transpose()?
-            .flatten()
-            .or_else(|| {
-                self.process
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone()
-            });
+            .flatten();
+        let process = thread_process.clone().or_else(|| {
+            self.process
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        });
         if let Some(process) = process {
-            let decision = self.run_config(&config, process.as_ref(), invocation, cancellation)?;
+            let decision = self.run_hooks(
+                &config,
+                config.hooks.values(),
+                process.as_ref(),
+                invocation,
+                cancellation,
+            )?;
             if matches!(decision, HookDecision::Deny { .. }) {
                 return Ok(decision);
             }
+        }
+        // Built-ins prefer the managed checkout or attached directories for this Session.
+        let builtins = if config.enabled_builtins.is_empty() {
+            Vec::new()
+        } else {
+            config
+                .builtin_declarations()
+                .filter(|hook| is_enabled(&config, hook) && matches_event(hook, invocation))
+                .collect::<Vec<_>>()
+        };
+        let builtin_thread_process = if !builtins.is_empty()
+            && matches!(invocation, HookInvocation::Event(request) if request.event == ash_protocol::HookEvent::SessionStart)
+            && let Some(session_id) = invocation.session_id()
+            && let Ok(root_thread) = ThreadId::new(session_id.as_str())
+        {
+            self.thread_process(&root_thread, &config)?
+        } else {
+            thread_process
+        };
+        if let Some(process) = &builtin_thread_process {
+            self.run_hooks(
+                &config,
+                builtins.iter(),
+                process.as_ref(),
+                invocation,
+                cancellation,
+            )?;
         }
         if let Some(session_id) = invocation.session_id() {
             // The process checks its lease at launch. Keep the cache unlocked while running Hooks
@@ -352,12 +399,35 @@ impl DeclarativeHookRuntime {
                 .get(session_id)
                 .map(|session| session.bindings.clone())
                 .unwrap_or_default();
+            if !builtins.is_empty()
+                && builtin_thread_process.is_none()
+                && bindings.is_empty()
+                && let Some(resolve) = &self.workspace_grant
+                && let Some(grant) = resolve(session_id, invocation.thread_id())
+                && let Ok(process) = LocalHookProcessExecutor::for_grant(&grant)
+            {
+                self.run_hooks(&config, builtins.iter(), &process, invocation, cancellation)?;
+            }
             for binding in bindings {
                 if !binding.process.is_authorized() {
                     continue;
                 }
-                let decision =
-                    self.run_config(&binding.config, &binding.process, invocation, cancellation)?;
+                if builtin_thread_process.is_none() {
+                    self.run_hooks(
+                        &config,
+                        builtins.iter(),
+                        &binding.process,
+                        invocation,
+                        cancellation,
+                    )?;
+                }
+                let decision = self.run_hooks(
+                    &binding.config,
+                    binding.config.hooks.values(),
+                    &binding.process,
+                    invocation,
+                    cancellation,
+                )?;
                 if matches!(decision, HookDecision::Deny { .. }) {
                     return Ok(decision);
                 }
@@ -366,21 +436,23 @@ impl DeclarativeHookRuntime {
         Ok(HookDecision::Continue)
     }
 
-    fn run_config(
+    fn run_hooks<'a>(
         &self,
         config: &HooksConfig,
+        hooks: impl Iterator<Item = &'a HookConfig>,
         process: &dyn HookProcessExecutor,
         invocation: &HookInvocation<'_>,
         cancellation: &CancellationToken,
     ) -> Result<HookDecision, CoreError> {
-        for hook in config.hooks.values() {
+        for hook in hooks {
             cancellation
                 .check()
                 .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
-            if hook.enablement != HookEnablement::Enabled || !matches_event(hook, invocation) {
+            if !is_enabled(config, hook) || !matches_event(hook, invocation) {
                 continue;
             }
             let started = self.runs.start(hook, invocation);
+            let builtin = hook.id.builtin().is_some();
             let scope = invocation.scope();
             let run_observer = self
                 .run_observer
@@ -410,7 +482,11 @@ impl DeclarativeHookRuntime {
                     self.policy.as_ref(),
                     cancellation,
                 )?;
-                let input = encode_input(hook, invocation, process.dir().canonical_path())?;
+                let input = if builtin {
+                    Vec::new()
+                } else {
+                    encode_input(hook, invocation, process.dir().canonical_path())?
+                };
                 evidence.input = String::from_utf8_lossy(&input).into_owned();
                 let observer = self
                     .execution_observer
@@ -453,7 +529,11 @@ impl DeclarativeHookRuntime {
             if let Some(observer) = &run_observer {
                 observer.updated(&scope, &completed, Some(&evidence))?;
             }
-            let decision = result?;
+            let decision = match result {
+                // Built-ins report their own failure without suppressing other observations.
+                Err(CoreError::Execution(_) | CoreError::Policy(_)) if builtin => continue,
+                result => result?,
+            };
             if matches!(decision, HookDecision::Deny { .. }) {
                 return Ok(decision);
             }
@@ -481,10 +561,15 @@ impl DeclarativeHookRuntime {
 }
 
 fn has_enabled_hooks(config: &HooksConfig) -> bool {
-    config
-        .hooks
-        .values()
-        .any(|hook| hook.enablement == HookEnablement::Enabled)
+    config.hooks.values().any(|hook| is_enabled(config, hook))
+        || config
+            .enabled_builtins
+            .iter()
+            .any(|builtin| !config.paused_events.contains(&builtin.event()))
+}
+
+fn is_enabled(config: &HooksConfig, hook: &ash_config::HookConfig) -> bool {
+    hook.enablement == HookEnablement::Enabled && !config.paused_events.contains(&hook.event)
 }
 
 impl HookService for DeclarativeHookRuntime {
@@ -496,7 +581,15 @@ impl HookService for DeclarativeHookRuntime {
         if config
             .hooks
             .values()
-            .any(|hook| hook.enablement == HookEnablement::Enabled && hook.event == event)
+            .any(|hook| is_enabled(&config, hook) && hook.event == event)
+        {
+            return true;
+        }
+        if !config.paused_events.contains(&event)
+            && config
+                .enabled_builtins
+                .iter()
+                .any(|builtin| builtin.event() == event)
         {
             return true;
         }
@@ -510,7 +603,7 @@ impl HookService for DeclarativeHookRuntime {
                     .config
                     .hooks
                     .values()
-                    .any(|hook| hook.enablement == HookEnablement::Enabled && hook.event == event)
+                    .any(|hook| is_enabled(&binding.config, hook) && hook.event == event)
                     && binding.process.is_authorized()
             })
     }

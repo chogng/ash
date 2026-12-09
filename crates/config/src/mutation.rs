@@ -118,18 +118,23 @@ pub(crate) fn apply_command(
             document.hooks.hooks.insert(hook.id.clone(), hook.clone());
         }
         UserConfigCommand::RemoveHook { hook_id } => {
+            if hook_id.builtin().is_some() {
+                return Err(ConfigError(format!(
+                    "Built-in Hook '{hook_id}' cannot be removed"
+                )));
+            }
             document.hooks.hooks.remove(hook_id);
         }
         UserConfigCommand::SetHookEnablement {
             hook_id,
             enablement,
         } => {
-            let hook = document
+            document
                 .hooks
-                .hooks
-                .get_mut(hook_id)
-                .ok_or_else(|| ConfigError(format!("Hook '{}' is not configured", hook_id)))?;
-            hook.enablement = *enablement;
+                .set_global_hook_enablement(hook_id, *enablement)?;
+        }
+        UserConfigCommand::SetHookEventEnablement { event, enablement } => {
+            document.hooks.set_event_enablement(*event, *enablement)?;
         }
         UserConfigCommand::ConfigureLanguageServer { server_id, config } => {
             config.validate()?;

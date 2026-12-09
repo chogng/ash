@@ -2,7 +2,6 @@ import { Schemas } from '../../../../../base/common/network.js';
 import { IWorkbenchHostService } from '../../../../services/host/common/workbenchHostService.js';
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../services/editor/common/editorService.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
-import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { ITextModelService } from '../../../../../editor/common/services/resolverService.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
@@ -38,13 +37,16 @@ import { IChatSessionNavigationService } from '../../../../services/chat/common/
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import type { ITextFileSaveEvent } from '../../../../services/textfile/common/textFileService.js';
 import { ITextFileService } from '../../../../services/textfile/common/textfiles.js';
+import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
+import { IWorkingCopyService } from '../../../../services/workingCopy/common/workingCopyService.js';
+import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import { IPromptsService } from '../../common/promptSyntax/service/promptsService.js';
 import { PromptsService } from '../../common/promptSyntax/service/promptsServiceImpl.js';
 import { AICustomizationManagementEditor } from '../../browser/aiCustomization/aiCustomizationManagementEditor.js';
 import { HooksManagementWidget } from '../../browser/aiCustomization/hooksManagementWidget.js';
 
 const document = browserEnvironment.window.document;
-const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
+const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', pausedEvents: [], hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
 
 function setup(resources: DisposableStore, read: () => Promise<readonly HookSource[]>, localization: ILocalizationService = { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters) }) {
 	const services = resources.add(new InstantiationService());
@@ -72,6 +74,8 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	services.registerInstance(IStorageService, { onWillSaveState: Event.None } as IStorageService);
 	assert.throws(() => services.createInstance(HooksManagementWidget, document.body, {}), /textFileService/u);
 	services.registerInstance(ITextFileService, { onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Management must not resolve text files itself'), save: async () => assert.fail('Management must not persist text files itself') });
+	const workingCopyServices = resources.add(new TestUriIdentityServices(files));
+	services.registerInstance(IWorkingCopyService, resources.add(workingCopyServices.createInstance(BrowserWorkingCopyService)));
 	const pane = resources.add(services.createInstance(AICustomizationManagementEditor));
 	const container = document.createElement('main');
 	document.body.append(container);
@@ -174,7 +178,7 @@ test('Embedded Hooks follows the Code project catalog independently of the curre
 	const tabList = widget.domNode.querySelector('[role="tablist"]')!;
 	const tabs = () => [...tabList.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 	const labels = () => tabs().map(tab => tab.textContent);
-	assert.deepEqual(labels(), ['User', 'Fixture project', 'Other project']);
+	assert.deepEqual(labels(), ['Global', 'Fixture project', 'Other project']);
 	const userTab = tabs()[0];
 	const fixtureTab = tabs()[1];
 	fixtureTab.click();
@@ -194,7 +198,7 @@ test('Embedded Hooks follows the Code project catalog independently of the curre
 	projects = [renamed, added];
 	changed.fire();
 	await waitForRefresh(host);
-	assert.deepEqual(labels(), ['User', 'Renamed project', 'New project']);
+	assert.deepEqual(labels(), ['Global', 'Renamed project', 'New project']);
 	assert.equal(tabs()[1], fixtureTab);
 	assert.equal(tabs()[0], userTab);
 	assert.equal(userTab.getAttribute('aria-selected'), 'true');
@@ -202,19 +206,15 @@ test('Embedded Hooks follows the Code project catalog independently of the curre
 	assert.equal(count.textContent, '0');
 });
 
-test('Embedded Hooks drafts a disabled User Hook in the modal editor', async () => {
+test('Embedded Hooks opens existing TOML without preparing a draft for an empty event', async () => {
 	using resources = new DisposableStore();
-	const { container, services, files } = setup(resources, async () => [{ namespace: 'user', configPath: '/profile/hooks.toml', hooks: [] }]);
+	const { container, services, files } = setup(resources, async () => [{ namespace: 'user', configPath: '/profile/hooks.toml', pausedEvents: [], hooks: [] }]);
 	const resource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/hooks.toml' });
 	const original = '# Existing Hook notes\r\n';
 	await files.createDirectory(URI.from({ scheme: Schemas.vscodeUserData, path: '/user' }));
 	await files.writeFile({ resource, content: original }, { create: true, overwrite: false });
-	const model = resources.add(new TextModel(original, { resource, languageId: 'toml' }));
 	services.registerInstance(ITextModelService, {
-		createModelReference: async (uri: URI) => {
-			assert.equal(uri.toString(), resource.toString());
-			return { ...toDisposable(() => { }), object: { textEditorModel: model } };
-		},
+		createModelReference: async () => assert.fail('Opening an empty event should leave model loading to the editor'),
 	} as unknown as ITextModelService);
 	const opened = new DeferredPromise<{ input: IResourceEditorInput; options: EditorOpenOptions; target: EditorOpenTarget; }>();
 	services.registerInstance(IEditorService, {
@@ -227,19 +227,22 @@ test('Embedded Hooks drafts a disabled User Hook in the modal editor', async () 
 	}));
 	widget.setVisible(true);
 	await waitForRefresh(host);
-	const row = widget.domNode.querySelector<HTMLDetailsElement>('.ash-hooks-card > [data-hook-event="preToolUse"]')!;
-	assert.equal(row.open, false);
-	assert.equal(row.querySelector('summary .ash-hooks-event-description')?.textContent, 'Before a tool executes');
-	row.open = true;
-	const add = row.querySelector<HTMLButtonElement>('[data-hook-action="add-event"]')!;
-	assert.equal(add.getAttribute('aria-label'), 'Add PreToolUse Hook');
-	assert.equal(add.disabled, false);
-	add.click();
+	const row = widget.domNode.querySelector<HTMLElement>('.ash-hooks-card > [data-hook-event="preToolUse"]')!;
+	const disclosure = row.querySelector<HTMLButtonElement>('.ash-hooks-event-disclosure')!;
+	assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
+	assert.equal(disclosure.querySelector('.ash-hooks-event-description')?.textContent, 'Before a tool executes');
+	assert.equal(row.querySelector<HTMLElement>('.ash-switch')?.hidden, true);
+	disclosure.click();
+	const edit = row.querySelector<HTMLButtonElement>('[data-hook-action="edit-event"]')!;
+	assert.equal(edit.getAttribute('aria-label'), 'Edit PreToolUse configuration');
+	assert.equal(edit.disabled, false);
+	assert.equal(row.querySelectorAll('.ash-hooks-toolbar button').length, 1);
+	edit.click();
 	const { input, options, target } = await opened.p;
 	assert.equal(input.resource.toString(), resource.toString());
 	assert.equal(target, 'modalGroup');
-	assert.match(model.getValue(), /event = "preToolUse"\s+enablement = "disabled"/u);
-	assert.equal(model.getValueInRange(options.selection!), 'echo');
+	assert.equal(input.initialText, undefined);
+	assert.equal(options.selection, undefined);
 	assert.equal((await files.readFile(resource)).content, original);
 });
 

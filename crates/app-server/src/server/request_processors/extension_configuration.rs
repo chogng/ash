@@ -5,7 +5,9 @@ use super::result;
 use ash_app_server_protocol::protocol::config::HookActionDto;
 use ash_app_server_protocol::protocol::config::HookConfigDto;
 use ash_app_server_protocol::protocol::config::HookEnablementDto;
+use ash_app_server_protocol::protocol::config::HookEnablementTarget;
 use ash_app_server_protocol::protocol::config::HookEventDto;
+use ash_app_server_protocol::protocol::config::HookEventSetEnablementParams;
 use ash_app_server_protocol::protocol::config::HookMatcherDto;
 use ash_app_server_protocol::protocol::config::HookRemoveParams;
 use ash_app_server_protocol::protocol::config::HookSetEnablementParams;
@@ -15,6 +17,8 @@ use ash_app_server_protocol::protocol::config::PluginRequestEnablementDto;
 use ash_app_server_protocol::protocol::config::PluginRequestRemoveParams;
 use ash_app_server_protocol::protocol::config::PluginRequestSetEnablementParams;
 use ash_app_server_protocol::protocol::config::PluginRequestUpsertParams;
+use ash_app_server_protocol::protocol::config::ProjectHookEventSetEnablementParams;
+use ash_app_server_protocol::protocol::config::ProjectHookSetEnablementParams;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_config::ConfigCommandRequest;
 use ash_config::ConfigRevision;
@@ -24,23 +28,34 @@ use ash_config::HookEnablement;
 use ash_config::HookEvent;
 use ash_config::HookId;
 use ash_config::HookMatcher;
+use ash_config::PROJECT_HOOKS_PATH;
 use ash_config::PluginPackageId;
 use ash_config::PluginRequest;
 use ash_config::PluginRequestEnablement;
 use ash_config::PluginVersion;
+use ash_config::ProjectHookDocument;
 use ash_config::UserConfigCommand;
+use ash_file_access::DirId;
+use ash_file_access::Grant;
+use ash_file_access::PathOperation;
+use ash_file_access::Permission;
+use ash_file_system::FileSystem;
+use ash_file_system::FileSystemError;
+use ash_file_system::FileWriteCondition;
+use ash_file_system::LocalFileSystem;
+use ash_file_system::file_revision;
+use ash_protocol::SessionId;
 use serde_json::Value;
+use std::path::Path;
 
 /// Coordinates the existing owners needed by the extension configuration adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait ExtensionConfigRequestProcessorContext: Send + Sync {
-    fn list_session_dirs(
+    fn hook_session_grants(
         &self,
-        session_id: &ash_protocol::SessionId,
-    ) -> Result<
-        super::environment_runtime::SessionDirEntrySnapshotSet,
-        super::environment_runtime::EnvironmentRuntimeError,
-    >;
+        session_id: &SessionId,
+    ) -> Result<Vec<Grant>, super::environment_runtime::EnvironmentRuntimeError>;
+    fn project_hooks_changed(&self, dir: &ash_file_access::Dir);
 }
 
 pub(super) struct ExtensionConfigRequestProcessor<
@@ -105,8 +120,6 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         use ash_app_server_protocol::protocol::config::HookListParams;
         use ash_app_server_protocol::protocol::config::HookListResult;
         use ash_app_server_protocol::protocol::config::HookSourceDto;
-        use ash_file_access::Dir;
-        use ash_file_access::Permission;
 
         let params: HookListParams = decode(params)?;
         let store = self.config_store()?;
@@ -120,26 +133,59 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
                 .values
                 .hooks
                 .hooks
-                .into_values()
+                .values()
+                .cloned()
+                .chain(snapshot.values.hooks.builtin_declarations())
                 .map(hook_config_dto)
                 .collect(),
+            paused_events: snapshot
+                .values
+                .hooks
+                .paused_events
+                .into_iter()
+                .map(hook_event_dto)
+                .collect(),
+            enablement_target: Some(HookEnablementTarget::User {
+                revision: snapshot.revision.get(),
+            }),
         }];
         if let Some(session_id) = params.session_id {
-            let dirs = self.context.list_session_dirs(&session_id)?;
-            for entry in dirs.dirs {
-                // A Session may expose a directory without granting configuration discovery.
-                if !entry.permissions.allows(Permission::LoadConfig)
-                    || !entry.permissions.allows(Permission::DiscoverHooks)
+            for grant in self.context.hook_session_grants(&session_id)? {
+                if !grant.permissions().allows(Permission::LoadConfig)
+                    || !grant.permissions().allows(Permission::DiscoverHooks)
                 {
                     continue;
                 }
-                let dir = Dir::open_local(&entry.path)
-                    .map_err(|_| RpcError::new(-32072, AppServerErrorName::EnvironmentFailed))?;
-                let (config_path, hooks) = super::environment_runtime::read_dir_hooks(&dir)?;
+                let document = read_project_hook_document(&grant)?;
+                let dir_id = grant.dir().id();
+                let enablement_target = grant
+                    .authorize(Permission::WriteFiles)
+                    .ok()
+                    .filter(|authorization| {
+                        authorization
+                            .path_policy()
+                            .allows(Path::new(PROJECT_HOOKS_PATH), PathOperation::Write)
+                    })
+                    .map(|_| HookEnablementTarget::Project {
+                        dir_id: dir_id.clone(),
+                        revision: file_revision(document.source().as_bytes()),
+                    });
                 sources.push(HookSourceDto {
-                    namespace: format!("dir:{}", dir.id()),
-                    config_path,
-                    hooks: hooks.hooks.into_values().map(hook_config_dto).collect(),
+                    namespace: format!("dir:{dir_id}"),
+                    config_path: document.path,
+                    hooks: document
+                        .hooks
+                        .hooks
+                        .into_values()
+                        .map(hook_config_dto)
+                        .collect(),
+                    paused_events: document
+                        .hooks
+                        .paused_events
+                        .into_iter()
+                        .map(hook_event_dto)
+                        .collect(),
+                    enablement_target,
                 });
             }
         }
@@ -182,11 +228,120 @@ impl<'ctx, C: ExtensionConfigRequestProcessorContext + ?Sized>
         result(&config_command_result(outcome))
     }
 
+    pub(super) fn project_hook_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+        let params: ProjectHookSetEnablementParams = decode(params)?;
+        let hook_id = HookId::new(params.hook_id).map_err(invalid_params)?;
+        let enablement = hook_enablement_from_dto(params.enablement);
+        self.edit_project_hooks(
+            &params.session_id,
+            params.dir_id,
+            &params.expected_revision,
+            |document| document.edit_enablement(&hook_id, enablement),
+        )
+    }
+
+    pub(super) fn hook_event_set_enablement(&self, params: &Value) -> Result<Value, RpcError> {
+        let params: HookEventSetEnablementParams = decode(params)?;
+        let outcome = self.config_store()?.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::SetHookEventEnablement {
+                event: hook_event_from_dto(params.event),
+                enablement: hook_enablement_from_dto(params.enablement),
+            },
+        })?;
+        result(&config_command_result(outcome))
+    }
+
+    pub(super) fn project_hook_event_set_enablement(
+        &self,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: ProjectHookEventSetEnablementParams = decode(params)?;
+        let event = hook_event_from_dto(params.event);
+        let enablement = hook_enablement_from_dto(params.enablement);
+        self.edit_project_hooks(
+            &params.session_id,
+            params.dir_id,
+            &params.expected_revision,
+            |document| document.edit_event_enablement(event, enablement),
+        )
+    }
+
+    fn edit_project_hooks(
+        &self,
+        session_id: &SessionId,
+        dir_id: DirId,
+        expected_revision: &str,
+        edit: impl FnOnce(&ProjectHookDocument) -> Result<Option<String>, ash_config::ConfigError>,
+    ) -> Result<Value, RpcError> {
+        if expected_revision.len() != 64
+            || !expected_revision
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(invalid_params("Invalid file revision"));
+        }
+        let grant = self
+            .context
+            .hook_session_grants(session_id)?
+            .into_iter()
+            .find(|grant| grant.dir().id() == dir_id)
+            .ok_or_else(hook_permission_required)?;
+        let authorization = grant
+            .authorize(Permission::WriteFiles)
+            .map_err(|_| hook_permission_required())?;
+        let document = read_project_hook_document(&grant)?;
+        let path = Path::new(PROJECT_HOOKS_PATH);
+        if file_revision(document.source().as_bytes()) != expected_revision {
+            return Err(FileSystemError::RevisionConflict(path.into()).into());
+        }
+        if let Some(updated) = edit(&document)? {
+            LocalFileSystem::from_authorization(authorization)
+                .write_file_with_condition(
+                    path,
+                    updated.as_bytes(),
+                    document.source().len().max(updated.len()),
+                    &FileWriteCondition::ExpectedRevision(expected_revision.into()),
+                )
+                .map_err(|error| match error {
+                    FileSystemError::PermissionDenied(_) => hook_permission_required(),
+                    FileSystemError::ReadLimitExceeded { .. } => {
+                        FileSystemError::RevisionConflict(path.into()).into()
+                    }
+                    other => other.into(),
+                })?;
+            self.context.project_hooks_changed(grant.dir());
+        }
+        result(&())
+    }
+
     fn config_store(&self) -> Result<std::sync::Arc<ash_config::ConfigStore>, RpcError> {
         self.config
             .clone()
             .ok_or_else(|| RpcError::new(-32030, AppServerErrorName::ConfigUnavailable))
     }
+}
+
+fn read_project_hook_document(grant: &Grant) -> Result<ProjectHookDocument, RpcError> {
+    if !grant.permissions().allows(Permission::LoadConfig) {
+        return Err(hook_permission_required());
+    }
+    let discovery = grant
+        .authorize(Permission::DiscoverHooks)
+        .map_err(|_| hook_permission_required())?;
+    Ok(discovery
+        .execute(
+            grant.subject(),
+            grant.dir(),
+            Permission::DiscoverHooks,
+            || ash_config::read_project_hooks(grant.dir()),
+        )
+        .map_err(|_| hook_permission_required())??)
+}
+
+fn hook_permission_required() -> RpcError {
+    RpcError::new(-32073, AppServerErrorName::PermissionRequired)
 }
 
 pub(super) fn plugin_request_dto(request: PluginRequest) -> PluginRequestDto {
@@ -222,6 +377,7 @@ fn plugin_enablement_from_dto(enablement: PluginRequestEnablementDto) -> PluginR
 pub(super) fn hook_config_dto(hook: HookConfig) -> HookConfigDto {
     HookConfigDto {
         id: hook.id.to_string(),
+        builtin: hook.id.builtin(),
         event: hook_event_dto(hook.event),
         matcher: HookMatcherDto {
             tool_names: hook.matcher.tool_names.into_iter().collect(),
@@ -233,6 +389,9 @@ pub(super) fn hook_config_dto(hook: HookConfig) -> HookConfigDto {
 }
 
 fn hook_config_from_dto(hook: HookConfigDto) -> Result<HookConfig, RpcError> {
+    if hook.builtin.is_some() {
+        return Err(invalid_params("Built-in Hooks can only change enablement"));
+    }
     Ok(HookConfig {
         id: HookId::new(hook.id).map_err(invalid_params)?,
         event: hook_event_from_dto(hook.event),

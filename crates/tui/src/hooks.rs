@@ -318,6 +318,14 @@ impl Panel {
         };
         let (source, hook) = self.find_hook(id)?;
         let HookActionDto::Process { program, args } = &hook.action;
+        let origin = if hook.builtin.is_some() {
+            (
+                "Source",
+                crate::nls::localize_owned(self.language, "Built into Ash"),
+            )
+        } else {
+            ("Source file", source.config_path.display().to_string())
+        };
         Some(DetailList::new(
             id,
             [
@@ -326,7 +334,7 @@ impl Panel {
                     "Enablement",
                     crate::nls::localize_owned(self.language, enablement_label(hook.enablement)),
                 ),
-                ("Source file", source.config_path.display().to_string()),
+                origin,
                 (
                     "Tool names",
                     serde_json::to_string(&hook.matcher.tool_names).expect("tool names serialize"),

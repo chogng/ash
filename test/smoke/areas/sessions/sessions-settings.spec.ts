@@ -2,15 +2,17 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
 import { captureElectronMenu } from '../../../automation/menus.js';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { EditorGroup } from '../../../automation/editors.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { DEVELOPMENT_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
 import type { Locator } from '@playwright/test';
 
 test('Agent Window download history opens inside Settings and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
@@ -81,6 +83,196 @@ test('Agent Window download history opens inside Settings and returns keyboard f
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+	test('Built-in Hooks start disabled on a fresh profile and save only their enablement', { tag: ['@electron-app-server'] }, async ({ application, target, workbench }) => {
+		if (!('evaluate' in application)) throw new Error('Expected Electron');
+		const profile = await application.evaluate(() => process.env.ASH_HOME);
+		if (!profile) throw new Error('Expected the isolated Ash profile');
+		const page = await workbench.openAgentsWindow(target.kind);
+		await page.keyboard.press('ControlOrMeta+,');
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).click();
+		await expect(page.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(settings.getByText('33 种事件 · 已配置 3 个 Hook')).toBeVisible();
+		const sessionStart = settings.locator('[data-hook-event="sessionStart"]');
+		await sessionStart.locator('.ash-hooks-event-disclosure').click();
+		await expect(sessionStart.getByRole('switch', { name: '启用钩子 会话开始时记录 Git 状态' })).not.toBeChecked();
+		const stop = settings.locator('[data-hook-event="stop"]');
+		await stop.locator('.ash-hooks-event-disclosure').click();
+		const staged = stop.getByRole('switch', { name: '启用钩子 检查 Git 已暂存补丁' });
+		const unstaged = stop.getByRole('switch', { name: '启用钩子 检查 Git 未暂存补丁' });
+		await expect(staged).not.toBeChecked();
+		await expect(unstaged).not.toBeChecked();
+		await expect(stop.getByText('Ash 内置', { exact: true })).toHaveCount(2);
+		await staged.press('Space');
+		await expect(staged).toBeChecked();
+		await expect(unstaged).not.toBeChecked();
+		const configPath = join(profile, 'hooks.toml');
+		await expect.poll(() => readFile(configPath, 'utf8')).toMatch(/^enabledBuiltins = \[\s*"gitIndexCheckOnStop",?\s*\]\s*$/u);
+		await stop.locator('.ash-hooks-event-header .ash-switch-track').click();
+		await expect(stop.getByText('已启用 · 整组已暂停')).toBeVisible();
+		const pausedConfig = await readFile(configPath, 'utf8');
+		const view = stop.getByRole('button', { name: '查看 Stop 内置配置', exact: true });
+		await expect(stop.locator('.ash-hooks-toolbar button')).toHaveCount(1);
+		await view.click();
+		const preview = page.getByRole('dialog', { name: 'Stop 内置钩子', exact: true });
+		const previewContents = preview.locator('.view-lines');
+		await expect(previewContents).toContainText('此事件的钩子组已暂停。');
+		await expect(previewContents).toContainText('检查 Git 未暂存补丁');
+		await expect(previewContents).toContainText('检查 Git 已暂存补丁');
+		await expect(previewContents).toContainText('program = "git"');
+		await expect(previewContents).toContainText('"--cached"');
+		await expect(previewContents).toContainText('enablement = "enabled"');
+		await expect(previewContents).toContainText('enablement = "disabled"');
+		await expect(previewContents).not.toContainText('user:hook:stop-');
+		await page.keyboard.insertText('# Should not be editable');
+		await expect(previewContents).not.toContainText('Should not be editable');
+		await page.keyboard.press('Escape');
+		await expect(preview).toBeHidden();
+		expect(await readFile(configPath, 'utf8')).toBe(pausedConfig);
+
+		await stop.locator('.ash-hooks-event-header .ash-switch-track').click();
+		await expect(staged).toBeChecked();
+		await expect(unstaged).not.toBeChecked();
+		await staged.press('Space');
+		await expect(staged).not.toBeChecked();
+		await expect.poll(() => readFile(configPath, 'utf8')).not.toContain('enabledBuiltins');
+		const original = await readFile(configPath, 'utf8');
+
+		await view.click();
+		await expect(previewContents).not.toContainText('enablement = "enabled"');
+		await preview.getByRole('button', { name: '编辑全局 hooks.toml', exact: true }).click();
+		const modal = page.getByRole('dialog', { name: 'hooks.toml', exact: true });
+		await expect(modal).toBeVisible();
+		const contents = modal.locator('.view-lines');
+		await expect(contents).not.toContainText('user:hook:stop-');
+		await page.keyboard.press('Escape');
+		await expect(modal).toBeHidden();
+		expect(await readFile(configPath, 'utf8')).toBe(original);
+
+		const empty = settings.locator('[data-hook-event="preToolUse"]');
+		await empty.locator('.ash-hooks-event-disclosure').click();
+		await empty.getByRole('button', { name: '编辑 PreToolUse 配置', exact: true }).click();
+		await expect(modal).toBeVisible();
+		await page.keyboard.insertText('# User edit');
+		await expect(contents).toContainText('# User edit');
+		expect(await readFile(configPath, 'utf8')).toBe(original);
+		await page.keyboard.press('ControlOrMeta+s');
+		await expect.poll(() => readFile(configPath, 'utf8')).toContain('# User edit');
+	});
+
+	test('Hook switches persist global and project event and individual enablement', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+		if (!('evaluate' in application)) throw new Error('Expected Electron');
+		const profile = await application.evaluate(() => process.env.ASH_HOME);
+		if (!profile) throw new Error('Expected the isolated Ash profile');
+		const root = testWorkspace.directory;
+		const projectName = 'Hooks fixture';
+		const sessionName = 'Project Hook settings';
+		const userHook = 'user:hook:global-switch';
+		const connection = await connectProfile(application, undefined, root, workbench.page, { directoryGrantsHost: true });
+		try {
+			const { client } = connection;
+			const { revision } = await client.request(APP_SERVER_METHODS['config/read'], {});
+			await client.request(APP_SERVER_METHODS['config/directoryGrants/set'], {
+				path: root, expectedRevision: revision, commandId: randomUUID(), permissions: [...DEVELOPMENT_DIR_PERMISSIONS],
+			});
+			await client.request(APP_SERVER_METHODS['project/create'], {
+				commandId: randomUUID(), projectId: randomUUID(), name: projectName, description: '', scope: 'code',
+				materials: [{ kind: 'folder', name: projectName, path: pathToFileURL(root).toString() }],
+			});
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: randomUUID(), kind: 'code', title: sessionName, agent: { type: 'default' },
+				executionTarget: { type: 'local', root },
+			});
+			await client.request(APP_SERVER_METHODS['session/dirs/add'], {
+				sessionId: session.sessionId, path: root, permissions: [...DEVELOPMENT_DIR_PERMISSIONS],
+			});
+			const { sources } = await client.request(APP_SERVER_METHODS['hook/list'], { sessionId: session.sessionId });
+			const projectSource = sources.find(source => source.enablementTarget?.type === 'project');
+			if (!projectSource) throw new Error('Expected the fixture’s writable Hook source');
+			const projectHook = `${projectSource.namespace}:hook:project-switch`;
+			const declaration = (id: string) => `["${id}"]\nid = "${id}"\nevent = "preToolUse"\nenablement = "disabled" # keep project comment\n["${id}".action]\ntype = "process"\nprogram = "fixture-hook"\n`;
+			const globalFile = join(profile, 'hooks.toml');
+			const projectFile = projectSource.configPath;
+			const projectText = declaration(projectHook) + '\n' + declaration(`${projectSource.namespace}:hook:unrelated`);
+			await mkdir(join(root, '.ash'), { recursive: true });
+			await writeFile(globalFile, declaration(userHook));
+			await writeFile(projectFile, projectText);
+
+			const page = await workbench.openAgentsWindow(target.kind);
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			await page.locator(`.ash-sessions-list [data-item="session:${session.sessionId}"] .ash-sessions-list-item`).click();
+			await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat:visible')).toHaveAttribute('data-session-id', session.sessionId);
+			await page.keyboard.press('ControlOrMeta+,');
+			const settings = page.getByRole('region', { name: '设置', exact: true });
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true }).click();
+			const event = settings.locator('[data-hook-event="preToolUse"]');
+			const summary = event.locator('.ash-hooks-event-disclosure');
+			await expect(summary.getByRole('switch')).toHaveCount(0);
+			const group = event.getByRole('switch', { name: '启用 PreToolUse 钩子组', exact: true });
+			const groupTrack = event.locator('.ash-hooks-event-header .ash-switch-track');
+			const notification = settings.locator('[data-hook-event="notification"]');
+			await expect(notification.getByRole('switch')).toHaveCount(0);
+			await expect(summary).toHaveAttribute('aria-expanded', 'false');
+			await expect(group).toBeChecked();
+			await group.press('Space');
+			await expect(group).not.toBeChecked();
+			await expect(group).toBeFocused();
+			await expect(summary).toHaveAttribute('aria-expanded', 'false');
+			await expect.poll(() => readFile(globalFile, 'utf8')).toMatch(/pausedEvents = \[.*"preToolUse"/su);
+			await summary.click();
+			const global = event.getByRole('switch', { name: `启用钩子 ${userHook}`, exact: true });
+			await expect(global).not.toBeChecked();
+			await global.press('Space');
+			await expect(global).toBeChecked();
+			await expect.poll(() => readFile(globalFile, 'utf8')).toMatch(/enablement = "enabled"/u);
+			await expect(global).toBeFocused();
+			await expect(global).toHaveAccessibleDescription('此事件的钩子组已暂停。');
+			await testInfo.attach('global-hook-switch', { body: await page.screenshot(), contentType: 'image/png' });
+
+			await page.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: projectName }).click();
+			const project = event.getByRole('switch', { name: `启用钩子 ${projectHook}`, exact: true });
+			await expect(project).toBeEnabled();
+			await expect(project).not.toBeChecked();
+			await project.press('Space');
+			await expect(project).toBeChecked();
+			const mixedProjectText = projectText.replace('enablement = "disabled"', 'enablement = "enabled"');
+			await expect.poll(() => readFile(projectFile, 'utf8')).toBe(mixedProjectText);
+			const sibling = event.getByRole('switch', { name: /:hook:unrelated$/u });
+			await expect(sibling).not.toBeChecked();
+			await expect(group).toBeChecked();
+			await groupTrack.click();
+			await expect(group).not.toBeChecked();
+			await expect(project).toBeChecked();
+			await expect(sibling).not.toBeChecked();
+			await expect(summary).toHaveAttribute('aria-expanded', 'true');
+			await expect(event.getByText('已启用 · 整组已暂停', { exact: true })).toBeVisible();
+			await expect.poll(() => readFile(projectFile, 'utf8')).toBe('pausedEvents = ["preToolUse"]\n' + mixedProjectText);
+			await testInfo.attach('project-hook-switch', { body: await page.screenshot(), contentType: 'image/png' });
+			await groupTrack.click();
+			await expect(group).toBeChecked();
+			await expect(project).toBeChecked();
+			await expect(sibling).not.toBeChecked();
+			await expect.poll(() => readFile(projectFile, 'utf8')).toBe(mixedProjectText);
+			await project.press('Space');
+			await expect(project).not.toBeChecked();
+			await expect.poll(() => readFile(projectFile, 'utf8')).toBe(projectText);
+			const modal = page.getByRole('dialog', { name: 'hooks.toml', exact: true });
+			await event.getByRole('button', { name: '编辑 PreToolUse 配置', exact: true }).click();
+			await expect(modal.locator('.view-lines')).toContainText('project-switch');
+			await expect(modal.locator('.view-lines')).not.toContainText(':hook:preToolUse-');
+			await modal.locator('.ash-modal-editor-close button').click();
+			expect(await readFile(projectFile, 'utf8')).toBe(projectText);
+			await page.getByRole('tablist', { name: '配置范围' }).getByRole('tab', { name: '全局' }).click();
+			await expect(group).not.toBeChecked();
+			await group.press('Space');
+			await expect(group).toBeChecked();
+			await expect(global).toBeChecked();
+			await expect.poll(() => readFile(globalFile, 'utf8')).not.toContain('pausedEvents');
+		} finally {
+			await connection.close();
+		}
+	});
+
 	test('Settings opens without searching and shows Hooks alongside the browser categories', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
 		if (target.appServerMode === 'required') {
 			const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
@@ -103,18 +295,29 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
 		await hooks.click();
 		await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
+		const tabs = page.locator('.ash-hooks-header').getByRole('tablist', { name: '配置范围' });
+		const global = tabs.getByRole('tab', { name: '全局', exact: true });
+		await expect(global).toHaveAttribute('aria-selected', 'true');
+		await expect(global).toHaveAccessibleDescription('当前用户配置，跨项目生效');
+		await global.hover();
+		await expect(page.getByRole('tooltip').getByText('当前用户配置，跨项目生效', { exact: true })).toBeVisible();
 		if (target.appServerMode === 'required') {
 			await expect(settings.getByText(/33 种事件 · 已配置 \d+ 个 Hook/u)).toBeVisible();
-			const tabs = page.locator('.ash-hooks-header').getByRole('tablist');
 			for (const name of ['Ash Project', 'Pagination Project']) {
-				await expect(tabs.getByRole('tab', { name, exact: true })).toBeVisible();
+				const project = tabs.getByRole('tab', { name, exact: true });
+				await expect(project).toBeVisible();
+				await expect(project).toHaveAccessibleDescription('仅在此项目中生效');
 			}
+			await tabs.getByRole('tab', { name: 'Ash Project', exact: true }).hover();
+			await expect(page.getByRole('tooltip').getByText('仅在此项目中生效', { exact: true })).toBeVisible();
+			await expect(global).toHaveAttribute('aria-selected', 'true');
+			await testInfo.attach('hook-project-scope-tooltip', { body: await page.screenshot(), contentType: 'image/png' });
 		}
 		const beforeTool = settings.locator('[data-hook-event="preToolUse"]');
-		const summary = beforeTool.locator('summary');
+		const summary = beforeTool.locator('.ash-hooks-event-disclosure');
 		const badge = summary.locator('.ash-count-badge');
 		const trigger = summary.getByText('工具执行前', { exact: true });
-		await expect(beforeTool).toHaveJSProperty('open', false);
+		await expect(summary).toHaveAttribute('aria-expanded', 'false');
 		await expect(trigger).toBeVisible();
 		await expect(summary).toHaveAccessibleDescription('工具执行前');
 		const title = await summary.getByText('PreToolUse', { exact: true }).boundingBox();
@@ -130,7 +333,7 @@ test.describe('Settings in Simplified Chinese', () => {
 			await expect(badge).toBeHidden();
 			await expect(summary).toHaveAccessibleName('PreToolUse');
 		}
-		const notification = settings.locator('[data-hook-event="notification"] > summary');
+		const notification = settings.locator('[data-hook-event="notification"] .ash-hooks-event-disclosure');
 		const restingBackground = await notification.evaluate(row => getComputedStyle(row).backgroundColor);
 		await notification.hover();
 		await expect(notification).toHaveCSS('background-color', restingBackground);
@@ -139,7 +342,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(summary).toBeFocused();
 		await expect(summary).toHaveCSS('outline-style', 'solid');
 		await summary.press('Enter');
-		await expect(beforeTool).toHaveJSProperty('open', true);
+		await expect(summary).toHaveAttribute('aria-expanded', 'true');
 		await expect(beforeTool.getByText('工具执行前', { exact: true })).toHaveCount(1);
 		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="browser"]').click();
 		await expect(settings.getByRole('heading', { name: '下载', exact: true })).toBeVisible();

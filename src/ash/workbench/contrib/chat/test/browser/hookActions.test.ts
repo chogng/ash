@@ -76,7 +76,7 @@ test('Opening a Hook configuration cannot create or focus the old file after a w
 	services.registerInstance(IAppServerRemoteAgentService, { connection: { kind: 'local', generation: 1 } } as IAppServerRemoteAgentService);
 	services.registerInstance(IEditorService, { openEditor: async () => { calls.push('editor'); } } as unknown as IEditorService);
 	services.registerInstance(IFileService, { stat: async (resource: URI) => { throw new FileNotFoundError(resource); }, createDirectory: () => { calls.push('directory'); return pending.p; }, createFile: async () => { calls.push('file'); } } as unknown as IFileService);
-	const opening = services.invokeFunction(openHookConfiguration, { configPath: '/fixture/.ash/config.toml', namespace: 'directory:fixture' });
+	const opening = services.invokeFunction(openHookConfiguration, { configPath: '/fixture/.ash/hooks.toml', namespace: 'directory:fixture' });
 	await Promise.resolve();
 	workspace.updateWorkspace({ id: 'fixture', folders: [] });
 	await pending.complete();
@@ -95,8 +95,8 @@ test('Opening a generic remote Hook configuration preserves its owning authority
 	services.registerInstance(IAppServerRemoteAgentService, { connection: { kind: 'remote', generation: 1, authority: 'fixture-cloud' } } as IAppServerRemoteAgentService);
 	services.registerInstance(IEditorService, { openEditor: async input => { calls.push(`editor:${input.resource}`); } } as IEditorService);
 	services.registerInstance(IFileService, { stat: async (resource: URI) => { throw new FileNotFoundError(resource); }, createDirectory: async (resource: URI) => { calls.push(`directory:${resource}`); }, createFile: async (resource: URI) => { calls.push(`file:${resource}`); } } as unknown as IFileService);
-	await services.invokeFunction(openHookConfiguration, { configPath: '/fixture/.ash/config.toml', namespace: 'directory:fixture' });
-	assert.deepEqual(calls, ['directory:ash-remote://fixture-cloud/fixture/.ash', 'file:ash-remote://fixture-cloud/fixture/.ash/config.toml', 'editor:ash-remote://fixture-cloud/fixture/.ash/config.toml']);
+	await services.invokeFunction(openHookConfiguration, { configPath: '/fixture/.ash/hooks.toml', namespace: 'directory:fixture' });
+	assert.deepEqual(calls, ['directory:ash-remote://fixture-cloud/fixture/.ash', 'file:ash-remote://fixture-cloud/fixture/.ash/hooks.toml', 'editor:ash-remote://fixture-cloud/fixture/.ash/hooks.toml']);
 });
 
 
@@ -104,7 +104,7 @@ test('Opening existing Hook TOML does not require write access', async () => {
 	using resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
 	const root = URI.file('/fixture');
-	const resource = URI.joinPath(root, '.ash', 'config.toml');
+	const resource = URI.joinPath(root, '.ash', 'hooks.toml');
 	const workspace = resources.add(new TestWorkspaceService({ id: 'fixture', folders: [{ id: 'folder', name: 'fixture', index: 0, uri: root }] }));
 	const opened: string[] = [];
 	services.registerInstance(IWorkspaceContextService, workspace);

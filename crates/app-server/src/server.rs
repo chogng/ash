@@ -4564,6 +4564,15 @@ impl AppServer {
             Some(ClientMethod::HookSetEnablement) => self
                 .extension_config_processor()
                 .hook_set_enablement(&request.params),
+            Some(ClientMethod::ProjectHookSetEnablement) => self
+                .extension_config_processor()
+                .project_hook_set_enablement(&request.params),
+            Some(ClientMethod::HookEventSetEnablement) => self
+                .extension_config_processor()
+                .hook_event_set_enablement(&request.params),
+            Some(ClientMethod::ProjectHookEventSetEnablement) => self
+                .extension_config_processor()
+                .project_hook_event_set_enablement(&request.params),
             Some(ClientMethod::InstructionImportPreview) => self
                 .instruction_import_processor()
                 .instruction_import_preview(&request.params),

@@ -753,7 +753,7 @@ fn hook_catalog_request_and_sources_round_trip_without_granting_execution() {
         serde_json::from_value::<HookListParams>(serde_json::json!({"path": "/untrusted"}))
             .is_err()
     );
-    let wire = serde_json::json!({"sources": [{"namespace": "user", "configPath": "/profile/hooks.toml", "hooks": [{
+    let wire = serde_json::json!({"sources": [{"namespace": "user", "configPath": "/profile/hooks.toml", "pausedEvents": ["preToolUse"], "hooks": [{
         "id": "user:hook:check", "event": "preToolUse", "matcher": {"toolNames": []},
         "action": {"type": "process", "program": "check", "args": ["--verify"]}, "enablement": "disabled"
     }]}]});

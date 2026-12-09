@@ -1214,6 +1214,23 @@ impl UpdateBroker {
         });
     }
 
+    pub(super) fn publish_project_hooks_changed(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.subscribers.retain(|_, subscriber| {
+                let Some(queue) = subscriber.queue.upgrade() else {
+                    return false;
+                };
+                if subscriber.scope_id == self.scope_id {
+                    queue.push(notification(
+                        ServerNotificationMethod::ProjectHooksChanged,
+                        &EmptyParams {},
+                    ));
+                }
+                true
+            });
+        }
+    }
+
     pub(super) fn publish_connectors_changed(&self, generation: u64) {
         let Ok(mut state) = self.state.lock() else {
             return;

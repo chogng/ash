@@ -3130,6 +3130,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		{
 			namespace: 'user',
 			configPath: '/profile/hooks.toml',
+			pausedEvents: [],
 			hooks: [
 				{
 					id: 'user:hook:check',
@@ -4008,7 +4009,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(openUserToml, 1);
 	hookSearch.value = '';
 	hookSearch.dispatchEvent(new browserEnvironment.window.Event('input', { bubbles: true }));
-	sources = [{ namespace: 'user', configPath: '/profile/hooks.toml', hooks: [] }];
+	sources = [{ namespace: 'user', configPath: '/profile/hooks.toml', pausedEvents: [], hooks: [] }];
 	hooksChanged.fire();
 	await nextTurn();
 	assert.equal(hookReads, 2);
@@ -4017,7 +4018,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	nextHooksRead = pendingHooks.p;
 	hooksChanged.fire();
 	managementPane.setVisible(false);
-	await pendingHooks.complete([{ namespace: 'user', configPath: '/stale/hooks.toml', hooks: [] }]);
+	await pendingHooks.complete([{ namespace: 'user', configPath: '/stale/hooks.toml', pausedEvents: [], hooks: [] }]);
 	await nextTurn();
 	assert.equal(hooksRoot.querySelector<HTMLButtonElement>('[data-hook-action="edit-scope"]')?.title, '/profile/hooks.toml');
 	managementPane.setVisible(true);

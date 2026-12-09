@@ -1,5 +1,6 @@
 use crate::ConfigError;
 use ash_file_access::Dir;
+use ash_protocol::BuiltinHook;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -38,6 +39,12 @@ impl HookId {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub fn builtin(&self) -> Option<BuiltinHook> {
+        BuiltinHook::ALL
+            .into_iter()
+            .find(|hook| hook.hook_id() == self.as_str())
     }
 
     pub(crate) fn belongs_to_namespace(&self, namespace: &str) -> bool {
@@ -153,10 +160,84 @@ impl HookConfig {
 pub struct HooksConfig {
     #[serde(default)]
     pub hooks: BTreeMap<HookId, HookConfig>,
+    /// Events paused in this source. Individual Hook enablement is retained.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub paused_events: BTreeSet<HookEvent>,
+    /// Opt-in choices for product-owned global Hooks. Their declarations are supplied by Ash.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub enabled_builtins: BTreeSet<BuiltinHook>,
 }
 
 impl HooksConfig {
+    /// Includes disabled built-ins for discovery. These declarations are never written to TOML.
+    pub fn builtin_declarations(&self) -> impl Iterator<Item = HookConfig> + '_ {
+        BuiltinHook::ALL.into_iter().map(|builtin| HookConfig {
+            id: HookId(builtin.hook_id().to_owned()),
+            event: builtin.event(),
+            matcher: HookMatcher::default(),
+            action: builtin_action(builtin),
+            enablement: if self.enabled_builtins.contains(&builtin) {
+                HookEnablement::Enabled
+            } else {
+                HookEnablement::Disabled
+            },
+            claude_pre_tool_use: None,
+        })
+    }
+
+    pub(crate) fn set_global_hook_enablement(
+        &mut self,
+        hook_id: &HookId,
+        enablement: HookEnablement,
+    ) -> Result<(), ConfigError> {
+        if let Some(builtin) = hook_id.builtin() {
+            match enablement {
+                HookEnablement::Enabled => self.enabled_builtins.insert(builtin),
+                HookEnablement::Disabled => self.enabled_builtins.remove(&builtin),
+            };
+        } else {
+            let hook = self
+                .hooks
+                .get_mut(hook_id)
+                .ok_or_else(|| ConfigError(format!("Hook '{hook_id}' is not configured")))?;
+            hook.enablement = enablement;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_event_enablement(
+        &mut self,
+        event: HookEvent,
+        enablement: HookEnablement,
+    ) -> Result<(), ConfigError> {
+        if !BuiltinHook::ALL
+            .iter()
+            .any(|builtin| builtin.event() == event)
+        {
+            self.require_event(event)?;
+        }
+        match enablement {
+            HookEnablement::Enabled => self.paused_events.remove(&event),
+            HookEnablement::Disabled => self.paused_events.insert(event),
+        };
+        Ok(())
+    }
+
+    fn require_event(&self, event: HookEvent) -> Result<(), ConfigError> {
+        if !self.hooks.values().any(|hook| hook.event == event) {
+            return Err(ConfigError(format!(
+                "No Hooks are configured for {event:?}"
+            )));
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate_for_namespace(&self, namespace: &str) -> Result<(), ConfigError> {
+        if namespace != "user" && !self.enabled_builtins.is_empty() {
+            return Err(ConfigError(
+                "Only the global Hook configuration can enable built-in Hooks".into(),
+            ));
+        }
         for (hook_id, hook) in &self.hooks {
             if &hook.id != hook_id {
                 return Err(ConfigError(format!(
@@ -176,6 +257,25 @@ impl HooksConfig {
     }
 }
 
+fn builtin_action(builtin: BuiltinHook) -> HookAction {
+    let mut args = vec!["--no-optional-locks", "-c", "core.fsmonitor=false"];
+    match builtin {
+        BuiltinHook::GitStatusOnSessionStart => {
+            args.extend(["status", "--short", "--branch", "--untracked-files=no"]);
+        }
+        BuiltinHook::GitWorktreeCheckOnStop | BuiltinHook::GitIndexCheckOnStop => {
+            args.extend(["diff", "--no-ext-diff", "--no-textconv", "--check"]);
+            if builtin == BuiltinHook::GitIndexCheckOnStop {
+                args.push("--cached");
+            }
+        }
+    }
+    HookAction::Process {
+        program: "git".to_owned(),
+        args: args.into_iter().map(str::to_owned).collect(),
+    }
+}
+
 pub(crate) fn document_path(config_path: &Path) -> PathBuf {
     if config_path
         .file_name()
@@ -190,39 +290,130 @@ pub(crate) fn document_path(config_path: &Path) -> PathBuf {
 
 pub const PROJECT_HOOKS_PATH: &str = ".ash/hooks.toml";
 
+/// An editable project Hook snapshot, with its original bytes for conflict detection.
+#[derive(Debug)]
+pub struct ProjectHookDocument {
+    pub path: PathBuf,
+    pub hooks: HooksConfig,
+    source: String,
+}
+
+impl ProjectHookDocument {
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// Pauses or resumes the event while retaining all declaration fields.
+    pub fn edit_event_enablement(
+        &self,
+        event: HookEvent,
+        enablement: HookEnablement,
+    ) -> Result<Option<String>, ConfigError> {
+        self.hooks.require_event(event)?;
+        let mut paused_events = self.hooks.paused_events.clone();
+        let changed = match enablement {
+            HookEnablement::Enabled => paused_events.remove(&event),
+            HookEnablement::Disabled => paused_events.insert(event),
+        };
+        if !changed {
+            return Ok(None);
+        }
+        let mut document = self
+            .source
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|error| ConfigError(error.to_string()))?;
+        if paused_events.is_empty() {
+            document.remove("pausedEvents");
+        } else {
+            let events = toml::Value::try_from(&paused_events)
+                .map_err(|error| ConfigError(error.to_string()))?;
+            let mut value = events
+                .to_string()
+                .parse::<toml_edit::Value>()
+                .map_err(|error| ConfigError(error.to_string()))?;
+            if let Some(previous) = document
+                .get("pausedEvents")
+                .and_then(toml_edit::Item::as_value)
+            {
+                *value.decor_mut() = previous.decor().clone();
+            }
+            document.insert("pausedEvents", toml_edit::Item::Value(value));
+        }
+        Ok(Some(document.to_string()))
+    }
+
+    /// Changes only the target declaration's enablement, preserving the rest of the TOML.
+    pub fn edit_enablement(
+        &self,
+        hook_id: &HookId,
+        enablement: HookEnablement,
+    ) -> Result<Option<String>, ConfigError> {
+        let hook = self
+            .hooks
+            .hooks
+            .get(hook_id)
+            .ok_or_else(|| ConfigError(format!("Hook '{hook_id}' is no longer configured")))?;
+        if hook.enablement == enablement {
+            return Ok(None);
+        }
+        let mut document = self
+            .source
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|error| ConfigError(error.to_string()))?;
+        let table = document
+            .get_mut(hook_id.as_str())
+            .and_then(toml_edit::Item::as_table_like_mut)
+            .ok_or_else(|| ConfigError(format!("Hook '{hook_id}' has no editable table")))?;
+        let mut value = toml_edit::Value::from(match enablement {
+            HookEnablement::Enabled => "enabled",
+            HookEnablement::Disabled => "disabled",
+        });
+        if let Some(previous) = table
+            .get_mut("enablement")
+            .and_then(toml_edit::Item::as_value_mut)
+        {
+            *value.decor_mut() = previous.decor().clone();
+            *previous = value;
+        } else {
+            table.insert("enablement", toml_edit::Item::Value(value));
+        }
+        Ok(Some(document.to_string()))
+    }
+}
+
 /// Reads the project Hook document through the caller's directory handle after discovery is authorized.
-pub fn read_project_hooks(dir: &Dir) -> Result<(PathBuf, HooksConfig), ConfigError> {
+pub fn read_project_hooks(dir: &Dir) -> Result<ProjectHookDocument, ConfigError> {
     let path = dir.canonical_path().join(PROJECT_HOOKS_PATH);
-    let hooks = read_source(
+    let source = read_source(
         dir.directory().handle().read_to_string(PROJECT_HOOKS_PATH),
         &path,
-        &format!("dir:{}", dir.id()),
     )?;
-    Ok((path, hooks))
+    let hooks = decode_source(&source, &path, &format!("dir:{}", dir.id()))?;
+    Ok(ProjectHookDocument {
+        path,
+        hooks,
+        source,
+    })
 }
 
 pub(crate) fn read_document(path: &Path, namespace: &str) -> Result<HooksConfig, ConfigError> {
-    read_source(fs::read_to_string(path), path, namespace)
+    let source = read_source(fs::read_to_string(path), path)?;
+    decode_source(&source, path, namespace)
 }
 
-fn read_source(
-    source: std::io::Result<String>,
-    path: &Path,
-    namespace: &str,
-) -> Result<HooksConfig, ConfigError> {
-    let source = match source {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(HooksConfig::default());
-        }
-        Err(error) => {
-            return Err(ConfigError(format!(
-                "could not read '{}': {error}",
-                path.display()
-            )));
-        }
-    };
-    decode_document(&source, namespace).map_err(|error| {
+fn read_source(source: std::io::Result<String>, path: &Path) -> Result<String, ConfigError> {
+    match source {
+        Ok(source) => Ok(source),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(ConfigError(format!(
+            "could not read '{}': {error}",
+            path.display()
+        ))),
+    }
+}
+
+fn decode_source(source: &str, path: &Path, namespace: &str) -> Result<HooksConfig, ConfigError> {
+    decode_document(source, namespace).map_err(|error| {
         ConfigError(format!(
             "invalid Hook configuration '{}': {error}",
             path.display()
@@ -231,11 +422,45 @@ fn read_source(
 }
 
 pub(crate) fn decode_document(source: &str, namespace: &str) -> Result<HooksConfig, ConfigError> {
+    let mut table: toml::Table =
+        toml::from_str(source).map_err(|error| ConfigError(error.to_string()))?;
+    let paused_events = table
+        .remove("pausedEvents")
+        .map(toml::Value::try_into)
+        .transpose()
+        .map_err(|error| ConfigError(error.to_string()))?
+        .unwrap_or_default();
+    let enabled_builtins = table
+        .remove("enabledBuiltins")
+        .map(toml::Value::try_into)
+        .transpose()
+        .map_err(|error| ConfigError(error.to_string()))?
+        .unwrap_or_default();
     let hooks = HooksConfig {
-        hooks: toml::from_str(source).map_err(|error| ConfigError(error.to_string()))?,
+        hooks: table
+            .try_into()
+            .map_err(|error| ConfigError(error.to_string()))?,
+        paused_events,
+        enabled_builtins,
     };
     hooks.validate_for_namespace(namespace)?;
     Ok(hooks)
+}
+
+pub(crate) fn encode_document(hooks: &HooksConfig) -> Result<String, ConfigError> {
+    let mut table =
+        toml::Table::try_from(&hooks.hooks).map_err(|error| ConfigError(error.to_string()))?;
+    if !hooks.paused_events.is_empty() {
+        let events = toml::Value::try_from(&hooks.paused_events)
+            .map_err(|error| ConfigError(error.to_string()))?;
+        table.insert("pausedEvents".into(), events);
+    }
+    if !hooks.enabled_builtins.is_empty() {
+        let enabled = toml::Value::try_from(&hooks.enabled_builtins)
+            .map_err(|error| ConfigError(error.to_string()))?;
+        table.insert("enabledBuiltins".into(), enabled);
+    }
+    toml::to_string_pretty(&table).map_err(|error| ConfigError(error.to_string()))
 }
 
 fn validate_text(value: &str, label: &str) -> Result<(), ConfigError> {

@@ -1797,7 +1797,32 @@ impl AppServer {
                 ash_extension_api::ApprovalReviewer::Unavailable,
             ),
         });
-        let hooks = Arc::new(DeclarativeHookRuntime::new(hook_config, base_policy));
+        let hook_environment = Arc::downgrade(&self.environment_runtime);
+        let hook_router =
+            super::session_execution_router::SessionExecutionRouter::new(&self.threads);
+        let hooks = Arc::new(
+            DeclarativeHookRuntime::new(hook_config, base_policy).with_workspace_grant_resolver(
+                move |session, thread| {
+                    let workspace = hook_environment
+                        .upgrade()?
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .selected_grant
+                        .clone()?;
+                    [
+                        Permission::DiscoverHooks,
+                        Permission::ExecuteCommands,
+                        Permission::ReadFiles,
+                    ]
+                    .into_iter()
+                    .all(|permission| workspace.permissions().allows(permission))
+                    .then_some(workspace)
+                    .and_then(|workspace| {
+                        hook_router.hook_workspace_grant(session, thread, workspace)
+                    })
+                },
+            ),
+        );
         hooks.set_run_observer(Arc::new(super::hook_events::HookRunUpdates {
             threads: Arc::downgrade(&self.threads),
             updates: Arc::downgrade(&self.updates),
@@ -2481,6 +2506,36 @@ impl AppServer {
             return Err(EnvironmentRuntimeError::Unavailable);
         }
         Ok(session_dir_snapshots(&runtime.dir_grants, session_id))
+    }
+
+    pub(super) fn hook_session_grants(
+        &self,
+        session_id: &SessionId,
+    ) -> Result<Vec<Grant>, EnvironmentRuntimeError> {
+        ensure_session_exists(&self.threads, session_id)?;
+        let runtime = self
+            .environment_runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if runtime.selected_grant.is_none() {
+            return Err(EnvironmentRuntimeError::Unavailable);
+        }
+        Ok(runtime.dir_grants.session_grants(session_id))
+    }
+
+    pub(super) fn refresh_project_hooks(&self, dir: &Dir) {
+        if let Some(host) = &self.local_environment_host {
+            let access = Arc::clone(
+                &self
+                    .environment_runtime
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .dir_grants,
+            );
+            for session_id in access.sessions_granted_dir(dir) {
+                refresh_session_hooks(&host.hooks, &access, &session_id);
+            }
+        }
     }
 
     pub(super) fn add_session_dir(
@@ -4433,6 +4488,7 @@ pub(super) fn read_dir_hooks(
     root: &Dir,
 ) -> Result<(PathBuf, ash_config::HooksConfig), EnvironmentRuntimeError> {
     ash_config::read_project_hooks(root)
+        .map(|document| (document.path, document.hooks))
         .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
 }
 
