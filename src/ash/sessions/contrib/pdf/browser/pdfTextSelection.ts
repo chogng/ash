@@ -9,6 +9,9 @@ interface PdfSelectionLine {
 	readonly first: number;
 	readonly end: number;
 	readonly bounds: PdfRect;
+	readonly baseline: number | undefined;
+	readonly textHeight: number;
+	readonly hasStackedText: boolean;
 	verticalBounds?: Pick<PdfRect, 'y' | 'height'>;
 }
 
@@ -53,7 +56,8 @@ export class PdfTextSelection extends Disposable {
 				: this.selectedBounds(Math.max(first, line.first), Math.min(end, line.end));
 			if (!horizontal) { continue; }
 
-			const vertical = this.verticalBounds(line);
+			// A range that ends inside a formula should only reach the selected glyphs.
+			const vertical = line.hasStackedText ? horizontal : this.verticalBounds(line);
 			const next = lines[index + 1];
 			const paddingBelow = next && next.first < end ? this.interlinePadding(line, next) : 0;
 			const band = document.createElement('div');
@@ -71,7 +75,7 @@ export class PdfTextSelection extends Disposable {
 		// A partial selection uses the same ink alignment as the whole printed line.
 		if (!line.verticalBounds) {
 			if (this.raster === undefined) { this.raster = this.readRaster(); }
-			line.verticalBounds = this.raster ? alignToInk(line.bounds, this.raster) ?? line.bounds : line.bounds;
+			line.verticalBounds = this.raster && !line.hasStackedText ? alignToInk(line.bounds, this.raster) ?? line.bounds : line.bounds;
 		}
 		return line.verticalBounds;
 	}
@@ -85,9 +89,11 @@ export class PdfTextSelection extends Disposable {
 		const bottom = this.verticalBounds(lower);
 		const gap = bottom.y - (top.y + top.height);
 		const height = Math.min(top.height, bottom.height);
+		const baselineGap = upper.baseline !== undefined && lower.baseline !== undefined ? lower.baseline - upper.baseline : undefined;
+		const lineHeight = Math.max(upper.textHeight, lower.textHeight);
 		// Share ordinary leading, leaving a fine seam. Wider paragraph spacing stays on the page.
-		if (gap <= 0 || gap > height * 0.6) { return 0; }
-		return Math.max(0, gap - height * 0.06) / 2;
+		if (gap <= 0 || (baselineGap === undefined ? gap > height * 0.6 : baselineGap <= 0 || baselineGap > lineHeight * 1.9)) { return 0; }
+		return Math.max(0, gap - Math.min(height, lineHeight) * 0.06) / 2;
 	}
 
 	public getBounds(range: Range): PdfRect | undefined {
@@ -143,16 +149,50 @@ export class PdfTextSelection extends Disposable {
 
 function selectionLines(page: PdfPage): PdfSelectionLine[] {
 	const lines: PdfSelectionLine[] = [];
-	let line: PdfSelectionLine | undefined;
+	let run: Pick<PdfSelectionLine, 'first' | 'end' | 'bounds'> | undefined;
 	let previous: PdfRect | undefined;
 	let wordSpace = 0;
 	const pageAspectRatio = page.height / page.width;
+	const finishRun = () => {
+		if (!run) { return; }
+		const baselines: number[] = [];
+		const heights: number[] = [];
+		for (let index = run.first; index < run.end; index++) {
+			const { baseline, bounds, text } = page.characters[index];
+			if (!text.trim() || !bounds.width || !bounds.height) { continue; }
+			if (baseline !== undefined) { baselines.push(baseline); }
+			heights.push(bounds.height);
+		}
+		baselines.sort((left, right) => left - right);
+		heights.sort((left, right) => left - right);
+		const baseline = baselines[Math.floor(baselines.length / 2)];
+		// Use the upper quartile of ink heights. Short marks and oversized delimiters
+		// should have little effect on the size used to compare neighboring runs.
+		const textHeight = heights[Math.floor((heights.length - 1) * 0.75)];
+		const line = { ...run, baseline, textHeight, hasStackedText: run.bounds.height > textHeight * 1.7 };
+		const last = lines.at(-1);
+		const connection = last && connectedRuns(last, line, pageAspectRatio);
+		if (last && connection) {
+			const bounds = union(last.bounds, line.bounds);
+			lines[lines.length - 1] = {
+				first: last.first,
+				end: line.end,
+				bounds,
+				baseline: last.baseline,
+				textHeight: Math.max(last.textHeight, line.textHeight),
+				hasStackedText: last.hasStackedText || line.hasStackedText || connection === 'stacked',
+			};
+		} else {
+			lines.push(line);
+		}
+		run = undefined;
+	};
 	for (let index = 0; index < page.characters.length; index++) {
 		const { bounds, text } = page.characters[index];
-		// PDFium can report a line break or a space with a zero-height box.
+		// A PDFium line break ends a text run. The runs may still share a printed line.
 		if (text === '\r' || text === '\n') {
-			if (line) { lines.push(line); }
-			line = previous = undefined;
+			finishRun();
+			previous = undefined;
 			wordSpace = 0;
 			continue;
 		}
@@ -161,17 +201,41 @@ function selectionLines(page: PdfPage): PdfSelectionLine[] {
 			continue;
 		}
 		if (!bounds.width || !bounds.height) { continue; }
-		if (line && previous && onSameLine(line.bounds, previous, bounds, wordSpace, pageAspectRatio)) {
-			line = { first: line.first, end: index + 1, bounds: union(line.bounds, bounds) };
+		if (run && previous && onSameLine(run.bounds, previous, bounds, wordSpace, pageAspectRatio)) {
+			run = { first: run.first, end: index + 1, bounds: union(run.bounds, bounds) };
 		} else {
-			if (line) { lines.push(line); }
-			line = { first: index, end: index + 1, bounds };
+			finishRun();
+			run = { first: index, end: index + 1, bounds };
 		}
 		previous = bounds;
 		wordSpace = 0;
 	}
-	if (line) { lines.push(line); }
+	finishRun();
 	return lines;
+}
+
+function connectedRuns(left: PdfSelectionLine, right: PdfSelectionLine, pageAspectRatio: number): 'baseline' | 'stacked' | undefined {
+	if (left.baseline === undefined || right.baseline === undefined) { return; }
+	const textHeight = Math.max(left.textHeight, right.textHeight);
+	const margin = textHeight * pageAspectRatio * 1.25;
+	const horizontalGap = Math.max(right.bounds.x - left.bounds.x - left.bounds.width, left.bounds.x - right.bounds.x - right.bounds.width);
+	if (right.bounds.x < left.bounds.x - margin) { return; }
+	if (horizontalGap <= margin && Math.abs(left.baseline - right.baseline) <= textHeight * 0.25) { return 'baseline'; }
+	// A tall delimiter or an inline numerator can enclose later runs on different
+	// baselines. The run's center must stay inside that envelope to join the formula.
+	if (horizontalGap > margin * 1.8) { return; }
+	if (left.hasStackedText && withinHeight(right.bounds, left.bounds) ||
+		right.hasStackedText && withinHeight(left.bounds, right.bounds)) { return 'stacked'; }
+	// A small denominator can fall entirely below the surrounding ink. It still
+	// belongs to the run above it if it sits under the end of that run.
+	if (horizontalGap <= 0 && right.textHeight < left.textHeight * 0.8 &&
+		right.bounds.width <= margin * 2 && right.bounds.x + right.bounds.width >= left.bounds.x + left.bounds.width - margin &&
+		Math.abs(left.baseline - right.baseline) <= Math.min(left.bounds.height, left.textHeight * 1.25)) { return 'stacked'; }
+}
+
+function withinHeight(inner: PdfRect, outer: PdfRect): boolean {
+	const center = inner.y + inner.height / 2;
+	return center >= outer.y && center <= outer.y + outer.height;
 }
 
 function union(left: PdfRect, right: PdfRect): PdfRect {
@@ -185,7 +249,9 @@ function onSameLine(line: PdfRect, previous: PdfRect, next: PdfRect, wordSpace: 
 	const lineHeight = Math.max(line.height, next.height);
 	const verticalOffset = Math.abs(line.y + line.height / 2 - (next.y + next.height / 2));
 	const gap = Math.max(previous.x - next.x - next.width, next.x - previous.x - previous.width);
-	const gapLimit = lineHeight * pageAspectRatio * 1.25;
+	// Judge whitespace at the glyph boundary. A tall bracket elsewhere in the
+	// run should never pull a distant equation number into its band.
+	const gapLimit = Math.min(lineHeight, Math.max(previous.height, next.height)) * pageAspectRatio * 1.25;
 	// Account for an explicit space without joining distant blocks separated by whitespace.
 	return verticalOffset <= lineHeight * 0.65 && gap <= gapLimit + Math.min(wordSpace, gapLimit);
 }

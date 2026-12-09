@@ -1307,7 +1307,7 @@ test('PDF selection joins mixed-height glyphs and spaces while preserving lines,
 });
 
 test('PDF selection narrows line spacing within a column and preserves paragraph and column breaks', async ({ page }) => {
-	const stream = 'BT /F1 18 Tf 24 340 Td (ABCD) Tj 0 -18 Td (EFGH) Tj 0 -18 Td (IJKL) Tj 0 -38 Td (MNOP) Tj 145 -18 Td (QRST) Tj ET';
+	const stream = 'BT /F1 18 Tf 24 340 Td (ABCD) Tj 0 -18 Td (vvvv) Tj 0 -18 Td (IJKL) Tj 0 -38 Td (MNOP) Tj 145 -18 Td (QRST) Tj ET';
 	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, stream), contentType: 'application/pdf' }));
 	await page.goto('/pdfPreview.html?scrollMode=paged');
 	await page.waitForFunction(() => !!window.aspdfTest);
@@ -1328,6 +1328,34 @@ test('PDF selection narrows line spacing within a column and preserves paragraph
 	expect(paragraph.top - third.bottom).toBeGreaterThan(paragraph.height);
 	expect(column.left).toBeGreaterThan(paragraph.right);
 	expect(column.top - paragraph.bottom).toBeGreaterThan(paragraph.height * 0.2);
+});
+
+test('PDF selection covers an inline fraction and keeps an isolated formula label separate', async ({ page }) => {
+	const stream = 'BT /F1 18 Tf 30 310 Td (Before) Tj /F1 10 Tf 62 4 Td (AB) Tj 0 -15 Td (CD) Tj /F1 18 Tf 20 11 Td (After) Tj '
+		+ '1 0 0 1 242 310 Tm (Label) Tj ET 91 310 m 107 310 l S';
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, stream), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	const content = page.locator('.ash-sessions-pdf-text-content:not([inert])');
+	await expect(content).toContainText('Label');
+	const text = await content.evaluate(element => {
+		const selection = element.ownerDocument.getSelection()!;
+		selection.selectAllChildren(element);
+		return selection.getRangeAt(0).toString();
+	});
+	expect(text.replace(/\s/g, '')).toBe('BeforeABCDAfterLabel');
+	const bands = page.locator('.ash-sessions-pdf-selection > div');
+	await expect(bands).toHaveCount(2);
+	const [formula, label] = await bands.evaluateAll(elements => elements.map(element => {
+		const { left, top, width, height } = (element as HTMLElement).style;
+		return { left: parseFloat(left), top: parseFloat(top), right: parseFloat(left) + parseFloat(width), bottom: parseFloat(top) + parseFloat(height) };
+	}));
+	expect(formula.left).toBeLessThan(91 / 3);
+	expect(formula.right).toBeGreaterThan(107 / 3);
+	expect(formula.top).toBeLessThan(90 / 4);
+	expect(formula.bottom).toBeGreaterThan(90 / 4);
+	expect(formula.right).toBeLessThan(label.left);
 });
 
 test('PDF selection centers on visible ink when the hidden text layer is offset', async ({ page }) => {
@@ -1432,6 +1460,29 @@ test('PDF selection toolbar opens on release and routes localized selection acti
 	await expect(toolbar.getByRole('button', { name: '高亮', exact: true })).toBeEnabled();
 	await page.getByRole('button', { name: '下一页', exact: true }).click();
 	await expect(toolbar).toBeHidden();
+});
+
+test('PDF selection copy joins words at soft hyphens and preserves hard hyphens and formula line breaks', async ({ page, context }) => {
+	const stream = 'BT /F1 18 Tf 18 TL 30 310 Td (spin-flip calcu-) Tj T* (lated) Tj T* (dEST) Tj T* (de) Tj ET';
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, stream), contentType: 'application/pdf' }));
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	const surface = page.locator('.ash-sessions-pdf-page');
+	const content = surface.locator('.ash-sessions-pdf-text-content:not([inert])');
+	await expect(content).toHaveText('spin-flip calcu\u0002lated dEST de');
+	await surface.focus();
+	await content.evaluate(element => element.ownerDocument.getSelection()!.selectAllChildren(element));
+
+	const readClipboard = () => page.evaluate(async () => (await navigator.clipboard.readText()).replaceAll('\r\n', '\n'));
+	const expected = 'spin-flip calculated\ndEST\nde';
+	await page.getByRole('toolbar', { name: 'PDF selection actions' }).getByRole('button', { name: 'Copy', exact: true }).click();
+	await expect.poll(readClipboard).toBe(expected);
+
+	await page.evaluate(() => navigator.clipboard.writeText('clipboard before shortcut'));
+	await surface.press('ControlOrMeta+c');
+	await expect.poll(readClipboard).toBe(expected);
 });
 
 test('PDF scrollbar thumbs follow the native viewport independently of scroll event delivery', async ({ page }) => {

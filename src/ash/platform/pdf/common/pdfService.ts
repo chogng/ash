@@ -10,7 +10,11 @@ export type PdfRegionRaster = Uint8Array | { readonly rgba: Uint8ClampedArray<Ar
 export type PdfRasterImage = Pick<PdfPage, 'width' | 'height' | 'widthPoints' | 'heightPoints'> & { readonly bytes: PdfRegionRaster; };
 export type PdfHistoryRaster = { readonly kind: 'undo' | 'replay'; } | { readonly kind: 'region'; readonly region: PdfRasterRegion; };
 export interface PdfPoint { readonly x: number; readonly y: number; }
-export interface PdfCharacter { readonly text: string; readonly bounds: PdfRect; }
+export interface PdfCharacter {
+	readonly text: string;
+	readonly bounds: PdfRect;
+	readonly baseline?: number;
+}
 export interface PdfAnnotation { readonly index: number; readonly kind: string; readonly contents: string; readonly author: string; readonly bounds: PdfRect; }
 export type PdfAnnotationEdit =
 	| { readonly kind: 'highlight' | 'note' | 'text'; readonly bounds: PdfRect; readonly contents: string; }

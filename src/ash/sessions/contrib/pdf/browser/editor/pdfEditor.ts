@@ -1,4 +1,4 @@
-import { getActiveElement, getWindow, h, addDisposableListener, isHTMLElement, ModifierKeyEmitter, type IDimension } from '../../../../../base/browser/dom.js';
+import { getActiveElement, getWindow, h, addDisposableListener, isEditableElement, isHTMLElement, ModifierKeyEmitter, type IDimension } from '../../../../../base/browser/dom.js';
 import { isChrome } from '../../../../../base/browser/browser.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
@@ -515,6 +515,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		toolbar.setActions(actions.actions);
 		// Keep the native selection when a pointer activates a toolbar button.
 		this._register(addDisposableListener(popup, 'mousedown', event => event.preventDefault()));
+		this._register(addDisposableListener(document, 'copy', event => {
+			if (isHTMLElement(event.target) && isEditableElement(event.target)) { return; }
+			actions.handleCopy(event);
+		}));
 		this._register(addDisposableListener(document, 'pointerdown', event => {
 			const target = event.target as Node;
 			if (popup.contains(target)) { return; }

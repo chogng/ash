@@ -526,20 +526,26 @@ pub(super) fn execute<'a>(
     let mut text_truncated = false;
     if image_region.is_none() {
         let text = page.text().map_err(pdf_error)?;
+        let transform = include_geometry
+            .then(|| TextPageTransform::new(&page, &config, width, height))
+            .transpose()?;
         text_truncated = text.len() > 60_000 || include_geometry && text.len() > 20_000;
         for (index, character) in text.chars().iter().take(60_000).enumerate() {
             let Some(value) = character.unicode_char() else {
                 continue;
             };
             all.push(value);
-            if include_geometry
+            if let Some(transform) = &transform
                 && index < 20_000
                 && let Ok(bounds) = character.tight_bounds()
-                && let Ok(bounds) = displayed_rect(&page, &config, width, height, bounds)
             {
                 characters.push(PdfCharacter {
                     text: value.to_string(),
-                    bounds,
+                    bounds: transform.rect(bounds),
+                    baseline: character
+                        .origin()
+                        .ok()
+                        .map(|(x, y)| transform.point(x, y).1),
                 });
             }
         }
@@ -765,6 +771,61 @@ fn annotation_region(
         width,
         height,
     })
+}
+
+struct TextPageTransform {
+    origin: (f32, f32),
+    x_axis: (f32, f32),
+    y_axis: (f32, f32),
+}
+
+impl TextPageTransform {
+    fn new(
+        page: &pdfium_render::prelude::PdfPage<'_>,
+        config: &PdfRenderConfig,
+        width: i32,
+        height: i32,
+    ) -> Result<Self, String> {
+        // Invert the raster's coordinate transform without rounding each glyph to a pixel.
+        // PDFium accounts for the page rotation and crop box in these three points.
+        let origin = page.pixels_to_points(0, 0, config).map_err(pdf_error)?;
+        let horizontal = page.pixels_to_points(width, 0, config).map_err(pdf_error)?;
+        let vertical = page
+            .pixels_to_points(0, height, config)
+            .map_err(pdf_error)?;
+        let axis = |target: (PdfPoints, PdfPoints)| {
+            let x = target.0.value - origin.0.value;
+            let y = target.1.value - origin.1.value;
+            let length_squared = x * x + y * y;
+            (x / length_squared, y / length_squared)
+        };
+        Ok(Self {
+            origin: (origin.0.value, origin.1.value),
+            x_axis: axis(horizontal),
+            y_axis: axis(vertical),
+        })
+    }
+
+    fn point(&self, x: PdfPoints, y: PdfPoints) -> (f32, f32) {
+        let x = x.value - self.origin.0;
+        let y = y.value - self.origin.1;
+        (
+            x * self.x_axis.0 + y * self.x_axis.1,
+            x * self.y_axis.0 + y * self.y_axis.1,
+        )
+    }
+
+    fn rect(&self, rect: pdfium_render::prelude::PdfRect) -> PdfRect {
+        // Opposite corners enclose the rectangle after a quarter-turn rotation.
+        let (left, bottom) = self.point(rect.left(), rect.bottom());
+        let (right, top) = self.point(rect.right(), rect.top());
+        PdfRect {
+            x: left.min(right),
+            y: bottom.min(top),
+            width: (right - left).abs(),
+            height: (top - bottom).abs(),
+        }
+    }
 }
 
 fn displayed_rect(

@@ -62,11 +62,19 @@ export class PdfSelectionActions extends Disposable {
 		const selection = this.host.getSelection();
 		if (!selection) { return; }
 		return {
-			run: () => this.clipboard.writeText(selection.text),
+			run: () => this.clipboard.writeText(textForClipboard(selection.text)),
 			isCurrent: () => selection.isCurrent(),
 			onSuccess: () => status(localize('sessions.pdfPreview.copied', 'Selected text copied.')),
 			onError: error => this.host.showError(error),
 		};
+	}
+
+	public handleCopy(event: ClipboardEvent): void {
+		if (event.defaultPrevented || !event.clipboardData) { return; }
+		const selection = this.host.getSelection();
+		if (!selection) { return; }
+		event.clipboardData.setData('text/plain', textForClipboard(selection.text));
+		event.preventDefault();
 	}
 
 	private createAction(id: string, label: string, icon: Icon, run: () => unknown): Action {
@@ -110,4 +118,9 @@ export class PdfSelectionActions extends Disposable {
 		}
 		return contents;
 	}
+}
+
+function textForClipboard(text: string): string {
+	// PDFium's per-character Unicode API emits U+0002 for an automatic line-end hyphen.
+	return text.replaceAll('\u0002', '');
 }

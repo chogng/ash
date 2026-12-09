@@ -62,6 +62,10 @@ pub struct PdfPoint {
 pub struct PdfCharacter {
     pub text: String,
     pub bounds: PdfRect,
+    /// Character origin along the displayed page's vertical axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub baseline: Option<f32>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
