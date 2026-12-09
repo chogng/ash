@@ -601,7 +601,7 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 		contexts.setContext('sessions.workspaceMode', 'code');
 		assert.deepEqual(navigation().map(action => ({ id: action.id, checked: action.checked, enabled: action.enabled })), [{ id: 'sessionsView.manageAutomations', checked: true, enabled: true }]);
 		assert.equal(navigation()[0]?.icon?.id, 'clockface');
-		assert.equal(menus.getMenuActions(Menus.SidebarSessionsHeader).flatMap(([, actions]) => actions).some(action => action.id === 'sessionsView.manageAutomations'), false);
+		assert.equal(menus.getMenuActions(Menus.SessionsViewFilter).flatMap(([, actions]) => actions).some(action => action.id === 'sessionsView.manageAutomations'), false);
 		custom.hideCustomView();
 		assert.equal(navigation()[0]?.icon?.id, 'clockface');
 		provider.connection.set('disconnected', undefined);

@@ -17,7 +17,6 @@ export const Menus = {
 	ProjectFileContext: new MenuId('ProjectFileContext'),
 	SidebarCodeProjectContext: new MenuId('SidebarCodeProjectContext'),
 	SessionSectionToolbar: new MenuId('SessionSectionToolbar'),
-	SidebarSessionsHeader: new MenuId('SidebarSessionsHeader'),
 	SidebarTitle: new MenuId('SessionsSidebarTitle'),
 	SidebarFooter: new MenuId('SessionsSidebarFooter'),
 	AccountMenu: new MenuId('SessionsAccountMenu'),

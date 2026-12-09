@@ -13,9 +13,10 @@ export class SessionsListSearch extends Disposable {
 		private readonly before: HTMLElement,
 		private readonly update: () => void,
 		private readonly focusResults: () => void,
+		private readonly options?: { readonly label: string; readonly toolbar: HTMLElement; },
 	) {
 		super();
-		this._register(addDisposableListener(listRoot, 'keydown', event => {
+		const handleKey = (event: KeyboardEvent): void => {
 			if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
 				event.preventDefault();
 				event.stopPropagation();
@@ -25,7 +26,9 @@ export class SessionsListSearch extends Disposable {
 				event.stopPropagation();
 				this.close();
 			}
-		}));
+		};
+		this._register(addDisposableListener(listRoot, 'keydown', handleKey));
+		if (options) this._register(addDisposableListener(options.toolbar, 'keydown', handleKey));
 	}
 
 	get hasQuery(): boolean { return this.words.length > 0; }
@@ -47,7 +50,7 @@ export class SessionsListSearch extends Disposable {
 	open(): void {
 		if (!this.input) {
 			const active = getActiveElement(this.listRoot.ownerDocument);
-			this.previousFocus = isHTMLElement(active) && this.listRoot.contains(active) ? active : undefined;
+			this.previousFocus = isHTMLElement(active) && (this.listRoot.contains(active) || this.options?.toolbar.contains(active)) ? active : undefined;
 		}
 		const input = this.ensureInput();
 		input.focus();
@@ -66,7 +69,7 @@ export class SessionsListSearch extends Disposable {
 		const input = this.input = h(this.listRoot.ownerDocument, 'input', {
 			className: 'ash-sessions-list-search',
 			properties: { type: 'search' },
-			attributes: { 'aria-label': localize({ bundle: 'ash.sessions', key: 'sessions.list.inlineSearch' }, 'Search sessions in the sidebar') },
+			attributes: { 'aria-label': this.options ? this.options.label : localize({ bundle: 'ash.sessions', key: 'sessions.list.inlineSearch' }, 'Search sessions in the sidebar') },
 		});
 		this.before.before(input);
 		const lifetime = this.inputLifetime.value = new DisposableStore();
@@ -94,6 +97,7 @@ export class SessionsListSearch extends Disposable {
 		this.words = [];
 		this.update();
 		if (this.previousFocus?.isConnected && !this.previousFocus.closest('[hidden]')) this.previousFocus.focus();
+		else if (this.options) this.focusResults();
 		else this.listRoot.focus();
 		this.previousFocus = undefined;
 	}

@@ -1,13 +1,12 @@
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CodeConversationPageContext, SessionsCanToggleProjectExpansionContext, SessionsHasExpandedProjectsContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
+import { CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../services/sessions/browser/sessionsListModelService.js';
-import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
+import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../platform/actions/browser/toolbar.js';
-import { MenuEntryActionViewItem } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
+import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
+import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ISessionGroupsService, type SessionGroup } from '../../../../services/sessions/browser/sessionGroupsService.js';
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
 import { addDisposableListener, getWindow, h, isHTMLElement, isNode } from '../../../../../base/browser/dom.js';
@@ -40,7 +39,7 @@ import { getSessionWorkspaceDisplayInfo } from '../../../../../workbench/service
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { autorun, derived, observableFromEvent, type IObservable, type IReader } from '../../../../../base/common/observable.js';
-import { IMenuService, MenuItemAction, SubmenuItemAction, type MenuId } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { WebAppServerUnavailableError } from '../../../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
@@ -52,7 +51,7 @@ import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ARCHIVE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
 import { readCatalogProjectEdit, type ChatProjectEdit, type ProjectMemoryTarget } from '../../../projects/browser/projectDialogService.js';
-import { IProjectsService, type CatalogProjectAppearance } from '../../../projects/browser/projectsService.js';
+import { IProjectsService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
@@ -128,6 +127,8 @@ export type SessionsListPresentation = 'chat' | 'code'
 			readonly projectsOnly: true;
 			readonly containerId: string;
 			readonly revealProjectPage: () => Promise<unknown>;
+			readonly toolbarHost: HTMLElement;
+			readonly openSearch: () => void;
 			readonly accessibility?: never;
 		});
 
@@ -247,8 +248,10 @@ export class SessionsList extends DomWidget {
 	readonly domNode: HTMLElement;
 	readonly loading: IObservable<boolean>;
 	private readonly list: HTMLDivElement;
-	private readonly listToolbar: MenuWorkbenchToolBar | undefined;
-	private readonly projectsExpansion: { readonly available: IContextKey<boolean>; readonly expanded: IContextKey<boolean>; } | undefined;
+	private readonly listToolbar: WorkbenchToolBar;
+	private readonly foldProjectsAction: Action;
+	private readonly filterAction: IAction;
+	private readonly createProjectAction: Action | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
 	private selectedNativeRow: SessionListItem | undefined;
@@ -397,33 +400,41 @@ export class SessionsList extends DomWidget {
 			}
 			const key = element.dataset.section;
 			if (!collapsed && key && this.catalogProjects.has(key)) this.catalogPaging.schedule();
-			if (key === 'projects' || element.dataset.parentSection === 'projects' && element.dataset.projectId !== undefined) {
-				this.updateProjectsExpansion();
-			}
 			if (key === undefined || this.search?.hasQuery) return;
 			this.storage.store(this.collapseKey(key), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
+			if (key === 'projects' || element.dataset.projectId !== undefined) this.updateListToolbar();
 		}));
 		const menuContext = this.menuContext = contextKeys && this._register(contextKeys.createScoped(this.domNode));
-		const createProjectLabel = localize('sessions.activity.createProject', 'Create project');
 		const create = typeof presentation !== 'string' && 'createChatProject' in presentation ? presentation.createChatProject : code?.createProject;
-		const createProject: IAction | undefined = create ? {
-			id: code ? createCodeProjectAction : 'sessions.list.createChatProject',
-			label: createProjectLabel,
-			tooltip: createProjectLabel,
-			icon: Lxicon.add,
-			enabled: true,
-			run: create,
-		} : undefined;
+		if (create) {
+			const label = localize('sessions.activity.createProject', 'Create project');
+			this.createProjectAction = this._register(new Action(code ? createCodeProjectAction : 'sessions.list.createChatProject', label, '', true, create));
+			this.createProjectAction.tooltip = label;
+			this.createProjectAction.icon = Lxicon.add;
+		}
+		this.foldProjectsAction = this._register(new Action('sessions.list.toggleProjectExpansion', '', '', true, () => this.toggleProjectExpansion()));
+		const filterLabel = this.projectsOnly ? localize('projects.filter', 'Filter projects') : localize('sessions.list.moreActions', 'More Sessions Actions');
+		this.filterAction = { id: 'sessions.list.filters', label: filterLabel, tooltip: filterLabel, icon: Lxicon.listFilter, enabled: true, run() { } };
+		this.listToolbar = this._register(new WorkbenchToolBar(this.projectsView?.toolbarHost ?? h(ownerDocument, 'div'), contextMenus, {
+			ariaLabel: this.projectsOnly ? localize('projects.toolbar', 'Project actions') : localize('sessions.list.headerActions', 'Sessions List Actions'),
+			actionViewItemProvider: (action, options) => {
+				const iconOptions = { ...options, iconOnly: true };
+				if (action === this.createProjectAction) return new CreateProjectActionViewItem(action, iconOptions);
+				if (action === this.foldProjectsAction) return new ButtonActionViewItem(action, iconOptions);
+				return new DropdownMenuActionViewItem(action, () => this.getFilterActions(), {
+					showContextMenu: delegate => contextMenus.showContextMenu({
+						...delegate,
+						getMenuClassName: () => 'ash-sessions-list-menu',
+						submenuClassName: 'ash-sessions-list-menu',
+						iconPlacement: 'trailing',
+						getCheckedActionsRepresentation: item => item.id.startsWith('sessions.list.groupBy.') || item.id.startsWith('sessions.list.sort') ? 'radio' : 'checkbox',
+					}),
+				}, iconOptions);
+			},
+		}));
+		this.listToolbar.element.classList.add('ash-sessions-list-more');
+		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
 		if (!this.projectsOnly) {
-			this.projectsExpansion = menuContext && {
-				available: SessionsCanToggleProjectExpansionContext.bindTo(menuContext),
-				expanded: SessionsHasExpandedProjectsContext.bindTo(menuContext),
-			};
-			this.listToolbar = createSessionsListToolbar(
-				h(ownerDocument, 'div'), this._store, this.instantiation, contextMenus, menuContext,
-				Menus.SidebarSessionsHeader, Menus.SessionsViewFilter, actions => this.getFilterActions(actions), this, createProject,
-			);
-			this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
 			this.search = this._register(new SessionsListSearch(this.domNode, this.list, () => this.render(), () => {
 				const row = [...this.list.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => !button.closest('[hidden]'));
 				row?.focus();
@@ -546,9 +557,26 @@ export class SessionsList extends DomWidget {
 		}
 	}
 
-	private getFilterActions(contributed: readonly IAction[]): readonly IAction[] {
-		const model = this.listModel;
+	private getFilterActions(): readonly IAction[] {
 		const choice = (id: string, label: string, checked: boolean, run: () => void): IAction => ({ id, label, tooltip: '', enabled: true, checked, run });
+		const submenu = (id: string, label: string, actions: readonly IAction[]): SubmenuAction =>
+			Object.assign(new SubmenuAction(id, label, actions), { labelDescription: actions.find(action => action.checked)?.label });
+		const sortMenu = (actions: readonly IAction[]) => submenu('sessions.list.sortBy', localize('sessions.list.sortBy', 'Sort By'), actions);
+		if (this.projectsView) {
+			const { sortOrder } = this.projectPreferences.state.get();
+			const sort = (order: ProjectSortOrder, label: string) =>
+				choice(`sessions.list.sortBy.${order}`, label, order === sortOrder, () => this.projectPreferences.setSortOrder(order));
+			return [
+				sortMenu([
+					sort('updated', localize('projects.sortUpdated', 'Last updated')),
+					sort('created', localize('projects.sortCreated', 'Date created')),
+					sort('name', localize('projects.sortName', 'Alphabetical')),
+				]),
+				{ id: 'projects.search', label: localize('projects.search', 'Search projects'), tooltip: '', enabled: true, run: this.projectsView.openSearch },
+			];
+		}
+		const model = this.listModel;
+		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, undefined, this.menuContext));
 		const selectedGrouping = model.getGrouping(this.mode);
 		const group = (value: SessionGrouping, label: string): IAction =>
 			choice(`sessions.list.groupBy.${value}`, label, selectedGrouping === value, () => model.setGrouping(this.mode, value));
@@ -560,13 +588,10 @@ export class SessionsList extends DomWidget {
 			group('status', localize('sessions.list.groupStatus', 'Status')),
 			group('environment', localize('sessions.list.groupEnvironment', 'Environment')),
 		];
-		const sort = sessionSortActions(model, this.mode);
-		const submenu = (id: string, label: string, actions: readonly IAction[]): SubmenuAction =>
-			Object.assign(new SubmenuAction(id, label, actions), { labelDescription: actions.find(action => action.checked)?.label });
 		const automation = model.automationSessionsMode;
 		return Separator.join([
 			submenu('sessions.list.groupBy', localize('sessions.list.groupBy', 'Group By'), groups),
-			submenu('sessions.list.sortBy', localize('sessions.list.sortBy', 'Sort By'), sort),
+			sortMenu(sessionSortActions(model, this.mode)),
 			new SubmenuAction('sessions.list.show', localize('sessions.list.show', 'Show'), [
 				...(!this.entry ? [choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
 					model.showAttentionGroup, () => model.setShowAttentionGroup(!model.showAttentionGroup))] : []),
@@ -594,27 +619,38 @@ export class SessionsList extends DomWidget {
 	}
 
 	private getExpandableProjects(): readonly ObjectTreeNode<HTMLElement>[] {
+		if (this.projectsOnly) {
+			return this.projectPreferences.state.get().query.trim() ? [] : this.tree.model.rootNodes.filter(node => node.collapsible);
+		}
 		const projects = this.tree.model.getNode('section:projects');
-		if (!projects || projects.collapsed || this.search?.hasQuery) return [];
-		return projects.children.filter(node => node.collapsible && node.element.dataset.projectId !== undefined);
+		return projects && !projects.collapsed && !this.search?.hasQuery ? projects.children.filter(node => node.collapsible) : [];
 	}
 
-	private updateProjectsExpansion(): void {
-		const { projectsExpansion, menuContext } = this;
-		if (!projectsExpansion || !menuContext) return;
+	private updateListToolbar(): void {
 		const projects = this.getExpandableProjects();
-		menuContext.bufferChangeEvents(() => {
-			projectsExpansion.available.set(projects.length > 0);
-			projectsExpansion.expanded.set(projects.some(project => !project.collapsed));
-		});
+		const expanded = projects.some(project => !project.collapsed);
+		const fold = this.foldProjectsAction;
+		fold.label = expanded ? localize('sessions.list.collapseProjects', 'Collapse All Projects') : localize('sessions.list.expandProjects', 'Expand All Projects');
+		fold.tooltip = fold.label;
+		fold.icon = expanded ? Lxicon.fold : Lxicon.unfold;
+		fold.checked = expanded;
+		const create = this.createProjectAction;
+		if (create && this.projectsOnly) create.enabled = !this.projectPreferences.state.get().busy;
+		const showFold = projects.length > 0;
+		if (!this.listToolbar.getItemsLength() || showFold !== (this.listToolbar.getItemAction(0) === fold)) {
+			this.listToolbar.setActions([...(showFold ? [fold] : []), this.filterAction, ...(create ? [create] : [])]);
+		}
 	}
 
-	toggleProjectExpansion(): void {
+	private toggleProjectExpansion(): void {
 		if (this.isDisposed) return;
 		const projects = this.getExpandableProjects();
 		if (!projects.length) return;
 		const collapse = projects.some(project => !project.collapsed);
-		for (const project of projects) this.tree.setRowCollapsed(project.id, collapse);
+		const document = this.domNode.ownerDocument;
+		const focused = document.activeElement;
+		this.tree.setChildrenCollapsed(this.projectsOnly ? undefined : 'section:projects', collapse);
+		if (focused && !focused.isConnected && document.activeElement === document.body) this.listToolbar.focus(0);
 		status(collapse
 			? localize('sessions.list.projectsCollapsed', 'Projects collapsed.')
 			: localize('sessions.list.projectsExpanded', 'Projects expanded.'));
@@ -643,8 +679,12 @@ export class SessionsList extends DomWidget {
 		const currentProject = this.projectsOnly && this.list.querySelector<HTMLButtonElement>('[aria-current="true"]');
 		const firstItem = currentProject || this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-more button)');
 		if (firstItem) firstItem.focus();
-		else if (this.listToolbar?.getItemsLength()) this.listToolbar.focus();
+		else if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
 		else this.domNode.focus();
+	}
+
+	focusCreateProject(): void {
+		if (this.createProjectAction?.enabled) this.listToolbar.focus(this.listToolbar.getItemsLength() - 1);
 	}
 
 	public getViewState(): { readonly top: number; readonly focus: string | undefined; readonly query?: string; } {
@@ -657,7 +697,7 @@ export class SessionsList extends DomWidget {
 
 	public closePopups(): void {
 		if (this.projectsView) this.openingCatalogItem.clear();
-		if (this.listToolbar?.element.classList.contains('ash-toolbar-menu-visible')) this.contextMenus.hideContextMenu();
+		if (this.listToolbar.element.classList.contains('ash-toolbar-menu-visible')) this.contextMenus.hideContextMenu();
 		this.catalogMenu.clear();
 		this.rowMenu.clear();
 		for (const [, item] of this.items) { item.leadingIcon?.closePicker(); }
@@ -1789,13 +1829,13 @@ export class SessionsList extends DomWidget {
 			}
 			if (showEmpty && emptyStatus) ordered.push(this.empty);
 		}
-		const toolbar = this.listToolbar?.element;
-		const toolbarSectionChanged = toolbar?.parentElement !== toolbarSection;
-		if (toolbar && toolbarSection && toolbarSectionChanged) {
+		const toolbar = this.listToolbar.element;
+		const movedTo = toolbar.parentElement !== toolbarSection ? toolbarSection : undefined;
+		if (movedTo) {
 			// Keep the trigger when switching groups so the menu can return focus to it.
 			toolbar.parentElement?.classList.remove('ash-sessions-list-section-with-actions');
-			toolbarSection.classList.add('ash-sessions-list-section-with-actions');
-			toolbarSection.append(toolbar);
+			movedTo.classList.add('ash-sessions-list-section-with-actions');
+			movedTo.append(toolbar);
 		}
 		const project = (element: HTMLElement, parent?: HTMLElement): ObjectTreeElement<HTMLElement> => {
 			const key = element.dataset.section;
@@ -1840,8 +1880,8 @@ export class SessionsList extends DomWidget {
 		}
 		this.selectedNativeRow = selectedNativeRow;
 		this.tree.updateChildren(branches);
-		if (toolbarSection && toolbarSectionChanged && focused && toolbar?.contains(focused)) {
-			this.tree.reveal(SessionsListTree.id(toolbarSection));
+		if (movedTo && focused && toolbar.contains(focused)) {
+			this.tree.reveal(SessionsListTree.id(movedTo));
 		}
 		if (this.catalog) this.catalogPaging.schedule();
 		if (this.mode === 'code' || this.catalog) this.syncTreeSelection();
@@ -1850,7 +1890,7 @@ export class SessionsList extends DomWidget {
 		else if (focusedRow && !focusedRow.isConnected && ownerDocument.activeElement === ownerDocument.body) this.focus();
 		else if (focusedRow?.dataset.section === attentionSection && !attentionRows.length) this.focus();
 		// Restore focus after moving the toolbar before a menu refresh can replace its buttons.
-		this.updateProjectsExpansion();
+		this.updateListToolbar();
 	}
 
 	private syncTreeSelection(): void {
@@ -1871,49 +1911,6 @@ function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly
 	const ordered = order([...movable.keys()]).map(id => movable.get(id)!);
 	let next = 0;
 	return children.map(child => child.dataset[attribute] ? ordered[next++]! : child);
-}
-
-/** The section toolbar controls the whole conversation catalog. */
-function createSessionsListToolbar(container: HTMLElement, disposables: DisposableStore, instantiation: IInstantiationService,
-	contextMenus: IContextMenuService, contextKeys: IContextKeyService | undefined,
-	menuId: MenuId, submenu: MenuId, getActions: (contributed: readonly IAction[]) => readonly IAction[],
-	target: SessionsList, createProject: IAction | undefined): MenuWorkbenchToolBar {
-	const toolbar = disposables.add(instantiation.createInstance(MenuWorkbenchToolBar, container, menuId, {
-		ariaLabel: localize('sessions.list.headerActions', 'Sessions List Actions'),
-		contextKeyService: contextKeys,
-		// The popup reads list state even when the submenu has no registered commands.
-		menuOptions: { preserveEmptySubmenus: true, arg: target },
-		actionViewItemProvider: (action, options) => {
-			if (action instanceof MenuItemAction && action.icon) {
-				return new MenuEntryActionViewItem(action, { ...options, iconOnly: true });
-			}
-			if (action === createProject) {
-				return new CreateProjectActionViewItem(action, { ...options, iconOnly: true });
-			}
-			if (!(action instanceof SubmenuItemAction) || action.item.submenu !== submenu) {
-				return undefined;
-			}
-			return new DropdownMenuActionViewItem(
-				action,
-				() => getActions(action.actions),
-				{
-					showContextMenu: delegate => contextMenus.showContextMenu({
-						...delegate,
-						getMenuClassName: () => 'ash-sessions-list-menu',
-						submenuClassName: 'ash-sessions-list-menu',
-						iconPlacement: 'trailing',
-						getCheckedActionsRepresentation: item => item.id.startsWith('sessions.list.groupBy.') || item.id.startsWith('sessions.list.sort') ? 'radio' : 'checkbox',
-					}),
-				},
-				{ ...options, iconOnly: true },
-			);
-		},
-	} satisfies IMenuWorkbenchToolBarOptions));
-	if (createProject) {
-		toolbar.setTrailingActions([createProject]);
-	}
-	toolbar.element.classList.add('ash-sessions-list-more');
-	return toolbar;
 }
 
 class CreateProjectActionViewItem extends ButtonActionViewItem {

@@ -937,8 +937,8 @@ test('Sessions pages keep Code tabs separate and retain dirty files and Design s
 	await expect(codeEditor.locator('.ash-code-page-group').getByRole('tab', { name: /^Untitled-1/u, includeHidden: true })).toHaveCount(0);
 	await projects.click();
 	await expect(projects).toHaveAttribute('aria-current', 'page');
-	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'Search projects', exact: true }).click();
-	const search = page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('searchbox');
+	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'Filter projects', exact: true }).press('ControlOrMeta+f');
+	const search = page.locator('.ash-projects-view').getByRole('searchbox');
 	await search.fill('Keep this Projects search');
 	await expect(canvas).toBeHidden();
 	await expect(page.locator('.ash-projects-empty').getByRole('heading', { name: 'No project selected', exact: true })).toBeVisible();

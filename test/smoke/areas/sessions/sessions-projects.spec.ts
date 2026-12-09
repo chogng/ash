@@ -737,11 +737,18 @@ test.describe('Projects sorting persistence', () => {
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			await expect(page.locator('.ash-projects')).toBeVisible();
 		};
+		const filter = () => page.getByRole('toolbar', { name: '项目操作', exact: true }).getByRole('button', { name: '筛选项目', exact: true });
+		const showSort = async () => {
+			await filter().click();
+			const menu = page.locator('.ash-sessions-list-menu');
+			await menu.getByRole('menuitem', { name: /^排序方式 / }).press('ArrowRight');
+			return menu;
+		};
 		const assertSelected = async (label: string) => {
-			await page.getByRole('button', { name: '项目排序', exact: true }).click();
-			const menu = page.locator('.ash-projects-sort-menu');
+			const menu = await showSort();
 			await expect(menu.getByRole('menuitemradio', { name: label, exact: true })).toHaveAttribute('aria-checked', 'true');
 			await expect(menu.locator('[aria-checked="true"]')).toHaveCount(1);
+			await page.keyboard.press('ArrowLeft');
 			await page.keyboard.press('Escape');
 		};
 		await openProjects();
@@ -751,7 +758,7 @@ test.describe('Projects sorting persistence', () => {
 			await dialog.getByRole('textbox', { name: '你正在做什么？', exact: true }).fill(name);
 			await dialog.getByRole('button', { name: '创建', exact: true }).click();
 			await expect(dialog).toHaveCount(0);
-			await expect(page.getByText('此项目中没有聊天', { exact: true })).toBeVisible();
+			await expect(page.locator('.ash-projects').getByRole('textbox', { name: '在项目中新建聊天', exact: true })).toBeVisible();
 			await openProjects();
 			await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle time')).toHaveCount(0);
 		}
@@ -760,8 +767,7 @@ test.describe('Projects sorting persistence', () => {
 			{ label: '最近更新', order: ['Zebra', 'Alpha'] },
 			{ label: '创建时间', order: ['Zebra', 'Alpha'] },
 		]) {
-			await page.getByRole('button', { name: '项目排序', exact: true }).click();
-			await page.locator('.ash-projects-sort-menu').getByRole('menuitemradio', { name: label, exact: true }).click();
+			await (await showSort()).getByRole('menuitemradio', { name: label, exact: true }).click();
 			await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '新建聊天', exact: true }).click();
 			await openProjects();
 			await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(order);
@@ -772,7 +778,7 @@ test.describe('Projects sorting persistence', () => {
 		await openProjects();
 		await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText(['Zebra', 'Alpha']);
 		await assertSelected('创建时间');
-		await page.getByRole('button', { name: '项目排序', exact: true }).focus();
+		await filter().focus();
 		await page.keyboard.press('Alt+F1');
 		await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(/所选排序方式会保存在当前用户配置中/);
 		await page.keyboard.press('Escape');
@@ -969,10 +975,11 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await expect(preview.locator('.ash-sessions-list-preview-heading time')).toBeVisible();
 	await expect(preview.getByText('Collect images, papers and working documents.', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-hover-preview.png') });
-	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'Search projects', exact: true }).click();
-	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('searchbox').fill('no matching project');
+	await projectCard.press('ControlOrMeta+f');
+	const search = page.locator('.ash-projects-view').getByRole('searchbox');
+	await search.fill('no matching project');
 	await expect(page.locator('.ash-projects-view').getByText('No matching projects', { exact: true })).toBeVisible();
-	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'Close project search', exact: true }).click();
+	await search.press('Escape');
 	await page.locator('.ash-projects-view').getByRole('button', { name: 'Research workspace', exact: true }).click();
 	const editInstructions = projects.getByRole('button', { name: 'Edit instructions', exact: true });
 	await editInstructions.press('Enter');
@@ -1141,10 +1148,18 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 		const material = 'Project material';
 		await writeFile(sourcePath, material);
 		for (const name of ['设计调研', '资料整理']) {
-			await connection.client.request(APP_SERVER_METHODS['project/create'], {
+			const { project } = await connection.client.request(APP_SERVER_METHODS['project/create'], {
 				commandId: randomUUID(), projectId: randomUUID(), name, description: '', scope: 'chat',
 				materials: name === '资料整理' ? [{ name: '资料.txt', kind: 'file', path: pathToFileURL(sourcePath).toString(), sizeBytes: Buffer.byteLength(material) }] : [],
 			});
+			if (name === '资料整理') {
+				const { session } = await connection.client.request(APP_SERVER_METHODS['session/create'], {
+					commandId: randomUUID(), kind: 'chat', title: '资料整理会话', executionTarget: null, agent: { type: 'default' },
+				});
+				await connection.client.request(APP_SERVER_METHODS['project/session/link'], {
+					commandId: randomUUID(), projectId: project.projectId, expectedRevision: project.revision, sessionId: session.sessionId,
+				});
+			}
 		}
 	} finally {
 		await connection.close();
@@ -1192,15 +1207,16 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	await expect(second).not.toHaveAttribute('aria-current', 'true');
 	const selected = (await first.textContent())!;
 	await expect(editor).toHaveAccessibleName(selected);
-	await toolbar.getByRole('button', { name: '搜索项目', exact: true }).click();
-	const search = toolbar.getByRole('searchbox');
+	const filter = toolbar.getByRole('button', { name: '筛选项目', exact: true });
+	await filter.press('ControlOrMeta+f');
+	const search = sidebar.getByRole('searchbox');
 	await search.fill('不存在的项目');
 	await expect(rows).toHaveCount(0);
 	await expect(sidebar.getByRole('status')).toHaveText('没有匹配的项目');
 	await expect(editor).toHaveAccessibleName(selected);
 	await search.press('Escape');
 	await expect(rows).toHaveCount(2);
-	await expect(toolbar.getByRole('button', { name: '项目排序', exact: true })).toBeVisible();
+	await expect(filter).toBeFocused();
 	const project = sidebar.getByRole('button', { name: '资料整理', exact: true });
 	await project.press('ArrowLeft');
 	await expect(project).toHaveAttribute('aria-expanded', 'false');
@@ -1209,12 +1225,14 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	await project.click();
 	await expect(project).toHaveAttribute('aria-expanded', 'true');
 	await expect(project).toHaveAttribute('aria-current', 'true');
-	const material = sidebar.getByRole('button', { name: '资料.txt', exact: true });
-	await expect(material).toBeVisible();
+	const conversation = sidebar.getByRole('button', { name: '资料整理会话', exact: true });
+	await expect(conversation).toBeVisible();
 	await project.press('ArrowRight');
-	await expect(material).toBeFocused();
-	await material.press('ArrowLeft');
+	await expect(conversation).toBeFocused();
+	await conversation.press('ArrowLeft');
 	await expect(project).toBeFocused();
+	await editor.getByRole('tab', { name: '来源', exact: true }).click();
+	await expect(editor.getByText('资料.txt', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-sidebar-chinese.png') });
 	const modes = page.locator('.ash-window-mode-control');
 	await modes.getByRole('button', { name: '代码', exact: true }).click();
@@ -1225,11 +1243,11 @@ test('Sessions Projects sidebar navigation and creation are localized in Chinese
 	await expect(sidebar).toBeHidden();
 	const chatProject = chatSidebar.getByRole('button', { name: '资料整理', exact: true });
 	await expect(chatProject).toHaveAttribute('aria-expanded', 'true');
-	await expect(chatSidebar.getByRole('button', { name: '资料.txt', exact: true })).toBeVisible();
+	await expect(chatSidebar.getByRole('button', { name: '资料整理会话', exact: true })).toBeVisible();
 	await chatProject.press('ArrowLeft');
 	await activity.click();
 	await expect(project).toHaveAttribute('aria-expanded', 'false');
-	await expect(material).toBeHidden();
+	await expect(conversation).toHaveCount(0);
 	await sidebar.getByRole('button', { name: selected, exact: true }).click();
 	await expect(editor).toHaveAccessibleName(selected);
 	const commands = new QuickAccess(page);

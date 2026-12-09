@@ -13,6 +13,43 @@ const rateLimitNotice = 'ChatGPT 暂时限制了历史请求，请稍后重试�
 suite('ChatGPT catalog in the Ash chat list', () => {
 	const browserTests = useBrowserTests();
 
+	test('the Projects toolbar folds the same project rows as the Chat toolbar', async () => {
+		const { page } = browserTests;
+		const names = ['Research', 'Writing'];
+		await mockChatGPTRequests(page);
+		await page.route('**/service/backend-api/gizmos/snorlax/sidebar?*', route => route.fulfill({
+			json: { items: names.map((name, index) => ({ gizmo: { id: `g-p-fold-${index}`, display: { name } } })), cursor: null },
+		}));
+		for (const [index, name] of names.entries()) {
+			await page.route(`**/service/backend-api/gizmos/g-p-fold-${index}/conversations?*`, route => route.fulfill({
+				json: { items: [{ id: `fold-${index}`, title: `${name} conversation` }], cursor: null },
+			}));
+		}
+		await page.goto('/chatgptNavigation.html?projects&chatSidebar&locale=zh-CN');
+		const chat = page.locator('.ash-chat-navigation-list:visible');
+		const chatHeader = chat.locator('[data-section="projects"]');
+		await chatHeader.getByRole('heading', { name: '项目', exact: true }).hover();
+		await chatHeader.getByRole('button', { name: '展开所有项目', exact: true }).click();
+		for (const name of names) await expect(chat.getByRole('button', { name: `${name} conversation`, exact: true })).toBeVisible();
+
+		await page.evaluate(() => window.ashChatGPTIntegration.openProjects());
+		const projects = projectsSidebar(page);
+		const toolbar = page.locator('#navigation-title').getByRole('toolbar', { name: '项目操作', exact: true });
+		const collapse = toolbar.getByRole('button', { name: '收起所有项目', exact: true });
+		const expand = toolbar.getByRole('button', { name: '展开所有项目', exact: true });
+		await expect(toolbar.getByRole('button')).toHaveCount(3);
+		await expect(collapse.locator('[data-ash-icon-id="fold"]')).toBeVisible();
+		await collapse.press('Enter');
+		await expect(expand).toBeFocused();
+		for (const name of names) {
+			await expect(projects.getByRole('button', { name, exact: true })).toHaveAttribute('aria-expanded', 'false');
+			await expect(projects.getByRole('button', { name: `${name} conversation`, exact: true })).toHaveCount(0);
+		}
+
+		await page.evaluate(() => window.ashChatGPTIntegration.showChatSidebar());
+		for (const name of names) await expect(chat.getByRole('button', { name, exact: true })).toHaveAttribute('aria-expanded', 'false');
+	});
+
 	test('Startup keeps expanded project conversations visible while refreshing the Chat catalog', async () => {
 		const { page } = browserTests;
 		const id = 'g-p-restart';

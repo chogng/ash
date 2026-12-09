@@ -275,6 +275,18 @@ export class ObjectTree<TNode> extends Disposable {
 		return this.model.toggleCollapsed(id);
 	}
 
+	/** Changes the direct children of a branch, or the root rows when no parent is supplied. */
+	setChildrenCollapsed(parentId: string | undefined, collapsed: boolean): void {
+		const children = parentId === undefined ? this.model.rootNodes : this.model.getNode(parentId)?.children ?? [];
+		// Collapse listeners can rebuild rows while the operation is in progress.
+		for (const id of children.map(child => child.id)) {
+			const child = this.model.getNode(id);
+			if (!child?.collapsible || child.collapsed === collapsed) continue;
+			if (collapsed) this.collapse(id);
+			else this.expand(id);
+		}
+	}
+
 	collapseRecursive(id: string): boolean {
 		return this.model.collapseRecursive(id);
 	}

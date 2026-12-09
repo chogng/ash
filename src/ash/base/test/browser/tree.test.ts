@@ -19,6 +19,32 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../common/utils.js';
 suite('ObjectTree partial update lifecycle', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('sets the collapse state of only the addressed branch’s direct children', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			using tree = new ObjectTree<string>(dom.window.document.body, {
+				modelOptions: { identityProvider: { getId: item => item } },
+				renderElement: item => h(dom.window.document, 'span', {}, item),
+			});
+			tree.setChildren([
+				{
+					element: 'group', children: [
+						{ element: 'first', children: [{ element: 'nested', children: [{ element: 'leaf' }] }] },
+						{ element: 'second', collapsed: true, children: [{ element: 'other leaf' }] },
+					]
+				},
+				{ element: 'sibling', children: [{ element: 'untouched' }] },
+			]);
+			tree.setChildrenCollapsed('group', true);
+			assert.deepEqual(tree.getVisibleElements(), ['group', 'first', 'second', 'sibling', 'untouched']);
+			tree.setChildrenCollapsed('group', false);
+			assert.deepEqual(tree.getVisibleElements(), ['group', 'first', 'nested', 'leaf', 'second', 'other leaf', 'sibling', 'untouched']);
+			tree.setChildrenCollapsed(undefined, true);
+			assert.deepEqual(tree.getVisibleElements(), ['group', 'sibling']);
+			assert.equal(tree.isCollapsed('first'), false);
+		} finally { dom.window.close(); }
+	});
+
 	test('rerender without a target refreshes every visible row while retaining focus and selection', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

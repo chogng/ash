@@ -34,10 +34,6 @@ export const SessionsMenuCanSetFolderContext = new RawContextKey<boolean>('sessi
 export const SessionsMenuWorkspaceIdleContext = new RawContextKey<boolean>('sessions.menu.workspaceIdle', false);
 export const SessionsMenuCanMoveConversationContext = new RawContextKey<boolean>('sessions.menu.canMoveConversation', false);
 
-/** Project expansion controls scoped to one sidebar's Projects section. */
-export const SessionsCanToggleProjectExpansionContext = new RawContextKey<boolean>('sessions.canToggleProjectExpansion', false);
-export const SessionsHasExpandedProjectsContext = new RawContextKey<boolean>('sessions.hasExpandedProjects', false);
-
 export const desktopEditorTools = ['files', 'browser', 'terminal', 'chat', 'search'] as const;
 export type DesktopEditorTool = typeof desktopEditorTools[number];
 

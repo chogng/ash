@@ -2118,10 +2118,9 @@ suite('sessions browser component', () => {
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const toolbar = page.getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 		const create = toolbar.getByRole('button', { name: chinese ? '创建项目' : 'Create project', exact: true });
-		const search = toolbar.getByRole('button', { name: chinese ? '搜索项目' : 'Search projects', exact: true });
-		const close = toolbar.getByRole('button', { name: chinese ? '关闭项目搜索' : 'Close project search', exact: true });
-		await search.click();
-		const input = toolbar.getByRole('searchbox');
+		const filter = toolbar.getByRole('button', { name: chinese ? '筛选项目' : 'Filter projects', exact: true });
+		await filter.press('ControlOrMeta+f');
+		const input = page.locator('.ash-projects-view').getByRole('searchbox');
 		await input.fill('No matching synthetic project');
 		await create.evaluate(element => {
 			const reference = element.cloneNode(true) as HTMLButtonElement;
@@ -2134,13 +2133,12 @@ suite('sessions browser component', () => {
 			await expect(outside).toHaveCSS('border-radius', '4px');
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-				for (const button of [create, close]) {
+				for (const button of [filter, create]) {
 					await expect(button).toBeVisible();
-					const bounds = (await button.boundingBox())!;
-					expect(bounds.height).toBeLessThan(36);
+					expect(await button.boundingBox()).toMatchObject({ width: 24, height: 24 });
 				}
-				await close.hover();
-				await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await filter.hover();
+				await expect(filter).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 				await create.focus();
 				await page.keyboard.press('Tab');
 				await page.keyboard.press('Shift+Tab');

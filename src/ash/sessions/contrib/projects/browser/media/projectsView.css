@@ -14,18 +14,8 @@
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-projects-title-actions.ash-pane-view-header-actions {
-	flex: 0 1 auto;
-	min-width: 0;
-}
-
-.ash-projects-tools {
-	--ash-actionBar-gap: var(--ash-spacing-size40);
-	min-width: 0;
-}
-
-.ash-projects-tools > .ash-action-view-item:not(.ash-toolbar-search-action) {
-	flex-shrink: 0;
+.ash-projects-view > .ash-sessions-list-search {
+	margin-block-start: var(--ash-spacing-size120);
 }
 
 .ash-projects-view-list {

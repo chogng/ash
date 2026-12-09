@@ -13,13 +13,13 @@ import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browse
 import { groupChatList, IChatListCatalog, IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, SessionsCatalogProject } from '../../../sessions/browser/views/sessionsCatalogList.js';
 import { SessionsList, type SessionsListPresentation } from '../../../sessions/browser/views/sessionsList.js';
+import { SessionsListSearch } from '../../../sessions/browser/views/sessionsListSearch.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { IProjectDialogService, type ChatProjectEdit } from '../projectDialogService.js';
 import { ProjectsActions } from '../projectsActions.js';
 import { ProjectsEditorPane } from '../projectsEditor.js';
 import { ProjectsList } from '../projectsList.js';
 import { IProjectsService, projectsViewContainerId } from '../projectsService.js';
-import { ProjectsToolbar } from '../projectsToolbar.js';
 import '../media/projectsView.css';
 
 export class ProjectsView extends ViewPane {
@@ -29,7 +29,6 @@ export class ProjectsView extends ViewPane {
 	private readonly archivedHeading: HTMLHeadingElement;
 	private readonly body: HTMLElement;
 	private readonly actions: ProjectsActions;
-	private readonly toolbar: ProjectsToolbar;
 	private readonly list: ProjectsList;
 	private readonly tree: SessionsList;
 	private readonly treeHost: HTMLElement;
@@ -78,7 +77,7 @@ export class ProjectsView extends ViewPane {
 				if (isHTMLElement(focused) && focused.isConnected && !focused.matches(':disabled')) {
 					focused.focus();
 				} else if (!edit && !creator) {
-					this.toolbar.focusCreate();
+					this.tree.focusCreateProject();
 				} else if (!this.restoreRowFocus(row)) {
 					this.focus();
 				}
@@ -89,9 +88,12 @@ export class ProjectsView extends ViewPane {
 			showDialog,
 			isVisible: () => this.isBodyVisible(),
 		}));
-		this.headerActionsElement.classList.add('ash-projects-title-actions');
-		this.toolbar = this._register(instantiation.createInstance(ProjectsToolbar, this.headerActionsElement, actions));
 		this.list = this._register(instantiation.createInstance(ProjectsList, feedback, actions));
+		const search = this._register(new SessionsListSearch(root, this.archivedHeading, () => projects.setQuery(search.query ?? ''), () => this.focus(), {
+			label: localize('projects.search', 'Search projects'), toolbar: this.headerActionsElement,
+		}));
+		const savedQuery = projects.state.get().query;
+		if (savedQuery) search.restore(savedQuery, false);
 		const snapshot = derived(reader => {
 			const state = projects.state.read(reader);
 			const { sections, forkEntries } = chatList.snapshot.read(reader);
@@ -99,7 +101,7 @@ export class ProjectsView extends ViewPane {
 			const orderEntry = ({ key, title, preview }: SessionsCatalogProject) => ({
 				id: key, name: title, createdAtMs: preview?.createdAt, updatedAtMs: preview?.updatedAt,
 			});
-			const matches = sections.flatMap(section => section.projects)
+			const matches = this.showArchived.read(reader) ? [] : sections.flatMap(section => section.projects)
 				.filter(project => project.title.toLocaleLowerCase().includes(query))
 				.sort((left, right) => projects.compareProjectOrder(orderEntry(left), orderEntry(right)));
 			return {
@@ -113,6 +115,9 @@ export class ProjectsView extends ViewPane {
 			projectsOnly: true,
 			containerId: projectsViewContainerId,
 			revealProjectPage,
+			toolbarHost: this.headerActionsElement,
+			createChatProject: async () => actions.createProject(),
+			openSearch: () => search.open(),
 			createProjectForConversation: (creator, restoreFocus) => {
 				restoreFocus();
 				showDialog(undefined, creator);
@@ -127,7 +132,6 @@ export class ProjectsView extends ViewPane {
 			if (!visible) {
 				actions.cancelPendingEdit();
 				this.tree.closePopups();
-				this.toolbar.closeSortMenu();
 				this.content.clear();
 				feedback.replaceChildren();
 			}
@@ -138,7 +142,6 @@ export class ProjectsView extends ViewPane {
 		this._register(autorun(reader => {
 			const visible = this.bodyVisible.read(reader);
 			const state = projects.state.read(reader);
-			this.toolbar.update(state, visible);
 			if (!visible) return;
 
 			const archived = this.showArchived.read(reader);
@@ -185,11 +188,9 @@ export class ProjectsView extends ViewPane {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a conversation to open it. Press Shift+F10 for conversation actions. Select a project to show its files and details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project, open Project settings, or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar, then Left or Right Arrow to move between its buttons. Use Expand All Projects or Collapse All Projects to show or hide project conversations. Open Filter projects in the toolbar to search or sort projects. The selected sort order is saved for this profile. Press Control or Command+F to search, and Escape to clear the search and return focus. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a conversation to open it. Press Shift+F10 for conversation actions. Select a project to show its files and details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project, open Project settings, or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
 						() => {
-							const searchField = focused.closest<HTMLElement>('.ash-toolbar-search-field');
-							if (searchField?.inert) searchField.parentElement?.querySelector<HTMLButtonElement>(':scope > button')?.focus();
-							else if (focused.isConnected) focused.focus();
+							if (focused.isConnected) focused.focus();
 							else if (!this.restoreRowFocus(row)) this.focus();
 						}, verbosity);
 				},
@@ -198,7 +199,7 @@ export class ProjectsView extends ViewPane {
 	}
 
 	createProject(): void {
-		this.toolbar.focusCreate();
+		this.tree.focusCreateProject();
 		this.actions.createProject();
 	}
 
@@ -217,7 +218,7 @@ export class ProjectsView extends ViewPane {
 		const state = this.projects.state.get();
 		if (this.list.focusArchivedProject()) return;
 		if (state.busy) this.body.focus();
-		else this.toolbar.focusCreate();
+		else this.tree.focusCreateProject();
 	}
 
 	private focusedRow(): string | undefined {

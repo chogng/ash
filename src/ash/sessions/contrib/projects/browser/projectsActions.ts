@@ -1,4 +1,3 @@
-import type { IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -11,7 +10,7 @@ import { IProjectService } from '../../../../platform/projects/common/projectSer
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
 import type { ChatProjectEdit } from './projectDialogService.js';
-import { IProjectsService, type ProjectSortOrder } from './projectsService.js';
+import { IProjectsService } from './projectsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -211,25 +210,6 @@ export class ProjectsActions extends Disposable {
 
 	restoreProject(restore: () => void | Promise<void | boolean>): void {
 		void Promise.resolve().then(restore).catch(error => this.notifications.error(toErrorMessage(error)));
-	}
-
-	getSortActions(): readonly IAction[] {
-		const selected = this.projects.state.get().sortOrder;
-		const options: readonly { order: ProjectSortOrder; label: string; }[] = [
-			{ order: 'updated', label: localize('projects.sortUpdated', 'Last updated') },
-			{ order: 'created', label: localize('projects.sortCreated', 'Date created') },
-			{ order: 'name', label: localize('projects.sortName', 'Alphabetical') },
-		];
-		return options.map(({ order, label }) => ({
-			id: `projects.sort.${order}`,
-			label,
-			tooltip: label,
-			enabled: true,
-			checked: selected === order,
-			run: () => {
-				this.projects.setSortOrder(order);
-			},
-		}));
 	}
 
 	editConversationProject(read: (signal: AbortSignal) => Promise<ConversationProjectEditor>, instructionsOnly?: boolean): Promise<void> {
