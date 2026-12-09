@@ -888,6 +888,12 @@ suite('sessions browser component', () => {
 			await expect(navigation.getByRole('button', { name: 'Tab', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'keyboard-tab');
 			await expect(navigation.getByRole('button', { name: 'Customize', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Voice', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'voice-mode');
+			const hooks = navigation.getByRole('button', { name: 'Hooks', exact: true });
+			await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
+			await hooks.click();
+			await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
+			await expect(settings.getByRole('button', { name: 'Configure Hooks…' })).toBeVisible();
+			await navigation.getByRole('button', { name: 'General', exact: true }).click();
 			await expect(navigation.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page');
 			await expect(navigation.getByRole('button', { name: 'General' })).toHaveCSS('background-color', 'rgb(212, 212, 212)');
 			await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
@@ -969,15 +975,15 @@ suite('sessions browser component', () => {
 			await modeButton.click();
 			const conversation = page.locator('[data-part="sessions"]');
 			const editor = page.locator('[data-part="editor"]');
+			const sidebar = page.locator('[data-part="sidebar"]');
+			const rail = sidebar.locator('.ash-sessions-activity-host.side');
+			await expect(rail).toBeVisible();
 			const composerEditor = conversation.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
 			const input = composerEditor.getByRole('textbox');
 			if (mode === 'Code') {
 				await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 				await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 				await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
-				const sidebar = page.locator('[data-part="sidebar"]');
-				const rail = sidebar.locator('.ash-sessions-activity-host.side');
-				await expect(rail).toBeVisible();
 			}
 			await input.focus();
 			await page.keyboard.insertText(`Unsent ${mode} settings draft`);
@@ -994,16 +1000,16 @@ suite('sessions browser component', () => {
 			await expect(editor.getByRole('region', { name: 'Settings', exact: true })).toBeVisible();
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
+			await expect(modeButton).toBeVisible();
+			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
+			await expect(rail).toBeVisible();
+			await expect(sidebar).toHaveAttribute('data-activity-bar-side', 'right');
 			await expect(input).toBeFocused();
 			await expect(composerEditor).toContainText(`Unsent ${mode} settings draft`);
 			expect(await input.evaluate((element, original) => element === original, composer)).toBe(true);
 			await expect.poll(() => conversation.boundingBox()).toEqual(conversationBounds);
 			await expect.poll(() => editor.boundingBox()).toEqual(editorBounds);
 			if (mode === 'Code') await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
-			await expect(modeButton).toBeVisible();
-			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
-			await expect(rail).toBeVisible();
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', 'right');
 		});
 	}
 

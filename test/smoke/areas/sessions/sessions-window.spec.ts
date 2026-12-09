@@ -2302,7 +2302,7 @@ test(
 			.click();
 		await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
 
-		await expect(settings.getByRole('heading', { name: 'API key' })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
 		const apiConnection = settings.locator('.ash-models-settings-api-row').first();
 		await expect(apiConnection).toBeVisible();
 		await expect(apiConnection.locator('input[type="password"]')).toBeVisible();
@@ -2500,17 +2500,17 @@ test(
 		await navigation.getByRole('button', { name: 'General' }).click();
 		await expect(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsActivityBar"]'),
-		).toBeVisible();
+		).toHaveCount(0);
 		await expect(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]'),
-		).toBeVisible();
+		).toHaveCount(0);
 		await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
 		await navigation.getByRole('button', { name: 'Models' }).click();
 		await expect(settings.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 		await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeVisible();
 		await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
-		await expect(settings.getByRole('heading', { name: 'API key' })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: /^API access/u })).toBeVisible();
 		if (target.appServerMode === 'required') {
 			await expect(
 				settings.locator('.ash-models-settings-api-row').first().locator('input[type="password"]'),

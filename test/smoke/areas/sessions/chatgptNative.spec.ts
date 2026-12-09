@@ -2654,7 +2654,7 @@ test.describe('Ash project file copies', () => {
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await application.evaluate(() => ashNativeFixture.setOffline(true));
 		await new QuickAccess(page).runCommand('workbench.action.openSettings');
-		const settings = page.locator('[data-custom-view-id="settings"]');
+		const settings = page.locator('.ash-sessions-settings');
 		const folderSetting = settings.locator('[data-settings-item-id="sessions.projects.localFilesLocation"]');
 		await sessionsSettingsNavigation(settings).getByRole('navigation').getByRole('button', { name: '桌面应用', exact: true }).click();
 		await expect(folderSetting).toContainText(URI.file(originalRoot).fsPath);

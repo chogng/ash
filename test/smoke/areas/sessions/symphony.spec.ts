@@ -160,7 +160,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		}
 		let page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
-		let settings = page.locator('[data-custom-view-id="settings"]');
+		let settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Execution and permissions', exact: true }).click();
 		const approval = settings.getByRole('combobox', { name: 'Default approval mode' });
@@ -222,7 +222,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 			await page.locator('.ash-sessions-activity-bottom button').last().click();
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 		} else { await page.keyboard.press('ControlOrMeta+,'); }
-		settings = page.locator('[data-custom-view-id="settings"]');
+		settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Execution and permissions', exact: true }).click();
 		await expect(settings.getByRole('combobox', { name: 'Default approval mode' })).toHaveText('Auto');

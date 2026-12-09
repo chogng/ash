@@ -281,7 +281,9 @@ not overwrite the underlying entry's desired visibility or saved dimensions.
 `CustomViewNode` owns the mounted page, including its header, scrolling body,
 focus and the lifetime of the contributed content.
 
-A custom view is an independent page, mutually exclusive with Sessions Part, grid Editor, Auxiliary Bar, and Panel. The title bar retains its normal visibility and navigation behavior. A page with its own navigation, such as Settings, can temporarily hide the workspace sidebar. Covered parts retain desired visibility and geometry separately from the effective grid layout. Returning from Settings to its previous visit reveals the retained Parts and restores focus without replaying the workspace or conversation opener.
+A custom view temporarily covers the workspace's conversation, editor, Auxiliary Bar, and Panel. The title bar retains its normal navigation behavior. Ordinary custom views use the independent grid leaf and can supply a sidebar container.
+
+Settings uses a Settings ViewContainer in SidebarPart and a Settings EditorPane in the retained product-page group. When the sidebar is hidden or cannot fit, the same navigation appears at the top of the Settings editor. The covering visit preserves the workspace's sidebar selection, visibility, widths, editor groups, and focused control. Back restores these without reopening the previous workspace or conversation. Settings is available in window history and is excluded from startup restoration and session working sets.
 
 Explicit session and chat open actions dismiss the active custom view. Reactive fallback opens driven by session or chat lifecycle changes preserve the custom view while reconciling the hidden Sessions grid. On phone layouts, custom views participate in mobile navigation so platform back navigation dismisses them.
 

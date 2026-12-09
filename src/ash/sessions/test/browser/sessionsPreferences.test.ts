@@ -70,6 +70,8 @@ import { IWorkspaceContextService } from '../../../platform/workspace/common/wor
 import { TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { ITextFileService } from '../../../workbench/services/textfile/common/textfiles.js';
+import { IWorkbenchHostService } from '../../../workbench/services/host/common/workbenchHostService.js';
 import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
 import { NullLoggerService } from '../../../platform/log/common/log.js';
 import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
@@ -332,7 +334,16 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	services.registerInstance(IDialogService, {} as IDialogService);
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => [] });
+	services.registerInstance(IAppServerHookApi, {
+		onDidChangeHooks: Event.None,
+		list: async () => [{
+			namespace: 'user', configPath: '/fixture/config.toml', hooks: [{
+				id: 'user:hook:fixture', event: 'preToolUse', enabled: false, toolNames: [], program: 'printf', args: ['fixture'],
+			}]
+		}],
+	});
+	services.registerInstance(ITextFileService, { onDidSave: Event.None, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Unexpected text file read'), save: async () => assert.fail('Unexpected text file save') });
+	services.registerInstance(IWorkbenchHostService, { downloadText: () => assert.fail('Unexpected download') });
 	using workspace = new TestWorkspaceService({ id: 'sessions-preferences', folders: [] });
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
@@ -523,6 +534,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(ISessionProviderScopeService, { getScope: () => settingsScope, onDidChange: Event.None, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService);
 	let editorReveals = 0;
 	let editorRevealing = false;
+	services.registerInstance(ILayoutService, { isPartVisible: () => false, onDidChangePartVisibility: Event.None } as unknown as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);
 	using preferences = services.createInstance(SessionsPreferences, window.document.body, async () => {
 		editorRevealing = true;
 		await Promise.resolve();
@@ -532,7 +544,6 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	using view = new MutableDisposable();
 	using viewHost = autorun(reader => {
 		const descriptor = views.activeCustomView.read(reader);
-		services.registerInstance(ILayoutService, { isPartVisible: () => false, onDidChangePartVisibility: Event.None } as unknown as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);
 		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body) : undefined;
 		if (descriptor?.editorInput) preferences.focus();
 	});
@@ -607,7 +618,10 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ section: 'hooks' });
 	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
 	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
-	assert.ok([...window.document.querySelectorAll('button')].some(button => button.textContent === 'Manage Hooks'));
+	assert.equal(categoryButton('hooks').querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'hook');
+	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-hook-event]').length, 33);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.match(window.document.querySelector('[data-hook-event="preToolUse"]')?.textContent ?? '', /user:hook:fixture/u);
 	await preferences.open({ section: 'git' });
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	await new Promise(resolve => setTimeout(resolve, 0));

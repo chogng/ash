@@ -71,9 +71,9 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	await expect(settings.getByRole('listbox')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(advisor).toBeFocused();
-	const search = page.locator('[data-custom-view-id="settings"]').getByRole('searchbox');
+	const search = page.locator('.ash-sessions-settings').getByRole('searchbox');
 	await search.fill('@id:chat.advisor');
-	await expect(page.locator('[data-custom-view-id="settings"] [data-settings-item-id="chat.advisor"]')).toBeVisible();
+	await expect(page.locator('.ash-sessions-settings [data-settings-item-id="chat.advisor"]')).toBeVisible();
 	await search.fill('');
 	let role = panel.locator('.ash-agent-role').filter({ hasText: 'team-checker' });
 	await role.locator('summary').click();
@@ -96,7 +96,7 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	await panel.getByRole('button', { name: 'View role', exact: true }).click();
 	await expect(role.locator('summary')).toBeFocused();
 	expect(await role.evaluate((element, previous) => element === previous, retainedRole)).toBe(true);
-	await page.locator('[data-custom-view-id="settings"]').screenshot({ path: testInfo.outputPath('agents-roles.png') });
+	await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath('agents-roles.png') });
 	await expect(panel.getByRole('heading', { name: 'Synthetic review team', exact: true })).toBeVisible();
 	const post = panel.getByRole('button', { name: 'Post message', exact: true });
 	await post.click();
@@ -112,9 +112,9 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	await page.keyboard.press('Alt+F2');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Keep this synthetic decision/);
 	await page.keyboard.press('Escape');
-	await page.locator('[data-custom-view-id="settings"]').screenshot({ path: testInfo.outputPath('agents-teams.png') });
+	await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath('agents-teams.png') });
 	await page.keyboard.press('Escape');
-	await expect(page.locator('[data-custom-view-id="settings"]')).toHaveCount(0);
+	await expect(page.locator('.ash-sessions-settings')).toHaveCount(0);
 	page = await workbench.reopenAgentsWindow(application, page);
 	await new Editor(page.locator('.ash-sessions-chat-slot.active:visible')).waitForEditorContents(text => text === draft);
 	panel = await openSettings();
@@ -148,18 +148,18 @@ test.describe('Agents Chinese interface', () => {
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/按 Tab 在 Agent 定义和团队控件之间移动/);
 		await page.keyboard.press('Escape');
 		await expect(panel.getByRole('button', { name: '新建团队', exact: true })).toBeFocused();
-		await page.locator('[data-custom-view-id="settings"]').screenshot({ path: testInfo.outputPath('agents-zh-CN.png') });
+		await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath('agents-zh-CN.png') });
 		const quickAccess = workbench.quickaccess;
 		for (const [label, id] of [['Ash Light', 'ash-light'], ['Ash Dark', 'ash-dark'], ['Ash High Contrast Dark', 'ash-high-contrast-dark'], ['Ash High Contrast Light', 'ash-high-contrast-light']] as const) {
 			await quickAccess.runCommand('workbench.action.selectTheme');
 			await quickAccess.select(label);
 			await expect(page.locator('#app')).toHaveAttribute('data-color-theme', id);
 			await expect.poll(() => panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-			await page.locator('[data-custom-view-id="settings"]').screenshot({ path: testInfo.outputPath(`agents-${id}-zh-CN.png`) });
+			await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath(`agents-${id}-zh-CN.png`) });
 		}
 		await page.setViewportSize({ width: 620, height: 860 });
 		await expect.poll(() => panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 		await expect(panel.getByRole('button', { name: '新建团队', exact: true })).toBeVisible();
-		await page.locator('[data-custom-view-id="settings"]').screenshot({ path: testInfo.outputPath('agents-narrow-zh-CN.png') });
+		await page.locator('.ash-sessions-settings').screenshot({ path: testInfo.outputPath('agents-narrow-zh-CN.png') });
 	});
 });

@@ -15,8 +15,8 @@ Hooks 在指定事件发生时执行用户配置的程序。Ash 提供 33 种事
 
 打开 **Settings → Agents → Hooks → Manage Hooks**，进入 Chat 的 Agent Customizations
 编辑器，浏览全部 33 种事件及当前连接的 App Server 返回的 Hook 声明。Sessions 的
-**Settings → Customize → Hooks** 使用同一管理入口。事件和声明都可以展开；编辑器自己的
-搜索框可查找事件、Hook ID、命令和路径，Settings 搜索只查找管理入口。
+**设置 → 编码 → 钩子** 直接显示同一套管理控件。事件和声明都可以展开；钩子搜索框可查找
+事件、Hook ID、命令和路径。
 详情显示启用状态、来源 TOML、工具匹配、程序与
 完整参数。搜索支持事件名称、Hook ID、命令和来源路径，禁用声明仍计入数量。
 

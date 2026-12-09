@@ -13,7 +13,7 @@ import type { Locator } from '@playwright/test';
 test('Agent Window download history opens inside Settings and returns keyboard focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.keyboard.press('ControlOrMeta+,');
-	const settings = page.locator('[data-custom-view-id="settings"]');
+	const settings = page.locator('.ash-sessions-settings');
 	await expect(settings).toBeVisible();
 	const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 	await expect(navigation.getByRole('button', { name: 'Downloads', exact: true })).toHaveCount(0);
@@ -49,14 +49,25 @@ test('Agent Window download history opens inside Settings and returns keyboard f
 	await page.keyboard.press('Escape');
 });
 
-test.describe('Browser settings in Simplified Chinese', () => {
+test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
-	test('Browser settings separate browsing records and downloads with compact actions', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+	test('Settings opens without searching and shows Hooks alongside the browser categories', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		await expect(settings.getByRole('heading', { name: '设置', exact: true })).toBeFocused();
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).not.toBeFocused();
+		const hooks = sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true });
+		await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
+		await hooks.click();
+		await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
+		if (target.appServerMode === 'required') {
+			await expect(settings.getByText(/33 种事件 · 已配置 \d+ 个 Hook/u)).toBeVisible();
+		}
+		const beforeTool = settings.locator('[data-hook-event="preToolUse"]');
+		await beforeTool.locator('summary').press('Enter');
+		await expect(beforeTool.getByText('工具执行前。', { exact: true })).toBeVisible();
+		await testInfo.attach('hooks-in-sessions-settings', { body: await page.screenshot(), contentType: 'image/png' });
 		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="browser"]').click();
 		await expect(settings.getByRole('heading', { name: '下载', exact: true })).toBeVisible();
 		await expect(settings.getByRole('heading', { name: '可信域名', exact: true })).toBeVisible();
