@@ -1,7 +1,11 @@
 import { app, screen, type BrowserWindow, type BrowserWindowConstructorOptions, type HandlerDetails, type Rectangle } from 'electron';
+import { structuralEquals } from '../../base/common/equals.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { SessionsWindowTitlebarHeight } from '../../platform/window/common/window.js';
-import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, sessionsActivityBarWidth } from '../common/activityBarWindow.js';
+import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, sessionsActivityBarWidth, type IActivityBarWindowInsets, type IActivityBarWindowPlacement } from '../common/activityBarWindow.js';
+
+const activityBarGap = 8;
+const shadowPadding = 6;
 
 export function supportsExternalActivityBar(): boolean {
 	if (process.platform !== 'linux') return true;
@@ -14,7 +18,12 @@ export function supportsExternalActivityBar(): boolean {
 /** Owns a mouse-interactive surface that must never become a native keyboard window. */
 export class ActivityBarWindow extends Disposable {
 	private readonly childLifetime = this._register(new MutableDisposable<DisposableStore>());
-	private child: { readonly window: BrowserWindow; readonly name: string; ready: boolean; presented: boolean; } | undefined;
+	private child: {
+		readonly window: BrowserWindow;
+		readonly name: string;
+		ready: boolean;
+		contentInsets: IActivityBarWindowInsets | null;
+	} | undefined;
 
 	constructor(private readonly owner: BrowserWindow) {
 		super();
@@ -71,6 +80,7 @@ export class ActivityBarWindow extends Disposable {
 			frame: false,
 			show: false,
 			transparent: true,
+			hasShadow: false,
 			backgroundColor: '#00000000',
 			focusable: false,
 			acceptFirstMouse: true,
@@ -89,7 +99,7 @@ export class ActivityBarWindow extends Disposable {
 	register(window: BrowserWindow, name: string): void {
 		if (this.child || this.isDisposed) { window.close(); return; }
 		const lifetime = this.childLifetime.value = new DisposableStore();
-		this.child = { window, name, ready: false, presented: false };
+		this.child = { window, name, ready: false, contentInsets: null };
 		const clear = () => this.childLifetime.clear();
 		window.once('closed', clear);
 		const contents = window.webContents;
@@ -100,7 +110,7 @@ export class ActivityBarWindow extends Disposable {
 		window.setMenu(null);
 		lifetime.add(toDisposable(() => {
 			this.child = undefined;
-			if (!this.owner.isDestroyed()) this.owner.webContents.send(SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, { name, visible: false });
+			this.sendPlacement({ name, contentInsets: null });
 			window.off('closed', clear);
 			contents.off('will-navigate', denyNavigation);
 			contents.off('render-process-gone', clear);
@@ -120,31 +130,48 @@ export class ActivityBarWindow extends Disposable {
 		const eligible = this.owner.isVisible() && !this.owner.isMinimized() && !this.owner.isMaximized() && !this.owner.isFullScreen();
 		const zoom = this.owner.webContents.getZoomFactor();
 		const ownerBounds = this.owner.getBounds();
-		const bounds = eligible ? getBounds(ownerBounds, screen.getDisplayMatching(ownerBounds).workArea, zoom) : undefined;
+		const placement = eligible ? getPlacement(ownerBounds, screen.getDisplayMatching(ownerBounds).workArea, zoom) : undefined;
 		const window = child.window;
-		if (bounds) {
+		if (placement) {
+			const { bounds } = placement;
 			if (window.webContents.getZoomFactor() !== zoom) window.webContents.setZoomFactor(zoom);
 			const current = window.getBounds();
 			if (current.x !== bounds.x || current.y !== bounds.y || current.width !== bounds.width || current.height !== bounds.height) window.setBounds(bounds);
 		}
-		const placed = !!bounds;
 		// A non-focusable X11 window can float above other apps and workspaces.
 		// Hide its native surface on blur while keeping the toolbar's layout in place.
-		const show = placed && (process.platform !== 'linux' || this.owner.isFocused());
+		const show = placement && (process.platform !== 'linux' || this.owner.isFocused());
 		if (show && !window.isVisible()) window.showInactive();
 		else if (!show && window.isVisible()) window.hide();
-		if (child.presented !== placed) {
-			child.presented = placed;
-			this.owner.webContents.send(SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, { name: child.name, visible: placed });
+		const contentInsets = placement?.contentInsets ?? null;
+		if (!structuralEquals(child.contentInsets, contentInsets)) {
+			child.contentInsets = contentInsets;
+			this.sendPlacement({ name: child.name, contentInsets });
 		}
+	}
+
+	private sendPlacement(placement: IActivityBarWindowPlacement): void {
+		if (!this.owner.isDestroyed()) this.owner.webContents.send(SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, placement);
 	}
 }
 
-function getBounds(owner: Rectangle, workArea: Rectangle, zoom: number): Rectangle | undefined {
+function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number): { bounds: Rectangle; contentInsets: IActivityBarWindowInsets; } | undefined {
 	const width = Math.round(sessionsActivityBarWidth * zoom);
-	const x = owner.x - width - 8;
+	const x = owner.x - width - activityBarGap;
 	const y = Math.max(workArea.y, owner.y + Math.round(SessionsWindowTitlebarHeight * zoom));
-	const height = Math.min(owner.y + owner.height, workArea.y + workArea.height) - y;
+	const workAreaBottom = workArea.y + workArea.height;
+	const height = Math.min(owner.y + owner.height, workAreaBottom) - y;
 	if (x < workArea.x || x + width > workArea.x + workArea.width || height < 120 * zoom) return undefined;
-	return { x, y, width, height };
+
+	// Expand the native window around the visible rail, keeping its original position and size.
+	// Keep shadow pixels inside the work area and leave a gap before the owner window.
+	const padding = Math.round(shadowPadding * zoom);
+	const top = Math.min(padding, y - workArea.y);
+	const right = Math.min(padding, activityBarGap - 2, workArea.x + workArea.width - x - width);
+	const bottom = Math.min(padding, workAreaBottom - y - height);
+	const left = Math.min(padding, x - workArea.x);
+	return {
+		bounds: { x: x - left, y: y - top, width: width + left + right, height: height + top + bottom },
+		contentInsets: { top: top / zoom, right: right / zoom, bottom: bottom / zoom, left: left / zoom },
+	};
 }

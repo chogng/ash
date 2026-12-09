@@ -272,7 +272,7 @@ test.describe('Window Edge Activity Bar', () => {
 test.describe('Automatic Activity Bar', () => {
 	test.use({
 		electronWindowMode: 'active',
-		electronUserSettings: { 'workbench.locale': 'zh-CN' },
+		electronUserSettings: { 'workbench.locale': 'zh-CN', 'workbench.colorTheme': 'ash-light' },
 		electronArgs: process.platform === 'linux' ? ['--ozone-platform=x11'] : [],
 	});
 
@@ -299,10 +299,13 @@ test.describe('Automatic Activity Bar', () => {
 		const rail = discoveredRail;
 		if (!rail) throw new Error('Activity Bar window not found');
 		const nativeRail = await application.browserWindow(rail);
+		const surface = rail.locator('.ash-sessions-external-activity-bar .ash-sessions-window');
 		const inside = page.locator('[data-part="window-edge-activitybar"]');
 		const projects = rail.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
 		await expect(projects).toBeVisible();
 		await expect(inside).toBeHidden();
+		await expect(surface).not.toHaveCSS('box-shadow', 'none');
+		expect((await surface.boundingBox())!.x).toBeGreaterThan(0);
 		const railBounds = await nativeRail.evaluate(window => ({ bounds: window.getBounds(), owner: window.getParentWindow()?.id, focusable: window.isFocusable() }));
 		expect(railBounds.owner).toBe(ownerId);
 		expect(railBounds.focusable).toBe(false);
@@ -353,8 +356,11 @@ test.describe('Automatic Activity Bar', () => {
 		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX + 32);
 		await expect.poll(async () => {
 			const main = await owner.evaluate(window => window.getBounds());
-			const child = await nativeRail.evaluate(window => window.getBounds());
-			return Math.abs(main.x - child.x - child.width - 8);
+			const child = await nativeRail.evaluate(window => ({ x: window.getBounds().x, zoom: window.webContents.getZoomFactor() }));
+			const box = await surface.boundingBox();
+			if (!box) return Infinity;
+			const visibleRight = child.x + (box.x + box.width) * child.zoom;
+			return Math.abs(main.x - visibleRight - 8);
 		}).toBeLessThanOrEqual(1);
 
 		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), workArea.x);

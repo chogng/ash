@@ -7,7 +7,7 @@ import { generateUuid } from '../../base/common/uuid.js';
 import { localize } from '../../nls.js';
 import { invoke, subscribe } from '../../platform/ipc/electron-browser/rendererIpc.js';
 import type { IExternalActivityBarHost } from '../browser/parts/activitybar/activityBarPart.js';
-import { ActivityBarWindowNamePrefix, SESSIONS_ACTIVITY_BAR_WINDOW_READY, SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, validateActivityBarWindowVisibility } from '../common/activityBarWindow.js';
+import { ActivityBarWindowNamePrefix, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, SESSIONS_ACTIVITY_BAR_WINDOW_READY, validateActivityBarWindowPlacement } from '../common/activityBarWindow.js';
 
 /** The same-origin mouse surface never owns Workbench commands or keyboard focus. */
 export class ActivityBarWindow extends Disposable implements IExternalActivityBarHost {
@@ -54,11 +54,16 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 				currentHost = host;
 				this.hostChanged.fire(host);
 			};
-			const visibility = subscribe<unknown>(SESSIONS_ACTIVITY_BAR_WINDOW_VISIBILITY, raw => {
-				const event = validateActivityBarWindowVisibility(raw);
-				if (event.name === name) setVisible(event.visible);
+			const placement = subscribe<unknown>(SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, raw => {
+				const event = validateActivityBarWindowPlacement(raw);
+				if (event.name !== name) return;
+				if (event.contentInsets) {
+					const { top, right, bottom, left } = event.contentInsets;
+					chrome.style.padding = `${top}px ${right}px ${bottom}px ${left}px`;
+				}
+				setVisible(event.contentInsets !== null);
 			});
-			this._register(toDisposable(() => visibility.dispose()));
+			this._register(toDisposable(() => placement.dispose()));
 			this._register(addDisposableListener(target, 'pagehide', () => {
 				closing = true;
 				setVisible(false);
