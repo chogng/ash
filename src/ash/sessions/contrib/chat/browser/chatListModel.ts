@@ -221,9 +221,23 @@ export interface ChatListSnapshot {
 	readonly loading?: boolean;
 }
 
+export interface ArchivedCatalogConversation {
+	readonly id: string;
+	readonly title: string;
+	restore(): Promise<void>;
+	remove(): Promise<void>;
+}
+
 /** Catalog owners supply records and operations. The list owns their placement. */
 export interface ChatListSource {
 	readonly snapshot: IObservable<ChatListSnapshot>;
+	readonly archives?: {
+		readonly scope: IObservable<string | undefined>;
+		read(scope: string, offset: number, signal: AbortSignal): Promise<{
+			readonly entries: readonly ArchivedCatalogConversation[];
+			readonly nextOffset?: number;
+		}>;
+	};
 	readonly onDidCreateFork?: Event<{ readonly key: string; readonly parent: ChatListForkReference; }>;
 	readonly onDidRetirePreferenceIdentity?: Event<{ readonly key: string; readonly replacementKey?: string; }>;
 	/** Returns the project member references this source confirmed archived. */

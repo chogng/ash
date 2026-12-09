@@ -30,6 +30,7 @@ import { copyChatGPTConversationLink, shareChatGPTConversation } from './chatGPT
 import { ChatGPTProjectDraftModel } from './chatGPTProjectDraftModel.js';
 import { canShareChatGPTConversation, chatGPTAttachmentLimitMessage, chatGPTAttachmentLimits, chatGPTProjectConversationId, chatGPTProjectPreferenceKey, IChatGPTNativeService, IChatGPTService, isFreshProjectSnapshot, selectedChatConversationId, type ChatGPTState } from '../browser/chatGPTService.js';
 
+const localArchiveScope = 'local';
 const projectArchivePrefix = 'sessions.chatgpt.projectArchived:';
 
 function conversationPreferenceKey(id: string, scope: string | undefined): string | undefined {
@@ -46,6 +47,7 @@ function projectArchiveKey(id: string, scope: string | undefined): string | unde
 export class ChatGPTList extends Disposable implements ChatListSource {
 	readonly snapshot;
 	readonly onDidCreateFork: ChatListSource['onDidCreateFork'];
+	readonly archives: ChatListSource['archives'];
 	private readonly retiredPreferences = this._register(new Emitter<{ readonly key: string; readonly replacementKey?: string; }>());
 	readonly onDidRetirePreferenceIdentity = this.retiredPreferences.event;
 	private readonly nativeSelected;
@@ -100,6 +102,30 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 				if (event.scope === StorageScope.WORKSPACE && event.key === CHAT_WORKSPACE_LAST_BACKEND_KEY) listener(event);
 			}),
 			() => storage.get(CHAT_WORKSPACE_LAST_BACKEND_KEY, StorageScope.WORKSPACE) === 'chatgpt-native');
+		const readArchived = chat.listArchived?.bind(chat);
+		const updateArchived = chat.updateArchived?.bind(chat);
+		if (readArchived && updateArchived) {
+			this.archives = {
+				scope: derived(reader => {
+					const state = chat.state.read(reader);
+					if (this.nativeSelected.read(reader) !== !!chat.native) return undefined;
+					return state.connected && state.networkAvailable ? state.catalogScope ?? localArchiveScope : localArchiveScope;
+				}),
+				read: async (scope, offset, signal) => {
+					const account = scope === localArchiveScope ? undefined : scope;
+					const page = await readArchived(offset, account, signal);
+					return {
+						nextOffset: page.hasMore ? page.nextOffset : undefined,
+						entries: page.items.map(item => ({
+							id: item.id,
+							title: item.title,
+							restore: () => updateArchived(item.id, account, 'restore'),
+							remove: () => updateArchived(item.id, account, 'delete'),
+						})),
+					};
+				},
+			};
+		}
 		this._register(autorun(reader => {
 			chat.setHistoryNotificationsVisible?.(this.nativeSelected.read(reader) === !!chat.native);
 		}));

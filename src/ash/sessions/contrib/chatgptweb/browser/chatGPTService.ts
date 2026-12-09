@@ -321,6 +321,8 @@ export interface IChatGPTService {
 	rename(id: string, title: string): Promise<void>;
 	setPinned(id: string, pinned: boolean): Promise<void>;
 	archive(id: string): Promise<boolean>;
+	listArchived?(offset: number, scope: string | undefined, signal: AbortSignal): ReturnType<ChatGPTClient['conversations']>;
+	updateArchived?(id: string, scope: string | undefined, action: 'restore' | 'delete'): Promise<void>;
 	deleteConversation(id: string): Promise<void>;
 	moveToProject(id: string, projectId: string | null): Promise<void>;
 	createProject(details: ChatGPTProjectEdit['details'], conversationId?: string): Promise<ChatGPTProjectCreation>;
@@ -1050,6 +1052,44 @@ export class ChatGPTService extends Disposable implements IChatGPTService {
 			signal.throwIfAborted();
 			this.updateCatalog({ conversations: this.model.get().conversations.map(item => item.id === id ? { ...item, pinned } : item) });
 		});
+	}
+
+	public async listArchived(offset: number, scope: string | undefined, signal: AbortSignal): ReturnType<ChatGPTClient['conversations']> {
+		signal.throwIfAborted();
+		const local = offset === 0 ? this.timeline.listLocal(true).map(({ id, timeline }) => ({
+			id, title: timeline.title ?? timeline.tasks[0]?.prompt ?? 'ChatGPT', local: true, archived: true,
+		})) : [];
+		if (!scope) return { items: local, nextOffset: offset, hasMore: false };
+		const request = AbortSignal.any([signal, this.management.signal, this.historyConnection.signal, AbortSignal.timeout(30_000)]);
+		await this.assertConversationAccount(scope, request);
+		const page = await this.client.conversations(offset, request, 'archived');
+		await this.assertConversationAccount(scope, request);
+		return { ...page, items: [...local, ...page.items.filter(item => item.archived)] };
+	}
+
+	public async updateArchived(id: string, scope: string | undefined, action: 'restore' | 'delete'): Promise<void> {
+		if (id.startsWith('local:')) {
+			if (!this.timeline.read(id)?.archived) throw canceled();
+			if (action === 'delete') {
+				if (!await this.removeConversation(id, true)) throw canceled();
+			} else {
+				this.updateLocalConversation(id, { archived: false });
+			}
+			return;
+		}
+		if (!scope) throw canceled();
+		const done = await this.manage(undefined, async signal => {
+			await this.assertConversationAccount(scope, signal);
+			if (action === 'delete') {
+				await this.removeRemoteConversation(id, true, signal);
+			} else {
+				await this.client.updateConversation(id, { is_archived: false }, signal);
+				await this.assertConversationAccount(scope, signal);
+			}
+			return true;
+		}, { throwOnError: true });
+		if (!done) throw canceled();
+		if (action === 'restore') await this.loadCatalog(undefined, true);
 	}
 
 	public archive(id: string): Promise<boolean> { return this.removeConversation(id, false); }

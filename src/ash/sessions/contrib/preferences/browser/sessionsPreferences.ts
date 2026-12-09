@@ -79,7 +79,7 @@ import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../layout/common/sessionsLayoutConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { SessionsStorageContent, storageSettingsTitle } from './sessionsStorageContent.js';
-import { SessionsSettingsRenderers } from './sessionsSettingsRenderers.js';
+import { archivedChatsSettingsTitle, SessionsSettingsRenderers } from './sessionsSettingsRenderers.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
@@ -941,6 +941,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
 				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [] },
+				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: [], content: dictationContent },
 				...isNative ? [{

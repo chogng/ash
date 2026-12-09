@@ -1,3 +1,4 @@
+import { IChatListCatalog } from '../../contrib/chat/browser/chatListModel.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
 import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import '../../../workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
@@ -331,7 +332,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		grant: unsupportedExtensionAction, revokeGrant: unsupportedExtensionAction, uninstall: unsupportedExtensionAction,
 	});
 	const commandRegistry = new CommandRegistry();
-	const simulatedCommands = new Set(['agentSession.restore', 'workbench.action.terminal.selectDefaultProfile', 'workbench.action.manageAccounts']);
+	const simulatedCommands = new Set(['agentSession.restore', 'agentSession.delete', 'workbench.action.terminal.selectDefaultProfile', 'workbench.action.manageAccounts']);
 	using inheritedCommands = commandRegistry.registerMany([...CommandsRegistry.getCommands().values()].filter(command => !simulatedCommands.has(command.id)));
 	using commands = new CommandService(services, commandRegistry);
 	services.registerInstance(ICommandService, commands);
@@ -418,7 +419,19 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IAgentSessionService, { listAgents: async () => ({ agents: [], diagnostics: [] }), readRoleCatalog: async () => ({ agents: [], diagnostics: [] }) } as unknown as IAgentSessionService);
 	services.registerInstance(ITeamsManagementService, { teams: constObservable([]), refresh: async () => { } } as unknown as ITeamsManagementService);
 	services.registerInstance(ISessionsService, { onDidChange: Event.None, openThread: async () => { throw new Error('Unexpected team conversation navigation'); } } as unknown as ISessionsService);
-	services.registerInstance(ISessionsManagementService, { onDidChange: Event.None } as unknown as ISessionsManagementService);
+	const archived = [
+		{ sessionId: 'archived-chat', title: 'Archived Chat fixture', kind: 'chat', status: 'archived' },
+		{ sessionId: 'archived-code', title: 'Archived Code fixture', kind: 'code', status: 'archived' },
+	];
+	const restored: string[] = [];
+	services.registerInstance(IChatListCatalog, { sources: [], attach: () => toDisposable(() => { }) });
+	services.registerInstance(ISessionsManagementService, {
+		onDidChange: Event.None, sessions: archived, initialize: async () => { },
+		restoreSession: async (id: string) => {
+			restored.push(id);
+			archived.find(entry => entry.sessionId === id)!.status = 'active';
+		},
+	} as unknown as ISessionsManagementService);
 	const editorOpens: { resource: string; target: unknown; }[] = [];
 	services.registerInstance(IEditorService, {
 		openEditor: async (input, _options, target) => {
@@ -477,6 +490,11 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		if (pendingRestore) await pendingRestore;
 		if (rejectRestore) throw new Error('restore picker unavailable');
 		restoreOpened++;
+	});
+	const deleted: string[] = [];
+	using deleteCommand = commandRegistry.register('agentSession.delete', async (_accessor, id) => {
+		deleted.push(String(id));
+		archived.find(entry => entry.sessionId === id)!.status = 'deleted';
 	});
 	const memoryNavigation = new MemorySettingsNavigation();
 	services.registerInstance(IMemorySettingsNavigation, memoryNavigation);
@@ -593,7 +611,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await configuration.updateValue('accessibility.verbosity.designCanvas', false);
 	const categoryButton = (id: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-category-id="${id}"]`)!;
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
-	assert.equal(categoryButton('archived-chats'), null);
+	assert.ok(categoryButton('archived-chats'));
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
 	assert.equal(categoryButton('storage'), null);
@@ -1225,6 +1243,22 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await openRestoreAction();
 	assert.equal(editorReveals, revealsBeforeRestore, 'the restore picker preserves the underlying entry and document working set');
 	assert.equal(restoreOpened, 1);
+	await preferences.open({ section: 'archived-chats' });
+	const archivePanel = () => window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
+	assert.match(archivePanel().textContent ?? '', /Archived Chat fixture/u);
+	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Code fixture/u);
+	const codeTab = [...archivePanel().querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === 'Code')!;
+	codeTab.click();
+	assert.doesNotMatch(archivePanel().textContent ?? '', /Archived Chat fixture/u);
+	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Delete Archived Code fixture"]')!.click();
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.deepEqual(deleted, ['archived-code']);
+	[...archivePanel().querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === 'Chat')!.click();
+	archivePanel().querySelector<HTMLButtonElement>('[aria-label="Restore Archived Chat fixture"]')!.click();
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.deepEqual(restored, ['archived-chat']);
+	assert.equal(editorReveals, revealsBeforeRestore, 'restoring a chat preserves the underlying workspace');
+	back();
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);
 	await preferences.open({ section: 'general' });

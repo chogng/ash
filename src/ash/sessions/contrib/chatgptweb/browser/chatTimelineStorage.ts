@@ -71,14 +71,14 @@ export class ChatTimelineStorage {
 		this.storage.remove(this.key(remoteId), StorageScope.PROFILE);
 	}
 
-	listLocal(): readonly { id: string; timeline: ChatTimeline; }[] {
+	listLocal(archived = false): readonly { id: string; timeline: ChatTimeline; }[] {
 		const prefix = this.key('');
 		return this.storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE)
 			.filter(key => key.startsWith(`${prefix}local:`))
 			.flatMap(key => {
 				const id = key.slice(prefix.length);
 				const timeline = this.read(id);
-				return timeline && !timeline.archived ? [{ id, timeline }] : [];
+				return timeline && !!timeline.archived === archived ? [{ id, timeline }] : [];
 			});
 	}
 

@@ -449,7 +449,7 @@ export function registerAgentSessionActions(): void {
 	});
 }
 
-async function confirmSessionDeletion(dialogs: IDialogService, title: string, detail: string, remove: () => Promise<void>): Promise<void> {
+export async function confirmSessionDeletion(dialogs: IDialogService, title: string, detail: string, remove: () => Promise<void>): Promise<void> {
 	const confirmation = await dialogs.confirm({
 		message: localize('chatSession.delete.confirm', 'Permanently delete {0}?', title),
 		detail,

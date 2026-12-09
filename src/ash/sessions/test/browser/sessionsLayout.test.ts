@@ -960,7 +960,7 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'General' }).click();
 			await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
-			await expect(navigation.getByRole('button', { name: 'Archived Chats', exact: true })).toHaveCount(0);
+			await expect(navigation.getByRole('button', { name: 'Archived Chats', exact: true })).toBeVisible();
 			await expect(navigation.getByRole('button', { name: 'Worktree', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('button', { name: 'Desktop App', exact: true })).toHaveCount(0);
 			await expect(navigation.getByRole('group', { name: 'Management', exact: true })).toHaveCount(0);
