@@ -2,6 +2,7 @@
 
 import subprocess
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -208,6 +209,29 @@ class ProtocolPreparationTests(unittest.TestCase):
         self.discovery.assert_not_called()
         self.exporter.assert_not_called()
         self.assertTrue((self.root / ".build/protocol/typescript/index.ts").is_file())
+
+    def test_restored_protocol_updates_timestamps_only_for_changed_files(self):
+        from build.protocol.generate import generate_protocol
+
+        package = self.package_contract()
+        output = self.root / ".build/protocol"
+        metadata = output / "metadata.json"
+        unchanged = output / "typescript/index.ts"
+        packaged_metadata = package / "ash-resources/protocol/metadata.json"
+        old_package_time = 1_000_000_000
+        newer_build_time = old_package_time + 1
+        os.utime(packaged_metadata, (old_package_time, old_package_time))
+        metadata.write_text("previous protocol")
+        os.utime(metadata, (newer_build_time, newer_build_time))
+        unchanged_time = unchanged.stat().st_mtime_ns
+
+        generate_protocol(root=self.root, package_root=package, allow_build=False)
+
+        self.assertEqual(metadata.read_bytes(), packaged_metadata.read_bytes())
+        self.assertGreater(metadata.stat().st_mtime, newer_build_time)
+        self.assertEqual(unchanged.stat().st_mtime_ns, unchanged_time)
+        self.discovery.assert_not_called()
+        self.exporter.assert_not_called()
 
     def test_cold_preparation_and_cache_hits_do_not_write_source_or_run_cargo(self):
         self.prepare()

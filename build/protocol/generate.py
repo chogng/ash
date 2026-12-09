@@ -185,7 +185,14 @@ def generate_protocol(
         ) as temporary:
             staging = Path(temporary)
             if package_contract is not None:
-                shutil.copytree(package_contract[0], staging, dirs_exist_ok=True)
+                # A changed artifact must look newly written to Cargo even if
+                # the package predates the last local build.
+                shutil.copytree(
+                    package_contract[0],
+                    staging,
+                    dirs_exist_ok=True,
+                    copy_function=shutil.copyfile,
+                )
                 if artifact_digests(staging) != package_contract[1]["artifacts"]:
                     raise RuntimeError("Packaged protocol changed during preparation")
             else:
