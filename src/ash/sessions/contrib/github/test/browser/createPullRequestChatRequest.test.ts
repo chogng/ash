@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { test } from 'mocha';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IChatService, type StartTurnOptions, type ThreadRead } from '../../../../../workbench/services/chat/common/chatService.js';
@@ -19,6 +21,8 @@ function thread(active: boolean, archived = false): ThreadRead {
 
 for (const active of [false, true]) test(`PR agent request ${active ? 'queues beside an active Turn' : 'starts in an idle Thread'} with the captured context`, async () => {
 	using services = new InstantiationService();
+	using configuration = new TestConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
 	const calls: { action: string; request: StartTurnOptions; }[] = [];
 	services.registerInstance(IChatService, {
 		readThread: async () => thread(active),
@@ -34,12 +38,14 @@ for (const active of [false, true]) test(`PR agent request ${active ? 'queues be
 	assert.match(request.text, /record_pull_request_artifact/u);
 	assert.deepEqual({ ...request, text: undefined }, { sessionId: 'origin', threadId: 'origin-thread', expectedSequence: 17, text: undefined });
 	assert.match(calls[0]!.request.text, /github.com\/team\/repo.*\/origin.*feature.*main/u);
-	assert.match(calls[0]!.request.text, /Title: Reviewed title\nDescription:\nReviewed description/u);
+	assert.match(calls[0]!.request.text, /Use this title: Reviewed title\n\nUse this description:\nReviewed description/u);
 	assert.match(calls[0]!.request.text, /SQUASH/u);
 });
 
 test('PR agent requests stop before submission for archived Threads or changed preparation context', async () => {
 	using services = new InstantiationService();
+	using configuration = new TestConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
 	let archived = true;
 	let prepared = 0;
 	services.registerInstance(IChatService, {
@@ -57,6 +63,8 @@ test('PR agent requests stop before submission for archived Threads or changed p
 
 test('a lost agent submission reply is explicitly uncertain and is never replayed', async () => {
 	using services = new InstantiationService();
+	using configuration = new TestConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
 	let submissions = 0;
 	services.registerInstance(IChatService, {
 		readThread: async () => thread(false),
@@ -73,6 +81,8 @@ test('a lost agent submission reply is explicitly uncertain and is never replaye
 
 for (const active of [false, true]) test(`Agent Merge binds the form to the exact ${active ? 'queued' : 'immediate'} command`, async () => {
 	using services = new InstantiationService();
+	using configuration = new TestConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
 	let consent: string | undefined;
 	let submission: StartTurnOptions | undefined;
 	services.registerInstance(IChatService, {

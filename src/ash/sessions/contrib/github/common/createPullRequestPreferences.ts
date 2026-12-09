@@ -7,7 +7,6 @@ export type CreatePullRequestAction = 'create' | 'sendToChat';
 export type CreatePullRequestMergeMode = 'manual' | 'auto';
 
 export interface ICreatePullRequestPreferences {
-	readonly draft?: boolean;
 	readonly mergeMode?: CreatePullRequestMergeMode;
 	readonly mergeMethod?: SessionPullRequestMergeMethod;
 	readonly primaryAction?: CreatePullRequestAction;
@@ -42,7 +41,6 @@ export class CreatePullRequestPreferences {
 	private validate(value: unknown): ICreatePullRequestPreferences {
 		if (!isRecord(value)) { return {}; }
 		return {
-			...(typeof value.draft === 'boolean' ? { draft: value.draft } : {}),
 			...(value.mergeMode === 'manual' || value.mergeMode === 'auto' ? { mergeMode: value.mergeMode } : {}),
 			...(value.mergeMethod === 'MERGE' || value.mergeMethod === 'SQUASH' || value.mergeMethod === 'REBASE' ? { mergeMethod: value.mergeMethod } : {}),
 			...(value.primaryAction === 'create' || value.primaryAction === 'sendToChat' ? { primaryAction: value.primaryAction } : {}),

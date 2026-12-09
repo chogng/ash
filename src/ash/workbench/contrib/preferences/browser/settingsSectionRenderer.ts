@@ -38,7 +38,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 	private readonly titleDomNode: HTMLElement | undefined;
 	private readonly descriptionDomNode: HTMLElement | undefined;
 	private readonly fieldsDomNode: HTMLElement;
-	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox | SelectBox | Switch | HTMLElement>();
+	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | SelectBox | Switch | HTMLElement>();
 	private readonly actionsDomNode: HTMLElement;
 	private readonly fields = new Map<string, SettingsSectionField>();
 	private readonly descriptions = new Map<string, HTMLElement>();
@@ -208,7 +208,10 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					} else {
 						copy.prepend(label);
 					}
-					const input = this._register(new InputBox(container, {
+					if (field.multiline) container.classList.add('ash-settings-multiline-field');
+					const input = this._register(new InputBox<boolean>(container, {
+						flexibleHeight: field.multiline,
+						flexibleMaxHeight: 176,
 						inputBoxStyles: defaultInputBoxStyles,
 						ariaLabel: field.label,
 						placeholder: field.placeholder,
@@ -216,6 +219,8 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					}));
 					input.inputElement.id = `settingsField-${generateUuid()}`;
 					label.htmlFor = input.inputElement.id;
+					const descriptionId = container.getAttribute('aria-describedby');
+					if (descriptionId) input.inputElement.setAttribute('aria-describedby', descriptionId);
 					const acceptValue = (value: string): void => {
 						const current = this.fields.get(field.id);
 						if (current?.kind === 'text' && current.enabled && current.value !== value) {
@@ -224,12 +229,14 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					};
 					if (field.commitOnChange) {
 						this._register(addDisposableListener(input.inputElement, 'change', () => acceptValue(input.value)));
-						this._register(input.onKeyDown(event => {
-							if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
-								event.preventDefault();
-								acceptValue(input.value);
-							}
-						}));
+						if (!field.multiline) {
+							this._register(input.onKeyDown(event => {
+								if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+									event.preventDefault();
+									acceptValue(input.value);
+								}
+							}));
+						}
 					} else {
 						this._register(input.onDidChange(acceptValue));
 					}

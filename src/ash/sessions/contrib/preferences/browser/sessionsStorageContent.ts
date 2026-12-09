@@ -100,6 +100,7 @@ export class SessionsStorageContent extends Disposable {
 	private readonly status: HTMLElement;
 	private readonly refreshButton: Button;
 	private readonly worktreeSummary: HTMLElement;
+	private readonly worktreeDisclosure: HTMLDetailsElement;
 	private readonly worktreeList: HTMLElement;
 	private readonly cleanupStatus: HTMLElement;
 	private readonly cleanupButton: Button;
@@ -160,7 +161,7 @@ export class SessionsStorageContent extends Disposable {
 			localize({ bundle: 'ash.sessions', key: 'sessions.storage.worktrees' }, 'Worktrees'));
 		const worktreesDescription = h(document, 'p', { className: 'ash-sessions-storage-details' },
 			localize({ bundle: 'ash.sessions', key: 'sessions.storage.worktreeDescription' }, 'Clean worktrees from archived local sessions while keeping their conversation history.'));
-		const management = h(document, 'details', { className: 'ash-sessions-storage-disclosure' });
+		const management = this.worktreeDisclosure = h(document, 'details', { className: 'ash-sessions-storage-disclosure' });
 		this.worktreeSummary = storageDisclosureSummary(document, localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageWorktrees' }, 'Manage worktrees'));
 		management.append(this.worktreeSummary);
 		this.worktreeList = h(document, 'div', { className: 'ash-sessions-storage-worktree-list' });
@@ -194,9 +195,14 @@ export class SessionsStorageContent extends Disposable {
 		}));
 	}
 
-	async show(): Promise<'restore' | 'delete' | undefined> {
+	async show(worktrees = false): Promise<'restore' | 'delete' | undefined> {
 		const closed = this.dialog.show();
-		this.refreshButton.element.focus({ preventScroll: true });
+		if (worktrees) {
+			this.worktreeDisclosure.open = true;
+			this.worktreeSummary.focus();
+		} else {
+			this.refreshButton.element.focus({ preventScroll: true });
+		}
 		void this.refresh();
 		await closed;
 		return this.sessionAction;

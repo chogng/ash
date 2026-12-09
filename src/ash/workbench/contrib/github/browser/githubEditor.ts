@@ -3,6 +3,7 @@ import {
 	defaultInputBoxStyles,
 	defaultSelectBoxStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
+import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../services/github/common/githubConfiguration.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -76,6 +77,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 	private drafts!: HTMLDivElement;
 	private reviewActions!: WorkbenchToolBar;
 	private mergeMethod!: SelectBox;
+	private mergePreferenceTarget: string | undefined;
 	private mergeActions!: WorkbenchToolBar;
 	private discussions!: HTMLDivElement;
 	private discussionActions!: WorkbenchToolBar;
@@ -217,7 +219,7 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-github-link]') : null;
 			if (link && this.root.contains(link)) { event.preventDefault(); void this.opener.open(link.href, { openExternal: true, fromUserGesture: true }); }
 		}));
-		this._register(this.configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(AccessibilityVerbositySettingId.GitHubEditor)) { this.render(); } }));
+		this._register(this.configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(AccessibilityVerbositySettingId.GitHubEditor) || event.affectsConfiguration(gitHubPullRequestMergeMethod)) { this.render(); } }));
 		this._register(toDisposable(() => { this.diffCancellation.dispose(true); this.root.remove(); }));
 		this.render();
 	}
@@ -414,7 +416,15 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			...(info?.allowMergeCommit ? [{ value: GitHubMergeMethod.Merge, label: localize('github.editor.mergeCommit', 'Create a merge commit') }] : []),
 			...(info?.allowRebaseMerge ? [{ value: GitHubMergeMethod.Rebase, label: localize('github.editor.rebase', 'Rebase and merge') }] : []),
 		];
-		this.mergeMethod.setOptions(methods); this.mergeMethod.enabled = canReview;
+		const preferred = this.configuration.getValue<string>(gitHubPullRequestMergeMethod);
+		const mergeTarget = JSON.stringify([model.accountEpoch, model.repositoryKey, model.pullRequest?.number, preferred]);
+		methods.sort((left, right) => Number(right.value === preferred) - Number(left.value === preferred));
+		this.mergeMethod.setOptions(methods);
+		if (mergeTarget !== this.mergePreferenceTarget) {
+			this.mergePreferenceTarget = mergeTarget;
+			this.mergeMethod.value = methods[0]?.value;
+		}
+		this.mergeMethod.enabled = canReview;
 		this.mergeActions.setActions([this.action('merge', localize('github.editor.merge', 'Merge pull request'), canReview && methods.length > 0, () => this.merge(false))], [this.action('autoMerge', localize('github.editor.autoMerge', 'Enable auto-merge'), canReview && !!info?.allowAutoMerge && methods.length > 0 && !model.pullRequest?.autoMerge, () => this.merge(true))]);
 		const interactionState = `${model.busy}/${model.submissionUncertain}`;
 		if (this.shownThreads !== model.threads || this.shownReviews !== model.reviews || this.shownComments !== model.pullRequestComments || this.threadInteractionState !== interactionState) {
@@ -709,7 +719,10 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 		if (!repository || !repositoryKey) { throw new GitHubError(GitHubErrorCode.InvalidInput); }
 		if (this.model.compose && !(await this.dialogs.confirm({ message: localize('github.editor.replaceCompose', 'Discard the unsaved form and start another?') })).confirmed) { return; }
 		const selected = this.model.pullRequest ?? this.model.issue;
-		this.model.setCompose({ repositoryKey, mode: this.model.mode, number: kind === 'edit' ? selected!.number : null, title: kind === 'edit' ? selected!.title : '', body: kind === 'edit' ? selected!.body : '', head: '', base: repository.defaultBranch, labels: kind === 'edit' ? this.model.issue?.labels.join(', ') ?? '' : '', assignees: kind === 'edit' ? this.model.issue?.assignees.join(', ') ?? '' : '', draft: false });
+		this.model.setCompose({
+			repositoryKey, mode: this.model.mode, number: kind === 'edit' ? selected!.number : null, title: kind === 'edit' ? selected!.title : '', body: kind === 'edit' ? selected!.body : '', head: '', base: repository.defaultBranch, labels: kind === 'edit' ? this.model.issue?.labels.join(', ') ?? '' : '', assignees: kind === 'edit' ? this.model.issue?.assignees.join(', ') ?? '' : '',
+			draft: this.model.mode === 'pullRequests' && this.configuration.getValue<boolean>(gitHubPullRequestDraft)
+		});
 		this.formTitle.focus();
 	}
 	private renderFormActions(): void {

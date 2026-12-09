@@ -86,6 +86,14 @@
 	gap: var(--ash-spacing-size20);
 }
 
+.ash-sessions-settings-navigation-group-title {
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size100);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+	font-weight: var(--ash-fontWeight-semiBold);
+	overflow-wrap: anywhere;
+}
+
 .ash-sessions-settings-navigation .ash-sessions-settings-navigation-item {
 	width: 100%;
 	min-height: var(--ash-spacing-size320);

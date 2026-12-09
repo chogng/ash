@@ -20,6 +20,7 @@ impl TurnChangeSet {
     pub async fn commit_message_request(
         &self,
         updates: impl IntoIterator<Item = ThreadUpdateEnvelope>,
+        instructions: &str,
     ) -> Result<ModelRequest, CommitMessageError> {
         const MAX_TOOL_RESULT_CHARS: usize = 2_000;
         const MAX_DIFF_BYTES: usize = 512 * 1024;
@@ -127,14 +128,16 @@ impl TurnChangeSet {
             reasoning_summary: None,
             service_tier: None,
             speed: None,
-            instructions: Some(
-                "Write a Git commit message for exactly the supplied Turn. Output only a Conventional Commit subject and, only when useful, a blank line followed by a concise body. Do not mention later work, hidden reasoning, Thread IDs, or trailers."
-                    .into(),
-            ),
-            input: vec![ash_protocol::InputItem::Message(ash_protocol::Message::text(
-                ash_protocol::MessageRole::User,
-                prompt,
-            ))],
+            instructions: Some(if instructions.trim().is_empty() {
+                "Write a Git commit message for exactly the supplied Turn. Output only a Conventional Commit subject and, only when useful, a blank line followed by a concise body. Do not mention later work, hidden reasoning, Thread IDs, or trailers.".into()
+            } else {
+                format!(
+                    "Write a Git commit message for exactly the supplied Turn. Output only the commit message. Do not mention later work, hidden reasoning, or Thread IDs. Follow these user instructions for its format and content:\n\n{instructions}"
+                )
+            }),
+            input: vec![ash_protocol::InputItem::Message(
+                ash_protocol::Message::text(ash_protocol::MessageRole::User, prompt),
+            )],
             tools: Vec::new(),
             tool_choice: ash_protocol::ToolChoice::None,
             parallel_tool_calls: false,

@@ -236,6 +236,8 @@ pub struct AgentConfig {
     pub commit_message_model: Option<ModelRef>,
     #[serde(default)]
     pub commit_message_enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub commit_message_instructions: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advisor: Option<ash_protocol::AdvisorConfig>,
     #[serde(default)]
@@ -370,6 +372,14 @@ impl UserConfigDocument {
         }
         if let Some(git) = self.git {
             git.validate()?;
+        }
+        if self.agent.commit_message_instructions.len() > 16 * 1024
+            || self.agent.commit_message_instructions.contains('\0')
+        {
+            return Err(ConfigError(
+                "agent.commitMessageInstructions must be at most 16 KiB and contain no NUL bytes"
+                    .into(),
+            ));
         }
         self.agent.time_context.validate()?;
         self.agent
@@ -571,6 +581,7 @@ pub struct ResolvedConfig {
     pub code_review_model: Option<TaskModelSelection>,
     pub commit_message_model: Option<ModelRef>,
     pub commit_message_enabled: bool,
+    pub commit_message_instructions: String,
     pub advisor: Option<ash_protocol::AdvisorConfig>,
     pub tool_mode: ash_protocol::ToolMode,
     pub grep_backend: GrepBackend,
@@ -775,6 +786,7 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             code_review_model: document.agent.code_review_model.clone(),
             commit_message_model: document.agent.commit_message_model.clone(),
             commit_message_enabled: document.agent.commit_message_enabled,
+            commit_message_instructions: document.agent.commit_message_instructions.clone(),
             advisor: document.agent.advisor.clone(),
             tool_mode: document.agent.tool_mode,
             grep_backend: document.grep.backend,

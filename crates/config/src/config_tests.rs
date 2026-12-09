@@ -624,6 +624,7 @@ fn update_preferences(
             code_review_model: Patch::Missing,
             commit_message_model: Patch::Missing,
             commit_message_enabled: Patch::Missing,
+            commit_message_instructions: Patch::Missing,
             tool_mode: Patch::Missing,
             grep_backend: Patch::Missing,
             git: Patch::Missing,
@@ -1173,6 +1174,7 @@ fn tool_mode_defaults_to_direct_and_updates_durably() {
                 code_review_model: Patch::Missing,
                 commit_message_model: Patch::Missing,
                 commit_message_enabled: Patch::Missing,
+                commit_message_instructions: Patch::Missing,
                 tool_mode: Patch::Value(ash_protocol::ToolMode::CodeModeOnly),
                 grep_backend: Patch::Value(GrepBackend::Tgrep),
                 git: Patch::Missing,
@@ -1825,6 +1827,7 @@ fn approval_review_model_is_explicit_and_keeps_its_provider_configured() {
                 code_review_model: Patch::Missing,
                 commit_message_model: Patch::Missing,
                 commit_message_enabled: Patch::Missing,
+                commit_message_instructions: Patch::Missing,
                 tool_mode: Patch::Missing,
                 grep_backend: Patch::Missing,
                 git: Patch::Missing,
@@ -3901,6 +3904,7 @@ fn commit_message_toggle_preserves_the_model_and_inherited_authorization_is_exac
             document,
             &UserConfigCommand::UpdatePreferences(PreferencesUpdate {
                 commit_message_enabled: Patch::Value(enabled),
+                commit_message_instructions: Patch::Missing,
                 ..Default::default()
             }),
         )

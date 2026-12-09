@@ -13,6 +13,8 @@ import { IArtifactIntegrationRegistry } from '../../../../platform/artifactInteg
 import type { ArtifactAction, ArtifactRecord, IArtifactIntegrationBinding } from '../../../../platform/artifactIntegrations/common/artifactIntegration.js';
 import { GitHubIssueState, GitHubMergeMethod, IGitHubService as IGitHubApi, type GitHubRepository, type GitHubPullRequest, type GitHubPullRequestReference, type GitHubAccount, type GitHubIssueReference } from '../../../../platform/github/common/githubService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { sessionWorkspaceUri, sessionExecutionWorkspace, type ISession, type SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { computePullRequestIcon, type IPullRequestIconStatus } from '../../../../workbench/common/chatPullRequest.js';
@@ -73,6 +75,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 		@ILogService private readonly log: ILogService,
 		@IArtifactIntegrationRegistry integrations: IArtifactIntegrationRegistry,
 		@IArtifactIntegrationService private readonly artifactIntegrations: IArtifactIntegrationService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
 		this._register(integrations.register({
@@ -305,6 +308,8 @@ export class GitHubService extends Disposable implements IGitHubService {
 			{ method: GitHubMergeMethod.Squash, permission: 'allowSquashMerge' as const, label: localize('sessions.github.artifactSquash', 'Squash and merge') },
 			{ method: GitHubMergeMethod.Rebase, permission: 'allowRebaseMerge' as const, label: localize('sessions.github.artifactRebase', 'Rebase and merge') },
 		].filter(option => target.info[option.permission]);
+		const preferred = this.configuration.getValue<string>(gitHubPullRequestMergeMethod);
+		methods.sort((left, right) => Number(right.method === preferred) - Number(left.method === preferred));
 		const unavailableReason = methods.length ? await readMergeBlock(target) : undefined;
 		const actions: ArtifactAction[] = [];
 		for (const option of methods) {

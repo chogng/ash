@@ -1,5 +1,13 @@
 {
   "ash": {
+    "github.settings.mergeMethod.invalid": "请选择合并或压缩合并。",
+    "github.settings.mergeMethod": "Pull Request 合并方法",
+    "github.settings.mergeMethod.description": "设置仓库支持时优先使用的合并方法。",
+    "github.settings.mergeMethod.merge": "合并",
+    "github.settings.mergeMethod.squash": "压缩合并",
+    "github.settings.defaultDraft.invalid": "请选择是否默认创建草稿 Pull Request。",
+    "github.settings.defaultDraft": "创建草稿 Pull Request",
+    "github.settings.defaultDraft.description": "从 Ash 创建 Pull Request 时默认选中草稿。",
     "managedSettingsUpdate.title": "托管设置兼容性",
     "github.files.searchReadOnly": "搜索仓库文件；按 Enter 只读打开，按 Escape 取消。",
     "github.files.attach": "添加到当前 Agent 上下文",

@@ -3,6 +3,9 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { URI } from '../../../../base/common/uri.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -44,6 +47,7 @@ registerAction2(class NewSessionFromPullRequestAction extends Action2 {
 		const progress = accessor.get(IProgressService);
 		const notifications = accessor.get(INotificationService);
 		const storage = accessor.get(IStorageService);
+		const configuration = accessor.get(IConfigurationService);
 		const scope = scopes.getScope();
 		const workspace = accessor.get(ISessionsProvidersService).getProvider(scope.providerId)?.currentWorkspace();
 		if (workspace?.type === 'ssh' || workspace?.type === 'remote' || workspace?.type === 'provider') {
@@ -82,6 +86,7 @@ registerAction2(class NewSessionFromPullRequestAction extends Action2 {
 
 		await createAndOpenPullRequestSession(management, sessions, progress, storage, {
 			root: repositoryChoice.root,
+			branchPrefix: worktreeBranchPrefix(configuration, URI.file(repositoryChoice.root)),
 			remote: repositoryChoice.remote,
 			repository,
 			number,

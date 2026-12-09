@@ -11,6 +11,7 @@ import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/c
 
 interface IPullRequestSessionOptions {
 	readonly root: string;
+	readonly branchPrefix: string;
 	readonly remote: string;
 	readonly repository: GitHubRepository;
 	readonly number: number;
@@ -24,7 +25,7 @@ export async function createAndOpenPullRequestSession(
 	sessions: ISessionsService,
 	progress: IProgressService,
 	storage: IStorageService,
-	{ root, remote, repository, number, snapshot, providerId, navigationRevision }: IPullRequestSessionOptions,
+	{ root, branchPrefix, remote, repository, number, snapshot, providerId, navigationRevision }: IPullRequestSessionOptions,
 ): Promise<void> {
 	const label = '#' + number + ' ' + snapshot.title;
 	const active = await progress.withProgress({
@@ -34,7 +35,7 @@ export async function createAndOpenPullRequestSession(
 		workspace: { type: 'local', root },
 		providerId,
 		creation: {
-			branchName: 'ash/pr-' + number + '-' + generateUuid(),
+			branchName: `${branchPrefix}pr-${number}-${generateUuid()}`,
 			worktreeStart: {
 				remote,
 				remoteIdentity: repository.host + '/' + repository.owner + '/' + repository.name,

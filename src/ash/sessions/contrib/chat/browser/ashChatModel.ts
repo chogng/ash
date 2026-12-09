@@ -1,5 +1,6 @@
 import type { SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ModelRef, ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
@@ -43,10 +44,11 @@ export class AshChatModel extends ChatWidgetModel {
 		@IAgentExecutionSettingsService execution: IAgentExecutionSettingsService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IStorageService storage: IStorageService,
+		@ICommandService commands: ICommandService,
 		@IContextKeyService contexts: IContextKeyService | undefined,
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
 	) {
-		super(chat, { selection }, management, prompts, models, execution, configuration, storage, presentation === 'compact' ? contexts : undefined);
+		super(chat, { selection }, management, prompts, models, execution, configuration, storage, commands, presentation === 'compact' ? contexts : undefined);
 		if (preferences) this._register(preferences.onDidChangeModels(() => {
 			this.applyDefaultNewChatModel();
 			this.notifyModelChoicesChanged();

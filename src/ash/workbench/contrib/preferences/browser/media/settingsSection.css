@@ -32,6 +32,15 @@
 	gap: var(--ash-spacing-size80);
 }
 
+.ash-settings-field-row.ash-settings-multiline-field {
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.ash-settings-multiline-field > .ash-input-box textarea {
+	min-height: 5lh;
+}
+
 .ash-settings-menu-field {
 	min-width: 0;
 	max-width: 100%;

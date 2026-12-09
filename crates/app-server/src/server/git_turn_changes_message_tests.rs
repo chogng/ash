@@ -119,6 +119,12 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
                 panic!("commit messages must not fall back to the global model");
             };
             self.0.lock().unwrap().push(model.clone());
+            let instructions = request.instructions.as_deref().unwrap();
+            if model.model.as_str() == "override-model" {
+                assert!(instructions.contains("Use a short subject.\nAdd a Testing section."));
+            } else {
+                assert!(instructions.contains("Conventional Commit subject"));
+            }
             let input = format!("{:?}", request.input);
             assert!(input.contains("+Synthetic source change"));
             assert!(!input.contains("Later unrelated conversation"));
@@ -230,6 +236,11 @@ fn commit_message_generation_uses_the_inherited_or_explicit_model_and_exact_diff
             UserConfigCommand::UpdatePreferences(PreferencesUpdate {
                 model: Patch::Value(override_model.clone()),
                 commit_message_model: selected.map_or(Patch::Null, Patch::Value),
+                commit_message_instructions: if key == "explicit" {
+                    Patch::Value("Use a short subject.\nAdd a Testing section.".into())
+                } else {
+                    Patch::Null
+                },
                 ..Default::default()
             }),
         );

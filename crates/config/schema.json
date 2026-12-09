@@ -87,6 +87,9 @@
           "default": false,
           "type": "boolean"
         },
+        "commitMessageInstructions": {
+          "type": "string"
+        },
         "commitMessageModel": {
           "anyOf": [
             {

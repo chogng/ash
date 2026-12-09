@@ -249,6 +249,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	let modelDefaults: AgentModelDefaults = { revision: 1, model: null, reasoningEffort: null, codeReviewModel: otherModel, commitMessageModel: null, commitMessageEnabled: false };
 	const modelWrites: AgentModelDefaultsUpdate[] = [];
 	services.registerInstance(IAgentModelsService, {
+		onDidChangeModels: Event.None,
 		readDefaults: async () => modelDefaults,
 		configureDefaults: async (update, revision) => {
 			assert.equal(revision, modelDefaults.revision);
@@ -591,8 +592,22 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ section: 'unavailable' });
 	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 	await preferences.open({ section: 'hooks' });
-	assert.equal(categoryButton('agents').getAttribute('aria-current'), 'page');
+	assert.equal(categoryButton('hooks').getAttribute('aria-current'), 'page');
+	assert.equal(categoryButton('hooks').closest('[role="group"]')?.getAttribute('aria-label'), 'Coding');
 	assert.ok([...window.document.querySelectorAll('button')].some(button => button.textContent === 'Manage Hooks'));
+	await preferences.open({ section: 'git' });
+	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
+	await new Promise(resolve => setTimeout(resolve, 0));
+	const commitInstructions = window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit instructions"]')!;
+	const pullRequestInstructions = window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Pull request instructions"]')!;
+	assert.ok(commitInstructions && pullRequestInstructions);
+	commitInstructions.value = 'Start with a verb.\nExplain the reason.';
+	commitInstructions.dispatchEvent(new window.Event('change', { bubbles: true }));
+	pullRequestInstructions.value = 'Include the test results.\nKeep the title short.';
+	pullRequestInstructions.dispatchEvent(new window.Event('change', { bubbles: true }));
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.equal(modelDefaults.commitMessageInstructions, commitInstructions.value);
+	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), pullRequestInstructions.value);
 	const settingsSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input')!;
 	settingsSearch.value = 'compact';
 	settingsSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
@@ -932,14 +947,18 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(titleSelector.textContent?.trim(), 'Automatic');
 	const recapSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.threadRecap"] button[aria-haspopup="menu"]');
 	assert.equal(recapSelector?.textContent?.trim(), 'Automatic');
+	await preferences.open({ section: 'code-review' });
+	await Promise.resolve();
 	const reviewSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.codeReview"] button[aria-haspopup="menu"]')!;
 	assert.equal(reviewSelector.textContent?.trim(), 'Claude Test');
 	reviewSelector.click();
 	const followCurrent = [...window.document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(option => option.textContent === 'Follow Current Model')!;
 	followCurrent.click();
 	await new Promise(resolve => setImmediate(resolve));
-	assert.deepEqual(modelWrites, [{ codeReviewModel: null }]);
+	assert.deepEqual(modelWrites, [{ commitMessageInstructions: 'Start with a verb.\nExplain the reason.' }, { codeReviewModel: null }]);
 	assert.equal(reviewSelector.textContent?.trim(), 'Follow Current Model');
+	await preferences.open({ section: 'agents' });
+	await new Promise(resolve => setImmediate(resolve));
 	const advisorSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.advisor"] button[aria-haspopup="menu"]');
 	assert.ok(advisorSelector);
 	advisorSelector.click();

@@ -11,6 +11,8 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { SessionsRunCodeReviewCommandId, sessionsCodeReviewDelivery } from '../../../common/configuration.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
@@ -26,7 +28,7 @@ const canRunCodeReview = ContextKeyExpr.and(canReviewChanges, ContextKeyExpr.not
 registerAction2(class RunSessionCodeReviewAction extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.codeReview.run',
+			id: SessionsRunCodeReviewCommandId,
 			title: localize2('sessions.codeReview.run', 'Run Code Review'),
 			icon: Lxicon.codeReview,
 			f1: true,
@@ -41,9 +43,9 @@ registerAction2(class RunSessionCodeReviewAction extends Action2 {
 		});
 	}
 
-	override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
+	override async run(accessor: ServicesAccessor, context?: unknown, focus?: unknown, signal?: AbortSignal): Promise<void> {
 		const contextKeys = accessor.get(IContextKeyService);
-		if (!contextKeys.contextMatchesRules(canRunCodeReview)) return;
+		if (signal?.aborted || !contextKeys.contextMatchesRules(canRunCodeReview)) return;
 		const views = accessor.get(ISessionsService);
 		const catalog = accessor.get(ISessionsManagementService);
 		const selection = views.activeSelection;
@@ -63,8 +65,12 @@ registerAction2(class RunSessionCodeReviewAction extends Action2 {
 		const thread = session?.chats.find(chat => chat.threadId === threadId && chat.status === 'active');
 		if (session?.status !== 'active' || !thread || !chatExecutionWorkspace(session, thread)) return;
 		const revision = views.navigationRevision;
-		const isCurrent = () => views.navigationRevision === revision && contextKeys.contextMatchesRules(canRunCodeReview);
-		const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, isCurrent);
-		if (review && isCurrent()) await views.openThread(review.sessionId, review.threadId);
+		const isCurrent = () => !signal?.aborted && views.navigationRevision === revision && contextKeys.contextMatchesRules(canRunCodeReview);
+		const delivery = accessor.get(IConfigurationService).getValue<string>(sessionsCodeReviewDelivery);
+		const review = await accessor.get(ICodeReviewService).runReview({ sessionId, threadId }, isCurrent,
+			delivery === 'inline', typeof focus === 'string' ? focus.trim() : '');
+		if (review && isCurrent() && (review.threadId !== threadId || active?.threadId !== threadId)) {
+			await views.openThread(review.sessionId, review.threadId);
+		}
 	}
 });

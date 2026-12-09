@@ -12,7 +12,8 @@ import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../.
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { GitHubError, GitHubErrorCode } from '../../../../platform/github/common/githubService.js';
 import { agentMergeOptions } from './agentMerge.js';
-import type { ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions } from '../common/pullRequestCreation.js';
+import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
+import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions } from '../common/pullRequestCreation.js';
 import { CreatePullRequestFocusedContext } from '../common/pullRequestCreation.js';
 import { CreatePullRequestPreferences } from '../common/createPullRequestPreferences.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -24,7 +25,7 @@ export interface ICreatePullRequestWidgetOptions {
 	readonly onCancel: () => void;
 	readonly onCreated: (options: ISessionPullRequestOptions, message: string) => void;
 	readonly onDetachedError: (error: Error) => void;
-	readonly onSendToChat?: (options: ISessionPullRequestOptions) => Promise<void>;
+	readonly onSendToChat?: (options: ISessionPullRequestChatOptions) => Promise<void>;
 }
 
 /** An editable form whose preparation and submission have separate lifetimes. */
@@ -53,7 +54,7 @@ export class CreatePullRequestWidget extends Disposable {
 		ownerDocument: Document,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
-		@IConfigurationService configuration: IConfigurationService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
 	) {
@@ -86,7 +87,7 @@ export class CreatePullRequestWidget extends Disposable {
 			placeholder: title,
 			presentation: 'field',
 		}));
-		this._register(this.titleInput.onDidChange(() => { this.titleEdited = true; }));
+		this._register(addDisposableListener(this.titleInput.inputElement, 'input', () => { this.titleEdited = true; }));
 		const base = localize('sessions.changes.prBase', 'Target branch');
 		this.baseInput = this._register(new InputBox(this.domNode, {
 			inputBoxStyles: defaultInputBoxStyles,
@@ -103,11 +104,11 @@ export class CreatePullRequestWidget extends Disposable {
 			presentation: 'field',
 			flexibleHeight: true,
 		}));
-		this._register(this.descriptionInput.onDidChange(() => { this.descriptionEdited = true; }));
+		this._register(addDisposableListener(this.descriptionInput.inputElement, 'input', () => { this.descriptionEdited = true; }));
 		const draftLabel = h(ownerDocument, 'label');
 		this.draft = h(ownerDocument, 'input');
 		this.draft.type = 'checkbox';
-		this.draft.checked = preferences.draft ?? false;
+		this.draft.checked = configuration.getValue<boolean>(gitHubPullRequestDraft);
 		this.draft.setAttribute('aria-label', localize('sessions.changes.prDraft', 'Create as draft'));
 		draftLabel.append(this.draft, ownerDocument.createTextNode(localize('sessions.changes.prDraft', 'Create as draft')));
 		this.domNode.append(draftLabel);
@@ -207,7 +208,9 @@ export class CreatePullRequestWidget extends Disposable {
 				manual.value = '';
 				manual.textContent = localize('sessions.changes.prManual', 'Merge manually');
 				this.merge.append(manual);
-				for (const method of details.autoMergeAllowed ? details.mergeMethods : []) {
+				const preferred = this.configuration.getValue<string>(gitHubPullRequestMergeMethod).toUpperCase();
+				const methods = [...details.mergeMethods].sort((left, right) => Number(right === preferred) - Number(left === preferred));
+				for (const method of details.autoMergeAllowed ? methods : []) {
 					const option = h(this.domNode.ownerDocument, 'option');
 					option.value = method;
 					option.textContent = method === 'MERGE'
@@ -226,7 +229,11 @@ export class CreatePullRequestWidget extends Disposable {
 					}
 				}
 				const preferences = this.preferences.read();
-				if (details.autoMergeAllowed && preferences.mergeMode === 'auto' && preferences.mergeMethod && details.mergeMethods.includes(preferences.mergeMethod) && !this.draft.checked) { this.merge.value = preferences.mergeMethod; }
+				if (details.autoMergeAllowed && preferences.mergeMode === 'auto' && !this.draft.checked) {
+					const method = methods.find(method => method === preferred)
+						?? methods.find(method => method === preferences.mergeMethod);
+					if (method) this.merge.value = method;
+				}
 			}
 			this.merge.disabled = this.draft.checked;
 			this.submit.enabled = true;
@@ -237,11 +244,12 @@ export class CreatePullRequestWidget extends Disposable {
 
 	private async create(): Promise<void> {
 		if (!this.details || this.submitting || !this.submit.enabled) { return; }
+		const formAction = this.primaryAction;
 		const title = this.titleInput.value.trim();
 		const base = this.baseInput.value.trim();
-		if (!title || !base || base === this.details.branchName) {
+		if ((formAction === 'create' && !title) || !base || base === this.details.branchName) {
 			this.message.textContent = localize('sessions.changes.prRequired', 'Enter a title and a target branch different from the source branch.');
-			(!title ? this.titleInput : this.baseInput).focus();
+			(formAction === 'create' && !title ? this.titleInput : this.baseInput).focus();
 			return;
 		}
 		const value = this.draft.checked ? '' : this.merge.value;
@@ -258,7 +266,6 @@ export class CreatePullRequestWidget extends Disposable {
 		this.submitting = true;
 		// Disabling a focused button drops focus to the document. Keep it in the
 		// form so dismissal can restore the anchor while the request is pending.
-		const formAction = this.primaryAction;
 		const submitRoot = this.submit instanceof ButtonWithDropdown ? this.submit.element : this.submit.element;
 		if (submitRoot.contains(this.domNode.ownerDocument.activeElement)) { this.cancel.focus(); }
 		this.submit.enabled = false;
@@ -267,12 +274,16 @@ export class CreatePullRequestWidget extends Disposable {
 		let uncertain = false;
 		try {
 			if (formAction === 'sendToChat') {
-				await this.options.onSendToChat!(options);
+				await this.options.onSendToChat!({
+					...options,
+					title: this.titleEdited && title ? title : undefined,
+					description: this.descriptionEdited && options.description.trim() ? options.description : undefined,
+				});
 			} else {
 				const message = await this.options.creation.create(options);
 				this.options.onCreated(options, message);
 			}
-			this.preferences.update({ draft: options.draft, mergeMode: options.autoMergeMethod ? 'auto' : 'manual', mergeMethod: options.autoMergeMethod, primaryAction: formAction });
+			this.preferences.update({ mergeMode: options.autoMergeMethod ? 'auto' : 'manual', mergeMethod: options.autoMergeMethod, primaryAction: formAction });
 		} catch (error) {
 			const chatUncertain = CreatePullRequestChatRequest.isSubmissionUncertain(error);
 			uncertain = chatUncertain || error instanceof GitHubError && error.code === GitHubErrorCode.SubmissionUncertain;

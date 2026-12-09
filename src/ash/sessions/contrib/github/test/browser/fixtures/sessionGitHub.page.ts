@@ -1,3 +1,4 @@
+import { TestConfigurationService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsService } from '../../../../projects/browser/projectsService.js';
@@ -273,7 +274,7 @@ const scope: ISessionProviderScope = { providerId: 'primary', services: { host }
 const scopes = { getScopes: () => [scope], getScope: () => scope, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService;
 const integrations = resources.add(new ArtifactIntegrationRegistry());
 const artifactIntegrations = resources.add(new ArtifactIntegrationService(integrations));
-const github = resources.add(new GitHubService(sessions, management, scm, scopes, new ConsoleLogger('sessions-pr-test'), integrations, artifactIntegrations));
+const github = resources.add(new GitHubService(sessions, management, scm, scopes, new ConsoleLogger('sessions-pr-test'), integrations, artifactIntegrations, resources.add(new TestConfigurationService())));
 const main = document.createElement('main');
 main.style.width = '320px';
 document.body.append(main);

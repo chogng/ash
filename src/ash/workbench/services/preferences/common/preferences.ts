@@ -45,7 +45,8 @@ export type SettingsSectionField = { readonly description?: string; } & (
 		readonly value: string;
 		readonly placeholder: string;
 		readonly enabled: boolean;
-		/** Commit on Enter or when leaving a modified field. The default reports every edit. */
+		readonly multiline?: boolean;
+		/** Commit when leaving a modified field, or on Enter in a single-line field. */
 		readonly commitOnChange?: boolean;
 		readonly setValue: (value: string) => void;
 	}

@@ -781,6 +781,9 @@ pub struct ConfigReadResult {
     pub commit_message_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
+    pub commit_message_instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
     pub advisor: Option<ash_protocol::AdvisorConfig>,
     pub commit_message_active_dir_authorized: bool,
     pub tool_mode: ToolMode,
@@ -974,6 +977,10 @@ pub struct ConfigUpdateParams {
     #[schemars(with = "Option<bool>")]
     #[ts(as = "Option<bool>", optional = nullable)]
     pub commit_message_enabled: Patch<bool>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    #[schemars(with = "Option<String>")]
+    #[ts(as = "Option<String>", optional = nullable)]
+    pub commit_message_instructions: Patch<String>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     #[schemars(with = "Option<ash_protocol::AdvisorConfig>")]
     #[ts(as = "Option<ash_protocol::AdvisorConfig>", optional = nullable)]

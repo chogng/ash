@@ -5,12 +5,38 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
+import { IChatService, type StartReviewOptions, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { CodeReviewService } from '../../browser/codeReviewService.js';
 
 suite('CodeReviewService', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('routes an idle inline review to the source and a separate review to a fork', async () => {
+		const dom = new JSDOM('', { url: 'https://ash.test' });
+		using browser = { [Symbol.dispose]: () => dom.window.close() };
+		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'code-review', flushInterval: 0 });
+		using services = new InstantiationService();
+		services.registerInstance(IStorageService, storage);
+		const source = { sessionId: 'session', threadId: 'source' };
+		const fork = { ...source, threadId: 'review' };
+		let forks = 0;
+		services.registerInstance(IAgentThreadService, { fork: async () => { forks++; return fork; } } as unknown as IAgentThreadService);
+		const submitted: StartReviewOptions[] = [];
+		services.registerInstance(IChatService, {
+			readThread: async () => ({ thread: { status: 'active', sequence: 4, turns: [] } }),
+			startReview: async (request: StartReviewOptions) => { submitted.push(request); },
+		} as unknown as IChatService);
+		using reviews = services.createInstance(CodeReviewService);
+
+		assert.deepEqual(await reviews.runReview(source, () => true, true), source);
+		assert.deepEqual(submitted[0], { ...source, expectedSequence: 4, target: { type: 'uncommittedChanges' }, isNewSession: false });
+		assert.equal(forks, 0);
+		assert.deepEqual(await reviews.runReview(source, () => true, false, 'Check input validation'), fork);
+		assert.deepEqual(submitted[1]?.target, { type: 'custom', instructions: 'Check input validation' });
+		assert.equal(submitted[1]?.threadId, fork.threadId);
+		assert.equal(forks, 1);
+	});
 
 	test('retains an older Last Turn draft until its repository identities can be resolved', async () => {
 		const dom = new JSDOM('', { url: 'https://ash.test' });

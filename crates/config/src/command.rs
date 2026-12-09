@@ -56,6 +56,8 @@ pub struct PreferencesUpdate {
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     pub commit_message_enabled: Patch<bool>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub commit_message_instructions: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
     pub advisor: Patch<ash_protocol::AdvisorConfig>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     pub tool_mode: Patch<ToolMode>,

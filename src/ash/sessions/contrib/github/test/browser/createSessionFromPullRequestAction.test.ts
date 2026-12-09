@@ -4,6 +4,8 @@ import { test } from 'mocha';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -55,6 +57,7 @@ test('New Session from Pull Request prepares the selected commit and opens the s
 		contextKeys.setContext('sessions.workspaceMode', 'code');
 		const services = new Map<unknown, unknown>([
 			[IContextKeyService, contextKeys],
+			[IConfigurationService, resources.add(new TestConfigurationService())],
 			[IExtensionService, { activateByEvent: async () => { } }],
 			[ICommandService, {
 				executeCommand: async () => [{

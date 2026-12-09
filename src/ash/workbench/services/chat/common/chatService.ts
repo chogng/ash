@@ -205,6 +205,7 @@ export interface StartReviewOptions {
 	readonly expectedSequence: number;
 	readonly commandId?: string;
 	readonly target: AgentReviewTarget;
+	readonly isNewSession?: boolean;
 }
 export interface ConfigureAdvisorOptions { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly selection: AdvisorSelection; }
 export interface ConsultAdvisorOptions { readonly isNewSession?: boolean; readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly question: string; }

@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import type { ISCMService } from '../../../../../workbench/contrib/scm/common/scm.js';
+import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { mock } from 'node:test';
@@ -107,7 +108,7 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 	const service = resources.add(new GitHubService(
 		{ get activeSelection() { return selection; }, onDidChange: selectionChanged.event } as ISessionsService,
 		{ get sessions() { return catalog; } } as unknown as ISessionsManagementService,
-		scm, scopes, new NullLoggerService(), integrations, artifactIntegrations,
+		scm, scopes, new NullLoggerService(), integrations, artifactIntegrations, resources.add(new TestConfigurationService()),
 	));
 	const nextChange = (): Promise<void> => new Promise(resolve => {
 		const listener = resources.add(service.onDidChange(() => { listener.dispose(); resolve(); }));

@@ -223,16 +223,26 @@ export class CodeReviewService extends Disposable {
 			&& conversation.source.sessionId === target.sessionId && conversation.threadId === target.threadId);
 	}
 
-	public async runReview(target: CodeReviewTarget, isCurrent: () => boolean): Promise<CodeReviewTarget | undefined> {
+	public async runReview(target: CodeReviewTarget, isCurrent: () => boolean, inline = false, focus = ''): Promise<CodeReviewTarget | undefined> {
 		const key = storageKey(target);
 		if (this.sending.has(key) || !isCurrent()) return undefined;
 		this.sending.add(key);
 		this.changed.fire(key);
 		try {
-			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === undefined && !run.focus);
+			const reviewTarget = focus ? { type: 'custom', instructions: focus } as const : { type: 'uncommittedChanges' } as const;
+			const current = this.read(target).reviewerRuns?.find(run => !run.submitted && run.message === undefined && run.focus === focus);
+			if (inline && !current) {
+				const { thread } = await this.chat.readThread(target.sessionId, target.threadId, { type: 'latest', turnLimit: 1 });
+				if (!isCurrent()) return undefined;
+				const lastTurn = thread.turns.at(-1);
+				if (!lastTurn || ['completed', 'failed', 'interrupted'].includes(lastTurn.status)) {
+					await this.chat.startReview({ ...target, expectedSequence: thread.sequence, target: reviewTarget, isNewSession: false });
+					return target;
+				}
+			}
 			let run: ReviewerRun = current ?? {
 				id: `ash-reviewer-${generateUuid()}`,
-				title: localize('sessions.codeReview.reviewThread', 'Review saved changes'), focus: '', createdAt: Date.now(),
+				title: localize('sessions.codeReview.reviewThread', 'Review saved changes'), focus, createdAt: Date.now(),
 			};
 			if (!current) {
 				await this.saveReviewerRun(target, run);
@@ -254,7 +264,7 @@ export class CodeReviewService extends Disposable {
 					await this.saveReviewerRun(target, run);
 				}
 				if (!isCurrent()) return undefined;
-				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: { type: 'uncommittedChanges' } });
+				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: reviewTarget });
 			}
 			// Once accepted, the Thread transcript owns the message.
 			await this.saveReviewerRun(target, { ...run, submitted: true });
@@ -274,7 +284,7 @@ export class CodeReviewService extends Disposable {
 
 	public async continueReview(thread: CodeReviewTarget & { readonly sequence: number; }, instructions: string, commandId?: string): Promise<void> {
 		await this.chat.startReview({
-			sessionId: thread.sessionId, threadId: thread.threadId, expectedSequence: thread.sequence, commandId,
+			sessionId: thread.sessionId, threadId: thread.threadId, expectedSequence: thread.sequence, commandId, isNewSession: false,
 			target: { type: 'custom', instructions },
 		});
 	}

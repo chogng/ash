@@ -1,3 +1,6 @@
+import { URI } from '../../base/common/uri.js';
+import { ICommandService } from '../../platform/commands/common/commands.js';
+import { SessionsRunCodeReviewCommandId } from '../common/configuration.js';
 import { SessionModelSelection } from './sessionModelSelection.js';
 import { findLastIdx } from '../../base/common/arraysFind.js';
 import { ChatHistoryAnchorError, ChatRequestQueueKind, isTaskSlashCommand } from '../../workbench/services/chat/common/chatService.js';
@@ -198,7 +201,7 @@ export class ChatWidgetModel extends Disposable {
 		return composer?.generation === this.composerGeneration && composer.threadId === this.threadId ? composer.untitledSessionId : undefined;
 	}
 
-	constructor(chatService: IChatService, { selection, requestHandler }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
+	constructor(chatService: IChatService, { selection, requestHandler }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
 		super();
 		this.chatService = chatService;
 		this.historyRedo = this._register(new ChatHistoryRedoModel(chatService, () => this._onDidChange.fire()));
@@ -1043,6 +1046,21 @@ export class ChatWidgetModel extends Disposable {
 
 	async executeServerCommand(name: string, argumentsText: string, submissionSignal?: AbortSignal): Promise<void | string> {
 		this.assertAIEnabled();
+		if (this.commandInterpretation !== 'literal' && this.isCodeConversation && name === 'review') {
+			const operation = this.captureOperation({ signal: submissionSignal });
+			const active = await this.ensureActiveSession(submissionSignal);
+			if (this.isDisposed || submissionSignal?.aborted || operation.generation !== this.composerGeneration
+				|| active.session.sessionId !== this.sessionId || active.threadId !== this.threadId) throw canceled();
+			const chat = active.session.chats.find(chat => chat.threadId === active.threadId);
+			if (!chat || !chatExecutionWorkspace(active.session, chat)) {
+				throw new Error(localize('sessions.git.reviewNeedsConversation', 'Open a Code conversation with a working directory before running /review.'));
+			}
+			await this.reviewCommands.executeCommand(SessionsRunCodeReviewCommandId, URI.from({
+				scheme: 'ash-session', path: `/${active.session.sessionId}`,
+				query: new URLSearchParams({ thread: active.threadId }).toString(),
+			}), argumentsText, submissionSignal);
+			return;
+		}
 		if (this.commandInterpretation !== 'literal' && name === 'recap') {
 			const operation = this.captureOperation({ signal: submissionSignal });
 			const active = this.activeSession;
@@ -1255,7 +1273,10 @@ export class ChatWidgetModel extends Disposable {
 		const request = ++this.slashCatalogRequest;
 		const commands = await this.chatService.listSlashCommands();
 		if (this.isDisposed || request !== this.slashCatalogRequest) return;
-		this._slashCommands = commands;
+		this._slashCommands = this.isCodeConversation && !commands.some(command => command.name === 'review') ? [
+			...commands,
+			{ name: 'review', description: localize('sessions.git.reviewCommand', 'Review changes in the working directory'), argumentMode: 'optional' },
+		] : commands;
 		this._onDidChange.fire();
 	}
 

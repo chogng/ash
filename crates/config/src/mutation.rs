@@ -285,6 +285,16 @@ fn apply_preferences(document: &mut UserConfigDocument, update: &PreferencesUpda
         Patch::Null => document.agent.commit_message_enabled = false,
         Patch::Value(enabled) => document.agent.commit_message_enabled = enabled,
     }
+    match &update.commit_message_instructions {
+        Patch::Missing => {}
+        Patch::Null => document.agent.commit_message_instructions.clear(),
+        Patch::Value(instructions) => {
+            document
+                .agent
+                .commit_message_instructions
+                .clone_from(instructions);
+        }
+    }
     match &update.commit_message_model {
         Patch::Missing => {}
         Patch::Null => {

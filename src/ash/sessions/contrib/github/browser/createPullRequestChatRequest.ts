@@ -1,5 +1,7 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import type { ISession, IChat } from '../../../../workbench/services/sessions/common/session.js';
 import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation } from '../common/pullRequestCreation.js';
@@ -12,7 +14,10 @@ class UncertainChatRequestError extends Error {
 
 /** Submits to the initiating Thread through the ordinary Turn/queue permission path. */
 export class CreatePullRequestChatRequest {
-	constructor(@IChatService private readonly chatService: IChatService) { }
+	constructor(
+		@IChatService private readonly chatService: IChatService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+	) { }
 
 	public static isSubmissionUncertain(error: unknown): boolean { return error instanceof UncertainChatRequestError; }
 
@@ -21,7 +26,11 @@ export class CreatePullRequestChatRequest {
 		const { thread } = await this.chatService.readThread(session.sessionId, chat.threadId);
 		if (session.status === 'archived' || thread.status === 'archived') { throw new Error(localize('sessions.changes.prReadOnly', 'Cannot send a pull request request to an archived conversation.')); }
 		const commandId = options.agentMerge && !options.draft ? generateUuid() : undefined;
-		const text = await creation.prepareChatRequest(createPullRequestMessage(options), options, commandId);
+		const message = createPullRequestMessage(options, this.configuration.getValue<string>(sessionsPullRequestInstructions));
+		const publish = this.configuration.getValue<boolean>('git.alwaysPushWithLease')
+			? localize('sessions.changes.prAgentPushWithLease', 'If the tracked source branch needs to be pushed, use {0}.', 'git push --force-with-lease')
+			: '';
+		const text = await creation.prepareChatRequest(publish ? `${message}\n\n${publish}` : message, options, commandId);
 		// The ordinary input journal retains context attachments for both immediate and queued turns.
 		const request = {
 			version: 1, ...options.expectedContext, draft: options.draft, title: options.title,
@@ -41,12 +50,20 @@ export class CreatePullRequestChatRequest {
 	}
 }
 
-export function createPullRequestMessage(options: ISessionPullRequestChatOptions): string {
+export function createPullRequestMessage(options: ISessionPullRequestChatOptions, instructions = ''): string {
 	const context = options.expectedContext;
 	return [
 		options.draft ? localize('sessions.changes.prAgentDraft', 'Create a draft pull request and leave it in draft.') : localize('sessions.changes.prAgentReady', 'Create a pull request ready for review.'),
 		localize('sessions.changes.prAgentContext', 'Use repository {0} in {1}, source branch {2}, and target branch {3}. If the repository or branch has changed, stop and ask me to review the context.', context.repository, context.workingDirectory, context.branchName, context.baseBranchName),
-		options.title ? localize('sessions.changes.prAgentDetails', 'Title: {0}\nDescription:\n{1}', options.title, options.description ?? '') : localize('sessions.changes.prAgentGenerate', 'Generate a title and description that summarize the changes.'),
+		options.title
+			? localize('sessions.changes.prAgentTitle', 'Use this title: {0}', options.title)
+			: localize('sessions.changes.prAgentGenerateTitle', 'Generate a title that summarizes the changes.'),
+		options.description
+			? localize('sessions.changes.prAgentDescription', 'Use this description:\n{0}', options.description)
+			: localize('sessions.changes.prAgentGenerateDescription', 'Generate a description that summarizes the changes.'),
+		...((!options.title || !options.description) && instructions.trim() ? [
+			localize('sessions.changes.prAgentInstructions', 'Follow these user instructions for the title or description you generate:\n{0}', instructions),
+		] : []),
 		localize('sessions.changes.prAgentPublish', 'Review the changes, commit the intended files, and push the source branch as needed. Follow the ordinary permission and approval requirements.'),
 		localize('sessions.changes.prRecordArtifact', 'After creation, use {0} to record the actual pull request in this conversation.', 'record_pull_request_artifact'),
 		options.autoMergeMethod && !options.draft

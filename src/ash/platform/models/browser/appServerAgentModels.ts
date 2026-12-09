@@ -67,6 +67,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			return {
 				commitMessageModel: config.commitMessageModel ? { ...config.commitMessageModel } : null,
 				commitMessageEnabled: config.commitMessageEnabled,
+				...(config.commitMessageInstructions !== undefined && config.commitMessageInstructions !== null ? { commitMessageInstructions: config.commitMessageInstructions } : {}),
 				codeReviewModel: config.codeReviewModel ? { ...config.codeReviewModel } : null,
 				...(config.threadTitleModel ? { threadTitleModel: { ...config.threadTitleModel } } : {}),
 				...(config.threadRecapEnabled !== undefined ? { threadRecapEnabled: config.threadRecapEnabled } : {}),
@@ -80,6 +81,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			await appServerRequest(connection, 'config/update', {
 				commandId: createUuid(), expectedRevision,
 				...(update.commitMessageEnabled !== undefined ? { commitMessageEnabled: update.commitMessageEnabled } : {}),
+				...(update.commitMessageInstructions !== undefined ? { commitMessageInstructions: update.commitMessageInstructions } : {}),
 				...(update.commitMessageModel !== undefined ? { commitMessageModel: update.commitMessageModel } : {}),
 				...(update.codeReviewModel !== undefined ? { codeReviewModel: update.codeReviewModel } : {}),
 				...(update.threadTitleModel !== undefined ? { threadTitleModel: update.threadTitleModel } : {}),

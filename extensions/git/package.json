@@ -2120,6 +2120,13 @@
             "title": "%git.autoStash.title%",
             "description": "%git.autoStash.description%"
           },
+          "git.alwaysPushWithLease": {
+            "type": "boolean",
+            "default": false,
+            "scope": "application",
+            "title": "%git.alwaysPushWithLease.title%",
+            "description": "%git.alwaysPushWithLease.description%"
+          },
           "git.allowForcePush": {
             "type": "boolean",
             "default": false,

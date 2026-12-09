@@ -200,6 +200,7 @@ export interface AgentModelDefaults {
 	/** Null inherits the model of the Turn that produced the changes. */
 	readonly commitMessageModel: ModelRef | null;
 	readonly commitMessageEnabled: boolean;
+	readonly commitMessageInstructions?: string;
 	/** Null follows the reviewing Thread's current model. */
 	readonly codeReviewModel: TaskModelSelection | null;
 	/** Null selects a recommended model on the conversation provider. */
@@ -214,6 +215,7 @@ export interface AgentModelDefaults {
 export interface AgentModelDefaultsUpdate {
 	readonly commitMessageModel?: ModelRef | null;
 	readonly commitMessageEnabled?: boolean;
+	readonly commitMessageInstructions?: string;
 	readonly codeReviewModel?: TaskModelSelection | null;
 	readonly threadTitleModel?: TaskModelSelection | null;
 	readonly threadRecapModel?: TaskModelSelection | null;

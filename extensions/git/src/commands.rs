@@ -1167,6 +1167,12 @@ impl GitRuntime {
             } else {
                 PushMode::Lease
             };
+        } else if matches!(
+            command,
+            "git.push" | "ash.git.push" | "git.sync" | "git.syncRebase"
+        ) && config.boolean("alwaysPushWithLease", false)
+        {
+            transport.push_mode = PushMode::Lease;
         }
         let sync = matches!(command, "git.sync" | "git.syncRebase");
         let sync_catalog = if sync {

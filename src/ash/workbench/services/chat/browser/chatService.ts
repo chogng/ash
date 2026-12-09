@@ -315,12 +315,12 @@ export class ChatService extends Disposable implements IChatService {
 		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: options.isNewSession === true, requestSequence: options.expectedSequence });
 	}
 
-	async startReview(options: StartReviewOptions): Promise<void> {
+	async startReview({ isNewSession = true, ...options }: StartReviewOptions): Promise<void> {
 		this.assertAIEnabled();
 		const epoch = this.connectionEpoch;
 		await this.turnApi.startReview({ ...options, commandId: options.commandId ?? commandId('review') });
 		if (!this.isDisposed && epoch === this.connectionEpoch) {
-			this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: true, requestSequence: options.expectedSequence });
+			this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession, requestSequence: options.expectedSequence });
 		}
 	}
 

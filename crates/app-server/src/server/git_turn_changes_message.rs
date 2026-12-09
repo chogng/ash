@@ -113,7 +113,10 @@ fn generate_message(
             .build()
             .map_err(|error| error.to_string())?;
         let request = runtime
-            .block_on(record.commit_message_request(updates))
+            .block_on(
+                record
+                    .commit_message_request(updates, &snapshot.values.commit_message_instructions),
+            )
             .map_err(|error| error.to_string())?;
         let cancellation_source = ash_async_utils::CancellationSource::new();
         let cancellation = cancellation_source.token();

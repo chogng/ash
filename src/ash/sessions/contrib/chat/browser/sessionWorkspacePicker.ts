@@ -1,5 +1,7 @@
 import { trackChatInputPickerFocus } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from './sessionWorkspaceFallback.js';
@@ -138,6 +140,7 @@ export class SessionWorkspacePicker extends Disposable {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionFolderTrustRetryService private readonly folderTrustRetry: ISessionFolderTrustRetryService,
 		@ISessionsRecentWorkspacesService private readonly recentWorkspaces: ISessionsRecentWorkspacesService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
 		const owner = this;
@@ -710,7 +713,7 @@ export class SessionWorkspacePicker extends Disposable {
 								this.sessions.setUntitledSessionWorkspace(current.untitledSessionId, workspace, {
 									projectId: current.projectId,
 									devContainer: current.devContainer,
-									branchName: checked ? current.branchName ?? `ash/${createUuid()}` : undefined,
+									branchName: checked ? current.branchName ?? `${worktreeBranchPrefix(this.configuration, folderUri(source))}${createUuid()}` : undefined,
 								});
 							} catch (error) {
 								if (this.pickerDraft === draft) this.pickerDraft = previous;

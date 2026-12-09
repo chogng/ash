@@ -1,3 +1,7 @@
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
+import { Registry } from '../../../../../platform/registry/common/platform.js';
+import { TestConfigurationService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../../../services/workspace/browser/sessionFolderTrustRetryService.js';
 import assert from 'node:assert/strict';
@@ -51,6 +55,8 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	const contextKeys = lifetime.add(new ContextKeyService());
 	SessionsWorkspaceModeContext.bindTo(contextKeys).set(project ? 'code' : 'chat');
 	services.registerInstance(IContextKeyService, contextKeys);
+	const configuration = lifetime.add(new TestConfigurationService());
+	services.registerInstance(IConfigurationService, configuration);
 	const projects = project ? [project] : [];
 	const projectsChanged = lifetime.add(new Emitter<void>());
 	let projectListRequests = 0;
@@ -171,7 +177,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	const control = lifetime.add(services.createInstance(SessionWorkspacePicker, dom.window.document.body, model as unknown as IChatWidgetModel));
 	const button = dom.window.document.querySelector('button')!;
 	return {
-		folderTrustRetry,
+		folderTrustRetry, configuration,
 		button, control, model, changed, updated, loaded: loaded.event, dialog, branch, errors, checkout, cloneStarted, cancelled, projects, projectsChanged,
 		projectDetailReads, worktreeCatalogScopes, containerRequests, connectionStatus, fileChanges, containerAvailabilityChanges,
 		get history() { return history; },
@@ -796,11 +802,16 @@ test('New worktree toggles the draft without prompting and retains the selected 
 	assert.equal(f.drafts[0]?.branchName, undefined);
 });
 
-test('Enabling a worktree binds the inferred folder without closing the picker', async () => {
+test('Enabling a worktree binds the inferred folder and uses the configured branch prefix', async () => {
 	const uri = URI.file('/project');
 	using f = fixture(undefined, [], [], undefined, { name: 'project', uri }, undefined, undefined, undefined, undefined, undefined, { type: 'current' });
+	Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
+		key: 'git.branchPrefix', scope: ConfigurationScope.RESOURCE, defaultValue: '', parse: value => String(value),
+	});
+	await f.configuration.write('{ "git.branchPrefix": "feature/" }');
 	await f.open();
 	await f.choose('New worktree');
+	assert.match(f.drafts[0]?.branchName ?? '', /^feature\/[a-f0-9-]{36}$/u);
 	assert.deepEqual(f.drafts[0]?.workspace, { type: 'local', root: uri.fsPath });
 	assert.equal(f.button.getAttribute('aria-expanded'), 'true');
 	assert.equal(f.items.find(item => item.label === 'New worktree')?.standaloneToggle?.checked, true);
