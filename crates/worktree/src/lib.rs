@@ -26,8 +26,9 @@ pub use manager::WorktreeManager;
 pub use manager::WorktreeOwner;
 pub use manager::WorktreeSelector;
 pub use population::WorktreePopulationOptions;
-pub use settings::DEFAULT_WORKTREE_KEEP_COUNT;
 pub use settings::WorktreeSettings;
+pub use settings::lock_worktree_creation;
+pub use settings::lock_worktree_root_change;
 
 #[cfg(test)]
 #[path = "worktree_tests.rs"]

@@ -1384,6 +1384,14 @@ impl<'ctx, C: GitRequestProcessorContext + ?Sized> GitRequestProcessor<'ctx, C> 
             .dir_services
             .as_ref()
             .ok_or_else(|| RpcError::new(-32060, AppServerErrorName::GitUnavailable))?;
+        let (_lease, preferences) = dirs
+            .worktree_creation_preferences()
+            .map_err(|error| core_error(core_api::CoreError::InvalidInput(error)))?;
+        if preferences.fetch_before_create {
+            dirs.runtime
+                .block_on(dirs.worktrees.fetch_before_create(&source))
+                .map_err(|error| core_error(core_api::CoreError::Execution(error.to_string())))?;
+        }
         let path = dirs
             .runtime
             .block_on(dirs.worktrees.create_unbound_with_options(

@@ -1,8 +1,9 @@
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../base/common/cancellation.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
-import type { DesktopStorageUsage, IProfileStorageService, ProfileStorageOverview, ProfileStorageWorktree } from '../common/profileStorageService.js';
+import type { DesktopStorageUsage, IProfileStorageService, ProfileStorageOverview, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
 
 export class DesktopProfileStorageService implements IProfileStorageService {
 	declare readonly _serviceBrand: undefined;
@@ -31,7 +32,26 @@ export class DesktopProfileStorageService implements IProfileStorageService {
 		};
 	}
 
-	async cleanWorktree(worktree: ProfileStorageWorktree): Promise<void> {
+	async readWorktrees(signal: AbortSignal): Promise<ManagedWorktrees> {
+		const { items, ...settings } = await this.connection.request(APP_SERVER_METHODS['storage/worktree/list'], {}, { signal });
+		return {
+			...settings,
+			items: items.map(({ title, active, checkoutRoot, cleanup }) => ({
+				title, active, path: checkoutRoot,
+				cleanup: cleanup ? {
+					path: cleanup.checkoutRoot, sessionId: cleanup.sessionId, threadId: cleanup.threadId, revision: cleanup.expectedSequence,
+				} : undefined,
+			})),
+		};
+	}
+
+	async configureWorktrees(preferences: WorktreePreferences, expectedRevision: number): Promise<void> {
+		await this.connection.request(APP_SERVER_METHODS['storage/worktree/configure'], {
+			commandId: generateUuid(), expectedRevision, preferences,
+		});
+	}
+
+	async cleanWorktree(worktree: WorktreeCleanupTarget): Promise<void> {
 		await this.connection.request(APP_SERVER_METHODS['storage/worktree/cleanup'], {
 			sessionId: worktree.sessionId, threadId: worktree.threadId, checkoutRoot: worktree.path, expectedSequence: worktree.revision,
 		});

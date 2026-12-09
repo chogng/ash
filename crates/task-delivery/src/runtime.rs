@@ -113,16 +113,18 @@ pub struct SendTask {
 
 impl Runtime {
     pub fn new(store: Arc<Store>, services: RuntimeServices) -> Result<Self> {
-        let settings = WorktreeSettings::from_desktop_config(
-            &services.profile_root,
-            &services
-                .config
-                .read_snapshot()
-                .map_err(runtime)?
-                .values
-                .desktop,
-        )
-        .map_err(runtime)?;
+        let desktop = services
+            .config
+            .read_snapshot()
+            .map_err(runtime)?
+            .values
+            .desktop;
+        let preferences =
+            ash_config::WorktreePreferences::from_desktop(&desktop).map_err(runtime)?;
+        let mut settings = WorktreeSettings::defaults(&services.profile_root);
+        if let Some(root) = preferences.root {
+            settings.root = root;
+        }
         let git = GitClient::system().with_limits(
             GitExecutionLimits::new(
                 Duration::from_secs(30),
@@ -213,6 +215,19 @@ impl Runtime {
         {
             return Err(Error::Invalid(
                 "destination no longer has the negotiated Git prerequisite".into(),
+            ));
+        }
+        let _lease =
+            worktree::lock_worktree_creation(&self.services.profile_root).map_err(runtime)?;
+        let snapshot = self.services.config.read_snapshot().map_err(runtime)?;
+        let preferences = ash_config::WorktreePreferences::from_desktop(&snapshot.values.desktop)
+            .map_err(runtime)?;
+        let root = preferences
+            .root
+            .unwrap_or_else(|| WorktreeSettings::defaults(&self.services.profile_root).root);
+        if root != self.worktrees.settings().root {
+            return Err(Error::Runtime(
+                "Restart the App Server to use the new worktree root".into(),
             ));
         }
         self.store.reserve_incoming(package)?;

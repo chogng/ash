@@ -170,6 +170,8 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 		serviceCollection.set(IProfileStorageService, {
 			_serviceBrand: undefined,
 			readOverview: async () => { throw new Error('Local App Server is unavailable'); },
+			readWorktrees: async () => { throw new Error('Local App Server is unavailable'); },
+			configureWorktrees: async () => { throw new Error('Local App Server is unavailable'); },
 			cleanWorktree: async () => { throw new Error('Local App Server is unavailable'); },
 		});
 		api = await createElectronRendererApi([(client, _appServer, localClient) => { documentClient = client; localBrowserClient = localClient; return {}; }, (_client, _appServer, localClient) => {

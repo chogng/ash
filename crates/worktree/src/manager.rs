@@ -324,6 +324,7 @@ impl ManagedRepositoryBinding {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ManagedDirCleanupEligibility {
     AllChangeSetsSettled,
+    AutomaticArchivedGitCheckout,
     ArchivedGitCheckoutSelectedByUser,
     SessionDeletedByUser,
     WorkflowTerminal,
@@ -512,6 +513,19 @@ impl WorktreeManager {
             return None;
         }
         Some(checkout)
+    }
+
+    /// Updates remote-tracking refs without changing the source checkout or its selected base.
+    pub async fn fetch_before_create(&self, source: &Path) -> Result<()> {
+        let repository = match self.git.open_repository(source).await {
+            Ok(repository) => repository,
+            Err(ash_git::GitError::NotAWorkingTree { .. }) => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        if !self.git.remotes(&repository).await?.is_empty() {
+            self.git.fetch_default(&repository).await?;
+        }
+        Ok(())
     }
 
     /// Creates a user-owned checkout without binding it to a Thread.
@@ -1715,8 +1729,17 @@ impl WorktreeManager {
         binding: &ManagedDirBinding,
         eligibility: ManagedDirCleanupEligibility,
     ) -> Result<()> {
-        if eligibility == ManagedDirCleanupEligibility::ArchivedGitCheckoutSelectedByUser {
-            return self.cleanup_selected_git_checkout(binding).await;
+        if matches!(
+            eligibility,
+            ManagedDirCleanupEligibility::ArchivedGitCheckoutSelectedByUser
+                | ManagedDirCleanupEligibility::AutomaticArchivedGitCheckout
+        ) {
+            return self
+                .cleanup_selected_git_checkout(
+                    binding,
+                    eligibility == ManagedDirCleanupEligibility::AutomaticArchivedGitCheckout,
+                )
+                .await;
         }
         if binding.kind == ManagedDirKind::Directory {
             let checkout_root = dunce::canonicalize(&binding.checkout_root)?;
@@ -1748,7 +1771,11 @@ impl WorktreeManager {
         Ok(())
     }
 
-    async fn cleanup_selected_git_checkout(&self, binding: &ManagedDirBinding) -> Result<()> {
+    async fn cleanup_selected_git_checkout(
+        &self,
+        binding: &ManagedDirBinding,
+        preserve_ignored: bool,
+    ) -> Result<()> {
         let current = self
             .recover(binding.checkout_root(), binding.owner())
             .await?;
@@ -1765,6 +1792,9 @@ impl WorktreeManager {
             && local_repository_id(&checkout)? != entry.repository_id()
         {
             bail!("managed worktree repository identity changed");
+        }
+        if preserve_ignored && !self.git.ignored_worktree_paths(&checkout).await?.is_empty() {
+            bail!("managed worktree contains ignored files");
         }
         let baseline_ref = GitPrivateRef::new(entry.baseline_ref().to_string())?;
         let worktree = self

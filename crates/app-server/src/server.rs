@@ -1725,7 +1725,7 @@ impl AppServer {
         let dirs = thread_dirs::ThreadDirs::open(
             profile_root,
             dir_root,
-            config.as_ref(),
+            &config,
             file_access,
             hooks,
             Arc::downgrade(&self.environment_runtime),
@@ -3588,6 +3588,13 @@ impl AppServer {
             Some(ClientMethod::StorageOverview) => {
                 decode::<ash_app_server_protocol::protocol::common::EmptyParams>(&request.params)?;
                 self.storage_overview(connection, cancellation)
+            }
+            Some(ClientMethod::StorageWorktrees) => {
+                decode::<ash_app_server_protocol::protocol::common::EmptyParams>(&request.params)?;
+                self.storage_worktrees(connection, cancellation)
+            }
+            Some(ClientMethod::StorageWorktreeConfigure) => {
+                self.configure_storage_worktrees(connection, decode(&request.params)?)
             }
             Some(ClientMethod::StorageWorktreeCleanup) => {
                 self.storage_worktree_cleanup(connection, decode(&request.params)?)

@@ -146,7 +146,7 @@ impl GitTurnChangesRuntime {
     }
 
     pub(super) fn enforce_cleanup_policy(&self) -> Result<(), String> {
-        let settings = self.dirs.worktrees.settings();
+        let settings = self.dirs.worktree_preferences()?;
         if !settings.auto_cleanup_enabled {
             return Ok(());
         }
@@ -158,6 +158,14 @@ impl GitTurnChangesRuntime {
             .iter()
             .map(|(thread_id, binding)| (thread_id.clone(), binding.clone()))
             .collect::<Vec<_>>();
+        let mut excess = bindings
+            .iter()
+            .filter(|(_, binding)| binding.kind() == ManagedDirKind::Git)
+            .count()
+            .saturating_sub(settings.keep_count as usize);
+        if excess == 0 {
+            return Ok(());
+        }
         let mut eligible = Vec::new();
         for (thread_id, binding) in bindings {
             // Non-Git copies have no ChangeSet or durable snapshot from which to recover edits.
@@ -179,15 +187,40 @@ impl GitTurnChangesRuntime {
             let modified = std::fs::metadata(binding.checkout_root())
                 .and_then(|metadata| metadata.modified())
                 .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-            eligible.push((modified, thread_id, binding));
+            eligible.push((modified, thread_id, thread.session_id, binding));
         }
-        eligible.sort_by(|left, right| right.0.cmp(&left.0));
-        for (_, thread_id, binding) in eligible.into_iter().skip(settings.keep_count) {
-            self.cleanup_thread_binding(
-                &thread_id,
-                &binding,
-                worktree::ManagedDirCleanupEligibility::AllChangeSetsSettled,
-            )?;
+        eligible.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+        for (_, thread_id, session_id, binding) in eligible {
+            // Restore may race this policy from a different window or directory host.
+            let removed = self.threads.with_session_lifecycle(&session_id, || {
+                let thread = self.threads.read_thread(&thread_id)?;
+                let archived = self
+                    .threads
+                    .read_session_catalog(&session_id)?
+                    .is_some_and(|session| session.status == ash_protocol::SessionStatus::Archived);
+                if !archived
+                    || thread.status != ash_protocol::ThreadStatus::Archived
+                    || thread.archive_reason == Some(ThreadArchiveReason::ProjectRemoval)
+                    || !self
+                        .changes_settled(&thread_id)
+                        .map_err(CoreError::Execution)?
+                {
+                    return Ok(false);
+                }
+                self.cleanup_thread_binding(
+                    &thread_id,
+                    &binding,
+                    worktree::ManagedDirCleanupEligibility::AutomaticArchivedGitCheckout,
+                )
+                .map_err(CoreError::Execution)?;
+                Ok(true)
+            });
+            if matches!(removed, Ok(true)) {
+                excess -= 1;
+                if excess == 0 {
+                    break;
+                }
+            }
         }
         Ok(())
     }
@@ -727,6 +760,24 @@ impl ThreadWorktreeBinder for GitTurnChangesRuntime {
             return Ok(());
         }
 
+        let (_lease, preferences) = self
+            .dirs
+            .worktree_creation_preferences()
+            .map_err(CoreError::InvalidInput)?;
+        if preferences.fetch_before_create
+            && request.worktree_start.is_none()
+            && matches!(request.origin, ThreadOrigin::Root)
+        {
+            self.dirs
+                .runtime
+                .block_on(self.dirs.worktrees.fetch_before_create(&self.dirs.root))
+                .map_err(|error| {
+                    CoreError::InvalidInput(format!(
+                        "cannot fetch remote updates before creating worktree: {error}"
+                    ))
+                })?;
+        }
+
         if let Some(start) = &request.worktree_start {
             let name = request
                 .branch_name
@@ -823,6 +874,10 @@ impl GitTurnChangesRuntime {
         if self.binding(thread).is_some() || self.original_directory(thread).is_some() {
             return Ok(());
         }
+        let (_lease, _) = self
+            .dirs
+            .worktree_creation_preferences()
+            .map_err(CoreError::InvalidInput)?;
         self.dirs
             .runtime
             .block_on(

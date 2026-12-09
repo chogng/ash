@@ -811,6 +811,7 @@ fn automatic_fetch_runs_from_shared_config_without_a_frontend() {
             command_id: CommandId::new("enable-autofetch").unwrap(),
             expected_revision: ConfigRevision::INITIAL,
             command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                worktrees: None,
                 execution: Patch::Missing,
                 context: Patch::Missing,
                 time_context: Patch::Missing,
@@ -3111,6 +3112,7 @@ fn stopping_watchers_cancels_an_active_automatic_fetch_before_joining_refresh() 
             command_id: CommandId::new("start-blocked-fetch").unwrap(),
             expected_revision: config.read_snapshot().unwrap().revision,
             command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                worktrees: None,
                 execution: Patch::Missing,
                 context: Patch::Missing,
                 time_context: Patch::Missing,

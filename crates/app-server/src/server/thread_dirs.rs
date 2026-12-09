@@ -17,6 +17,9 @@ pub(super) struct ThreadDirs {
     pub(super) id: DirId,
     pub(super) worktrees: WorktreeManager,
     pub(super) switched_worktrees: WorktreeManager,
+    config: Arc<ConfigStore>,
+    default_worktree_root: PathBuf,
+    profile_root: PathBuf,
     pub(super) runtime: tokio::runtime::Runtime,
     pub(super) bindings: RwLock<BTreeMap<ThreadId, ManagedDirBinding>>,
     pub(super) cleanup_gate: Mutex<()>,
@@ -32,7 +35,7 @@ impl ThreadDirs {
     pub(super) fn open(
         profile_root: &Path,
         dir_root: &Path,
-        config: &ConfigStore,
+        config: &Arc<ConfigStore>,
         file_access: Arc<DirGrants>,
         hooks: Arc<DeclarativeHookRuntime>,
         environment_runtime: Weak<RwLock<EnvironmentRuntime>>,
@@ -48,11 +51,16 @@ impl ThreadDirs {
             .map_err(|error| error.to_string())?;
         let desktop = config
             .read_snapshot()
-            .map_err(|error| format!("cannot read managed worktree settings: {error}"))?
+            .map_err(|error| error.to_string())?
             .values
             .desktop;
-        let settings = WorktreeSettings::from_desktop_config(profile_root, &desktop)
-            .map_err(|error| format!("cannot resolve managed worktree settings: {error}"))?;
+        let preferences = ash_config::WorktreePreferences::from_desktop(&desktop)
+            .map_err(|error| error.to_string())?;
+        let mut settings = WorktreeSettings::defaults(profile_root);
+        let default_worktree_root = settings.root.clone();
+        settings.root = preferences
+            .root
+            .unwrap_or_else(|| default_worktree_root.clone());
         let worktrees = WorktreeManager::new(settings);
         let switched_worktrees = worktrees.for_session_directory(dir.id().as_str());
         let mut recovered = Vec::new();
@@ -101,6 +109,9 @@ impl ThreadDirs {
             root: dir.canonical_path().to_path_buf(),
             id: dir.id(),
             worktrees,
+            config: config.clone(),
+            default_worktree_root,
+            profile_root: profile_root.to_path_buf(),
             switched_worktrees,
             runtime,
             bindings: RwLock::new(bindings),
@@ -114,6 +125,32 @@ impl ThreadDirs {
             dirs.refresh_language_roots();
         }
         Ok(dirs)
+    }
+
+    pub(super) fn worktree_preferences(&self) -> Result<ash_config::WorktreePreferences, String> {
+        let snapshot = self
+            .config
+            .read_snapshot()
+            .map_err(|error| error.to_string())?;
+        ash_config::WorktreePreferences::from_desktop(&snapshot.values.desktop)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn worktree_creation_preferences(
+        &self,
+    ) -> Result<(std::fs::File, ash_config::WorktreePreferences), String> {
+        let lease = worktree::lock_worktree_creation(&self.profile_root)
+            .map_err(|error| format!("Cannot acquire worktree creation lease: {error}"))?;
+        let preferences = self.worktree_preferences()?;
+        if preferences
+            .root
+            .as_ref()
+            .unwrap_or(&self.default_worktree_root)
+            != &self.worktrees.settings().root
+        {
+            return Err("Restart the App Server to use the new worktree root".into());
+        }
+        Ok((lease, preferences))
     }
 
     pub(super) fn manager_for(&self, binding: &ManagedDirBinding) -> &WorktreeManager {

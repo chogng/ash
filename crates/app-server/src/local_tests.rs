@@ -4022,6 +4022,7 @@ fn select_model(
             command_id: CommandId::new(command_id).unwrap(),
             expected_revision: revision,
             command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                worktrees: None,
                 execution: Patch::Missing,
                 advisor: Default::default(),
                 context: Patch::Missing,

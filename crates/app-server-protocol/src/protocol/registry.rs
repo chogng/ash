@@ -2590,11 +2590,19 @@ use crate::protocol::speech::SpeechInstructionsWriteParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::speech::SpeechInstructionsWriteResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::storage::ManagedWorktreeDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageOverview;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageWorktree;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::storage::StorageWorktreeCleanupParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::storage::StorageWorktreeConfigureParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::storage::StorageWorktrees;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::storage::WorktreePreferencesDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::task_delivery::CodeSnapshot;
 #[cfg(any(test, feature = "export"))]
@@ -4137,6 +4145,8 @@ client_methods! {
     SpeechInstructionsRead => "speech/instructions/read" { params: SpeechInstructionsReadParams, response: SpeechInstructionsDocument, serialization: GlobalSharedRead, },
     SpeechInstructionsWrite => "speech/instructions/write" { params: SpeechInstructionsWriteParams, response: SpeechInstructionsWriteResult, serialization: GlobalExclusive, },
     StorageOverview => "storage/overview" { params: EmptyParams, response: StorageOverview, serialization: None, },
+    StorageWorktrees => "storage/worktree/list" { params: EmptyParams, response: StorageWorktrees, serialization: GlobalSharedRead, },
+    StorageWorktreeConfigure => "storage/worktree/configure" { params: StorageWorktreeConfigureParams, response: (), serialization: GlobalExclusive, },
     StorageWorktreeCleanup => "storage/worktree/cleanup" { params: StorageWorktreeCleanupParams, response: (), serialization: SessionExclusive, },
     VoiceStart => "voice/start" { params: VoiceStartParams, response: VoiceStatus, serialization: ConnectionExclusive("voice"), cancellation: "operationId" => PreserveOutcome, },
     VoiceStartCancel => "voice/start/cancel" { params: VoiceStartCancelParams, response: (), serialization: None, },
@@ -7195,6 +7205,10 @@ typescript_bindings! {
     SpeechInstructionsWriteParams,
     SpeechInstructionsWriteResult,
     StorageOverview,
+    StorageWorktrees,
+    ManagedWorktreeDto,
+    StorageWorktreeConfigureParams,
+    WorktreePreferencesDto,
     StorageWorktree,
     StorageWorktreeCleanupParams,
     VoiceStartParams,

@@ -5,10 +5,17 @@ use super::core_error;
 use super::git_turn_changes_runtime::GitTurnChangesRuntime;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
+use ash_app_server_protocol::protocol::storage::ManagedWorktreeDto;
 use ash_app_server_protocol::protocol::storage::StorageOverview;
 use ash_app_server_protocol::protocol::storage::StorageWorktree;
 use ash_app_server_protocol::protocol::storage::StorageWorktreeCleanupParams;
+use ash_app_server_protocol::protocol::storage::StorageWorktreeConfigureParams;
+use ash_app_server_protocol::protocol::storage::StorageWorktrees;
+use ash_app_server_protocol::protocol::storage::WorktreePreferencesDto;
 use ash_async_utils::CancellationToken;
+use ash_config::{
+    ConfigCommandRequest, ConfigRevision, PreferencesUpdate, UserConfigCommand, WorktreePreferences,
+};
 use ash_file_access::Dir;
 use ash_protocol::HookEvent;
 use ash_protocol::SessionExecutionTarget;
@@ -32,69 +39,23 @@ impl AppServer {
         connection: &ConnectionState,
         cancellation: &CancellationToken,
     ) -> Result<serde_json::Value, RpcError> {
-        if !connection.allows_local_media() {
-            return Err(RpcError::new(
-                -32073,
-                AppServerErrorName::PermissionRequired,
-            ));
-        }
+        require_local_storage(connection)?;
         let state = self
             .environment_state
             .runtime()
             .ok_or_else(storage_unavailable)?;
-        let config = self.config.as_ref().ok_or_else(storage_unavailable)?;
-        let desktop = config
-            .read_snapshot()
-            .map_err(storage_error)?
-            .values
-            .desktop;
-        let worktrees =
-            worktree::WorktreeSettings::from_desktop_config(state.profile_root(), &desktop)
-                .map_err(storage_error)?;
-        let manager = WorktreeManager::new(worktrees);
-        let sessions = self.threads.list_sessions().map_err(core_error)?;
-        let mut candidates = Vec::new();
-        for session in sessions {
-            check_cancelled(cancellation)?;
-            if session.status != SessionStatus::Archived {
-                continue;
-            }
-            let Some(SessionExecutionTarget::Local { root }) = session.execution_target else {
-                continue;
-            };
-            let Ok(source) = Dir::open_local(root) else {
-                continue;
-            };
-            let switched = manager.for_session_directory(source.id().as_str());
-            for thread in session.threads {
-                if thread.status != ThreadStatus::Archived {
-                    continue;
-                }
-                let owner = ManagedDirOwner::Thread {
-                    thread_id: thread.thread_id.to_string(),
-                };
-                let Some(checkout) = switched
-                    .existing_git_checkout(&owner)
-                    .or_else(|| manager.existing_git_checkout(&owner))
-                else {
-                    continue;
-                };
-                let record = self
-                    .threads
-                    .thread_catalog_record(&thread.thread_id)
-                    .map_err(core_error)?;
-                candidates.push(StorageWorktree {
-                    title: thread.title,
-                    identity: StorageWorktreeCleanupParams {
-                        session_id: session.session_id.clone(),
-                        thread_id: thread.thread_id,
-                        expected_sequence: record.sequence,
-                        checkout_root: checkout.to_string_lossy().into_owned(),
-                    },
+        let (_, _, manager) = self.worktree_storage_settings(state.profile_root())?;
+        let candidates = self
+            .managed_storage_worktrees(&manager, cancellation)?
+            .into_iter()
+            .filter_map(|item| {
+                Some(StorageWorktree {
+                    title: item.title,
+                    identity: item.cleanup?,
                     size_bytes: None,
-                });
-            }
-        }
+                })
+            })
+            .collect();
         let mut overview = measure(
             state.profile_root(),
             state.database_path(),
@@ -111,17 +72,198 @@ impl AppServer {
         result(&overview)
     }
 
+    fn worktree_storage_settings(
+        &self,
+        profile: &Path,
+    ) -> Result<(ConfigRevision, WorktreePreferences, WorktreeManager), RpcError> {
+        let snapshot = self
+            .config
+            .as_ref()
+            .ok_or_else(storage_unavailable)?
+            .read_snapshot()?;
+        let preferences = WorktreePreferences::from_desktop(&snapshot.values.desktop)?;
+        let mut settings = worktree::WorktreeSettings::defaults(profile);
+        if let Some(root) = &preferences.root {
+            settings.root.clone_from(root);
+        }
+        Ok((
+            snapshot.revision,
+            preferences,
+            WorktreeManager::new(settings),
+        ))
+    }
+
+    pub(super) fn storage_worktrees(
+        &self,
+        connection: &ConnectionState,
+        cancellation: &CancellationToken,
+    ) -> Result<serde_json::Value, RpcError> {
+        require_local_storage(connection)?;
+        let state = self
+            .environment_state
+            .runtime()
+            .ok_or_else(storage_unavailable)?;
+        let profile = state.profile_root();
+        let (revision, preferences, manager) = self.worktree_storage_settings(profile)?;
+        result(&StorageWorktrees {
+            revision: revision.get(),
+            default_root: worktree::WorktreeSettings::defaults(profile)
+                .root
+                .to_string_lossy()
+                .into_owned(),
+            preferences: WorktreePreferencesDto {
+                root: preferences
+                    .root
+                    .map(|path| path.to_string_lossy().into_owned()),
+                fetch_before_create: preferences.fetch_before_create,
+                auto_cleanup_enabled: preferences.auto_cleanup_enabled,
+                keep_count: preferences.keep_count,
+                confirm_delete: preferences.confirm_delete,
+            },
+            items: self.managed_storage_worktrees(&manager, cancellation)?,
+        })
+    }
+
+    pub(super) fn configure_storage_worktrees(
+        &self,
+        connection: &ConnectionState,
+        params: StorageWorktreeConfigureParams,
+    ) -> Result<serde_json::Value, RpcError> {
+        require_local_storage(connection)?;
+        let state = self
+            .environment_state
+            .runtime()
+            .ok_or_else(storage_unavailable)?;
+        let profile = state.profile_root();
+        let _lease = worktree::lock_worktree_root_change(profile).map_err(storage_error)?;
+        let (_, _, manager) = self.worktree_storage_settings(profile)?;
+        let input = params.preferences;
+        let root = input
+            .root
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        if root
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute() || path.to_string_lossy().contains('\0'))
+            || input.keep_count == 0
+        {
+            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+        }
+        let default_root = worktree::WorktreeSettings::defaults(profile).root;
+        let current = &manager.settings().root;
+        if root.as_ref().unwrap_or(&default_root) != current
+            && root_has_checkouts(current).map_err(storage_error)?
+        {
+            return Err(storage_error(
+                "Remove managed worktrees before changing their root",
+            ));
+        }
+        let config = self.config.as_ref().ok_or_else(storage_unavailable)?;
+        config.apply(ConfigCommandRequest {
+            command_id: params.command_id,
+            expected_revision: ConfigRevision::new(params.expected_revision),
+            command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                worktrees: Some(WorktreePreferences {
+                    root,
+                    fetch_before_create: input.fetch_before_create,
+                    auto_cleanup_enabled: input.auto_cleanup_enabled,
+                    keep_count: input.keep_count,
+                    confirm_delete: input.confirm_delete,
+                }),
+                ..Default::default()
+            }),
+        })?;
+        result(&())
+    }
+
+    fn managed_storage_worktrees(
+        &self,
+        manager: &WorktreeManager,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<ManagedWorktreeDto>, RpcError> {
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        for session in self.threads.list_sessions().map_err(core_error)? {
+            check_cancelled(cancellation)?;
+            let Some(SessionExecutionTarget::Local { root }) = session.execution_target else {
+                continue;
+            };
+            let Ok(source) = Dir::open_local(root) else {
+                continue;
+            };
+            let switched = manager.for_session_directory(source.id().as_str());
+            for thread in session.threads {
+                let owner = ManagedDirOwner::Thread {
+                    thread_id: thread.thread_id.to_string(),
+                };
+                for checkout in [
+                    switched.existing_git_checkout(&owner),
+                    manager.existing_git_checkout(&owner),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if !seen.insert(checkout.clone()) {
+                        continue;
+                    }
+                    let checkout_root = checkout.to_string_lossy().into_owned();
+                    let active = session.status != SessionStatus::Archived
+                        || thread.status != ThreadStatus::Archived;
+                    let cleanup = if active {
+                        None
+                    } else {
+                        let record = self
+                            .threads
+                            .thread_catalog_record(&thread.thread_id)
+                            .map_err(core_error)?;
+                        Some(StorageWorktreeCleanupParams {
+                            session_id: session.session_id.clone(),
+                            thread_id: thread.thread_id.clone(),
+                            expected_sequence: record.sequence,
+                            checkout_root: checkout_root.clone(),
+                        })
+                    };
+                    items.push(ManagedWorktreeDto {
+                        title: thread.title.clone(),
+                        checkout_root,
+                        active,
+                        cleanup,
+                    });
+                }
+            }
+        }
+        if let Ok(entries) = fs::read_dir(manager.settings().root.join("manual")) {
+            for entry in entries.flatten() {
+                check_cancelled(cancellation)?;
+                let checkout = entry.path();
+                if entry.file_type().is_ok_and(|kind| kind.is_dir())
+                    && checkout.join(".git").is_file()
+                {
+                    items.push(ManagedWorktreeDto {
+                        title: entry.file_name().to_string_lossy().into_owned(),
+                        checkout_root: checkout.to_string_lossy().into_owned(),
+                        active: false,
+                        cleanup: None,
+                    });
+                }
+            }
+        }
+        items.sort_by(|left, right| {
+            left.title
+                .cmp(&right.title)
+                .then_with(|| left.checkout_root.cmp(&right.checkout_root))
+        });
+        Ok(items)
+    }
+
     pub(super) fn storage_worktree_cleanup(
         &self,
         connection: &ConnectionState,
         params: StorageWorktreeCleanupParams,
     ) -> Result<serde_json::Value, RpcError> {
-        if !connection.allows_local_media() {
-            return Err(RpcError::new(
-                -32073,
-                AppServerErrorName::PermissionRequired,
-            ));
-        }
+        require_local_storage(connection)?;
         let checkout = Path::new(&params.checkout_root);
         if !checkout.is_absolute()
             || params.checkout_root.len() > 32_768
@@ -314,6 +456,57 @@ fn is_link(metadata: &fs::Metadata) -> bool {
     }
     #[cfg(not(windows))]
     metadata.is_symlink()
+}
+
+fn require_local_storage(connection: &ConnectionState) -> Result<(), RpcError> {
+    if connection.allows_local_media() {
+        Ok(())
+    } else {
+        Err(RpcError::new(
+            -32073,
+            AppServerErrorName::PermissionRequired,
+        ))
+    }
+}
+
+// Changing the root must not strand bindings that the next App Server would no longer recover.
+fn root_has_checkouts(root: &Path) -> io::Result<bool> {
+    fn directories(root: &Path) -> io::Result<Vec<PathBuf>> {
+        let entries = match fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut paths = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                paths.push(entry.path());
+            }
+        }
+        Ok(paths)
+    }
+
+    if !directories(&root.join("manual"))?.is_empty() {
+        return Ok(true);
+    }
+    let mut roots = directories(&root.join("session-directories"))?;
+    roots.push(root.to_path_buf());
+    for root in roots {
+        for bucket in directories(&root)? {
+            if bucket
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.len() == 4 && name.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+                && !directories(&bucket)?.is_empty()
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn storage_unavailable() -> RpcError {

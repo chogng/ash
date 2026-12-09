@@ -65,6 +65,8 @@ pub struct PreferencesUpdate {
     pub grep_backend: Patch<GrepBackend>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     pub git: Patch<crate::GitConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktrees: Option<crate::WorktreePreferences>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     pub gui: Patch<BTreeMap<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]

@@ -205,12 +205,11 @@
 	text-overflow: ellipsis;
 }
 
-:is(.ash-sessions-settings-page, .ash-sessions-storage-dialog)
-	.ash-button-secondary:not(:where(.icon-only)) {
+.ash-sessions-settings-page .ash-button-secondary:not(:where(.icon-only)) {
 	border-color: var(--ash-contrastBorder, transparent);
 }
 
-:is(.ash-sessions-settings-page, .ash-sessions-storage-dialog)
+.ash-sessions-settings-page
 	.ash-button-secondary:not(:where(.icon-only, :active)) {
 	/* Set the paint on the page so the widget's inline theme defaults cannot mask it. */
 	background-color: var(--ash-button-hoverBackground);
@@ -232,7 +231,7 @@
 	);
 }
 
-:is(.ash-sessions-settings-page, .ash-sessions-storage-dialog)
+.ash-sessions-settings-page
 	.ash-button-secondary:hover:not(:active, :disabled, :where(.icon-only)) {
 	background: color-mix(
 		in srgb,

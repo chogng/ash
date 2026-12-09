@@ -334,6 +334,9 @@ fn apply_preferences(document: &mut UserConfigDocument, update: &PreferencesUpda
         Patch::Null => document.agent.context = Default::default(),
         Patch::Value(policy) => document.agent.context = policy.clone(),
     }
+    if let Some(worktrees) = &update.worktrees {
+        worktrees.write_to(&mut document.desktop);
+    }
     match &update.gui {
         Patch::Missing => {}
         Patch::Null => document.gui.clear(),

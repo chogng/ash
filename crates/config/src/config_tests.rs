@@ -629,6 +629,7 @@ fn update_preferences(
             tool_mode: Patch::Missing,
             grep_backend: Patch::Missing,
             git: Patch::Missing,
+            worktrees: None,
             gui: Patch::Missing,
             tui: Patch::Missing,
         }),
@@ -1179,6 +1180,7 @@ fn tool_mode_defaults_to_direct_and_updates_durably() {
                 tool_mode: Patch::Value(ash_protocol::ToolMode::CodeModeOnly),
                 grep_backend: Patch::Value(GrepBackend::Tgrep),
                 git: Patch::Missing,
+                worktrees: None,
                 gui: Patch::Missing,
                 tui: Patch::Missing,
             }),
@@ -1828,6 +1830,7 @@ fn approval_review_model_is_explicit_and_keeps_its_provider_configured() {
                 tool_mode: Patch::Missing,
                 grep_backend: Patch::Missing,
                 git: Patch::Missing,
+                worktrees: None,
                 gui: Patch::Missing,
                 tui: Patch::Missing,
                 approval_review_model: Patch::Value(ApprovalReviewModelSelection::Explicit {

@@ -41,3 +41,47 @@ pub struct StorageWorktreeCleanupParams {
     pub expected_sequence: u64,
     pub checkout_root: String,
 }
+
+/// Device worktree settings and the managed Thread checkouts on this host.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StorageWorktrees {
+    #[cfg_attr(any(test, feature = "export"), ts(type = "number"))]
+    pub revision: u64,
+    pub default_root: String,
+    pub preferences: WorktreePreferencesDto,
+    pub items: Vec<ManagedWorktreeDto>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorktreePreferencesDto {
+    pub root: Option<String>,
+    pub fetch_before_create: bool,
+    pub auto_cleanup_enabled: bool,
+    #[cfg_attr(any(test, feature = "export"), schemars(range(min = 1)))]
+    pub keep_count: u32,
+    pub confirm_delete: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorageWorktreeConfigureParams {
+    pub command_id: ash_protocol::CommandId,
+    #[cfg_attr(any(test, feature = "export"), ts(type = "number"))]
+    pub expected_revision: u64,
+    pub preferences: WorktreePreferencesDto,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(any(test, feature = "export"), derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedWorktreeDto {
+    pub title: String,
+    pub checkout_root: String,
+    pub active: bool,
+    pub cleanup: Option<StorageWorktreeCleanupParams>,
+}

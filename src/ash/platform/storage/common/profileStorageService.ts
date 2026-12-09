@@ -22,17 +22,44 @@ export interface ProfileStorageOverview {
 	readonly worktrees: readonly ProfileStorageWorktree[];
 }
 
-export interface ProfileStorageWorktree {
+export interface WorktreeCleanupTarget {
 	readonly sessionId: string;
 	readonly threadId: string;
 	readonly revision: number;
 	readonly path: string;
+}
+
+export interface ProfileStorageWorktree extends WorktreeCleanupTarget {
 	readonly title: string;
 	readonly sizeBytes: number | null;
+}
+
+export interface WorktreePreferences {
+	readonly root: string | null;
+	readonly fetchBeforeCreate: boolean;
+	readonly autoCleanupEnabled: boolean;
+	readonly keepCount: number;
+	readonly confirmDelete: boolean;
+}
+
+export interface ManagedWorktree {
+	readonly path: string;
+	readonly title: string;
+	readonly active: boolean;
+	readonly cleanup: WorktreeCleanupTarget | undefined;
+}
+
+export interface ManagedWorktrees {
+	readonly revision: number;
+	readonly defaultRoot: string;
+	readonly preferences: WorktreePreferences;
+	readonly items: readonly ManagedWorktree[];
 }
 
 export interface IProfileStorageService {
 	readonly _serviceBrand: undefined;
 	readOverview(signal: AbortSignal): Promise<ProfileStorageOverview>;
-	cleanWorktree(worktree: ProfileStorageWorktree): Promise<void>;
+	readWorktrees(signal: AbortSignal): Promise<ManagedWorktrees>;
+	configureWorktrees(preferences: WorktreePreferences, expectedRevision: number): Promise<void>;
+	cleanWorktree(worktree: WorktreeCleanupTarget): Promise<void>;
 }

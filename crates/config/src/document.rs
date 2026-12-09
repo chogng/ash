@@ -368,6 +368,7 @@ impl UserConfigDocument {
 
     pub(crate) fn validate(&self) -> Result<(), ConfigError> {
         self.permissions.validate()?;
+        crate::WorktreePreferences::from_desktop(&self.desktop)?;
         if let Some(trace) = &self.agent.trace {
             trace.validate()?;
         }

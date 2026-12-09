@@ -75,7 +75,7 @@ fn archiving_more_than_the_keep_count_preserves_non_git_edits_until_explicit_che
     let runtime = server.git_turn_changes.as_ref().unwrap();
     let runtime_lifetime = Arc::downgrade(runtime);
     let mut copies = Vec::new();
-    for index in 0..=runtime.dirs.worktrees.settings().keep_count {
+    for index in 0..=runtime.dirs.worktree_preferences().unwrap().keep_count {
         let result = call(
             "session/create",
             serde_json::json!({"commandId":format!("create-{index}"), "title":"Plain directory", "kind":"code", "executionTarget":{"type":"local","root":source.path()}}),

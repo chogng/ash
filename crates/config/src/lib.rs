@@ -41,6 +41,8 @@ mod store_file;
 mod store_monitor;
 mod store_schema;
 mod tool_search;
+mod worktrees;
+pub use worktrees::WorktreePreferences;
 
 pub use ash_file_access::DirId;
 pub use ash_protocol::{ModelRef, SkillId, SkillName, SkillSourceId, ToolMode};

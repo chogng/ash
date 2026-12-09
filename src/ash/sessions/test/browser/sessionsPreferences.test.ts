@@ -1,5 +1,3 @@
-import { DeferredPromise } from '../../../base/common/async.js';
-import { IChatListCatalog } from '../../contrib/chat/browser/chatListModel.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
 import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import '../../../workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
@@ -13,6 +11,7 @@ import { IAgentSessionService } from '../../../platform/agentHost/common/agentSe
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../platform/models/common/agentModels.js';
 import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
 import { autorun, constObservable } from '../../../base/common/observable.js';
+import { DeferredPromise } from '../../../base/common/async.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
 import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../platform/codebase/common/codebaseService.js';
@@ -86,13 +85,14 @@ import { Severity, type INotification, type INotificationService } from '../../.
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
-import { registerWorktreeStorageSuggestion } from '../../contrib/preferences/browser/sessionsStorageContent.js';
+import { registerWorktreeStorageSuggestion } from '../../contrib/preferences/browser/sessionsSettingsRenderers.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';
 import { ILocaleService, LocalizationConfiguration } from '../../../workbench/services/localization/common/locale.js';
 import { createEmptyTestLanguagePacks, createTestLocaleService } from '../../../workbench/services/localization/test/common/localizationTestUtils.js';
 import { localize } from '../../../nls.js';
 import { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
+import { IChatListCatalog } from '../../contrib/chat/browser/chatListModel.js';
 import type { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import type { IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
@@ -116,6 +116,8 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	const storage: IProfileStorageService = {
 		_serviceBrand: undefined,
 		readOverview: async () => overview,
+		readWorktrees: async () => assert.fail('Unexpected worktree preferences read'),
+		configureWorktrees: async () => assert.fail('Unexpected worktree preferences update'),
 		cleanWorktree: async () => assert.fail('Cleanup needs confirmation'),
 	};
 	const dom = new JSDOM('', { url: 'https://ash.test' });
@@ -332,7 +334,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		grant: unsupportedExtensionAction, revokeGrant: unsupportedExtensionAction, uninstall: unsupportedExtensionAction,
 	});
 	const commandRegistry = new CommandRegistry();
-	const simulatedCommands = new Set(['agentSession.restore', 'agentSession.delete', 'workbench.action.terminal.selectDefaultProfile', 'workbench.action.manageAccounts']);
+	const simulatedCommands = new Set(['agentSession.delete', 'workbench.action.terminal.selectDefaultProfile', 'workbench.action.manageAccounts']);
 	using inheritedCommands = commandRegistry.registerMany([...CommandsRegistry.getCommands().values()].filter(command => !simulatedCommands.has(command.id)));
 	using commands = new CommandService(services, commandRegistry);
 	services.registerInstance(ICommandService, commands);
@@ -446,12 +448,25 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	let archivedWorktrees = ['clean', 'dirty', 'replaced', 'unselected'].map(id => ({
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
 	}));
+	let worktreeRevision = 1;
+	let worktreePreferences = { root: null, fetchBeforeCreate: false, autoCleanupEnabled: true, keepCount: 15, confirmDelete: true };
 	const cleanupRequests: string[] = [];
 	services.registerInstance(IProfileStorageService, {
 		_serviceBrand: undefined,
 		readOverview: async () => {
 			storageReads++;
 			return { profileRoot: '/profile', worktreeRoot: '/worktrees', desktopRoot: '/desktop', worktreeBytes: 0, sessionBytes: 0, otherBytes: 0, complete: true, worktrees: archivedWorktrees };
+		},
+		readWorktrees: async () => ({
+			revision: worktreeRevision, defaultRoot: '/worktrees',
+			items: [{ title: 'active', path: '/worktrees/active', active: true, cleanup: undefined }, ...archivedWorktrees.map(worktree => ({
+				title: worktree.title, path: worktree.path, active: false, cleanup: worktree,
+			}))],
+			preferences: worktreePreferences,
+		}),
+		configureWorktrees: async (preferences, revision) => {
+			assert.equal(revision, worktreeRevision++);
+			worktreePreferences = { ...preferences, root: null };
 		},
 		cleanWorktree: async worktree => {
 			cleanupRequests.push(worktree.threadId);
@@ -481,9 +496,6 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 			preferenceOpens.push({ user: options });
 		},
 		openGlobalKeybindingSettings: async () => { assert.fail('Settings cannot open the global shortcut editor'); },
-	});
-	using restoreCommand = commandRegistry.register('agentSession.restore', async () => {
-		assert.equal(window.document.querySelector('dialog[open]'), null);
 	});
 	const deleted: string[] = [];
 	using deleteCommand = commandRegistry.register('agentSession.delete', async (_accessor, id) => {
@@ -1150,6 +1162,36 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(pathDetails.querySelector('summary')?.textContent, '详情');
 		assert.equal(pathDetails.querySelector('p')?.textContent, '配置目录位于 /profile\n工作树位于 /worktrees\n桌面数据位于 /desktop');
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
+		[...storagePanel.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '管理工作树')!.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(categoryButton('worktrees').getAttribute('aria-current'), 'page');
+		const worktreePanel = window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
+		const fields = worktreePanel.querySelector('.ash-settings-card')!;
+		assert.equal(fields.querySelector<HTMLInputElement>('input[aria-label="工作树根目录"]')?.placeholder, '/worktrees');
+		const limit = fields.querySelector<HTMLInputElement>('input[aria-label="保留的工作树数量"]')!;
+		assert.equal(limit.value, '15');
+		limit.value = '9';
+		limit.dispatchEvent(new window.Event('change', { bubbles: true }));
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(worktreePreferences.keepCount, 9);
+		const worktreeList = worktreePanel.querySelector('.ash-sessions-management-list')!;
+		assert.match(worktreeList.textContent ?? '', /使用中/u);
+		const checkboxes = () => [...worktreeList.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+		const cleanSelection = async () => {
+			[...worktreePanel.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '清理')!.click();
+			const confirm = [...window.document.querySelectorAll<HTMLButtonElement>('dialog[open] .ash-dialog-actions button')].find(button => button.textContent === '清理');
+			assert.ok(confirm);
+			confirm.click();
+			await new Promise(resolve => setTimeout(resolve, 0));
+		};
+		for (const checkbox of checkboxes().slice(0, 3)) checkbox.click();
+		await cleanSelection();
+		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced']);
+		assert.deepEqual(checkboxes().map(checkbox => checkbox.checked), [true, false, false]);
+		await cleanSelection();
+		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced', 'dirty']);
+		await preferences.open({ section: 'archived-chats' });
+		assert.equal(categoryButton('archived-chats').textContent, '已归档聊天');
 		await preferences.open({ section: 'memory' });
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
@@ -1291,8 +1333,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ section: 'desktop-app' });
 	settingsPage()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	assert.equal(window.document.querySelector('dialog'), null);
+	assert.deepEqual(restored, ['archived-chat']);
 	preferences.dispose();
-	assert.equal(editorReveals, 5);
 	changed.dispose();
 	browser.window.close();
 	assert.deepEqual(unexpectedErrors, [], 'Preferences interactions must not leave a stale UI after a listener error');

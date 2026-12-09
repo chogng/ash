@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -1479,11 +1479,7 @@ async fn directory_copy_rejects_a_destination_inside_its_source_before_creating_
         roots
     };
     for root in roots {
-        let manager = WorktreeManager::new(WorktreeSettings {
-            root,
-            auto_cleanup_enabled: true,
-            keep_count: 15,
-        });
+        let manager = WorktreeManager::new(WorktreeSettings { root });
         let error = manager
             .provision(&ManagedDirProvisionRequest {
                 source: ManagedDirSource::CurrentDirectory {
@@ -1564,40 +1560,6 @@ async fn streamed_directory_copy_preserves_contents_permissions_and_baseline_dig
             .permissions()
             .readonly()
     );
-}
-
-#[test]
-fn desktop_settings_match_codex_defaults_and_validate_overrides() {
-    let fixture = RepositoryFixture::new();
-    let defaults = WorktreeSettings::defaults(&fixture.codex_home);
-    assert_eq!(defaults.root, fixture.codex_home.join("worktrees"));
-    assert!(defaults.auto_cleanup_enabled);
-    assert_eq!(defaults.keep_count, 15);
-
-    let custom_root = fixture.codex_home.join("custom-worktrees");
-    let desktop = HashMap::from([
-        (
-            "git-worktree-root".to_string(),
-            json!(custom_root.to_string_lossy().into_owned()),
-        ),
-        ("worktree-auto-cleanup-enabled".to_string(), json!(false)),
-        ("worktree-keep-count".to_string(), json!(4)),
-    ]);
-    let custom = WorktreeSettings::from_desktop_config(&fixture.codex_home, &desktop)
-        .expect("load custom settings");
-    assert_eq!(custom.root, custom_root);
-    assert!(!custom.auto_cleanup_enabled);
-    assert_eq!(custom.keep_count, 4);
-
-    for desktop in [
-        HashMap::from([("git-worktree-root".to_string(), json!("relative/worktrees"))]),
-        HashMap::from([("worktree-auto-cleanup-enabled".to_string(), json!("yes"))]),
-        HashMap::from([("worktree-keep-count".to_string(), json!(0))]),
-        HashMap::from([("worktree-keep-count".to_string(), json!(-1))]),
-        HashMap::from([("worktree-keep-count".to_string(), json!(1.5))]),
-    ] {
-        assert!(WorktreeSettings::from_desktop_config(&fixture.codex_home, &desktop).is_err());
-    }
 }
 
 fn initialize_repository(repository: &Path) {
