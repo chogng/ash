@@ -1,21 +1,163 @@
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { h, isHTMLElement } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Emitter } from '../../../../base/common/event.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { getAccountProviderLabel, IAccountService, type Account, type AccountLoginCompletion, type AccountLoginMethod, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
+import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { Registry } from '../../../../platform/registry/common/platform.js';
+import { HooksManagementWidget } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
 import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
+import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
+import { AgentRolesWidget } from '../../../../workbench/contrib/preferences/browser/agentRolesWidget.js';
 import { SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
 import { SettingsSectionRenderer } from '../../../../workbench/contrib/preferences/browser/settingsSectionRenderer.js';
 import type { SettingsSectionReference, SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { SettingsSectionField } from '../../../../workbench/services/preferences/common/preferences.js';
-import './media/sessionsAccountContent.css';
+import type { TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
+import { SessionsConfiguration } from '../../../common/configuration.js';
+import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { TeamsPanel } from './teamsPanel.js';
+import './media/sessionsSettingsRenderers.css';
+
+type RetainSettingsElement = (id: string, element: HTMLElement) => SettingsSectionReference;
+
+interface SettingsWidget {
+	readonly domNode: HTMLElement;
+	readonly keywords?: readonly string[];
+	setVisible(visible: boolean): void;
+}
+
+interface SettingsWidgetContribution {
+	readonly id: string;
+	readonly title: () => string;
+	getNodes(): readonly SettingsTreeNode<SettingsSectionReference>[];
+	setVisible(visible: boolean): void;
+}
+
+interface SessionsSettingsRendererOptions {
+	readonly container: HTMLElement;
+	readonly beforeOpenAgent: () => Promise<void>;
+	readonly openTeamRun: (run: TeamRun) => Promise<void>;
+	readonly onOpenAgentFailed: (error: unknown) => void;
+}
+
+/** Keeps references to the window's custom settings widgets for the shared settings tree. */
+export class SessionsSettingsRenderers extends SettingsPageRenderer<SettingsSectionReference> {
+	readonly categoryId = 'sessions';
+	readonly onDidChange: Event<void>;
+	private readonly widgets: readonly SettingsWidgetContribution[];
+	private readonly hooks: HooksSettingsWidget;
+
+	constructor(options: SessionsSettingsRendererOptions, @IInstantiationService instantiation: IInstantiationService) {
+		super();
+		const { container } = options;
+		const account = this._register(instantiation.createInstance(AccountSettingsWidget, container));
+		const agents = this._register(instantiation.createInstance(AgentsSettingsWidget, container,
+			options.beforeOpenAgent, options.openTeamRun, options.onOpenAgentFailed));
+		this.onDidChange = Event.any(account.onDidChange, agents.onDidChange);
+		const widgets: SettingsWidgetContribution[] = [{
+			id: 'account',
+			title: () => localize('sessions.settings.account', 'Account'),
+			getNodes: () => account.getNodes((id, element) => this.retainElement(id, element)),
+			setVisible: visible => account.setVisible(visible),
+		}];
+		widgets.push(this.widget('agents', () => localize('sessions.settings.agents', 'Agents'), agents, 'agents.management'));
+		this.hooks = this._register(instantiation.createInstance(HooksSettingsWidget, container.ownerDocument));
+		widgets.push(this.widget('hooks', () => localize('sessions.settings.hooks', 'Hooks'), this.hooks,
+			'sessions.hooks', () => localize({ bundle: 'ash.settings', key: 'hooks.aria' }, 'Agent Hooks')));
+		this.widgets = widgets;
+	}
+
+	private widget(id: string, title: () => string, widget: SettingsWidget, itemId = id, description?: () => string): SettingsWidgetContribution {
+		return {
+			id,
+			title,
+			getNodes: () => [this.retainSection({ id: itemId, title: title(), description: description?.() ?? '', keywords: widget.keywords }, widget.domNode)],
+			setVisible: visible => widget.setVisible(visible),
+		};
+	}
+
+	protected override buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
+		return this.widgets.map(widget => ({
+			element: { kind: 'group', id: `sessions.category.${widget.id}`, title: widget.title(), description: '' },
+			children: widget.getNodes(),
+		}));
+	}
+
+	setHooksControlsContainer(container: HTMLElement | undefined): void {
+		this.hooks.setControlsContainer(container);
+	}
+
+	focusHooks(): void {
+		this.hooks.focus();
+	}
+
+	override setVisible(visible: boolean, activeCategory?: string): void {
+		for (const widget of this.widgets) {
+			widget.setVisible(visible && (activeCategory === undefined || activeCategory === widget.id));
+		}
+	}
+}
+
+class HooksSettingsWidget extends Disposable {
+	readonly domNode: HTMLElement;
+	private widget: HooksManagementWidget | undefined;
+
+	constructor(
+		document: Document,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IProjectService private readonly projects: IProjectService,
+	) {
+		super();
+		this.domNode = h(document, 'div');
+	}
+
+	setVisible(visible: boolean): void {
+		const mounted = visible && this.domNode.isConnected;
+		if (mounted && !this.widget) {
+			this.widget = this._register(this.instantiation.createInstance(HooksManagementWidget, this.domNode, {
+				embedded: true,
+				projects: {
+					onDidChange: this.projects.onDidChange,
+					list: async () => {
+						const summaries = await this.projects.list('code');
+						const projects = await Promise.all(summaries.filter(project => !project.archived).map(project =>
+							project.folders ? project : this.projects.read(project.id, 'code')));
+						return projects.filter(project => !project.archived).map(project => ({
+							id: project.id,
+							name: project.name,
+							folders: projectFolders(project),
+						}));
+					},
+				},
+				editorTarget: 'modalGroup',
+			}));
+		}
+		this.widget?.setVisible(mounted);
+	}
+
+	setControlsContainer(container: HTMLElement | undefined): void {
+		this.widget?.setControlsContainer(container);
+	}
+
+	focus(): void {
+		this.widget?.focus();
+	}
+}
 
 const loginMethods = new Map<string, AccountLoginMethod>([
 	['chatgpt-subscription', { type: 'openAiChatGptBrowser' }],
@@ -105,8 +247,8 @@ class AccountRow extends Disposable {
 }
 
 /** Projects identity, authentication actions and quota; the account service owns authentication. */
-export class SessionsAccountContent extends SettingsPageRenderer<SettingsSectionReference> {
-	public readonly categoryId = 'account';
+class AccountSettingsWidget extends Disposable {
+	private readonly id = generateUuid();
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly request = this._register(new MutableDisposable());
@@ -127,7 +269,7 @@ export class SessionsAccountContent extends SettingsPageRenderer<SettingsSection
 		super();
 		const content = this;
 		this.status = this._register(instantiation.createInstance(SettingsSectionRenderer, container, {
-			categoryId: this.categoryId, itemId: 'sessions.accounts', title: localize('sessions.settings.account', 'Account'),
+			categoryId: 'account', itemId: 'sessions.accounts', title: localize('sessions.settings.account', 'Account'),
 			description: '', hideInnerTitle: true, keywords: usageKeywords(),
 			get help() { return accountHelp(); },
 			get fields(): readonly SettingsSectionField[] { return [{ id: 'state', kind: 'status', text: content.message }]; },
@@ -149,7 +291,7 @@ export class SessionsAccountContent extends SettingsPageRenderer<SettingsSection
 		}));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
-				type, priority: 110, name: `sessions-account-header-${this.rendererId}-${type}`,
+				type, priority: 110, name: `sessions-account-header-${this.id}-${type}`,
 				getProvider: () => {
 					const focused = container.ownerDocument.activeElement;
 					if (!this.visible || !isHTMLElement(focused)) { return undefined; }
@@ -171,8 +313,8 @@ export class SessionsAccountContent extends SettingsPageRenderer<SettingsSection
 		}));
 	}
 
-	protected override buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
-		return [...this.message ? this.retainNodes(this.status) : [], ...this.entries.flatMap(entry => {
+	getNodes(retain: RetainSettingsElement): readonly SettingsTreeNode<SettingsSectionReference>[] {
+		return [...this.message ? this.retainNodes(this.status, retain) : [], ...this.entries.flatMap(entry => {
 			let row = this.rows.get(entry.id);
 			if (!row) {
 				row = this.instantiation.createInstance(AccountRow, this.container,
@@ -181,16 +323,16 @@ export class SessionsAccountContent extends SettingsPageRenderer<SettingsSection
 				row.content.setVisible(this.visible);
 			}
 			row.update(entry, this.operations.get(entry.id));
-			const header = this.retainElement(`${entry.id}.heading`, row.header);
-			return this.retainNodes(row.content).map(node => node.element.kind === 'group'
+			const header = retain(`${entry.id}.heading`, row.header);
+			return this.retainNodes(row.content, retain).map(node => node.element.kind === 'group'
 				? { ...node, element: { ...node.element, header } } : node);
 		})];
 	}
 
-	private retainNodes(source: SettingsSectionRenderer): readonly SettingsTreeNode<SettingsSectionReference>[] {
+	private retainNodes(source: SettingsSectionRenderer, retainElement: RetainSettingsElement): readonly SettingsTreeNode<SettingsSectionReference>[] {
 		const retain = (node: SettingsTreeNode<SettingsSectionReference>): SettingsTreeNode<SettingsSectionReference> => {
 			if (node.element.kind === 'item') {
-				return { element: { ...node.element, value: this.retainElement(node.element.id, source.renderItem(node.element.value)) } };
+				return { element: { ...node.element, value: retainElement(node.element.id, source.renderItem(node.element.value)) } };
 			}
 			return { ...node, children: node.children?.map(retain) };
 		};
@@ -326,5 +468,96 @@ export class SessionsAccountContent extends SettingsPageRenderer<SettingsSection
 			this.message = localize('models.connections.loadFailed', 'Could not load subscription accounts.');
 			this.changed.fire();
 		}
+	}
+}
+
+Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+	key: AccessibilityVerbositySettingId.SessionsAgents,
+	defaultValue: true,
+	parse(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError(localize('sessions.agents.verbosityInvalid', 'Agents accessibility verbosity must be boolean.'));
+		return value;
+	},
+	setting: {
+		valueType: 'boolean',
+		get title() { return localize('sessions.agents.verbosityTitle', 'Agents accessibility help'); },
+		get description() { return localize('sessions.agents.verbosityDescription', 'Announce how to open accessibility help for Agent roles and teams.'); },
+	},
+});
+
+/** Settings owns role and Team management; the existing services remain the state owners. */
+export class AgentsSettingsWidget extends Disposable {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	readonly domNode: HTMLElement;
+	private readonly teamsContainer: HTMLElement;
+	private readonly roles: AgentRolesWidget;
+	private readonly teams: TeamsPanel;
+	private visible = false;
+
+	constructor(container: HTMLElement, beforeOpenEditor: () => Promise<void>, openTask: (run: TeamRun) => Promise<void>, onOpenFailed: (error: unknown) => void,
+		@IAgentSessionService agents: IAgentSessionService,
+		@IInstantiationService instantiation: IInstantiationService,
+		@IContextKeyService contextKeys: IContextKeyService,
+		@IConfigurationService configuration: IConfigurationService,
+		@IAccessibleViewService accessibleView: IAccessibleViewService,
+	) {
+		super();
+		const document = container.ownerDocument;
+		const id = `ash-agents-${generateUuid()}`;
+		this.domNode = h(document, 'section');
+		this.domNode.className = 'ash-sessions-agents';
+		this.domNode.setAttribute('aria-label', localize('sessions.settings.agents', 'Agents'));
+		this.roles = this._register(instantiation.createInstance(AgentRolesWidget, this.domNode, { beforeOpenEditor, onOpenFailed }));
+		this._register(this.roles.onDidChange(() => this.changed.fire()));
+		this.teamsContainer = h(document, 'div');
+		this.teamsContainer.className = 'ash-settings-card-section';
+		const teamsHeading = h(document, 'h4');
+		teamsHeading.className = 'ash-settings-card-title';
+		teamsHeading.textContent = localize('sessions.teams.title', 'Teams');
+		this.teamsContainer.append(teamsHeading);
+		this.domNode.append(this.teamsContainer);
+		const listRoles = async () => (await agents.listAgents()).agents.map(agent => ({
+			name: agent.name, description: agent.description,
+			role: { type: 'exact' as const, name: agent.name, source: agent.source },
+		}));
+		this.teams = this._register(instantiation.createInstance(TeamsPanel, this.teamsContainer, listRoles, (role: Extract<TeamRole, { type: 'exact'; }>) => this.roles.revealRole(role), openTask));
+		container.append(this.domNode);
+		this._register(toDisposable(() => this.domNode.remove()));
+		this._register(contextKeys.createScoped(this.domNode)).createKey(id, true);
+		const updateHint = (): void => {
+			const hint = accessibleView.getOpenAriaHint(AccessibilityVerbositySettingId.SessionsAgents);
+			if (hint) this.domNode.setAttribute('aria-description', hint);
+			else this.domNode.removeAttribute('aria-description');
+		};
+		updateHint();
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(AccessibilityVerbositySettingId.SessionsAgents)) updateHint();
+		}));
+		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
+			this._register(AccessibleViewRegistry.register({
+				type, priority: 105, name: `${id}-${type}`, when: ContextKeyExpr.has(id),
+				getProvider: () => {
+					const focused = document.activeElement;
+					if (!this.visible || !isHTMLElement(focused) || !this.domNode.contains(focused)) return undefined;
+					return new AccessibleContentProvider(AccessibleViewProviderId.SessionsAgents, { type },
+						() => type === AccessibleViewType.Help
+							? localize('sessions.agents.help', 'Agent settings\nUse Tab to move through Custom Agents and Teams. Teams manages fixed members, their roles, the lead, tasks and discussion. View role opens the custom definition used by a member. Role changes apply to new runs; existing tasks keep their member and definition snapshots. Escape closes help and returns focus.')
+							: this.teamsContainer.contains(focused) ? this.teams.getAccessibleContent() : this.roles.getAccessibleContent(),
+						() => { if (focused.isConnected) focused.focus(); }, AccessibilityVerbositySettingId.SessionsAgents);
+				},
+			}));
+		}
+	}
+
+	get keywords(): readonly string[] {
+		return [...this.roles.keywords, localize({ bundle: 'ash.settings', key: 'roles.custom' }, 'Custom Agents'), localize('sessions.teams.title', 'Teams'), 'teams', 'members'];
+	}
+
+	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		this.roles.setVisible(visible);
+		if (visible) void this.teams.show();
 	}
 }

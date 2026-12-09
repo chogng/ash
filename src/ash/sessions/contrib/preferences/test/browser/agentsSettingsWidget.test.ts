@@ -20,7 +20,7 @@ import { IQuickInputService } from '../../../../../platform/quickinput/common/qu
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { IAppServerRemoteAgentService } from '../../../../../workbench/services/remote/common/appServerRemoteAgentService.js';
-import { SessionsAgentsContent } from '../../browser/sessionsAgentsContent.js';
+import { AgentsSettingsWidget } from '../../browser/sessionsSettingsRenderers.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import type { Team } from '../../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../../workbench/services/teams/common/teamsManagement.js';
@@ -86,8 +86,8 @@ class AgentsFixture extends DisposableStore {
 		this.services.registerInstance(IQuickInputService, {} as IQuickInputService);
 	}
 
-	create(): SessionsAgentsContent {
-		return this.add(this.services.createInstance(SessionsAgentsContent, this.root, async () => { }, async () => { }, () => { }));
+	create(): AgentsSettingsWidget {
+		return this.add(this.services.createInstance(AgentsSettingsWidget, this.root, async () => { }, async () => { }, () => { }));
 	}
 
 	button(label: string): HTMLButtonElement {

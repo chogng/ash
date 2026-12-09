@@ -21,3 +21,16 @@
 	[data-settings-item-id^="sessions.account."]:not(:has(> p:not(:empty))) {
 	display: none;
 }
+
+.ash-sessions-settings-page
+	[data-settings-item-id="chat.advisor"]
+	> .ash-settings-card-title {
+	display: none;
+}
+
+.ash-sessions-agents {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+	gap: var(--ash-spacing-size160);
+}

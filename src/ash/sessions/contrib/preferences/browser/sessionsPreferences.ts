@@ -27,7 +27,6 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { Event } from '../../../../base/common/event.js';
 import { isNative } from '../../../../base/common/platform.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -46,7 +45,6 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
@@ -65,7 +63,7 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegistry.js';
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/settingsModels.js';
-import { SettingsRenderer, SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
+import { SettingsRenderer, type SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
 import type { SettingsSectionField } from '../../../../workbench/services/preferences/common/preferences.js';
 import { ModelSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/modelSettingsRenderer.js';
 import { DictationSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/dictationSettingsRenderer.js';
@@ -80,14 +78,11 @@ import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../common/chatLayout.js';
 import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../layout/common/sessionsLayoutConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { SessionsAccountContent } from './sessionsAccountContent.js';
-import { HooksManagementWidget } from '../../../../workbench/contrib/chat/browser/aiCustomization/hooksManagementWidget.js';
-import { SessionsAgentsContent } from './sessionsAgentsContent.js';
 import { SessionsStorageContent, storageSettingsTitle } from './sessionsStorageContent.js';
+import { SessionsSettingsRenderers } from './sessionsSettingsRenderers.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import type { TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
-import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.SessionsSettings,
@@ -128,65 +123,6 @@ interface SettingsCategory {
 interface SettingsSection {
 	readonly title: string;
 	readonly categories: readonly SettingsCategory[];
-}
-
-class HooksSettingsContent extends SettingsPageRenderer<SettingsSectionReference> {
-	readonly categoryId = 'hooks';
-	readonly onDidChange = Event.None;
-	private readonly container: HTMLElement;
-	private widget: HooksManagementWidget | undefined;
-
-	constructor(
-		document: Document,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IProjectService private readonly projects: IProjectService,
-	) {
-		super();
-		this.container = h(document, 'div');
-	}
-
-	protected buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
-		const id = 'sessions.hooks';
-		return [{
-			element: {
-				kind: 'item', id, value: this.retainElement(id, this.container),
-				title: localize('sessions.settings.hooks', 'Hooks'),
-				description: localize({ bundle: 'ash.settings', key: 'hooks.aria' }, 'Agent Hooks'),
-			}
-		}];
-	}
-
-	setVisible(visible: boolean): void {
-		const mounted = visible && this.container.isConnected;
-		if (mounted && !this.widget) {
-			this.widget = this._register(this.instantiation.createInstance(HooksManagementWidget, this.container, {
-				embedded: true,
-				projects: {
-					onDidChange: this.projects.onDidChange,
-					list: async () => {
-						const summaries = await this.projects.list('code');
-						const projects = await Promise.all(summaries.filter(project => !project.archived).map(project =>
-							project.folders ? project : this.projects.read(project.id, 'code')));
-						return projects.filter(project => !project.archived).map(project => ({
-							id: project.id,
-							name: project.name,
-							folders: projectFolders(project),
-						}));
-					},
-				},
-				editorTarget: 'modalGroup',
-			}));
-		}
-		this.widget?.setVisible(mounted);
-	}
-
-	setControlsContainer(container: HTMLElement | undefined): void {
-		this.widget?.setControlsContainer(container);
-	}
-
-	focus(): void {
-		this.widget?.focus();
-	}
 }
 
 const desktopAppSettingsTitle = () => localize('sessions.settings.desktopApp', 'Desktop App');
@@ -588,9 +524,6 @@ export class SessionsPreferences extends Disposable {
 		const executionSettings = resources.add(contentServices.createInstance(ExecutionSettingsModel));
 		const executionContent = resources.add(contentServices.createInstance(SettingsSectionRenderer, list, executionSettings, AccessibleViewProviderId.ExecutionSettings, AccessibilityVerbositySettingId.ExecutionSettings));
 		const management = new Map<string, SettingsPageRenderer>();
-		management.set('account', resources.add(contentServices.createInstance(SessionsAccountContent, list)));
-		const hooksContent = resources.add(contentServices.createInstance(HooksSettingsContent, ownerDocument));
-		management.set('hooks', hooksContent);
 		// Failed drafts belong to the window so users can reopen Settings to correct them.
 		const gitInstructions = this.gitInstructions.value ??= this.instantiationService.createInstance(GitInstructionsSettings);
 		management.set('git', resources.add(contentServices.createInstance(SettingsSectionRenderer, list,
@@ -696,14 +629,15 @@ export class SessionsPreferences extends Disposable {
 		management.set(MEMORY_SETTINGS_CATEGORY, memoryContent);
 		const codeDefaults = resources.add(contentServices.createInstance(CodeConversationDefaultsEntry, content));
 		const sessions = this.instantiationService.invokeFunction(accessor => accessor.get(ISessionsService));
-		management.set('agents', resources.add(contentServices.createInstance(SessionsAgentsContent, list,
-			async () => { if (await closeSettings()) await this.showEditor(); },
-			(run: TeamRun) => handoff(async () => {
+		const widgets = resources.add(contentServices.createInstance(SessionsSettingsRenderers, {
+			container: list,
+			beforeOpenAgent: async () => { if (await closeSettings()) await this.showEditor(); },
+			openTeamRun: (run: TeamRun) => handoff(async () => {
 				await runCommand('sessions.open.code');
 				await sessions.openThread(run.sessionId, run.coordinatorThreadId);
 			}, false),
-			(error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
-		)));
+			onOpenAgentFailed: (error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
+		}));
 		const sections = this.sections(modelContent, dictationContent, githubContent, traceContent, management);
 		const categories = sections.flatMap(section => section.categories);
 		const storageEntry = management.get('storage');
@@ -718,7 +652,7 @@ export class SessionsPreferences extends Disposable {
 				...category.id === 'desktop-app' && storageEntry ? [storageEntry] : [],
 			];
 		};
-		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
+		resources.add(renderer.registerPages([widgets, ...categories.flatMap(categoryContents)]));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
@@ -771,11 +705,15 @@ export class SessionsPreferences extends Disposable {
 		}
 		const render = (): void => {
 			const query = new SettingsSearchQuery(searchInput.value);
+			const widgetNodes = new Map(widgets.getNodes(query).map(group => [group.element.id, group.children ?? []]));
 			const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = categories.map(category => {
 				const id = `sessions.category.${category.id}`;
+				const sections = categoryContents(category).flatMap(content => content.getNodes(query));
+				const builtInWidgets = [...widgetNodes.get(id) ?? []];
+				const categoryNodes = category.id === 'agents' ? [...sections, ...builtInWidgets] : [...builtInWidgets, ...sections];
 				const children = groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
 					...category.settings.map(settingsLayoutItem),
-					...categoryContents(category).flatMap(content => content.getNodes(query)).flatMap(node => {
+					...categoryNodes.flatMap(node => {
 						const group = node.element;
 						// The category heading already labels these rows, including in search results.
 						return group.kind === 'group' && group.title === category.title && !group.header && !group.description
@@ -792,8 +730,9 @@ export class SessionsPreferences extends Disposable {
 			for (const [index, category] of categories.entries()) {
 				for (const content of categoryContents(category)) content.setVisible(!query.isEmpty || index === activeCategory);
 			}
-			const showHooksHeader = query.isEmpty && categories[activeCategory].id === hooksContent.categoryId;
-			hooksContent.setControlsContainer(showHooksHeader ? hooksHeader : undefined);
+			widgets.setVisible(true, query.isEmpty ? categories[activeCategory].id : undefined);
+			const showHooksHeader = query.isEmpty && categories[activeCategory].id === 'hooks';
+			widgets.setHooksControlsContainer(showHooksHeader ? hooksHeader : undefined);
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
 			heading.hidden = showHooksHeader || treeModel.visibleItems.length === 0;
 			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
@@ -805,6 +744,7 @@ export class SessionsPreferences extends Disposable {
 			}
 			pageScrollable.layout();
 		};
+		resources.add(widgets.onDidChange(render));
 		for (const [index, category] of categories.entries()) {
 			for (const content of categoryContents(category)) {
 				resources.add(content.onDidChange(render));
@@ -893,7 +833,7 @@ export class SessionsPreferences extends Disposable {
 			getProvider: () => {
 				const focused = ownerDocument.activeElement as HTMLElement;
 				return new AccessibleContentProvider(AccessibleViewProviderId.SessionsSettings, { type: AccessibleViewType.View },
-					() => storageDialog.value?.accessibleContent ?? pageContent.innerText, () => focused.focus(), AccessibilityVerbositySettingId.SessionsSettings);
+					() => pageContent.innerText, () => focused.focus(), AccessibilityVerbositySettingId.SessionsSettings);
 			},
 		}));
 
@@ -905,12 +845,15 @@ export class SessionsPreferences extends Disposable {
 			hooksHeader,
 			setMounted: (mounted: boolean) => {
 				if (mounted) render();
-				else for (const category of categories) {
-					for (const content of categoryContents(category)) content.setVisible(false);
+				else {
+					widgets.setVisible(false);
+					for (const category of categories) {
+						for (const content of categoryContents(category)) content.setVisible(false);
+					}
 				}
 			},
 			focus: () => {
-				if (hooksHeader.childElementCount) { hooksContent.focus(); }
+				if (hooksHeader.childElementCount) { widgets.focusHooks(); }
 				else { (heading.hidden ? content : heading).focus({ preventScroll: true }); }
 			},
 			focusSearch: () => searchInput.focus(),
@@ -997,7 +940,7 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.settings, settings: generalSettings },
-				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [], content: management.get('account') },
+				{ id: 'account', title: localize('sessions.settings.account', 'Account'), icon: Lxicon.account, settings: [] },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: [], content: dictationContent },
 				...isNative ? [{
@@ -1010,7 +953,7 @@ export class SessionsPreferences extends Disposable {
 		}, {
 			title: localize('sessions.settings.section.development', 'Development'),
 			categories: [
-				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [], content: management.get('agents') },
+				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [], content: management.get(MEMORY_SETTINGS_CATEGORY) },
 				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [], content: traceContent },
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
@@ -1030,7 +973,7 @@ export class SessionsPreferences extends Disposable {
 		}, {
 			title: localize('sessions.settings.section.coding', 'Coding'),
 			categories: [
-				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [], content: management.get('hooks') },
+				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [] },
 				...isNative ? [{ id: 'connections', title: localize('sessions.settings.connections', 'Connections'), icon: Lxicon.remote, settings: [], content: management.get('connections') }] : [],
 				{
 					id: 'github', title: localize('sessions.settings.codexCloudReview', 'Codex PR cloud review'), icon: Lxicon.global,
