@@ -57,7 +57,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 	}
 });
 
-test('Activity Bar setting offers Automatic, Inside Left and the sidebar positions in Chinese', () => {
+test('Activity Bar setting offers Outside Window, Inside Left and the sidebar positions in Chinese', () => {
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN');
 	assert.ok(chinese);
 	setNlsResolver((bundle, key, fallback) => chinese.bundles[bundle]?.[key] ?? fallback);
@@ -65,9 +65,9 @@ test('Activity Bar setting offers Automatic, Inside Left and the sidebar positio
 		const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const setting = registry.getConfiguration(SessionsConfiguration.activityBarLocation)?.setting;
 		assert.ok(setting?.valueType === 'select');
-		assert.equal(setting.description, '在 macOS 上，自动模式将活动栏放在主窗口外，不抢占焦点。无法在窗外显示时使用窗内左侧。');
+		assert.equal(setting.description, '选择「窗口外」时，焦点保留在主窗口。无法在窗外显示活动栏时，使用窗内左侧布局。');
 		assert.deepEqual(setting.options, [
-			{ value: 'auto', label: '自动' },
+			{ value: 'auto', label: '窗口外' },
 			{ value: 'windowEdge', label: '窗内左侧' },
 			{ value: 'default', label: '侧栏' },
 			{ value: 'left', label: '左侧' },

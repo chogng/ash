@@ -73,7 +73,7 @@ export function getSessionsActivityBarSide(location: SessionsActivityBarLocation
 
 export function getSessionsActivityBarLocationOptions(): readonly { value: SessionsActivityBarLocation; label: string; }[] {
 	return [
-		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Automatic'); } },
+		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Outside Window'); } },
 		{ value: 'windowEdge', get label() { return localize('sessions.activityBar.location.windowEdge', 'Inside Left'); } },
 		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('sessions.activityBar.location.sidebar', 'Sidebar'); } },
 		{ value: 'left', get label() { return localize('workbench.sideBar.location.left', 'Left'); } },
@@ -177,7 +177,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.activityBar.location.title', 'Activity Bar position'); },
-			get description() { return localize('sessions.activityBar.location.description', 'Automatic places the Activity Bar outside the desktop window without taking focus. Inside Left is used when external placement is unavailable.'); },
+			get description() { return localize('sessions.activityBar.location.description', 'Outside Window keeps focus in the main window. When the Activity Bar cannot be shown outside, it uses the Inside Left layout.'); },
 			get options() { return getSessionsActivityBarLocationOptions(); },
 		},
 	}),

@@ -1466,7 +1466,7 @@ suite('sessions browser component', () => {
 		await expectActivityIconSize(activityNavigation, 18);
 		await chatButton.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['Automatic', 'Inside Left', 'Sidebar', 'Left', 'Right', 'Top', 'Bottom']);
+		await expect(page.getByRole('menuitemradio')).toHaveText(['Outside Window', 'Inside Left', 'Sidebar', 'Left', 'Right', 'Top', 'Bottom']);
 		await expect(page.getByRole('menuitemradio', { name: 'Sidebar' })).toHaveAttribute('aria-checked', 'true');
 		await page.keyboard.press('Escape');
 		await expect(topHost.locator('.ash-sessions-activity-content')).toBeVisible();
@@ -1493,7 +1493,7 @@ suite('sessions browser component', () => {
 
 		const defaultWidth = (await newButton.boundingBox())!.width;
 		await openPositionMenu();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['自动', '窗内左侧', '侧栏', '左侧', '右侧', '顶部', '底部']);
+		await expect(page.getByRole('menuitemradio')).toHaveText(['窗口外', '窗内左侧', '侧栏', '左侧', '右侧', '顶部', '底部']);
 		await expect(page.getByRole('menuitemradio', { name: '侧栏' })).toHaveAttribute('aria-checked', 'true');
 		for (const [side, label, nextLabel] of [['left', '左侧', '右侧'], ['right', '右侧', '侧栏']] as const) {
 			await page.getByRole('menuitemradio', { name: label, exact: true }).press('Enter');

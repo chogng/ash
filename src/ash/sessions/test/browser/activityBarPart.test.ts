@@ -229,7 +229,7 @@ test('Sessions Activity Bar context menu changes its own position with a fixed s
 		assert.deepEqual(shownActions.map(action => action.label), ['Activity Bar Position']);
 		const position = shownActions[0] as import('../../../base/common/actions.js').SubmenuAction;
 		assert.deepEqual(position.actions.map(action => [action.label, action.checked]), [
-			['Automatic', true], ['Inside Left', false], ['Sidebar', false], ['Left', false], ['Right', false], ['Top', false], ['Bottom', false],
+			['Outside Window', true], ['Inside Left', false], ['Sidebar', false], ['Left', false], ['Right', false], ['Top', false], ['Bottom', false],
 		]);
 		await position.actions.find(action => action.id === moveToWindowEdge)!.run();
 		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'windowEdge');

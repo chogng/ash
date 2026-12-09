@@ -30,7 +30,8 @@
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-xxLarge);
-	overflow: hidden;
+	overflow: hidden auto;
+	scrollbar-width: thin;
 }
 
 .ash-sessions-external-activity-bar:not([data-os="mac"]):is(
@@ -43,8 +44,31 @@
 }
 
 .ash-sessions-external-activity-bar .ash-sessions-activity-host.side {
-	flex: 1;
+	flex: none;
 	--ash-lxiconFontSize-large: 20px;
+}
+
+.ash-sessions-external-activity-bar
+	.ash-sessions-activity-host.side
+	> .ash-sessions-activity-content {
+	flex: none;
+	overflow: visible;
+}
+
+.ash-sessions-external-activity-bar
+	.ash-sessions-activity-host.side
+	> .ash-sessions-sidebar-footer {
+	padding-block-start: 0;
+}
+
+.ash-sessions-external-activity-bar
+	.ash-sessions-sidebar-footer:not([hidden])::before {
+	display: block;
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-strokeThickness);
+	margin: 0 auto var(--ash-spacing-size80);
+	background: var(--ash-contrastBorder, var(--ash-border));
+	content: "";
 }
 
 .ash-sessions-activity-content {

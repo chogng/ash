@@ -232,7 +232,7 @@ test.describe('Window Edge Activity Bar', () => {
 		await expect(sidebar).toBeHidden();
 		await projects.press('Alt+F1');
 		const help = page.getByRole('dialog', { name: '无障碍帮助', exact: true });
-		await expect(help.getByRole('textbox')).toHaveValue(/自动模式将活动栏放在桌面窗口外/u);
+		await expect(help.getByRole('textbox')).toHaveValue(/设为窗口外时，收件箱和账户紧接导航/u);
 		await expect(help.getByRole('textbox')).toHaveValue(/两种位置在收起侧栏后仍可使用导航/u);
 		await help.press('Escape');
 		await expect(projects).toBeFocused();
@@ -269,14 +269,14 @@ test.describe('Window Edge Activity Bar', () => {
 	});
 });
 
-test.describe('Automatic Activity Bar', () => {
+test.describe('Outside Window Activity Bar', () => {
 	test.use({
 		electronWindowMode: 'active',
 		electronUserSettings: { 'workbench.locale': 'zh-CN', 'workbench.colorTheme': 'ash-light' },
 		electronArgs: process.platform === 'linux' ? ['--ozone-platform=x11'] : [],
 	});
 
-	test('Activity Bar sits outside the native window without taking focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
+	test('Outside Window Activity Bar fits its items and stays centered without taking focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
 		if (!('windows' in application)) throw new Error('Expected Electron');
 		const page = await workbench.openAgentsWindow(target.kind);
 		const owner = await application.browserWindow(page);
@@ -318,8 +318,21 @@ test.describe('Automatic Activity Bar', () => {
 		expect(railBounds.owner).toBe(ownerId);
 		expect(railBounds.focusable).toBe(false);
 		const ownerBounds = await owner.evaluate(window => window.getBounds());
-		expect(ownerBounds.x - (railBounds.bounds.x + railBounds.bounds.width)).toBeGreaterThan(0);
-		expect(railBounds.bounds.y).toBeGreaterThan(ownerBounds.y);
+		const expectCenteredFit = async () => {
+			await expect.poll(async () => {
+				const main = await owner.evaluate(window => window.getBounds());
+				const child = await nativeRail.evaluate(window => ({ bounds: window.getBounds(), zoom: window.webContents.getZoomFactor() }));
+				const frame = await surface.evaluate(element => {
+					const { x, y, width, height } = element.getBoundingClientRect();
+					const border = height - element.clientHeight;
+					return { x, y, width, height, contentHeight: (element.firstElementChild?.getBoundingClientRect().height ?? 0) + border };
+				});
+				const right = child.bounds.x + (frame.x + frame.width) * child.zoom;
+				const center = child.bounds.y + (frame.y + frame.height / 2) * child.zoom;
+				return Math.max(Math.abs(main.x - right - 8), Math.abs(main.y + main.height / 2 - center), Math.abs(frame.height - frame.contentHeight));
+			}).toBeLessThanOrEqual(1);
+		};
+		await expectCenteredFit();
 
 		const focusedWindow = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id);
 		await expect.poll(focusedWindow).toBe(ownerId);
@@ -337,11 +350,45 @@ test.describe('Automatic Activity Bar', () => {
 		await expect(projects).toHaveAttribute('aria-current', 'page');
 
 		const accounts = rail.getByRole('button', { name: '账户', exact: true });
+		const inbox = rail.getByRole('button', { name: '收件箱', exact: true });
+		const lastNavigationButton = rail.locator('.ash-sessions-navigation').getByRole('button').last();
+		const footer = surface.locator('.ash-sessions-sidebar-footer');
+		await expect(inbox).toBeVisible();
+		await expect(accounts).toBeVisible();
+		const navigationBox = (await lastNavigationButton.boundingBox())!;
+		const inboxBox = (await inbox.boundingBox())!;
+		const accountsBox = (await accounts.boundingBox())!;
+		const gap = inboxBox.y - (navigationBox.y + navigationBox.height);
+		expect(gap).toBeGreaterThan(0);
+		expect(gap).toBeLessThanOrEqual(20);
+		expect(accountsBox.y - (inboxBox.y + inboxBox.height)).toBe(8);
+		const divider = await footer.evaluate(element => {
+			const divider = getComputedStyle(element, '::before');
+			return { display: divider.display, height: divider.height, width: parseFloat(divider.width), color: divider.backgroundColor };
+		});
+		expect(divider).toMatchObject({ display: 'block', height: '1px' });
+		expect(divider.width).toBeGreaterThan(0);
+		expect(divider.width).toBeLessThan(inboxBox.width);
+		expect(divider.color).not.toBe('rgba(0, 0, 0, 0)');
+		const menus = new Menus(page);
+		const initialHeight = (await surface.boundingBox())!.height;
+		await rail.getByRole('button', { name: '更多', exact: true }).click();
+		await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitem', { name: '将 Collab 固定到侧栏', exact: true }).press('Enter');
+		await page.keyboard.press('Escape');
+		const pinned = rail.locator('[data-action-id="sessions.open.collaboration"]').getByRole('button');
+		await expect(pinned).toBeVisible();
+		await expect.poll(async () => (await surface.boundingBox())!.height).toBeGreaterThan(initialHeight);
+		await expectCenteredFit();
+		await testInfo.attach('activity-bar-with-pinned-item', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
+		await menus.select(application, () => pinned.click({ button: 'right' }), ['从侧栏取消固定']);
+		await expect(pinned).toHaveCount(0);
+		await expect.poll(async () => (await surface.boundingBox())!.height).toBe(initialHeight);
+		await expectCenteredFit();
 		await accounts.click();
 		await expect(page.getByRole('menu')).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(accounts).toHaveAttribute('aria-expanded', 'false');
-		const inbox = rail.getByRole('button', { name: '收件箱', exact: true });
 		await inbox.click();
 		await expect(inbox).toHaveAttribute('aria-expanded', 'true');
 		await page.keyboard.press('Escape');
@@ -361,23 +408,30 @@ test.describe('Automatic Activity Bar', () => {
 		await testInfo.attach('agent-window-with-external-activity-bar', { body: await page.screenshot(), contentType: 'image/png' });
 		await testInfo.attach('native-window-bounds', { body: JSON.stringify({ main: ownerBounds, rail: railBounds.bounds }, null, 2), contentType: 'application/json' });
 
-		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX + 32);
-		await expect.poll(async () => {
-			const main = await owner.evaluate(window => window.getBounds());
-			const child = await nativeRail.evaluate(window => ({ x: window.getBounds().x, zoom: window.webContents.getZoomFactor() }));
-			const box = await surface.boundingBox();
-			if (!box) return Infinity;
-			const visibleRight = child.x + (box.x + box.width) * child.zoom;
-			return Math.abs(main.x - visibleRight - 8);
-		}).toBeLessThanOrEqual(1);
+		await owner.evaluate((window, x) => {
+			const bounds = window.getBounds();
+			window.setBounds({ ...bounds, x, y: bounds.y + 24, height: bounds.height - 96 });
+		}, outsideX + 32);
+		await expectCenteredFit();
+		expect((await surface.boundingBox())!.height).toBe(initialHeight);
 
 		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), workArea.x);
 		await expect(inside.locator('[data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');
 		await expect.poll(() => nativeRail.evaluate(window => window.isVisible())).toBe(false);
+		const insideFooter = inside.locator('.ash-sessions-sidebar-footer');
+		await expect(insideFooter).toBeVisible();
+		expect(await insideFooter.evaluate(element => getComputedStyle(element, '::before').content)).toBe('none');
+		const insideAccountsBox = (await inside.getByRole('button', { name: '账户', exact: true }).boundingBox())!;
+		const insideBox = (await inside.boundingBox())!;
+		expect(insideBox.y + insideBox.height - (insideAccountsBox.y + insideAccountsBox.height)).toBeLessThanOrEqual(10);
 		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX);
 		await expect(projects).toHaveAttribute('aria-current', 'page');
+		await expectCenteredFit();
+		const openPositionMenu = () => projects.click({ button: 'right' });
+		const positions = await menus.inspect(application, openPositionMenu, ['活动栏位置']);
+		expect(positions[0]).toMatchObject({ label: '窗口外', checked: true });
 		const closed = rail.waitForEvent('close');
-		await new Menus(page).select(application, () => projects.click({ button: 'right' }), ['活动栏位置', '窗内左侧']);
+		await menus.select(application, openPositionMenu, ['活动栏位置', '窗内左侧']);
 		await closed;
 		await expect(inside.locator('[data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');
 		expect(await focusedWindow()).toBe(ownerId);
