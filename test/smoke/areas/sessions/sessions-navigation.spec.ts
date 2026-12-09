@@ -7,7 +7,6 @@ import { Menus } from '../../../automation/menus.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
-import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { FileKind } from '../../../../src/ash/platform/files/common/files.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
@@ -161,40 +160,31 @@ sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity 
 	await expect(navigation.getByRole('button', { name: 'Bots', exact: true })).toHaveCount(0);
 });
 
-test.describe('Bots with a side Activity Bar', () => {
-	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'sessions.activityBar.location': 'left' } });
+test.describe('Bots with Side navigation', () => {
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'sessions.activityBar.location': 'default' } });
 
-	test('opening Bots preserves the side Activity Bar and its Code actions', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
+	test('opening Bots preserves Side navigation and its Code actions', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 		const sidebar = page.locator('[data-part="sidebar"]');
-		const rail = sidebar.locator('.ash-sessions-activity-host.side');
+		const rail = sidebar.locator('.ash-sessions-activity-host.top.integrated');
 		const navigation = rail.locator('.ash-sessions-activity-content');
 		const actions = () => navigation.getByRole('button').evaluateAll(buttons => buttons.map(button => button.closest<HTMLElement>('[data-action-id]')?.dataset.actionId));
 		const bots = navigation.getByRole('button', { name: '机器人', exact: true });
 		const newConversation = navigation.locator('[data-action-id="sessions.newSession"]').getByRole('button');
 		const botsPage = page.locator('.ash-bots-page');
-		for (const side of ['left', 'right'] as const) {
-			if (side === 'right') {
-				const settings = await readUserSettings(page);
-				await writeUserSettings(page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': side }), settings.revision);
-			}
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', side);
-			await expect(bots).toBeVisible();
-			const order = await actions();
-			await bots.press('Enter');
-			await expect(botsPage).toBeVisible();
-			await expect(page.getByRole('toolbar', { name: '界面模式', exact: true })
-				.getByRole('button', { name: '代码', exact: true })).toHaveAttribute('aria-pressed', 'true');
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', side);
-			await expect(bots).toHaveAttribute('aria-current', 'page');
-			await expect.poll(actions).toEqual(order);
-			await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeVisible();
-			await testInfo.attach(`bots-activity-bar-${side}`, { body: await sidebar.screenshot(), contentType: 'image/png' });
-			await newConversation.press('Enter');
-			await expect(botsPage).toBeHidden();
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', side);
-		}
+		await expect(bots).toBeVisible();
+		const order = await actions();
+		await bots.press('Enter');
+		await expect(botsPage).toBeVisible();
+		await expect(page.getByRole('toolbar', { name: '界面模式', exact: true })
+			.getByRole('button', { name: '代码', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await expect(bots).toHaveAttribute('aria-current', 'page');
+		await expect.poll(actions).toEqual(order);
+		await expect(sidebar.getByRole('button', { name: '账户', exact: true })).toBeVisible();
+		await testInfo.attach('bots-activity-bar-side', { body: await sidebar.screenshot(), contentType: 'image/png' });
+		await newConversation.press('Enter');
+		await expect(botsPage).toBeHidden();
 	});
 });
 
@@ -210,7 +200,12 @@ test.describe('Window Edge Activity Bar', () => {
 		const hideSidebar = page.getByRole('button', { name: '隐藏侧边栏', exact: true });
 		const showSidebar = page.getByRole('button', { name: '显示侧边栏', exact: true });
 		await expect(edge).toBeHidden();
-		await new Menus(page).select(application, () => defaultProjects.press('Shift+F10'), ['活动栏位置', '窗内左侧']);
+		if (!('windows' in application)) throw new Error('Expected Electron');
+		const owner = await application.browserWindow(page);
+		const bounds = await owner.evaluate(window => window.getBounds());
+		const screenLeft = await application.evaluate(({ screen }, bounds) => screen.getDisplayMatching(bounds).workArea.x, bounds);
+		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), screenLeft);
+		await new Menus(page).select(application, () => sidebar.getByRole('button', { name: '账户', exact: true }).click(), ['侧边导航坞', '浮动']);
 		await expect(projects).toBeVisible();
 		await expect(defaultProjects).toHaveCount(0);
 		await expect.poll(() => edge.evaluate(element => {
@@ -232,8 +227,8 @@ test.describe('Window Edge Activity Bar', () => {
 		await expect(sidebar).toBeHidden();
 		await projects.press('Alt+F1');
 		const help = page.getByRole('dialog', { name: '无障碍帮助', exact: true });
-		await expect(help.getByRole('textbox')).toHaveValue(/设为窗口外时，收件箱和账户紧接导航/u);
-		await expect(help.getByRole('textbox')).toHaveValue(/两种位置在收起侧栏后仍可使用导航/u);
+		await expect(help.getByRole('textbox')).toHaveValue(/浮动时，收件箱和账户位于导航下方/u);
+		await expect(help.getByRole('textbox')).toHaveValue(/收起侧栏后仍可使用浮动导航/u);
 		await help.press('Escape');
 		await expect(projects).toBeFocused();
 		const inbox = edge.getByRole('button', { name: '收件箱', exact: true });
@@ -261,7 +256,7 @@ test.describe('Window Edge Activity Bar', () => {
 		const restoredBots = restoredEdge.getByRole('button', { name: '机器人', exact: true });
 		await expect(restoredSidebar).toBeHidden();
 		await expect(restoredBots).toBeVisible();
-		await new Menus(restored).select(application, () => restoredBots.press('Shift+F10'), ['活动栏位置', '侧栏']);
+		await new Menus(restored).select(application, () => restoredBots.press('Shift+F10'), ['侧边导航坞', '侧边']);
 		await expect(restoredEdge).toBeHidden();
 		await expect(restoredSidebar).toBeHidden();
 		await restored.getByRole('button', { name: '显示侧边栏', exact: true }).click();
@@ -283,7 +278,15 @@ test.describe('Outside Window Activity Bar', () => {
 		const ownerId = await owner.evaluate(window => window.id);
 		const workArea = await application.evaluate(({ BrowserWindow, screen }, id) => screen.getDisplayMatching(BrowserWindow.fromId(id)!.getBounds()).workArea, ownerId);
 		const outsideX = workArea.x + 160;
-		await owner.evaluate((window, x) => { window.setBounds({ ...window.getBounds(), x }); window.focus(); }, outsideX);
+		const focusOwner = async (): Promise<void> => {
+			await application.evaluate(({ app, BrowserWindow }, id) => {
+				if (process.platform === 'darwin') app.focus({ steal: true });
+				BrowserWindow.fromId(id)!.focus();
+			}, ownerId);
+			await expect.poll(() => owner.evaluate(window => window.isFocused())).toBe(true);
+		};
+		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX);
+		await focusOwner();
 
 		let discoveredRail: Page | undefined;
 		await expect.poll(async () => {
@@ -334,17 +337,48 @@ test.describe('Outside Window Activity Bar', () => {
 		};
 		await expectCenteredFit();
 
-		const focusedWindow = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id);
-		await expect.poll(focusedWindow).toBe(ownerId);
-		const focus = await owner.evaluateHandle(window => {
-			const observed = { blurCount: 0 };
-			window.on('blur', () => observed.blurCount++);
+		const railFocus = await nativeRail.evaluateHandle(window => {
+			const observed = { focused: window.isFocused() };
+			window.once('focus', () => { observed.focused = true; });
 			return observed;
 		});
-		await nativeRail.evaluate(window => window.focus());
-		expect(await focusedWindow()).toBe(ownerId);
-		await projects.click();
-		await expect(page.locator('.ash-projects')).toBeVisible();
+		await test.step('The floating dock leaves native focus on the owner', async () => {
+			const focus = await application.evaluateHandle(({ app, BrowserWindow }, id) => {
+				const owner = BrowserWindow.fromId(id)!;
+				let ownerBlurred = false;
+				let appDeactivated = false;
+				const onBlur = () => { ownerBlurred = true; };
+				const onDeactivate = () => { appDeactivated = true; };
+				owner.on('blur', onBlur);
+				app.on('did-resign-active', onDeactivate);
+				return {
+					begin: () => { ownerBlurred = appDeactivated = false; return owner.isFocused(); },
+					read: () => ({ ownerFocused: owner.isFocused(), ownerBlurred, appDeactivated }),
+					dispose: () => { owner.off('blur', onBlur); app.off('did-resign-active', onDeactivate); },
+				};
+			}, ownerId);
+			try {
+				for (let attempt = 0; attempt < 2; attempt++) {
+					await focusOwner();
+					if (!await focus.evaluate(observed => observed.begin())) continue;
+					await nativeRail.evaluate(window => window.focus());
+					const afterFocusRequest = await focus.evaluate(observed => observed.read());
+					if (afterFocusRequest.appDeactivated) continue;
+					expect(afterFocusRequest).toMatchObject({ ownerFocused: true, ownerBlurred: false });
+					await projects.click();
+					await expect(page.locator('.ash-projects')).toBeVisible();
+					const afterClick = await focus.evaluate(observed => observed.read());
+					// A foreground application switch invalidates this sample. Repeat the idempotent click with Ash active.
+					if (afterClick.appDeactivated) continue;
+					expect(afterClick).toMatchObject({ ownerFocused: true, ownerBlurred: false });
+					return;
+				}
+				throw new Error('The Agents Window could not stay foregrounded during the dock focus check');
+			} finally {
+				await focus.evaluate(observed => observed.dispose());
+				await focus.dispose();
+			}
+		});
 		await page.getByRole('button', { name: '隐藏侧边栏', exact: true }).click();
 		await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
@@ -376,18 +410,44 @@ test.describe('Outside Window Activity Bar', () => {
 		const more = navigation.getByRole('button', { name: '更多', exact: true });
 		const unpinnedMore = navigation.locator('[role="separator"] + [data-action-id="sessions.activity.more"]').getByRole('button');
 		await expect(unpinnedMore).toBeVisible();
+		const pinSelector = '[data-action-id="sessions.open.collaboration"]';
+		const pinLayout = await surface.evaluateHandle((element, selector) => {
+			// Sample the first DOM change, before the toolbar's ResizeObserver requests new native bounds.
+			const result: { overflowY?: string; tallerThanViewport?: boolean; } = {};
+			const observer = new MutationObserver(() => {
+				if (!element.querySelector(selector)) return;
+				result.overflowY = getComputedStyle(element).overflowY;
+				result.tallerThanViewport = element.scrollHeight > element.clientHeight;
+				observer.disconnect();
+			});
+			observer.observe(element, { childList: true, subtree: true });
+			return result;
+		}, pinSelector);
 		await more.click();
 		await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitem', { name: '将 Collab 固定到侧栏', exact: true }).press('Enter');
 		await page.keyboard.press('Escape');
-		const pinned = navigation.locator('[data-action-id="sessions.open.collaboration"]').getByRole('button');
+		const pinned = navigation.locator(pinSelector).getByRole('button');
 		await expect(pinned).toBeVisible();
+		expect(await pinLayout.jsonValue()).toEqual({ overflowY: 'hidden', tallerThanViewport: true });
+		await pinLayout.dispose();
 		await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.open.collaboration"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
 		const pinnedBox = (await pinned.boundingBox())!;
 		expect((await more.boundingBox())!.y - (pinnedBox.y + pinnedBox.height)).toBe(8);
 		await expect.poll(async () => (await surface.boundingBox())!.height).toBeGreaterThan(initialHeight);
 		await expectCenteredFit();
+		await expect(surface).toHaveCSS('overflow-y', 'hidden');
 		await testInfo.attach('activity-bar-with-pinned-item', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
+
+		await owner.evaluate((window, top) => window.setBounds({ ...window.getBounds(), y: top, height: window.getMinimumSize()[1] }), workArea.y);
+		await expect(surface).toHaveCSS('overflow-y', 'auto');
+		await surface.hover();
+		await rail.mouse.wheel(0, 200);
+		await expect.poll(() => surface.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+		await owner.evaluate((window, bounds) => window.setBounds(bounds), ownerBounds);
+		await expectCenteredFit();
+		await expect(surface).toHaveCSS('overflow-y', 'hidden');
+
 		await menus.select(application, () => pinned.click({ button: 'right' }), ['从侧栏取消固定']);
 		await expect(pinned).toHaveCount(0);
 		await expect(unpinnedMore).toBeVisible();
@@ -410,8 +470,6 @@ test.describe('Outside Window Activity Bar', () => {
 		await expect(page.locator('.ash-projects')).toBeHidden();
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
-		expect(await focusedWindow()).toBe(ownerId);
-		expect(await focus.evaluate(value => value.blurCount)).toBe(0);
 		await testInfo.attach('external-activity-bar', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
 		await testInfo.attach('agent-window-with-external-activity-bar', { body: await page.screenshot(), contentType: 'image/png' });
 		await testInfo.attach('native-window-bounds', { body: JSON.stringify({ main: ownerBounds, rail: railBounds.bounds }, null, 2), contentType: 'application/json' });
@@ -435,15 +493,20 @@ test.describe('Outside Window Activity Bar', () => {
 		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX);
 		await expect(projects).toHaveAttribute('aria-current', 'page');
 		await expectCenteredFit();
-		const openPositionMenu = () => projects.click({ button: 'right' });
-		const positions = await menus.inspect(application, openPositionMenu, ['活动栏位置']);
-		expect(positions[0]).toMatchObject({ label: '窗口外', checked: true });
+		await accounts.click();
+		await page.getByRole('menuitem', { name: '侧边导航坞', exact: true }).click();
+		const positions = page.getByRole('menuitemradio');
+		await expect(positions).toHaveText(['浮动', '侧边', '顶部', '底部']);
+		await expect(positions.and(page.locator('[aria-checked="true"]'))).toHaveText('浮动');
+		await testInfo.attach('navigation-dock-menu', { body: await page.screenshot(), contentType: 'image/png' });
 		const closed = rail.waitForEvent('close');
-		await menus.select(application, openPositionMenu, ['活动栏位置', '窗内左侧']);
+		await page.getByRole('menuitemradio', { name: '侧边', exact: true }).click();
 		await closed;
-		await expect(inside.locator('[data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');
-		expect(await focusedWindow()).toBe(ownerId);
-		expect(await focus.evaluate(value => value.blurCount)).toBe(0);
+		await expect(inside).toBeHidden();
+		await page.getByRole('button', { name: '显示侧边栏', exact: true }).click();
+		await expect(page.locator('[data-part="sidebar"] [data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');
+		expect(await railFocus.jsonValue()).toEqual({ focused: false });
+		await railFocus.dispose();
 	});
 });
 
@@ -1048,7 +1111,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect.poll(() => codeAuxiliary.isVisible()).toBe(codeAuxiliaryWasVisible);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');
-	await new Menus(page).select(application, () => chat.click({ button: 'right' }), ['Activity Bar Position', 'Top']);
+	await new Menus(page).select(application, () => chat.click({ button: 'right' }), ['Navigation Dock', 'Top']);
 	await expect(page.locator('.ash-sessions-activity-host.top')).toBeVisible();
 	await expect(navigation.locator('.ash-sessions-navigation[role="toolbar"]')).toHaveAttribute('aria-orientation', 'horizontal');
 	const currentBeforeHorizontalDrag = await chat.getAttribute('aria-current');
@@ -1072,7 +1135,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'shell-navigation.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(offline)) });
 	await expect(viewer.getByRole('status')).toContainText('Imported');
 	// Debug Logs hides its unused sidebar, including the Top navigation host.
-	await new Menus(page).select(application, () => page.getByRole('button', { name: 'Accounts', exact: true }).click({ button: 'right' }), ['Activity Bar Position', 'Sidebar']);
+	await new Menus(page).select(application, () => page.getByRole('button', { name: 'Accounts', exact: true }).click({ button: 'right' }), ['Navigation Dock', 'Side']);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(viewer).toBeHidden();
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();

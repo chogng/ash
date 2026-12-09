@@ -86,11 +86,14 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 			const placement = subscribe<unknown>(SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, raw => {
 				const event = validateActivityBarWindowPlacement(raw);
 				if (event.name !== name) return;
-				if (event.contentInsets) {
-					const { top, right, bottom, left } = event.contentInsets;
+				const { viewport } = event;
+				if (viewport) {
+					const { top, right, bottom, left } = viewport.contentInsets;
 					chrome.style.padding = `${top}px ${right}px ${bottom}px ${left}px`;
 				}
-				setVisible(event.contentInsets !== null);
+				// A toolbar resize can briefly overflow the old native bounds before Main resizes the window.
+				root.classList.toggle('height-constrained', viewport?.isHeightConstrained ?? false);
+				setVisible(viewport !== null);
 			});
 			this._register(toDisposable(() => placement.dispose()));
 			this._register(addDisposableListener(target, 'pagehide', () => {

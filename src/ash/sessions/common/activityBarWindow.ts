@@ -11,17 +11,24 @@ export interface IActivityBarWindowLayout {
 	readonly contentHeight: number | null;
 }
 
-export interface IActivityBarWindowInsets {
+interface IActivityBarWindowInsets {
 	readonly top: number;
 	readonly right: number;
 	readonly bottom: number;
 	readonly left: number;
 }
 
+export interface IActivityBarWindowViewport {
+	/** Insets in renderer CSS pixels. */
+	readonly contentInsets: IActivityBarWindowInsets;
+	/** Whether the display work area limits the window below its intrinsic height. */
+	readonly isHeightConstrained: boolean;
+}
+
 export interface IActivityBarWindowPlacement {
 	readonly name: string;
-	/** Insets in renderer CSS pixels. Null switches the activity bar back to its in-window host. */
-	readonly contentInsets: IActivityBarWindowInsets | null;
+	/** Null switches the activity bar back to its in-window host. */
+	readonly viewport: IActivityBarWindowViewport | null;
 }
 
 export function isActivityBarWindowName(name: string): boolean {
@@ -47,13 +54,15 @@ export function validateActivityBarWindowLayout(value: unknown): IActivityBarWin
 export function validateActivityBarWindowPlacement(value: unknown): IActivityBarWindowPlacement {
 	if (!isRecord(value)) throw new TypeError('Invalid Sessions Activity Bar placement');
 	const name = validateActivityBarWindowName(value.name);
-	if (value.contentInsets === null) return { name, contentInsets: null };
-	if (!isRecord(value.contentInsets)) throw new TypeError('Invalid Sessions Activity Bar insets');
-	const { top, right, bottom, left } = value.contentInsets;
+	if (value.viewport === null) return { name, viewport: null };
+	if (!isRecord(value.viewport) || typeof value.viewport.isHeightConstrained !== 'boolean') throw new TypeError('Invalid Sessions Activity Bar viewport');
+	const { contentInsets, isHeightConstrained } = value.viewport;
+	if (!isRecord(contentInsets)) throw new TypeError('Invalid Sessions Activity Bar insets');
+	const { top, right, bottom, left } = contentInsets;
 	if (!isValidInset(top) || !isValidInset(right) || !isValidInset(bottom) || !isValidInset(left)) {
 		throw new TypeError('Invalid Sessions Activity Bar insets');
 	}
-	return { name, contentInsets: { top, right, bottom, left } };
+	return { name, viewport: { contentInsets: { top, right, bottom, left }, isHeightConstrained } };
 }
 
 function isValidInset(value: unknown): value is number {

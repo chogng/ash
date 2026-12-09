@@ -150,18 +150,19 @@ items follow the entry context published by the Sessions entry service. Focusing
 `SidebarPart` places a `MenuWorkbenchToolBar` backed by `Menus.SidebarFooter`.
 Feature owners register custom action views with the window's
 `IActionViewItemService`. The same footer moves to the vertical Activity Bar in
-Left, Right, Inside Left and Outside Window. Accounts uses the title bar slot in Top.
-Outside Window is the default. On Windows, macOS, and Linux under X11 or XWayland, it
+Floating. Accounts uses the title bar slot in Top.
+Floating is the default. On Windows, macOS, and Linux under X11 or XWayland, it
 places the rail outside the main window's native bounds in an owned window
 that cannot take focus. The renderer reports the mounted toolbar's intrinsic
 height. Main uses that measurement and the display work area to place the
 native window before showing it. Items retain the same Workbench action state. Menus
 and the Focus Activity Bar keyboard picker open in the main window. The fallback
-uses the fixed Inside Left Grid slot when the display has no room for the rail,
+uses the fixed inside-left Grid slot when the display has no room for the rail,
 the window is maximized or fullscreen, or the host cannot position a native
 child window, including native Wayland and the browser. Both presentations
 keep the rail visible when the sidebar is collapsed.
-Sidebar positions continue to follow SidebarPart visibility.
+Side, Top, and Bottom navigation follow SidebarPart visibility. The Accounts menu
+offers all four positions through the shared Sessions setting.
 
 Both workbenches open, hide and focus view containers through
 `IPaneCompositePartService`. Sidebar and Auxiliary Bar retain their

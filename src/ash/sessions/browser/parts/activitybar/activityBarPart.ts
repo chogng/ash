@@ -51,7 +51,7 @@ for (const [order, option] of getSessionsActivityBarLocationOptions().entries())
 for (const menuId of [Menus.ActivityBarContext, Menus.TitleBarContext]) {
 	MenusRegistry.appendMenuItem(menuId, {
 		submenu: Menus.ActivityBarPosition,
-		get title() { return localize2('workbench.activityBarPosition', 'Activity Bar Position'); },
+		get title() { return localize2('sessions.activityBar.location.title', 'Navigation Dock'); },
 		group: layoutMenuGroup,
 	});
 }
@@ -71,7 +71,6 @@ export class ActivityBarPart extends Part {
 		super(container, 'window-edge-activitybar', theme, storage);
 		this.host = this.contentDomNode;
 		this.host.classList.add('ash-sessions-activity-host', 'side');
-		this.host.dataset.activityBarSide = 'left';
 		this.setVisible(false);
 	}
 
@@ -248,15 +247,7 @@ export class ActivityBar extends Disposable {
 
 	private getHoverPosition(): HoverPosition {
 		const location = this.configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-		switch (location) {
-			case 'left':
-			case 'right':
-			case 'auto':
-			case 'windowEdge':
-				return getActivityHoverPosition(ActivityBarPosition.DEFAULT, location === 'right' ? 'right' : 'left');
-			default:
-				return getActivityHoverPosition(location, 'left');
-		}
+		return getActivityHoverPosition(location === 'auto' ? ActivityBarPosition.DEFAULT : location, 'left');
 	}
 
 	public showContextMenu(event: MouseEvent | KeyboardEvent): void {

@@ -18,9 +18,8 @@ import { ISessionInbox, SessionInbox } from './sessionInbox.js';
 registerSingleton(IInboxNotificationsService, InboxNotificationsService, InstantiationType.Delayed);
 registerSingleton(ISessionInbox, SessionInbox, InstantiationType.Delayed);
 
-const railLocations = ['left', 'right', 'auto', 'windowEdge'] as const;
-const inboxInRail = ContextKeyExpr.or(...railLocations.map(location => SessionsActivityBarLocationContext.isEqualTo(location)));
-const inboxInSidebar = ContextKeyExpr.and(...railLocations.map(location => ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, location)));
+const inboxInRail = SessionsActivityBarLocationContext.isEqualTo('auto');
+const inboxInSidebar = ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, 'auto');
 
 registerAction2(class extends Action2 {
 	constructor() {
@@ -56,7 +55,7 @@ AccessibleViewRegistry.register({
 		return new AccessibleContentProvider(
 			AccessibleViewProviderId.SessionsActivityBar,
 			{ type: AccessibleViewType.Help },
-			() => localize({ bundle: 'ash.sessions', key: 'sessions.inbox.help' }, 'When the Activity Bar is outside the window, Inbox is directly below navigation, followed by Accounts. In Left, Right and Inside Left, Inbox is just above Accounts at the bottom of the Activity Bar. Otherwise Inbox is at the bottom of the sidebar. Use Tab to focus Inbox and press Enter to show unread replies, failed runs, conversations needing your input and pull request notifications in the current mode. Show Inbox is also available in the Command Palette. Use Tab to move through the entries, Enter to open a conversation, or Escape to return to the Inbox button. Press Shift+F10 on Inbox to sort or view dismissed, held and done items. Press Shift+F10 on an entry to open or dismiss the notification, or to put its session on hold, resume it or mark it done.'),
+			() => localize({ bundle: 'ash.sessions', key: 'sessions.inbox.help' }, 'In Floating, Inbox is below navigation and above Accounts. In Side, Top, and Bottom, Inbox is at the bottom of the sidebar. Use Tab to focus Inbox and press Enter to show unread replies, failed runs, conversations needing your input and pull request notifications in the current mode. Show Inbox is also available in the Command Palette. Use Tab to move through the entries, Enter to open a conversation, or Escape to return to the Inbox button. Press Shift+F10 on Inbox to sort or view dismissed, held and done items. Press Shift+F10 on an entry to open or dismiss the notification, or to put its session on hold, resume it or mark it done.'),
 			() => focused.focus(),
 			AccessibilityVerbositySettingId.SessionsActivityBar,
 		);

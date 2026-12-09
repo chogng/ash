@@ -1,7 +1,7 @@
 import { app, screen, type BrowserWindow, type BrowserWindowConstructorOptions, type HandlerDetails, type Rectangle } from 'electron';
 import { structuralEquals } from '../../base/common/equals.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
-import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, sessionsActivityBarWidth, type IActivityBarWindowInsets, type IActivityBarWindowLayout, type IActivityBarWindowPlacement } from '../common/activityBarWindow.js';
+import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, sessionsActivityBarWidth, type IActivityBarWindowLayout, type IActivityBarWindowPlacement, type IActivityBarWindowViewport } from '../common/activityBarWindow.js';
 
 const activityBarGap = 8;
 const shadowPadding = 6;
@@ -23,7 +23,7 @@ export class ActivityBarWindow extends Disposable {
 		readonly name: string;
 		ready: boolean;
 		contentHeight: number | null;
-		contentInsets: IActivityBarWindowInsets | null;
+		viewport: IActivityBarWindowViewport | null;
 	} | undefined;
 
 	constructor(private readonly owner: BrowserWindow) {
@@ -100,7 +100,7 @@ export class ActivityBarWindow extends Disposable {
 	register(window: BrowserWindow, name: string): void {
 		if (this.child || this.isDisposed) { window.close(); return; }
 		const lifetime = this.childLifetime.value = new DisposableStore();
-		this.child = { window, name, ready: false, contentHeight: null, contentInsets: null };
+		this.child = { window, name, ready: false, contentHeight: null, viewport: null };
 		const clear = () => this.childLifetime.clear();
 		window.once('closed', clear);
 		const contents = window.webContents;
@@ -111,7 +111,7 @@ export class ActivityBarWindow extends Disposable {
 		window.setMenu(null);
 		lifetime.add(toDisposable(() => {
 			this.child = undefined;
-			this.sendPlacement({ name, contentInsets: null });
+			this.sendPlacement({ name, viewport: null });
 			window.off('closed', clear);
 			contents.off('will-navigate', denyNavigation);
 			contents.off('render-process-gone', clear);
@@ -123,7 +123,7 @@ export class ActivityBarWindow extends Disposable {
 		const child = this.child;
 		if (child?.name !== name) return;
 		child.ready = true;
-		if (child.contentInsets) child.contentHeight = contentHeight;
+		if (child.viewport) child.contentHeight = contentHeight;
 		this.update();
 	}
 
@@ -150,10 +150,10 @@ export class ActivityBarWindow extends Disposable {
 		const show = placement && child.contentHeight !== null && (process.platform !== 'linux' || this.owner.isFocused());
 		if (show && !window.isVisible()) window.showInactive();
 		else if (!show && window.isVisible()) window.hide();
-		const contentInsets = placement?.contentInsets ?? null;
-		if (!structuralEquals(child.contentInsets, contentInsets)) {
-			child.contentInsets = contentInsets;
-			this.sendPlacement({ name: child.name, contentInsets });
+		const viewport = placement?.viewport ?? null;
+		if (!structuralEquals(child.viewport, viewport)) {
+			child.viewport = viewport;
+			this.sendPlacement({ name: child.name, viewport });
 		}
 	}
 
@@ -162,7 +162,7 @@ export class ActivityBarWindow extends Disposable {
 	}
 }
 
-function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number, contentHeight: number): { bounds: Rectangle; contentInsets: IActivityBarWindowInsets; } | undefined {
+function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number, contentHeight: number): { bounds: Rectangle; viewport: IActivityBarWindowViewport; } | undefined {
 	const width = Math.round(sessionsActivityBarWidth * zoom);
 	const x = owner.x - width - activityBarGap;
 	const centerY = owner.y + owner.height / 2;
@@ -170,7 +170,8 @@ function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number, conte
 	// Limit the height symmetrically so a scrollable rail can stay centered even near a screen edge.
 	const availableHeight = Math.floor(2 * Math.min(centerY - workArea.y, workAreaBottom - centerY));
 	if (x < workArea.x || x + width > workArea.x + workArea.width || availableHeight < minimumAvailableHeight * zoom) return undefined;
-	const height = Math.min(Math.ceil(contentHeight * zoom), availableHeight);
+	const preferredHeight = Math.ceil(contentHeight * zoom);
+	const height = Math.min(preferredHeight, availableHeight);
 	const y = Math.round(centerY - height / 2);
 
 	// On macOS the native window fits the CSS surface so there is no outer frame to composite.
@@ -182,6 +183,9 @@ function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number, conte
 	const left = Math.min(padding, x - workArea.x);
 	return {
 		bounds: { x: x - left, y: y - top, width: width + left + right, height: height + top + bottom },
-		contentInsets: { top: top / zoom, right: right / zoom, bottom: bottom / zoom, left: left / zoom },
+		viewport: {
+			contentInsets: { top: top / zoom, right: right / zoom, bottom: bottom / zoom, left: left / zoom },
+			isHeightConstrained: height < preferredHeight,
+		},
 	};
 }

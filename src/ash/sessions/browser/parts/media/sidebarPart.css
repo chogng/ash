@@ -1,13 +1,3 @@
-.ash-sessions-window {
-	--ash-sessions-activity-rail-width: calc(
-		var(--ash-spacing-size360) + var(--ash-spacing-size160)
-	);
-	--ash-sessions-activity-rail-popup-width: calc(
-		var(--ash-sessions-sidebar-width) -
-			var(--ash-sessions-activity-rail-width) - var(--ash-spacing-size120)
-	);
-}
-
 .ash-sessions-window .ash-workbench-sidebar {
 	background: var(--ash-sideBar-background);
 	/* Keep the sidebar's layout inset. The content frame draws the visible boundary. */
@@ -55,45 +45,6 @@
 	margin-top: auto;
 }
 
-.ash-sessions-window
-	.ash-workbench-sidebar[data-activity-bar-side]:not([hidden]) {
-	display: grid;
-	grid-template-rows: auto minmax(0, 1fr);
-}
-
-.ash-sessions-window .ash-workbench-sidebar[data-activity-bar-side="left"] {
-	grid-template-areas: "activity title" "activity content";
-	grid-template-columns: auto minmax(0, 1fr);
-}
-
-.ash-sessions-window .ash-workbench-sidebar[data-activity-bar-side="right"] {
-	grid-template-areas: "title activity" "content activity";
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.ash-sessions-window [data-activity-bar-side] > .ash-workbench-part-title {
-	grid-area: title;
-}
-
-.ash-sessions-window [data-activity-bar-side] > .ash-workbench-part-content {
-	grid-area: content;
-}
-
-.ash-sessions-window .ash-workbench-sidebar > .ash-sessions-activity-host.side {
-	--ash-lxiconFontSize-large: 20px;
-	grid-area: activity;
-	box-sizing: border-box;
-	width: var(--ash-sessions-activity-rail-width);
-	min-height: 0;
-	flex-direction: column;
-	border-color: var(
-		--ash-sideBar-border,
-		var(--ash-contrastBorder, var(--ash-border))
-	);
-	border-style: solid;
-	border-width: 0;
-}
-
 .ash-sessions-activity-host.side:not([hidden]) {
 	display: flex;
 }
@@ -103,18 +54,6 @@
 	flex: 1;
 	overflow: auto;
 	scrollbar-width: thin;
-}
-
-.ash-sessions-window
-	[data-activity-bar-side="left"]
-	> .ash-sessions-activity-host.side {
-	border-right-width: var(--ash-strokeThickness);
-}
-
-.ash-sessions-window
-	[data-activity-bar-side="right"]
-	> .ash-sessions-activity-host.side {
-	border-left-width: var(--ash-strokeThickness);
 }
 
 .ash-sessions-sidebar-footer {

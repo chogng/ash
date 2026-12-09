@@ -56,7 +56,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 	}
 });
 
-test('Activity Bar setting offers Outside Window, Inside Left and the sidebar positions in Chinese', () => {
+test('Navigation Dock setting offers four localized positions', () => {
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN');
 	assert.ok(chinese);
 	setNlsResolver((bundle, key, fallback) => chinese.bundles[bundle]?.[key] ?? fallback);
@@ -64,13 +64,11 @@ test('Activity Bar setting offers Outside Window, Inside Left and the sidebar po
 		const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		const setting = registry.getConfiguration(SessionsConfiguration.activityBarLocation)?.setting;
 		assert.ok(setting?.valueType === 'select');
-		assert.equal(setting.description, '选择「窗口外」时，焦点保留在主窗口。无法在窗外显示活动栏时，使用窗内左侧布局。');
+		assert.equal(setting.title, '侧边导航坞');
+		assert.equal(setting.description, '浮动时，导航坞在空间充足时显示在窗口外，否则贴在窗口内侧左边。');
 		assert.deepEqual(setting.options, [
-			{ value: 'auto', label: '窗口外' },
-			{ value: 'windowEdge', label: '窗内左侧' },
-			{ value: 'default', label: '侧栏' },
-			{ value: 'left', label: '左侧' },
-			{ value: 'right', label: '右侧' },
+			{ value: 'auto', label: '浮动' },
+			{ value: 'default', label: '侧边' },
 			{ value: 'top', label: '顶部' },
 			{ value: 'bottom', label: '底部' },
 		]);
@@ -79,27 +77,28 @@ test('Activity Bar setting offers Outside Window, Inside Left and the sidebar po
 	}
 });
 
-test('Activity Bar positions persist as strings and legacy Hidden falls back only in Sessions', async () => {
+test('Navigation Dock persists four positions and maps retired Sessions values', async () => {
 	const configuration = new WorkbenchConfigurationService();
 	try {
 		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'auto');
 		await configuration.updateValue(WorkbenchConfiguration.activityBarLocation, ActivityBarPosition.TOP);
-		for (const location of ['left', 'right', ActivityBarPosition.BOTTOM, 'windowEdge'] as const) {
+		for (const location of [ActivityBarPosition.DEFAULT, ActivityBarPosition.TOP, ActivityBarPosition.BOTTOM, 'auto'] as const) {
 			await configuration.updateValue(SessionsConfiguration.activityBarLocation, location);
 			assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), location);
-			assert.equal(JSON.parse((await configuration.read()).source)[SessionsConfiguration.activityBarLocation], location);
+			assert.equal(JSON.parse((await configuration.read()).source)[SessionsConfiguration.activityBarLocation], location === 'auto' ? undefined : location);
 		}
-		const saved = await configuration.read();
-		assert.deepEqual(JSON.parse(saved.source), {
+		assert.deepEqual(JSON.parse((await configuration.read()).source), {
 			[WorkbenchConfiguration.activityBarLocation]: 'top',
-			[SessionsConfiguration.activityBarLocation]: 'windowEdge',
 		});
-		await configuration.write(JSON.stringify({
-			[WorkbenchConfiguration.activityBarLocation]: 'hidden',
-			[SessionsConfiguration.activityBarLocation]: 'hidden',
-		}), saved.revision);
-		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.HIDDEN);
-		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'auto');
+		for (const [previous, current] of [['left', ActivityBarPosition.DEFAULT], ['right', ActivityBarPosition.DEFAULT], ['windowEdge', 'auto'], ['hidden', 'auto']] as const) {
+			const saved = await configuration.read();
+			await configuration.write(JSON.stringify({
+				[WorkbenchConfiguration.activityBarLocation]: 'hidden',
+				[SessionsConfiguration.activityBarLocation]: previous,
+			}), saved.revision);
+			assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.HIDDEN);
+			assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), current);
+		}
 	} finally {
 		configuration.dispose();
 	}

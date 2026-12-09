@@ -216,8 +216,8 @@ test('Sessions Activity Bar context menu changes its own position with a fixed s
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
 	const registry = new CommandRegistry();
-	const moveToWindowEdge = 'sessions.action.activityBar.position.windowEdge';
-	using moveToWindowEdgeCommand = registry.register(moveToWindowEdge, CommandsRegistry.getCommand(moveToWindowEdge)!);
+	const moveToSide = 'sessions.action.activityBar.position.default';
+	using moveToSideCommand = registry.register(moveToSide, CommandsRegistry.getCommand(moveToSide)!);
 	using menuServices = registerMenus(services, registry);
 	using itemMenu = MenusRegistry.appendMenuItem(Menus.ActivityBarContext, {
 		command: { id: 'test.activity.context', title: 'Code action' },
@@ -226,17 +226,17 @@ test('Sessions Activity Bar context menu changes its own position with a fixed s
 	const bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
 	try {
 		bar.domNode.dispatchEvent(new browser.window.MouseEvent('contextmenu', { bubbles: true, button: 2 }));
-		assert.deepEqual(shownActions.map(action => action.label), ['Activity Bar Position']);
+		assert.deepEqual(shownActions.map(action => action.label), ['Navigation Dock']);
 		const position = shownActions[0] as import('../../../base/common/actions.js').SubmenuAction;
 		assert.deepEqual(position.actions.map(action => [action.label, action.checked]), [
-			['Outside Window', true], ['Inside Left', false], ['Sidebar', false], ['Left', false], ['Right', false], ['Top', false], ['Bottom', false],
+			['Floating', true], ['Side', false], ['Top', false], ['Bottom', false],
 		]);
-		await position.actions.find(action => action.id === moveToWindowEdge)!.run();
-		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'windowEdge');
+		await position.actions.find(action => action.id === moveToSide)!.run();
+		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
 		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
 		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarCompact), false);
 		bar.domNode.querySelector('button')?.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
-		assert.deepEqual(shownActions.map(action => action.label), ['Move earlier', 'Move later', '', 'Activity Bar Position']);
+		assert.deepEqual(shownActions.map(action => action.label), ['Move earlier', 'Move later', '', 'Navigation Dock']);
 		bar.domNode.querySelector('[data-action-id="sessions.open.artifacts"] button')?.dispatchEvent(new browser.window.MouseEvent('contextmenu', { bubbles: true, button: 2 }));
 		assert.equal(shownActions[0]!.id, 'test.activity.context');
 		assert.equal(services.get(IContextKeyService).getContext().getValue(ActivityBarItemContext.key), undefined);

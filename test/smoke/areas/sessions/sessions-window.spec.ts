@@ -1921,7 +1921,7 @@ focusTest(
 	{ tag: ['@browser-app-server', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
 		const settings = await readUserSettings(workbench.page);
-		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'left' }), settings.revision);
+		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'default' }), settings.revision);
 		for (const theme of ['Ash High Contrast Dark', 'Ash High Contrast Light']) {
 			await workbench.quickaccess.runCommand('workbench.action.selectTheme');
 			const picker = workbench.page.locator('.ash-quick-pick');
@@ -2129,18 +2129,18 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		await expect(search.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
-	const setPosition = async (position: 'Sidebar' | 'Top' | 'Bottom'): Promise<void> => {
+	const setPosition = async (position: 'Side' | 'Top' | 'Bottom'): Promise<void> => {
 		await chat.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitem', { name: 'Navigation Dock', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitemradio', { name: position, exact: true }).click();
-		if (position === 'Sidebar') {
+		if (position === 'Side') {
 			await expect(navigation).toHaveClass(/labeled/u);
 		} else {
 			await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`)).toBeVisible();
 			await expect(navigation).toHaveClass(/horizontal/u);
 		}
 	};
-	await setPosition('Sidebar');
+	await setPosition('Side');
 	await chat.click();
 	await expectActivityIconSize(navigation, 18);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
@@ -2169,7 +2169,7 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 			}
 		}, previousHoverStyles);
 	}
-	for (const position of ['Top', 'Bottom', 'Sidebar'] as const) {
+	for (const position of ['Top', 'Bottom', 'Side'] as const) {
 		await setPosition(position);
 		await expectActivityIconSize(navigation, 18);
 		await expectNavigationSkin();
@@ -2367,7 +2367,7 @@ test(
 	},
 );
 
-test(
+test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } })(
 	'Electron Code Sessions Activity Bar follows its position setting with fixed sizes',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
@@ -2417,7 +2417,7 @@ test(
 			await newSession.click();
 			await expect(page.locator('.ash-sessions-list:visible')).toBeVisible();
 			const placementItems = await new Menus(page).inspect(application, () => newSession.click({ button: 'right' }));
-			expect(placementItems.map(item => item.label)).toContain('Activity Bar Position');
+			expect(placementItems.map(item => item.label)).toContain('Navigation Dock');
 			await updateSettings('top');
 			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
 			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
@@ -3590,6 +3590,8 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	workbench,
 }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
+	const settings = await readUserSettings(page);
+	await writeUserSettings(page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'default' }), settings.revision);
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const newSession = navigation.getByRole('button', { name: /^New (Chat|Session)$/u });
 	const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
@@ -3631,16 +3633,12 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	};
 	const menus = new Menus(page);
 	const setPosition = (position: string): Promise<void> =>
-		menus.select(application, () => accounts.click({ button: 'right' }), ['Activity Bar Position', position]);
+		menus.select(application, () => accounts.click(), ['Navigation Dock', position]);
 	await checkTooltip(newSession, 'New Chat', 'right');
 	for (const label of ['Search', 'Projects', 'Customize']) {
 		await checkTooltip(navigation.getByRole('button', { name: label, exact: true }), label, 'right');
 	}
 	await checkTooltip(accounts, 'Accounts', 'right', true);
-	await setPosition('Right');
-	await expect(page.locator('[data-part="sidebar"]')).toHaveAttribute('data-activity-bar-side', 'right');
-	await checkTooltip(newSession, 'New Chat', 'left');
-	await checkTooltip(accounts, 'Accounts', 'left', true);
 	await setPosition('Top');
 	await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
 	await checkTooltip(newSession, 'New Chat', 'below', true);
@@ -3650,7 +3648,7 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	await expect(page.locator('.ash-sessions-activity-host.bottom .ash-sessions-activity-content.horizontal')).toBeVisible();
 	await checkTooltip(newSession, 'New Chat', 'above');
 	await checkTooltip(accounts, 'Accounts', 'above', true);
-	await setPosition('Default');
+	await setPosition('Side');
 	await expect(navigation).toHaveClass(/\blabeled\b/u);
 	const originalNewSession = await newSession.elementHandle();
 	const originalAccounts = await accounts.elementHandle();

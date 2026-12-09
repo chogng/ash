@@ -470,8 +470,8 @@ suite('Workbench localization', () => {
 			['聊天', 'Collab', '项目'],
 		);
 		assert.equal(
-			localization.translate('ash', 'sessions.activityBar.location.title', 'Sessions Activity Bar Position'),
-			'活动栏位置',
+			localization.translate('ash', 'sessions.activityBar.location.title', 'Navigation Dock'),
+			'侧边导航坞',
 		);
 		assert.equal(localization.translate('ash', 'dialog.input', 'Input'), '输入');
 		assert.equal(

@@ -1012,14 +1012,13 @@ suite('sessions browser component', () => {
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await page.goto('/sessions.html?multiHost&catalog');
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'right'));
+			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'auto'));
 			const modeControl = page.locator('.ash-window-mode-control');
 			const modeButton = modeControl.getByRole('button', { name: mode === 'Chat' ? 'Chat / Agents' : 'Code', exact: true });
 			await modeButton.click();
 			const conversation = page.locator('[data-part="sessions"]');
 			const editor = page.locator('[data-part="editor"]');
-			const sidebar = page.locator('[data-part="sidebar"]');
-			const rail = sidebar.locator('.ash-sessions-activity-host.side');
+			const rail = page.locator('[data-part="window-edge-activitybar"]');
 			await expect(rail).toBeVisible();
 			const composerEditor = conversation.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
 			const input = composerEditor.getByRole('textbox');
@@ -1039,14 +1038,12 @@ suite('sessions browser component', () => {
 			await expect(modeControl).toBeHidden();
 			await expect(conversation).toBeHidden();
 			await expect(rail).toBeHidden();
-			await expect(sidebar).not.toHaveAttribute('data-activity-bar-side');
 			await expect(editor.getByRole('region', { name: 'Settings', exact: true })).toBeVisible();
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
 			await expect(modeButton).toBeVisible();
 			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
 			await expect(rail).toBeVisible();
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', 'right');
 			await expect(input).toBeFocused();
 			await expect(composerEditor).toContainText(`Unsent ${mode} settings draft`);
 			expect(await input.evaluate((element, original) => element === original, composer)).toBe(true);
@@ -1141,55 +1138,50 @@ suite('sessions browser component', () => {
 		await expect(panel).toBeHidden();
 	});
 
-	test('Inbox and Accounts stay at the bottom of either vertical Activity Bar', async () => {
+	test('Inbox and Accounts work in the in-window Floating dock', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&inbox&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
-		const sidebar = page.locator('[data-part="sidebar"]');
-		const rail = sidebar.locator('.ash-sessions-activity-host.side');
-		const footer = sidebar.getByRole('toolbar', { name: '侧栏操作', exact: true });
+		const rail = page.locator('[data-part="window-edge-activitybar"]');
+		const footer = page.getByRole('toolbar', { name: '侧栏操作', exact: true });
 		const inbox = footer.getByRole('button', { name: '收件箱，2 个会话需要关注' });
-		const accounts = sidebar.getByRole('button', { name: '账户', exact: true });
-		const setPosition = (position: 'left' | 'right' | 'default') => page.evaluate(value => {
+		const accounts = page.getByRole('button', { name: '账户', exact: true });
+		const setPosition = (position: 'auto' | 'default') => page.evaluate(value => {
 			return window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', value);
 		}, position);
 		await accounts.focus();
-		for (const position of ['left', 'right'] as const) {
-			await setPosition(position);
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', position);
-			await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeFocused();
-			await expect(rail.getByRole('button', { name: '收件箱，2 个会话需要关注' })).toBeVisible();
-			await expect(inbox.locator('.ash-sessions-inbox-dot')).toBeVisible();
-			await expect(footer).toHaveAttribute('aria-orientation', 'vertical');
-			await expect(footer.getByRole('button')).toHaveCount(2);
-			await accounts.press('ArrowUp');
-			await expect(inbox).toBeFocused();
-			await inbox.press('ArrowDown');
+		await setPosition('auto');
+		await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeFocused();
+		await expect(rail.getByRole('button', { name: '收件箱，2 个会话需要关注' })).toBeVisible();
+		await expect(inbox.locator('.ash-sessions-inbox-dot')).toBeVisible();
+		await expect(footer).toHaveAttribute('aria-orientation', 'vertical');
+		await expect(footer.getByRole('button')).toHaveCount(2);
+		await accounts.press('ArrowUp');
+		await expect(inbox).toBeFocused();
+		await inbox.press('ArrowDown');
+		await expect(accounts).toBeFocused();
+		const inboxBounds = (await inbox.boundingBox())!;
+		const accountsBounds = (await accounts.boundingBox())!;
+		const railBounds = (await rail.boundingBox())!;
+		expect([inboxBounds.width, inboxBounds.height, accountsBounds.width, accountsBounds.height]).toEqual([36, 36, 36, 36]);
+		expect(inboxBounds.x).toBeCloseTo(accountsBounds.x);
+		expect(inboxBounds.y + inboxBounds.height).toBeLessThan(accountsBounds.y);
+		expect(railBounds.y + railBounds.height - accountsBounds.y - accountsBounds.height).toBeCloseTo(8);
+		await page.keyboard.press('Shift+Tab');
+		await expect(inbox).toBeFocused();
+		const inboxPanel = page.getByRole('dialog', { name: '收件箱', exact: true });
+		const accountMenu = page.locator('.ash-sessions-account-menu');
+		for (const [button, popup, bounds] of [[inbox, inboxPanel, inboxBounds], [accounts, accountMenu, accountsBounds]] as const) {
+			await button.press('Enter');
+			await expect(popup).toBeVisible();
+			const popupBounds = (await popup.boundingBox())!;
+			expect(popupBounds.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+			await page.keyboard.press('Escape');
+			await expect(popup).toBeHidden();
+			await expect(button).toBeFocused();
+			if (button === inbox) await page.keyboard.press('Tab');
 			await expect(accounts).toBeFocused();
-			const inboxBounds = (await inbox.boundingBox())!;
-			const accountsBounds = (await accounts.boundingBox())!;
-			const railBounds = (await rail.boundingBox())!;
-			expect([inboxBounds.width, inboxBounds.height, accountsBounds.width, accountsBounds.height]).toEqual([36, 36, 36, 36]);
-			expect(inboxBounds.x).toBeCloseTo(accountsBounds.x);
-			expect(inboxBounds.y + inboxBounds.height).toBeLessThan(accountsBounds.y);
-			expect(railBounds.y + railBounds.height - accountsBounds.y - accountsBounds.height).toBeCloseTo(8);
-			await page.keyboard.press('Shift+Tab');
-			await expect(inbox).toBeFocused();
-			const inboxPanel = page.getByRole('dialog', { name: '收件箱', exact: true });
-			const accountMenu = page.locator('.ash-sessions-account-menu');
-			for (const [button, popup, bounds] of [[inbox, inboxPanel, inboxBounds], [accounts, accountMenu, accountsBounds]] as const) {
-				await button.press('Enter');
-				await expect(popup).toBeVisible();
-				const popupBounds = (await popup.boundingBox())!;
-				if (position === 'left') expect(popupBounds.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
-				else expect(popupBounds.x + popupBounds.width).toBeLessThanOrEqual(bounds.x);
-				await page.keyboard.press('Escape');
-				await expect(popup).toBeHidden();
-				await expect(button).toBeFocused();
-				if (button === inbox) await page.keyboard.press('Tab');
-				await expect(accounts).toBeFocused();
-			}
 		}
 		await setPosition('default');
 		await expect(rail).toBeHidden();
@@ -1198,9 +1190,8 @@ suite('sessions browser component', () => {
 		await expect(accounts).toHaveText('账户');
 		await expect(inbox).toHaveCSS('width', '28px');
 		await accounts.press('Enter');
-		const accountMenu = page.locator('.ash-sessions-account-menu');
 		await expect(accountMenu).toBeVisible();
-		await setPosition('left');
+		await setPosition('auto');
 		await expect(accountMenu).toBeHidden();
 		await expect(rail.getByRole('button', { name: '账户', exact: true })).toHaveAttribute('aria-expanded', 'false');
 	});
@@ -1405,7 +1396,7 @@ suite('sessions browser component', () => {
 		await expect(done.getByRole('button', { name: 'Task from Host A Unread reply' })).toBeFocused();
 	});
 
-	test('Outside Window Activity Bar uses the inside left rail in the browser', async () => {
+	test('Floating Navigation Dock uses the inside left rail in the browser', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?automaticActivityBar&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1462,7 +1453,7 @@ suite('sessions browser component', () => {
 		await expectActivityIconSize(activityNavigation, 18);
 		await expect(activityBar).toHaveCount(0);
 		await chatButton.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Top' }).click();
 		await expect(activityBar).toHaveCount(0);
 		const topHost = page.locator('.ash-sessions-activity-host.top');
@@ -1479,24 +1470,24 @@ suite('sessions browser component', () => {
 		await expect(titlebarAccounts).toHaveAttribute('aria-expanded', 'false');
 		await expect(topHost.locator('button').first()).toHaveAttribute('aria-label', /New/);
 		await topHost.locator('button').first().click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Bottom' }).click();
 		await expect(page.locator('.ash-sessions-activity-host.bottom')).toBeVisible();
 		await expect(topHost).toBeHidden();
 		await expectActivityIconSize(activityNavigation, 18, 'bottom');
 		await page.locator('.ash-sessions-activity-host.bottom button').first().click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await page.getByRole('menuitemradio', { name: 'Sidebar' }).click();
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
+		await page.getByRole('menuitemradio', { name: 'Side' }).click();
 		await expect(activityBar).toHaveCount(0);
 		await expectActivityIconSize(activityNavigation, 18);
 		await expect(createProject).toHaveCount(0);
 		await chatButton.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Top' }).click();
 		await expect(topHost).toBeVisible();
 		await expectActivityIconSize(activityNavigation, 18, 'top');
 		await topHost.locator('button').first().click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Bottom' }).click();
 		const bottomHost = page.locator('.ash-sessions-activity-host.bottom');
 		await expect(bottomHost).toBeVisible();
@@ -1504,83 +1495,48 @@ suite('sessions browser component', () => {
 		await expect(titlebarAccounts).toHaveCount(0);
 		const sidebarAccounts = page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Accounts', exact: true });
 		await sidebarAccounts.press('Shift+F10');
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await page.getByRole('menuitemradio', { name: 'Sidebar' }).click();
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
+		await page.getByRole('menuitemradio', { name: 'Side' }).click();
 		await expectActivityIconSize(activityNavigation, 18);
 		await chatButton.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position' }).click();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['Outside Window', 'Inside Left', 'Sidebar', 'Left', 'Right', 'Top', 'Bottom']);
-		await expect(page.getByRole('menuitemradio', { name: 'Sidebar' })).toHaveAttribute('aria-checked', 'true');
+		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
+		await expect(page.getByRole('menuitemradio')).toHaveText(['Floating', 'Side', 'Top', 'Bottom']);
+		await expect(page.getByRole('menuitemradio', { name: 'Side' })).toHaveAttribute('aria-checked', 'true');
 		await page.keyboard.press('Escape');
 		await expect(topHost.locator('.ash-sessions-activity-content')).toBeVisible();
 		await expect(activityBar).toHaveCount(0);
 	});
 
-	test('Activity Bar switches sidebar edges and restores the default in Chinese', async function () {
+	test('Accounts switches the Navigation Dock between all four positions in Chinese', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const sidebar = page.locator('[data-part="sidebar"]');
-		const content = sidebar.locator(':scope > .ash-workbench-part-content');
-		const rail = sidebar.locator('.ash-sessions-activity-host.side');
-		const navigation = sidebar.locator('.ash-sessions-navigation');
-		const buttons = navigation.getByRole('button');
-		const newButton = navigation.getByRole('button', { name: '新建聊天', exact: true });
-		const account = sidebar.getByRole('button', { name: '账户', exact: true });
-		const sidebarToggle = page.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
-		const position = page.getByRole('menuitem', { name: '活动栏位置' });
-		const openPositionMenu = async () => {
-			await newButton.press('Shift+F10');
-			await position.press('ArrowRight');
+		const accounts = page.getByRole('button', { name: '账户', exact: true });
+		const dock = page.getByRole('menuitem', { name: '侧边导航坞', exact: true });
+		const positions = page.getByRole('menuitemradio');
+		const openDock = async () => {
+			await accounts.press('Enter');
+			await expect(dock).toHaveAttribute('aria-haspopup', 'menu');
+			await dock.press('ArrowRight');
+			await expect(positions).toHaveText(['浮动', '侧边', '顶部', '底部']);
 		};
-
-		const defaultWidth = (await newButton.boundingBox())!.width;
-		await openPositionMenu();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['窗口外', '窗内左侧', '侧栏', '左侧', '右侧', '顶部', '底部']);
-		await expect(page.getByRole('menuitemradio', { name: '侧栏' })).toHaveAttribute('aria-checked', 'true');
-		for (const [side, label, nextLabel] of [['left', '左侧', '右侧'], ['right', '右侧', '侧栏']] as const) {
-			await page.getByRole('menuitemradio', { name: label, exact: true }).press('Enter');
-			await expect(sidebar).toHaveAttribute('data-activity-bar-side', side);
-			await expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
-			await expect(newButton).toBeVisible();
-			await expect(navigation.getByRole('button', { name: '聊天', exact: true })).toHaveCount(0);
-			await expect(navigation.getByRole('button', { name: '更多', exact: true })).toBeVisible();
-			for (const button of await buttons.all()) {
-				await expect(button).toHaveCSS('width', '36px');
-				await expect(button).toHaveCSS('height', '36px');
-				await expectActivityGlyph(button.locator('.ash-icon-label-icon > .ash-icon'), 20, true);
-			}
-			const gaps = await buttons.evaluateAll(elements => {
-				const bounds = elements.map(element => element.getBoundingClientRect());
-				return bounds.slice(1).map((item, index) => item.top - bounds[index].bottom);
-			});
-			expect(gaps).toEqual(gaps.map(() => 8));
-			await expect(newButton).toBeFocused();
-			await expect(account).toBeVisible();
-			const railBounds = (await rail.boundingBox())!;
-			const contentBounds = (await content.boundingBox())!;
-			if (side === 'left') {
-				expect(railBounds.x + railBounds.width).toBeCloseTo(contentBounds.x, 0);
-			} else {
-				expect(contentBounds.x + contentBounds.width).toBeCloseTo(railBounds.x, 0);
-			}
-			await sidebarToggle.click();
-			await expect(rail).toBeHidden();
-			await sidebarToggle.click();
-			await expect(rail).toBeVisible();
-			await rail.click({ button: 'right', position: { x: railBounds.width / 2, y: railBounds.height - 24 } });
-			await expect(position).toBeVisible();
-			await expect(page.getByRole('menuitem', { name: '向前移动', exact: true })).toHaveCount(0);
-			await page.keyboard.press('Escape');
-			await openPositionMenu();
-			await expect(page.getByRole('menuitemradio', { name: label, exact: true })).toHaveAttribute('aria-checked', 'true');
-			await expect(page.getByRole('menuitemradio', { name: nextLabel, exact: true })).toHaveAttribute('aria-checked', 'false');
+		for (const [current, next, host] of [
+			['侧边', '浮动', '[data-part="window-edge-activitybar"]'],
+			['浮动', '顶部', '.ash-sessions-activity-host.top'],
+			['顶部', '底部', '.ash-sessions-activity-host.bottom'],
+			['底部', '侧边', '.ash-sessions-activity-host.top.integrated'],
+		] as const) {
+			await openDock();
+			await expect(positions.and(page.locator('[aria-checked="true"]'))).toHaveText(current);
+			await page.getByRole('menuitemradio', { name: next, exact: true }).press('Enter');
+			await expect(page.locator(host).locator('.ash-sessions-activity-content')).toBeVisible();
+			await expect(dock).toBeHidden();
 		}
-		await page.getByRole('menuitemradio', { name: '侧栏' }).press('Enter');
-		await expect(rail).toBeHidden();
-		await expect(newButton).toBeFocused();
-		expect((await newButton.boundingBox())!.width).toBe(defaultWidth);
-		await expect(account).toBeVisible();
+		await openDock();
+		await page.keyboard.press('ArrowLeft');
+		await expect(dock).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(accounts).toBeFocused();
 	});
 
 	test('Sessions titlebar reserves its dimensions and orders component actions', async function () {

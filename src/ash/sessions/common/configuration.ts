@@ -3,7 +3,7 @@ import type { IConfigurationService } from '../../platform/configuration/common/
 import { localize } from '../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../platform/registry/common/platform.js';
-import { ActivityBarPosition, type SideBarLocation } from '../../workbench/common/configuration.js';
+import { ActivityBarPosition } from '../../workbench/common/configuration.js';
 
 export type SessionsLayoutStyle = 'modern' | 'flat';
 export type SessionsBackgroundColor = 'warm' | 'cool';
@@ -58,24 +58,12 @@ export function parseGitInstructions(value: unknown): string {
 
 export const SESSIONS_GENERAL_SETTINGS_TAG = 'sessionsGeneral';
 
-export type SessionsActivityBarLocation = Exclude<ActivityBarPosition, ActivityBarPosition.HIDDEN> | SideBarLocation | 'auto' | 'windowEdge';
-
-export function isWindowEdgeActivityBar(location: SessionsActivityBarLocation): boolean {
-	return location === 'auto' || location === 'windowEdge';
-}
-
-/** Side from which a vertical rail opens its anchored menus and hovers. */
-export function getSessionsActivityBarSide(location: SessionsActivityBarLocation): SideBarLocation | undefined {
-	return isWindowEdgeActivityBar(location) || location === 'left' ? 'left' : location === 'right' ? 'right' : undefined;
-}
+export type SessionsActivityBarLocation = 'auto' | ActivityBarPosition.DEFAULT | ActivityBarPosition.TOP | ActivityBarPosition.BOTTOM;
 
 export function getSessionsActivityBarLocationOptions(): readonly { value: SessionsActivityBarLocation; label: string; }[] {
 	return [
-		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Outside Window'); } },
-		{ value: 'windowEdge', get label() { return localize('sessions.activityBar.location.windowEdge', 'Inside Left'); } },
-		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('sessions.activityBar.location.sidebar', 'Sidebar'); } },
-		{ value: 'left', get label() { return localize('workbench.sideBar.location.left', 'Left'); } },
-		{ value: 'right', get label() { return localize('workbench.sideBar.location.right', 'Right'); } },
+		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Floating'); } },
+		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('sessions.activityBar.location.sidebar', 'Side'); } },
 		{ value: ActivityBarPosition.TOP, get label() { return localize('workbench.activityBarPositionTop', 'Top'); } },
 		{ value: ActivityBarPosition.BOTTOM, get label() { return localize('workbench.activityBarPositionBottom', 'Bottom'); } },
 	];
@@ -162,20 +150,19 @@ export const SessionsConfiguration = Object.freeze({
 	activityBarLocation: configurationRegistry.registerConfiguration<SessionsActivityBarLocation>({
 		key: 'sessions.activityBar.location',
 		defaultValue: 'auto',
+		schema: { type: 'string', enum: getSessionsActivityBarLocationOptions().map(option => option.value) },
 		parse(value: unknown): SessionsActivityBarLocation {
-			if (value === ActivityBarPosition.DEFAULT) return ActivityBarPosition.DEFAULT;
-			if (value === ActivityBarPosition.TOP) return ActivityBarPosition.TOP;
-			if (value === ActivityBarPosition.BOTTOM) return ActivityBarPosition.BOTTOM;
-			if (value === 'left' || value === 'right' || value === 'auto' || value === 'windowEdge') return value;
-			// Restore navigation for profiles that saved the former Hidden option.
-			if (value === ActivityBarPosition.HIDDEN) return 'auto';
+			if (value === 'auto' || value === ActivityBarPosition.DEFAULT || value === ActivityBarPosition.TOP || value === ActivityBarPosition.BOTTOM) return value;
+			// Map retired positions at the settings boundary so layout only receives supported modes.
+			if (value === 'left' || value === 'right') return ActivityBarPosition.DEFAULT;
+			if (value === 'windowEdge' || value === ActivityBarPosition.HIDDEN) return 'auto';
 			throw new TypeError(`Unknown Sessions Activity Bar location: ${String(value)}`);
 		},
 		setting: {
 			included: false,
 			valueType: 'select',
-			get title() { return localize('sessions.activityBar.location.title', 'Activity Bar position'); },
-			get description() { return localize('sessions.activityBar.location.description', 'Outside Window keeps focus in the main window. When the Activity Bar cannot be shown outside, it uses the Inside Left layout.'); },
+			get title() { return localize('sessions.activityBar.location.title', 'Navigation Dock'); },
+			get description() { return localize('sessions.activityBar.location.description', 'Floating places the navigation dock outside the window when space allows and along the inside left edge otherwise.'); },
 			get options() { return getSessionsActivityBarLocationOptions(); },
 		},
 	}),

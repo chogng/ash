@@ -18,8 +18,8 @@ import { IHoverService } from '../../../../platform/hover/browser/hoverService.j
 import { getActivityHoverPosition } from '../../../../workbench/browser/parts/compositeBarActions.js';
 import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
-import { Menus } from '../../../browser/menus.js';
-import { getSessionsActivityBarSide, SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
+import { activityBarPositionCommandPrefix, Menus } from '../../../browser/menus.js';
+import { SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
 import './media/sessionsAccountMenu.css';
@@ -61,14 +61,22 @@ MenusRegistry.appendMenuItems([
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			order: 2, command: {
+			order: 2,
+			submenu: Menus.ActivityBarPosition,
+			get title() { return localize2('sessions.activityBar.location.title', 'Navigation Dock'); },
+			icon: Lxicon.layoutSidebarLeft,
+		}
+	},
+	{
+		id: Menus.AccountMenu, item: {
+			order: 3, command: {
 				id: OPEN_ASH_WINDOW_COMMAND_ID, get title() { return localize('sessions.menu.openIde', 'Open IDE'); }, icon: Lxicon.code,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			order: 3, command: {
+			order: 4, command: {
 				id: OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID, get title() { return localize('sessions.accountMenu.shortcuts', 'Shortcuts'); }, icon: Lxicon.recordKeys,
 			}
 		}
@@ -92,7 +100,7 @@ export class SessionsAccountMenu {
 	}
 
 	public show(anchor: HTMLElement, autoSelectFirstItem = false, cancellationToken?: CancellationToken): void {
-		const rail = anchor.closest<HTMLElement>('[data-activity-bar-side]')?.dataset.activityBarSide;
+		const rail = anchor.closest('.ash-sessions-activity-host.side') !== null;
 		const footer = rail ? undefined : anchor.closest('.ash-sessions-sidebar-footer');
 		// The popup restores this trigger before an action opens a dialog.
 		anchor.focus();
@@ -102,9 +110,10 @@ export class SessionsAccountMenu {
 			getAnchor: () => footer ?? anchor,
 			anchorAlignment: rail ? AnchorAlignment.Right : footer ? AnchorAlignment.Center : undefined,
 			anchorAxisAlignment: rail ? AnchorAxisAlignment.Horizontal : undefined,
-			anchorPosition: rail === 'left' ? AnchorPosition.Below : rail || footer ? AnchorPosition.Above : undefined,
+			anchorPosition: rail ? AnchorPosition.Below : footer ? AnchorPosition.Above : undefined,
 			menuId: Menus.AccountMenu,
 			contextKeyService: this.contextKeys.getContextKeyService(anchor),
+			getCheckedActionsRepresentation: action => action.id.startsWith(activityBarPositionCommandPrefix) ? 'radio' : 'checkbox',
 			getMenuClassName: () => rail ? 'ash-sessions-account-menu ash-sessions-rail-account-menu' : footer ? 'ash-sessions-account-menu ash-sessions-sidebar-account-menu' : 'ash-sessions-account-menu',
 			autoSelectFirstItem,
 			cancellationToken,
@@ -131,12 +140,12 @@ class AccountsActionViewItem extends ActionViewItem {
 
 	override render(container: HTMLElement): void {
 		const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-		const side = getSessionsActivityBarSide(location);
+		const inRail = location === 'auto';
 		const anchorLifetime = new CancellationTokenSource();
 		const button = this.button = this.createButton(container, {
 			label: this.action.label,
 			icon: Lxicon.account,
-			iconOnly: this.inTitleBar || !!side,
+			iconOnly: this.inTitleBar || inRail,
 			onClick: event => this.menu.show(button.element, event.detail === 0, anchorLifetime.token),
 		});
 		// The visible menu can be positioned relative to the footer, which outlives this button.
@@ -145,16 +154,14 @@ class AccountsActionViewItem extends ActionViewItem {
 			container.classList.add('icon');
 		} else {
 			container.classList.add('ash-sessions-activity-bottom');
-			container.classList.toggle('labeled', !side);
+			container.classList.toggle('labeled', !inRail);
 			button.element.classList.add('ash-sessions-activity-item');
 		}
 		button.element.setAttribute('aria-haspopup', 'menu');
 		button.element.setAttribute('aria-expanded', 'false');
 		this._register(this.hover.setupDelayedHover(button.element, () => {
 			const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-			const hoverPosition = location === 'left' || location === 'right' || location === 'auto' || location === 'windowEdge'
-				? getActivityHoverPosition(ActivityBarPosition.DEFAULT, location === 'right' ? 'right' : 'left')
-				: getActivityHoverPosition(location, 'left');
+			const hoverPosition = getActivityHoverPosition(location === 'auto' ? ActivityBarPosition.DEFAULT : location, 'left');
 			return {
 				content: this.action.label,
 				position: { hoverPosition: this.inTitleBar ? HoverPosition.BELOW : hoverPosition },

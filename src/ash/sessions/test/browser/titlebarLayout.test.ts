@@ -80,7 +80,7 @@ suite('Sessions native titlebar layout', () => {
 			const accounts = titlebar.locator('[data-action-id="sessions.activity.accounts"] button');
 			await accounts.press('Shift+F10');
 			await expect(page.getByRole('menuitemcheckbox', { name: locale === 'zh-CN' ? '隐藏侧边栏' : 'Hide sidebar', exact: true })).toBeVisible();
-			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '活动栏位置' : 'Activity Bar Position', exact: true })).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '侧边导航坞' : 'Navigation Dock', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(accounts).toBeFocused();
 			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'default'));

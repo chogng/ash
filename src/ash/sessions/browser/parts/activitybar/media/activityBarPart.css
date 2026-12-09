@@ -1,4 +1,7 @@
 .ash-sessions-window[data-window-edge-activitybar] {
+	--ash-sessions-activity-rail-width: calc(
+		var(--ash-spacing-size360) + var(--ash-spacing-size160)
+	);
 	--ash-sessions-activity-rail-popup-width: min(
 		300px,
 		calc(
@@ -30,7 +33,11 @@
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, var(--ash-border));
 	border-radius: var(--ash-cornerRadius-xxLarge);
-	overflow: hidden auto;
+	overflow: hidden;
+}
+
+.ash-sessions-external-activity-bar .ash-sessions-window.height-constrained {
+	overflow-y: auto;
 	scrollbar-width: thin;
 }
 
