@@ -46,7 +46,7 @@ import { IWorkspaceTrustApi } from '../../../platform/workspace/common/workspace
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { IOpenerService } from '../../../platform/opener/common/opener.js';
 import { ITraceSettingsService } from '../../../platform/trace/common/traceSettingsService.js';
-import { IFileDialogService } from '../../../platform/dialogs/common/dialogs.js';
+import { IFileDialogService, type IOpenDialogOptions } from '../../../platform/dialogs/common/dialogs.js';
 import { IAccountService, type AccountState, type AccountLoginCompletion, type AccountLoginChallenge, type AccountLoginMethod } from '../../../platform/accounts/common/accountService.js';
 import { IGitHubService } from '../../../platform/github/common/githubService.js';
 import { IAccountPolicyService } from '../../../workbench/services/policies/common/accountPolicyService.js';
@@ -72,6 +72,9 @@ import { TestWorkspaceService } from '../../../workbench/services/configuration/
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ITextFileService } from '../../../workbench/services/textfile/common/textfiles.js';
+import { TestUriIdentityServices } from '../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
+import { BrowserWorkingCopyService } from '../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
+import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { IWorkbenchHostService } from '../../../workbench/services/host/common/workbenchHostService.js';
 import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
 import { NullLoggerService } from '../../../platform/log/common/log.js';
@@ -80,7 +83,7 @@ import { ISessionsService } from '../../services/sessions/browser/sessionsServic
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { IFileService } from '../../../platform/files/common/files.js';
-import { IProfileStorageService, type ProfileStorageOverview } from '../../../platform/storage/common/profileStorageService.js';
+import { IProfileStorageService, type ProfileStorageOverview, type WorktreePreferences } from '../../../platform/storage/common/profileStorageService.js';
 import { Severity, type INotification, type INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
@@ -355,12 +358,15 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IAppServerHookApi, {
 		onDidChangeHooks: Event.None,
 		list: async () => [{
-			namespace: 'user', configPath: '/fixture/hooks.toml', hooks: [{
+			namespace: 'user', configPath: '/fixture/hooks.toml', pausedEvents: [], hooks: [{
 				id: 'user:hook:fixture', event: 'preToolUse', enabled: false, toolNames: [], program: 'printf', args: ['fixture'],
 			}]
 		}],
 	});
 	services.registerInstance(ITextFileService, { onDidSave: Event.None, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Unexpected text file read'), save: async () => assert.fail('Unexpected text file save') });
+	using workingCopyServices = new TestUriIdentityServices();
+	using workingCopies = workingCopyServices.createInstance(BrowserWorkingCopyService);
+	services.registerInstance(IWorkingCopyService, workingCopies);
 	services.registerInstance(IWorkbenchHostService, { downloadText: () => assert.fail('Unexpected download') });
 	using workspace = new TestWorkspaceService({ id: 'sessions-preferences', folders: [] });
 	services.registerInstance(IWorkspaceContextService, workspace);
@@ -408,10 +414,16 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		configure: async () => { throw new Error('Unexpected per-server configuration'); },
 		removeConfiguration: async () => { throw new Error('Unexpected per-server reset'); },
 	});
+	let selectedFolder: URI | undefined;
+	const folderPickerRequests: IOpenDialogOptions[] = [];
 	services.registerInstance(IFileDialogService, {
 		pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 		pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
-		showOpenDialog: async () => undefined, showSaveDialog: async () => undefined, pickFileToSave: async () => undefined, showSaveConfirm: async () => 2
+		showOpenDialog: async options => {
+			folderPickerRequests.push(options);
+			return selectedFolder ? [selectedFolder] : undefined;
+		},
+		showSaveDialog: async () => undefined, pickFileToSave: async () => undefined, showSaveConfirm: async () => 2
 	});
 	services.registerInstance(IChatSessionNavigationService, { createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
 	using storage = new BrowserStorageService({ ownerWindow: window as unknown as Window, workspaceId: 'sessions-preferences', flushInterval: 0 });
@@ -453,7 +465,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		sessionId: id, threadId: id, revision: 1, path: `/worktrees/${id}`, title: id, sizeBytes: 0,
 	}));
 	let worktreeRevision = 1;
-	let worktreePreferences = { root: null, fetchBeforeCreate: false, autoCleanupEnabled: true, keepCount: 15, confirmDelete: true };
+	let worktreePreferences: WorktreePreferences = { root: null, fetchBeforeCreate: false, autoCleanupEnabled: true, keepCount: 15, confirmDelete: true };
+	let rejectRootChange = false;
 	const cleanupRequests: string[] = [];
 	const storageOverview = observableValue<ProfileStorageOverview | undefined>('device storage', undefined);
 	const measureStorage = async (): Promise<ProfileStorageOverview> => {
@@ -479,8 +492,10 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 			preferences: worktreePreferences,
 		}),
 		configureWorktrees: async (preferences, revision) => {
-			assert.equal(revision, worktreeRevision++);
-			worktreePreferences = { ...preferences, root: null };
+			assert.equal(revision, worktreeRevision);
+			if (rejectRootChange && preferences.root !== worktreePreferences.root) throw new Error('Managed worktrees still exist');
+			worktreeRevision++;
+			worktreePreferences = preferences;
 		},
 		cleanWorktree: async worktree => {
 			cleanupRequests.push(worktree.threadId);
@@ -676,7 +691,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(window.document.querySelector('[data-hook-event="preToolUse"]')?.textContent ?? '', /user:hook:fixture/u);
 	assert.deepEqual([...window.document.querySelectorAll('.ash-hooks-header [role="tab"]')].map(tab => tab.textContent),
-		['User', 'First Code project', 'Second Code project']);
+		['Global', 'First Code project', 'Second Code project']);
 	await preferences.open({ section: 'git' });
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	const instructionField = (label: string) => {
@@ -1213,7 +1228,36 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(categoryButton('worktrees').getAttribute('aria-current'), 'page');
 		const worktreePanel = window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
 		const fields = worktreePanel.querySelector('.ash-settings-card')!;
-		assert.equal(fields.querySelector<HTMLInputElement>('input[aria-label="工作树根目录"]')?.placeholder, '/worktrees');
+		const changeRoot = fields.querySelector<HTMLButtonElement>('.ash-settings-action-row button')!;
+		const rootPath = window.document.getElementById(changeRoot.getAttribute('aria-describedby')!)!;
+		const rootStatus = worktreePanel.querySelector('[role="status"]')!;
+		assert.equal(changeRoot.textContent, '更改');
+		assert.equal(rootPath.textContent, '/worktrees');
+		changeRoot.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.deepEqual(folderPickerRequests.at(-1), {
+			title: '选择工作树根目录', defaultUri: URI.file('/worktrees'),
+			canSelectFolders: true, canSelectFiles: false, availableFileSystems: ['file'],
+		});
+		assert.equal(worktreeRevision, 1, 'canceling does not save');
+		selectedFolder = URI.file('/new worktrees');
+		rejectRootChange = true;
+		changeRoot.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(rootPath.textContent, '/worktrees');
+		assert.match(rootStatus.textContent ?? '', /无法更改工作树根目录/u);
+		rejectRootChange = false;
+		changeRoot.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(worktreePreferences.root, '/new worktrees');
+		assert.equal(rootPath.textContent, '/new worktrees');
+		assert.equal(rootStatus.textContent, '重启 App Server 后使用新的工作树根目录。');
+		selectedFolder = URI.file('/worktrees');
+		changeRoot.click();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.deepEqual(folderPickerRequests.at(-1)?.defaultUri, URI.file('/new worktrees'));
+		assert.equal(worktreePreferences.root, null, 'selecting the default directory clears the override');
+		assert.equal(rootPath.textContent, '/worktrees');
 		const limit = fields.querySelector<HTMLInputElement>('input[aria-label="保留的工作树数量"]')!;
 		assert.equal(limit.value, '15');
 		limit.value = '9';

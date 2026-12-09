@@ -5,8 +5,11 @@ import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { Schemas } from '../../../../base/common/network.js';
+import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IProfileStorageService, type ManagedWorktrees, type WorktreeCleanupTarget, type WorktreePreferences } from '../../../../platform/storage/common/profileStorageService.js';
 import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -31,14 +34,14 @@ export class WorktreesSettings extends SettingsPageRenderer<SettingsSectionRefer
 	private request: AbortController | undefined;
 	private visible = false;
 	private busy = false;
+	private pickingRoot = false;
 	private selectedRows: readonly { target: WorktreeCleanupTarget; checkbox: Checkbox; }[] = [];
-	private draftRoot: string | undefined;
 	private draftCount: string | undefined;
-	private rootError: string | undefined;
 	private countError: string | undefined;
 
 	constructor(container: HTMLElement,
 		@IProfileStorageService private readonly storage: IProfileStorageService,
+		@IFileDialogService private readonly fileDialogs: IFileDialogService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
@@ -47,7 +50,7 @@ export class WorktreesSettings extends SettingsPageRenderer<SettingsSectionRefer
 		const owner = this;
 		this.settings = this._register(instantiation.createInstance(SettingsSectionRenderer, { container, rowPresentation: 'general' }, {
 			categoryId: 'worktrees', groupId: null, title: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.createAndCleanup' }, 'Creation and cleanup'),
-			description: '', help: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.help' }, 'Use Tab to move between settings. Press Enter to save an input. Choose eligible worktrees with Space, then select Clean up.'),
+			description: '', help: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.help' }, 'Use Tab to move between settings. Activate Change to choose the worktree root directory. Press Enter to save the retention limit. Choose eligible worktrees with Space, then select Clean up.'),
 			get fields() { return owner.fields; }, onDidChange: this.changes.event,
 		}, AccessibleViewProviderId.SessionsSettings, AccessibilityVerbositySettingId.SessionsSettings));
 		const panel = h(document, 'section', { className: 'ash-sessions-management-panel' });
@@ -77,16 +80,11 @@ export class WorktreesSettings extends SettingsPageRenderer<SettingsSectionRefer
 		const prefs = snapshot?.preferences;
 		const enabled = !!prefs && !this.busy && !this.request;
 		return [{
-			kind: 'text', id: 'root', enabled,
+			kind: 'action', id: 'root', presentation: 'setting', enabled,
 			label: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.root' }, 'Worktree root directory'),
-			description: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.rootDescription' }, 'Leave blank for the default. Changing the directory requires an App Server restart.'),
-			value: this.draftRoot ?? prefs?.root ?? '', placeholder: snapshot?.defaultRoot ?? '', commitOnChange: true,
-			validationMessage: this.rootError,
-			setValue: value => {
-				this.draftRoot = value;
-				this.rootError = undefined;
-				void this.save({ root: value.trim() || null });
-			},
+			description: prefs?.root ?? snapshot?.defaultRoot ?? localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.rootUnavailable' }, 'Directory unavailable'),
+			actionLabel: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.changeRoot' }, 'Change'),
+			run: () => this.changeRoot(),
 		}, {
 			kind: 'boolean', id: 'fetch', enabled,
 			label: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.fetch' }, 'Fetch remote updates before creating a worktree'),
@@ -157,6 +155,32 @@ export class WorktreesSettings extends SettingsPageRenderer<SettingsSectionRefer
 		}
 	}
 
+	private async changeRoot(): Promise<void> {
+		const snapshot = this.snapshot;
+		if (!snapshot || this.pickingRoot || this.busy || this.request) return;
+		const defaultFolder = URI.file(snapshot.defaultRoot);
+		const currentFolder = snapshot.preferences.root === null ? defaultFolder : URI.file(snapshot.preferences.root);
+		this.pickingRoot = true;
+		try {
+			const folder = (await this.fileDialogs.showOpenDialog({
+				title: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.chooseRoot' }, 'Choose a worktree root directory'),
+				defaultUri: currentFolder,
+				canSelectFolders: true, canSelectFiles: false, availableFileSystems: [Schemas.file],
+			}))?.[0];
+			if (folder?.scheme !== Schemas.file || this.isDisposed || !this.visible) return;
+			const root = folder.fsPath;
+			if (root !== currentFolder.fsPath) {
+				await this.save({ root: root === defaultFolder.fsPath ? null : root });
+			}
+		} catch {
+			if (!this.isDisposed && this.visible) {
+				this.status.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.chooseRootFailed' }, 'Could not open the folder picker.');
+			}
+		} finally {
+			this.pickingRoot = false;
+		}
+	}
+
 	private async save(update: Partial<WorktreePreferences>): Promise<void> {
 		if (this.busy || this.request || !this.snapshot) return;
 		const { preferences, revision } = this.snapshot;
@@ -165,12 +189,15 @@ export class WorktreesSettings extends SettingsPageRenderer<SettingsSectionRefer
 		this.status.textContent = '';
 		try {
 			await this.storage.configureWorktrees({ ...preferences, ...update }, revision);
-			if ('root' in update) this.draftRoot = undefined;
+			if ('root' in update) {
+				this.status.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.rootSaved' }, 'Restart App Server to use the new worktree root.');
+			}
 			if ('keepCount' in update) this.draftCount = undefined;
 		} catch {
-			if ('root' in update) this.rootError = localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.invalidRoot' }, 'Enter an absolute path. Clean up existing managed worktrees before changing their root.');
 			if ('keepCount' in update) this.countError = localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.saveFailed' }, 'Could not save worktree settings.');
-			this.status.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.saveFailed' }, 'Could not save worktree settings.');
+			this.status.textContent = 'root' in update
+				? localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.changeRootFailed' }, 'Could not change the worktree root. If managed worktrees remain, clean them up first.')
+				: localize({ bundle: 'ash.sessions', key: 'sessions.worktrees.saveFailed' }, 'Could not save worktree settings.');
 		} finally {
 			this.busy = false;
 			if (!this.isDisposed) {
