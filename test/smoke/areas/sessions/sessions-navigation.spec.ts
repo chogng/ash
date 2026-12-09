@@ -803,10 +803,7 @@ test('Artifacts home shows its own type navigation and offers seven creation typ
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const home = page.locator('.ash-artifacts-home');
 	await expect(home).toBeVisible();
-	await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page h1')).toHaveText('Artifacts');
-	const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
-	await expect(header.locator('.ash-artifact-title-actions')).toHaveCSS('display', 'none');
-	await expect(header.locator('[data-action-id="sessions.toggleSessionPart"]')).toHaveCount(0);
+	await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
 	const types = sidebar.getByRole('navigation', { name: 'Type', exact: true });
 	await expect(types).toBeVisible();
 	await expect(conversations).toBeHidden();

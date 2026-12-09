@@ -375,8 +375,9 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const creator = page.locator('.ash-artifacts');
-	await expect(page.locator('[data-part="titlebar"]').getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();
+	const artifactHeader = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
 	await expect(creator.locator('.ash-new-artifact-button')).toHaveCount(7);
+	await expect(artifactHeader).toHaveCount(0);
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="editor"] .ash-artifacts')).toBeVisible();
 	await expect(page.locator('[data-part="creator"], [data-part="projects"]')).toHaveCount(0);
@@ -388,6 +389,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await page.keyboard.press('Escape');
 	await expect(design).toBeFocused();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	await expect(artifactHeader.getByRole('heading', { name: 'Untitled design', exact: true })).toBeVisible();
 	for (const part of ['sidebar', 'sessions']) {
 		await expect(page.locator(`[data-part="${part}"]`)).toBeVisible();
 	}
@@ -398,7 +400,8 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	const world = canvas.locator('.ash-canvas-world');
 	const transform = await world.evaluate(element => (element as HTMLElement).style.transform);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await expect(creator.getByRole('button', { name: 'Docs', exact: true })).toBeFocused();
+	await expect(creator).toBeFocused();
+	await expect(artifactHeader).toHaveCount(0);
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 	workspace = creator.locator('.ash-artifacts-workspace:visible');
 	canvas = workspace.getByRole('region', { name: 'Design canvas' });
@@ -498,14 +501,18 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await language.press('Enter');
 	({ workbench, application } = await restartWorkbench());
 	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 	const creator = page.locator('.ash-artifacts');
-	for (const title of ['文档', '幻灯片', '设计']) { await expect(creator.getByRole('button', { name: title, exact: true })).toBeVisible(); }
-	await creator.getByRole('button', { name: '幻灯片', exact: true }).focus();
-	await page.keyboard.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Artifacts 导航返回首页/);
+	const home = creator.locator('.ash-artifacts-home');
+	const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
+	const help = page.locator('.ash-accessible-view-content');
+	const commands = new QuickAccess(page);
+	await artifacts.click();
+	for (const title of ['文档', '幻灯片', '设计']) { await expect(home.getByRole('button', { name: title, exact: true })).toBeVisible(); }
+	await home.getByRole('button', { name: '幻灯片', exact: true }).press('Alt+F1');
+	await expect(help).toHaveValue(/Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+	await commands.runCommand('sessions.artifacts.open.slides');
 	const pages = creator.getByRole('combobox', { name: '页面', exact: true });
 	const addSlide = creator.getByRole('button', { name: '添加幻灯片', exact: true });
 	await addSlide.click();
@@ -513,10 +520,11 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(pages.locator('option')).toHaveText(['第 1 页', '第 2 页']);
 	await addSlide.click();
 	await expect(pages.locator('option:checked')).toHaveText('第 3 页');
-	const titlebar = page.locator('[data-part="titlebar"]');
-	await titlebar.getByRole('button', { name: 'Artifacts 首页', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	await expect(titlebar.locator('.ash-sessions-titlebar-editor-page h1')).toBeVisible();
+	await artifacts.press('Enter');
+	await expect(home).toBeVisible();
+	await expect(header).toHaveCount(0);
+	await commands.runCommand('sessions.artifacts.open.design');
+	await expect(header.getByRole('heading', { name: '未命名设计', exact: true })).toBeVisible();
 	await expect(creator.locator('[data-artifact-mode="design"] .ash-artifacts-workspace-navigation')).toHaveCount(0);
 	const canvas = page.getByRole('region', { name: '设计画布', exact: true });
 	await canvas.press('r');
@@ -525,15 +533,15 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 		await expect(page.getByRole('menu').getByRole('menuitem', { name: label, exact: true })).toBeEnabled();
 	}
 	await page.keyboard.press('Escape');
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await expect(creator.getByRole('button', { name: '设计', exact: true })).toBeVisible();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-	await expect(titlebar.getByRole('heading', { name: '未命名幻灯片', exact: true })).toBeVisible();
-	const back = titlebar.getByRole('button', { name: 'Artifacts 首页', exact: true });
-	await back.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/使用窗口标题栏返回 Artifacts/u);
+	await artifacts.press('Enter');
+	await expect(home).toBeVisible();
+	await commands.runCommand('sessions.artifacts.open.slides');
+	await expect(header.getByRole('heading', { name: '未命名幻灯片', exact: true })).toBeVisible();
+	const close = header.getByRole('button', { name: '关闭编辑区域', exact: true });
+	await close.press('Alt+F1');
+	await expect(help).toHaveValue(/在作品编辑器的窗口标题栏[\s\S]*点击 Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
-	await expect(back).toBeFocused();
+	await expect(close).toBeFocused();
 });
 
 test('Sessions Design vector booleans keep editable operands, holes, history and exported paths', async ({ target, workbench }, testInfo) => {

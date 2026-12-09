@@ -416,7 +416,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await expect(title).toHaveText('Release deck');
 	const pin = sidebar.getByRole('button', { name: 'Release deck', exact: true });
 	await expect(pin).toBeVisible();
-	await header.getByRole('button', { name: 'Close artifact' }).click();
+	await header.getByRole('button', { name: 'Close editor', exact: true }).click();
 	const composer = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 	await composer.focus();
 	await page.keyboard.insertText(link);
@@ -448,7 +448,8 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await expect(title).toHaveText('Release deck');
 	await chooseAction('Delete…');
 	await confirmation.getByRole('button', { name: 'Delete', exact: true }).click();
-	await expect(header.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible();
+	await expect(page.locator('.ash-artifacts-home')).toBeVisible();
+	await expect(header).toHaveCount(0);
 	await expect(pin).toHaveCount(0);
 	await expect(page.locator('.ash-artifacts-card').filter({ hasText: 'Release deck' })).toHaveCount(0);
 });

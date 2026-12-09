@@ -23,7 +23,7 @@ import { EditorHasMultipleToolsContext } from '../menus.js';
 
 /** An editor page can supply its own window title and actions. The pane retains ownership of the element. */
 export interface ISessionsEditorPage extends IEditorPane {
-	readonly titlebarContent: HTMLElement;
+	readonly titlebarContent: HTMLElement | undefined;
 }
 
 /** Sessions keeps product pages alive independently of per-session document restoration. */

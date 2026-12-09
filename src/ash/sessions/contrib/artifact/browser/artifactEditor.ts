@@ -59,7 +59,9 @@ class ArtifactToggleActionViewItem extends ButtonActionViewItem {
 export class ArtifactEditorPane extends EditorPane implements ISessionsEditorPage {
 	public readonly id = 'sessions.editor.artifacts';
 	public page!: ArtifactEditorView;
-	public get titlebarContent(): HTMLElement { return this.page.titlebarContent; }
+	public get titlebarContent(): HTMLElement | undefined {
+		return this.page.activeWorkspaceRequest ? this.page.titlebarContent : undefined;
+	}
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IThemeService themeService: IThemeService,
@@ -142,8 +144,6 @@ export class ArtifactEditorView extends Disposable {
 		if (hint) { this.domNode.setAttribute('aria-description', hint); }
 		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument,
 			localize('sessions.artifacts.workspaceActions', 'Workspace actions'), Menus.ArtifactTitleBar));
-		this.titlebar.setTitle(localize('sessions.artifacts.title', 'Artifacts'));
-		this.titlebar.setActionsVisible(false);
 		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
 		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.titlebar.closeTitleMenu()));
 		const header = this.titlebar.domNode;
@@ -450,7 +450,6 @@ export class ArtifactEditorView extends Disposable {
 		this.titleListener.clear();
 		this.titlebar.setTitleActions(undefined);
 		this.titlebar.setActions([]);
-		this.titlebar.setTitle(localize('sessions.artifacts.title', 'Artifacts'));
 		this.storage.remove('sessions.artifacts.activeMode', StorageScope.WORKSPACE);
 		this.updateVisibility();
 		this.renderArtifacts();
@@ -464,7 +463,6 @@ export class ArtifactEditorView extends Disposable {
 	private updateVisibility(): void {
 		this.homeDomNode.hidden = this.activeWorkspace !== undefined;
 		this.workspacesDomNode.hidden = this.activeWorkspace === undefined;
-		this.titlebar.setActionsVisible(this.activeWorkspace !== undefined);
 		for (const [key, workspace] of this.workspaces) {
 			const active = key === this.activeWorkspace?.key;
 			const detached = this.popouts.has(workspace);

@@ -204,6 +204,8 @@ suite('sessions browser component', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		const creator = page.locator('.ash-artifacts');
+		await expect(creator).toHaveAccessibleName('Artifacts');
+		await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
 		const navigation = creator.locator('.ash-tab-list-navigation');
 		const tabs = navigation.getByRole('tablist', { name: '作品归属' });
 		const all = tabs.getByRole('tab', { name: '全部', exact: true });

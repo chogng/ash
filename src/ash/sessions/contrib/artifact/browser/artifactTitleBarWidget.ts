@@ -32,7 +32,6 @@ export class ArtifactTitleBarWidget extends Disposable {
 	private edit: { readonly title: string; readonly rename: RenameArtifact; saving: boolean; } | undefined;
 	private hasTitleActions = false;
 	private title = '';
-	private readonly actionsHost: HTMLElement;
 	private readonly toolbar: WorkbenchToolBar;
 	private contentActions: readonly IAction[] = [];
 
@@ -65,8 +64,8 @@ export class ArtifactTitleBarWidget extends Disposable {
 			onCancel: () => { if (!this.edit?.saving) this.finishRename(true); },
 			onBlur: () => { if (!this.edit?.saving) this.finishRename(false); },
 		}, this._register(new DisposableStore()));
-		this.actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
-		this.domNode.append(this.heading, this.actionsHost);
+		const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
+		this.domNode.append(this.heading, actionsHost);
 		const options = {
 			ariaLabel, presentation: 'inherit-foreground' as const, highlightToggledItems: true,
 			actionViewItemProvider: (action: IAction, options: ActionViewItemOptions) =>
@@ -75,9 +74,9 @@ export class ArtifactTitleBarWidget extends Disposable {
 					: undefined,
 		};
 		this.toolbar = this._register(menu
-			? instantiationService.createInstance(MenuWorkbenchToolBar, this.actionsHost, menu, { ...options, contextKeyService: contextKeys })
-			: new WorkbenchToolBar(this.actionsHost, contextMenus, options));
-		this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.actionsHost, Menus.EditorPartLayout, {
+			? instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, menu, { ...options, contextKeyService: contextKeys })
+			: new WorkbenchToolBar(actionsHost, contextMenus, options));
+		this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.EditorPartLayout, {
 			ariaLabel: localize('sessions.layout.editorActions', 'Editor layout'),
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
@@ -178,10 +177,6 @@ export class ArtifactTitleBarWidget extends Disposable {
 	private updateActions(): void {
 		if (this.toolbar instanceof MenuWorkbenchToolBar) this.toolbar.setTrailingActions(this.contentActions);
 		else this.toolbar.setActions(this.contentActions);
-	}
-
-	setActionsVisible(visible: boolean): void {
-		this.actionsHost.hidden = !visible;
 	}
 
 	protected override disposeCore(): void {
