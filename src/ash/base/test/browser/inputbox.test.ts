@@ -194,12 +194,15 @@ test('InputBox owns enabled, read-only, and validation accessibility state', () 
 	assert.equal(inputBox.inputElement.getAttribute('aria-invalid'), 'true');
 	inputBox.showValidation('A value is required');
 	assert.equal(message.hidden, false);
+	const description = dom.window.document.createElement('p');
+	description.id = 'rule';
+	dom.window.document.body.append(description);
+	inputBox.inputElement.setAttribute('aria-describedby', `${description.id} ${message.id}`);
+	inputBox.showValidation('Still required');
+	assert.equal(inputBox.inputElement.getAttribute('aria-describedby'), `${description.id} ${message.id}`);
 	inputBox.showValidation('');
 	assert.equal(inputBox.inputElement.hasAttribute('aria-invalid'), false);
-	assert.equal(
-		inputBox.inputElement.hasAttribute('aria-describedby'),
-		false,
-	);
+	assert.equal(inputBox.inputElement.getAttribute('aria-describedby'), description.id);
 
 	inputBox.dispose();
 	dom.window.close();

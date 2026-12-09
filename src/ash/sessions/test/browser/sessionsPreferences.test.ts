@@ -254,11 +254,13 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(ILanguageModelsService, chat as unknown as ILanguageModelsService);
 	let modelDefaults: AgentModelDefaults = { revision: 1, model: null, reasoningEffort: null, codeReviewModel: otherModel, commitMessageModel: null, commitMessageEnabled: false };
 	const modelWrites: AgentModelDefaultsUpdate[] = [];
+	let rejectCommitInstructions = false;
 	services.registerInstance(IAgentModelsService, {
 		onDidChangeModels: Event.None,
 		readDefaults: async () => modelDefaults,
 		configureDefaults: async (update, revision) => {
 			assert.equal(revision, modelDefaults.revision);
+			if (rejectCommitInstructions && update.commitMessageInstructions !== undefined) throw new Error('Config is locked.');
 			modelWrites.push(update);
 			modelDefaults = { ...modelDefaults, ...update, revision: revision + 1 };
 		},
@@ -595,7 +597,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
 	assert.equal(categoryButton('storage'), null);
-	for (const id of ['execution-trace', 'appearance', 'browser', 'tab', 'code-intelligence', 'environment', 'desktop-app', 'account', 'design', 'dictation', 'general']) {
+	assert.equal(categoryButton('tab'), null);
+	for (const id of ['execution-trace', 'appearance', 'browser', 'code-intelligence', 'environment', 'desktop-app', 'account', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
 		assert.equal(categoryButton(id).getAttribute('aria-current'), 'page', `reopening navigates to ${id}`);
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
@@ -638,17 +641,60 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		['User', 'First Code project', 'Second Code project']);
 	await preferences.open({ section: 'git' });
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
-	await new Promise(resolve => setTimeout(resolve, 0));
-	const commitInstructions = window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit instructions"]')!;
-	const pullRequestInstructions = window.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Pull request instructions"]')!;
-	assert.ok(commitInstructions && pullRequestInstructions);
-	commitInstructions.value = 'Start with a verb.\nExplain the reason.';
-	commitInstructions.dispatchEvent(new window.Event('change', { bubbles: true }));
-	pullRequestInstructions.value = 'Include the test results.\nKeep the title short.';
-	pullRequestInstructions.dispatchEvent(new window.Event('change', { bubbles: true }));
-	await new Promise(resolve => setTimeout(resolve, 0));
-	assert.equal(modelDefaults.commitMessageInstructions, commitInstructions.value);
-	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), pullRequestInstructions.value);
+	const instructionField = (label: string) => {
+		const field = window.document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
+		assert.ok(field);
+		return field;
+	};
+	const editInstructions = (field: HTMLTextAreaElement, value: string) => {
+		field.value = value;
+		field.dispatchEvent(new window.Event('change', { bubbles: true }));
+	};
+	const savedCommit = 'Start with a verb.\nExplain the reason.';
+	const savedPullRequest = 'Include the test results.\nKeep the title short.';
+	await new Promise<void>(resolve => setImmediate(resolve));
+	editInstructions(instructionField('Commit instructions'), savedCommit);
+	editInstructions(instructionField('Pull request instructions'), savedPullRequest);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelDefaults.commitMessageInstructions, savedCommit);
+	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), savedPullRequest);
+
+	const commitDraft = 'Explain the verification.';
+	const pullRequestDraft = '字'.repeat(6 * 1024);
+	rejectCommitInstructions = true;
+	editInstructions(instructionField('Commit instructions'), commitDraft);
+	editInstructions(instructionField('Pull request instructions'), pullRequestDraft);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelDefaults.commitMessageInstructions, savedCommit);
+	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), savedPullRequest);
+	await preferences.close();
+	assert.equal(settingsPage(), null);
+	await preferences.open({ section: 'git' });
+	const commitInstructions = instructionField('Commit instructions');
+	const pullRequestInstructions = instructionField('Pull request instructions');
+	const validationMessage = (field: HTMLTextAreaElement) => {
+		assert.equal(field.getAttribute('aria-invalid'), 'true');
+		const [descriptionId, errorId] = field.getAttribute('aria-describedby')!.split(' ');
+		assert.ok(window.document.getElementById(descriptionId)?.textContent);
+		const error = window.document.getElementById(errorId);
+		assert.equal(error?.getAttribute('role'), 'alert');
+		return error?.textContent;
+	};
+	assert.equal(commitInstructions.value, commitDraft);
+	assert.equal(validationMessage(commitInstructions), 'Could not save instructions. Config is locked.');
+	assert.equal(pullRequestInstructions.value, pullRequestDraft);
+	assert.equal(validationMessage(pullRequestInstructions), 'Enter up to 16 KB of text without null characters.');
+	rejectCommitInstructions = false;
+	commitInstructions.focus();
+	commitInstructions.blur();
+	const repairedPullRequest = 'Include the test results and link related issues.';
+	editInstructions(pullRequestInstructions, repairedPullRequest);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(modelDefaults.commitMessageInstructions, commitDraft);
+	assert.equal(configuration.getValue('sessions.git.pullRequestInstructions'), repairedPullRequest);
+	assert.equal(commitInstructions.hasAttribute('aria-invalid'), false);
+	assert.equal(pullRequestInstructions.hasAttribute('aria-invalid'), false);
+	assert.deepEqual(modelWrites, [{ commitMessageInstructions: savedCommit }, { commitMessageInstructions: commitDraft }]);
 	const settingsSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input')!;
 	settingsSearch.value = 'compact';
 	settingsSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
@@ -996,7 +1042,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	const followCurrent = [...window.document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(option => option.textContent === 'Follow Current Model')!;
 	followCurrent.click();
 	await new Promise(resolve => setImmediate(resolve));
-	assert.deepEqual(modelWrites, [{ commitMessageInstructions: 'Start with a verb.\nExplain the reason.' }, { codeReviewModel: null }]);
+	assert.deepEqual(modelWrites.filter(update => 'codeReviewModel' in update), [{ codeReviewModel: null }]);
 	assert.equal(reviewSelector.textContent?.trim(), 'Follow Current Model');
 	await preferences.open({ section: 'agents' });
 	await new Promise(resolve => setImmediate(resolve));
@@ -1162,13 +1208,6 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ section: 'desktop-app' });
 	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
 	back();
-	const openCategoryAction = async (section: string, label: string): Promise<void> => {
-		await preferences.open({ section });
-		const button = [...window.document.querySelectorAll<HTMLButtonElement>('.ash-sessions-settings-page button')].find(button => button.textContent === label);
-		assert.ok(button, `${section} offers ${label}`);
-		button.click();
-		await new Promise<void>(resolve => setImmediate(resolve));
-	};
 	const openRestoreAction = async (): Promise<void> => {
 		await preferences.open({ section: 'desktop-app' });
 		window.document.querySelector<HTMLButtonElement>('[data-settings-item-id="sessions.storage"] button')!.click();
@@ -1188,7 +1227,6 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(restoreOpened, 1);
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);
-	await openCategoryAction('tab', 'Open Tab settings');
 	await preferences.open({ section: 'general' });
 	const terminalLocation = window.document.querySelector('[data-settings-item-id="terminal.integrated.defaultLocation"]');
 	assert.ok(terminalLocation);
@@ -1214,9 +1252,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
 	assert.doesNotMatch(environmentPage.textContent ?? '', /Select Default Profile/u);
 	back();
-	assert.deepEqual(editorOpens.map(open => ({ section: new URL(open.resource).searchParams.get('target'), target: open.target })), [
-		{ section: 'editor-opening', target: 'modalGroup' },
-	]);
+	assert.deepEqual(editorOpens, []);
 	assert.equal(editorReveals, 1);
 
 	await preferences.open({ section: 'appearance' });

@@ -46,7 +46,6 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 			'sessions.settings.hooks': '钩子',
 			'sessions.git.reviewDelivery': '审查结果呈现方式',
 			'sessions.settings.browser': '浏览器',
-			'sessions.settings.tab': '标签页',
 			'sessions.settings.codeIntelligence': '代码智能',
 			'sessions.settings.environment': '环境',
 		})) {

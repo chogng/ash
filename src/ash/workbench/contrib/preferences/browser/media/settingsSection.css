@@ -41,6 +41,17 @@
 	min-height: 5lh;
 }
 
+.ash-settings-section .ash-input-box-message {
+	padding: 0 var(--ash-spacing-size80) var(--ash-spacing-size40);
+	color: var(--ash-error-foreground);
+	font-size: var(--ash-fontSize-label1);
+	overflow-wrap: anywhere;
+}
+
+.ash-settings-section .ash-input-box-field.has-validation.is-focused {
+	border-color: var(--ash-focusBorder);
+}
+
 .ash-settings-menu-field {
 	min-width: 0;
 	max-width: 100%;

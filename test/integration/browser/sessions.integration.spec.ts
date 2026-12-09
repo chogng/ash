@@ -1737,18 +1737,20 @@ test.describe('Sessions settings components', () => {
 
 	test('Code Intelligence and Environment show their settings in the Agent Window', async ({ page }) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="code-intelligence"]').click();
+		const navigation = sessionsSettingsNavigation(settings);
+		await expect(navigation.locator('[data-settings-category-id="tab"]')).toHaveCount(0);
+		await navigation.locator('[data-settings-category-id="code-intelligence"]').click();
 		const codeIntelligence = settings.getByRole('region', { name: 'Code Intelligence', exact: true });
 		await expect(codeIntelligence.getByRole('switch', { name: 'Enable LSPs', exact: true })).toBeVisible();
 		await expect(codeIntelligence.getByRole('switch', { name: 'Enable LSPs for Worktrees', exact: true })).toBeVisible();
 
-		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="environment"]').click();
+		await navigation.locator('[data-settings-category-id="environment"]').click();
 		const environment = settings.getByRole('region', { name: 'Environment', exact: true });
 		await expect(environment.getByRole('combobox', { name: 'Default approval mode', exact: true })).toBeVisible();
 		await expect(page.locator('.ash-settings-editor')).toHaveCount(0);
 	});
 
-	test('Language and Tab settings open the Workbench editor', async ({
+	test('Language settings open the Workbench editor', async ({
 		page,
 	}, testInfo) => {
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
@@ -1765,24 +1767,13 @@ test.describe('Sessions settings components', () => {
 			contentType: 'image/png',
 		});
 		const closeSharedSettings = page.getByRole('toolbar', { name: 'Close Ash Settings', exact: true }).getByRole('button', { name: 'Close', exact: true });
-		await closeSharedSettings.click();
-		await expect(chat).toHaveAttribute('aria-current', 'page');
-		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
-		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="tab"]').click();
-		await settings.getByRole('button', { name: 'Open Tab settings', exact: true }).click();
-		await expect(settings).toHaveCount(0);
-		await expect(sharedSettings).toBeVisible();
-		await expect(sharedSettings.locator('[data-active-settings-category]')).toHaveAttribute(
-			'data-active-settings-category',
-			'editor-opening',
-		);
 		const search = sharedSettings.getByRole('searchbox');
 		for (const id of ['sessions.chat.shareServiceUrl', 'sessions.chat.privateShareServiceUrl']) {
 			await search.fill(`@id:${id}`);
 			await expect(sharedSettings.locator(`[data-settings-item-id="${id}"]`).getByRole('textbox')).toBeVisible();
 		}
 		await closeSharedSettings.click();
+		await expect(chat).toHaveAttribute('aria-current', 'page');
 	});
 
 	test('preferences JSON actions reveal ordinary Code editors with their shared configuration resources', async ({

@@ -46,6 +46,7 @@ export type SettingsSectionField = { readonly description?: string; } & (
 		readonly placeholder: string;
 		readonly enabled: boolean;
 		readonly multiline?: boolean;
+		readonly validationMessage?: string;
 		/** Commit when leaving a modified field, or on Enter in a single-line field. */
 		readonly commitOnChange?: boolean;
 		readonly setValue: (value: string) => void;

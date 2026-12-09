@@ -301,17 +301,10 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		this.message.textContent = message;
 		this.message.hidden = !message || presentation === 'accessible';
 		this.element.classList.toggle('has-validation', Boolean(message));
-		if (message) {
-			setAriaAttribute(this.inputElement, 'invalid', true);
-			setAriaAttribute(
-				this.inputElement,
-				'describedby',
-				this.message.id,
-			);
-		} else {
-			setAriaAttribute(this.inputElement, 'invalid', undefined);
-			setAriaAttribute(this.inputElement, 'describedby', undefined);
-		}
+		const descriptions = (getAriaAttribute(this.inputElement, 'describedby') ?? '').split(/\s+/).filter(id => id && id !== this.message.id);
+		if (message) descriptions.push(this.message.id);
+		setAriaAttribute(this.inputElement, 'invalid', message ? true : undefined);
+		setAriaAttribute(this.inputElement, 'describedby', descriptions.join(' ') || undefined);
 	}
 
 	private syncReadOnly(): void {

@@ -150,7 +150,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 			switch (field.kind) {
 				case 'status': return field.text;
 				case 'action': return [field.label, field.description, field.actionLabel].filter(Boolean).join(': ');
-				case 'text': return `${field.label}: ${field.value}`;
+				case 'text': return [`${field.label}: ${field.value}`, field.validationMessage].filter(Boolean).join('\n');
 				case 'select': return `${field.label}: ${field.options.find(option => option.value === field.value)?.label ?? ''}`;
 				case 'menu': return this.menuValueLabel(field);
 				case 'boolean': return `${field.label}: ${field.value
@@ -223,12 +223,21 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					if (descriptionId) input.inputElement.setAttribute('aria-describedby', descriptionId);
 					const acceptValue = (value: string): void => {
 						const current = this.fields.get(field.id);
-						if (current?.kind === 'text' && current.enabled && current.value !== value) {
+						if (current?.kind === 'text' && current.enabled && (current.value !== value || current.validationMessage)) {
 							current.setValue(value);
 						}
 					};
 					if (field.commitOnChange) {
 						this._register(addDisposableListener(input.inputElement, 'change', () => acceptValue(input.value)));
+						let retryValue: string | undefined;
+						this._register(input.onDidFocus(() => {
+							const current = this.fields.get(field.id);
+							retryValue = current?.kind === 'text' && current.validationMessage ? input.value : undefined;
+						}));
+						// A rejected write can be retried without editing the draft again.
+						this._register(input.onDidBlur(() => {
+							if (retryValue === input.value) acceptValue(input.value);
+						}));
 						if (!field.multiline) {
 							this._register(input.onKeyDown(event => {
 								if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
@@ -307,6 +316,8 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					control.value = field.value;
 				}
 				control.enabled = field.enabled;
+				const previousMessage = previous?.kind === 'text' ? previous.validationMessage : undefined;
+				if (field.validationMessage !== previousMessage) control.showValidation(field.validationMessage ?? '');
 			}
 			else if (field.kind === 'boolean' && control instanceof Switch) { control.checked = field.value; control.enabled = field.enabled; }
 			else if (field.kind === 'select' && control instanceof SelectBox) { if (JSON.stringify(control.options) !== JSON.stringify(field.options)) { control.setOptions(field.options); } control.value = field.value; control.enabled = field.enabled; }
