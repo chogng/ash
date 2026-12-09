@@ -14,16 +14,23 @@ import type { ChatProjectEdit } from './projectDialogService.js';
 import { IProjectsService, type ProjectSortOrder } from './projectsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IContextMenuMenuDelegate, IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../browser/menus.js';
 
 export const ARCHIVE_PROJECT_COMMAND = 'projects.archive';
 
+export const SidebarProjectIsCodeContext = new RawContextKey<boolean>('sidebarProject.isCode', false);
+export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
+
+const unpinProjectAction = {
+	key: 'unpin', group: '1_edit', order: 0, icon: Lxicon.pinFilled, title: localize('sessions.list.unpinProject', 'Unpin'),
+} as const;
+
 const sidebarProjectActions = [
 	{ key: 'pin', group: '1_edit', order: 0, icon: Lxicon.pin, title: localize('sessions.list.pinProject', 'Pin') },
-	{ key: 'unpin', group: '1_edit', order: 0, icon: Lxicon.pinFilled, title: localize('sessions.list.unpinProject', 'Unpin') },
+	unpinProjectAction,
 	{ key: 'edit', group: '2_appearance', order: 1, icon: Lxicon.gear, title: localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit') },
 	{ key: 'memory', group: '2_appearance', order: 2, icon: Lxicon.brain, title: localize('projects.projectMemories', 'Project memory') },
 	{ key: 'manageBots', group: '2_bots', order: 1, icon: Lxicon.bot, title: localize('sessions.projectBots.manage', 'Manage Bots') },
@@ -56,6 +63,21 @@ function registerSidebarProjectActions(menuId: MenuId, editTitle: string): void 
 
 registerSidebarProjectActions(Menus.SidebarChatProjectContext, localize('projects.settings', 'Project settings'));
 registerSidebarProjectActions(Menus.SidebarCodeProjectContext, localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit'));
+const projectPinEnabled = SidebarProjectPinStateContext.isEqualTo('pinned');
+MenusRegistry.appendMenuItems([{
+	id: Menus.SessionSectionToolbar,
+	item: {
+		command: {
+			id: `sessions.sidebarProject.${unpinProjectAction.key}`,
+			title: localize('projects.unpin', 'Unpin project'),
+			icon: unpinProjectAction.icon,
+			precondition: projectPinEnabled,
+		},
+		group: 'navigation',
+		order: 1,
+		when: ContextKeyExpr.or(projectPinEnabled, SidebarProjectPinStateContext.isEqualTo('busy')),
+	},
+}]);
 
 export function showSidebarProjectMenu(contextMenus: IContextMenuService, context: IContextKeyService,
 	mode: 'chat' | 'code', target: SidebarProjectMenuTarget, presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget'>): void {

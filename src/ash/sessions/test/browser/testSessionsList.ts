@@ -1,6 +1,7 @@
 import { Event } from '../../../base/common/event.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { createTestMenuToolbarServices } from '../../../platform/actions/test/browser/testMenuToolbarServices.js';
+import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { ILabelService } from '../../../platform/label/common/label.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
@@ -15,6 +16,9 @@ export class TestSessionsList extends SessionsList {
 		const services = createTestMenuToolbarServices(args[12], args[10], parent instanceof InstantiationService ? parent : undefined);
 		if (!services.has(IAccessibilityService)) {
 			services.registerInstance(IAccessibilityService, { onDidChangeReducedMotion: Event.None, isMotionReduced: () => true } as IAccessibilityService);
+		}
+		if (!services.has(IContextKeyService)) {
+			services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 		}
 		args[23] = services;
 		try {

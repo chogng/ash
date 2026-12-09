@@ -1,5 +1,6 @@
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsService } from '../../contrib/projects/browser/projectsService.js';
+import { SidebarProjectIsCodeContext } from '../../contrib/projects/browser/projectsActions.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
@@ -104,6 +105,8 @@ test('Code project actions use the saved workspace and yield to later navigation
 		openNewSession: (_title, options) => { opened.push(options); },
 	} as ISessionsService);
 	const menus = new MenuService(commands, context);
+	assert.deepEqual(menus.getMenuActions(Menus.SessionSectionToolbar), []);
+	SidebarProjectIsCodeContext.bindTo(context).set(true);
 	const newSession = (menu: typeof Menus.SessionSectionToolbar) => {
 		const actions = menus.getMenuActions(menu, { arg: { projectId: project.id } });
 		const action = actions.flatMap(([, items]) => items).find(item => item.id === 'sessionsView.sectionNewSession');

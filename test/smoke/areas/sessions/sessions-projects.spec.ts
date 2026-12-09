@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import type { Locator } from '@playwright/test';
 import type { BaseWindow, OpenDialogOptions } from 'electron';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { DEVELOPMENT_DIR_PERMISSIONS, RESTRICTED_DIR_PERMISSIONS } from '../../../../src/ash/platform/workspace/common/workspaceTrust.js';
@@ -49,7 +50,8 @@ test('sidebar project menus share actions and retain appearance across window re
 		const read = async (projectId: string) => (await client.request(APP_SERVER_METHODS['project/read'], { projectId })).project;
 		let page = await workbench.openAgentsWindow(target.kind);
 		const header = (name: string) => page.getByRole('button', { name, exact: true });
-		const expectProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['Pin', 'Rename', 'Change Icon...', 'Change Color...', 'Archive', 'Delete']);
+		const expectChatProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['Pin', 'Project settings', 'Project memory', 'Archive', 'Delete']);
+		const expectCodeProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText(['New conversation in this project', 'Pin', 'Edit', 'Manage Bots', 'Archive', 'Delete']);
 		const projectRow = (id: string) => page.locator(`.ash-sessions-list:visible [data-project-id="${id}"]`);
 		const more = (id: string) => projectRow(id).getByRole('button', { name: 'More project actions', exact: true });
 		const setPinned = async (id: string, name: string, pinned: boolean) => {
@@ -58,35 +60,47 @@ test('sidebar project menus share actions and retain appearance across window re
 			await expect(projectRow(id)).toHaveAttribute('data-parent-section', pinned ? 'pinned' : 'projects');
 			await expect(header(name)).toBeFocused();
 		};
-		const pick = async (action: string, title: string, choice: string) => {
-			await page.getByRole('menuitem', { name: action, exact: true }).click();
-			const picker = new QuickAccess(page);
-			await expect(picker.input).toHaveAttribute('placeholder', title);
-			await picker.search(choice);
-			await picker.select(choice);
+		const setAppearance = async (dialog: Locator, icon: string, color?: string) => {
+			const appearance = 'Change project appearance';
+			await dialog.getByRole('button', { name: appearance, exact: true }).click();
+			const picker = page.getByRole('dialog', { name: appearance, exact: true });
+			await picker.getByRole('combobox', { name: 'Search icons' }).fill(icon);
+			await picker.getByRole('option', { name: icon, exact: true }).click();
+			if (color) await picker.getByRole('button', { name: color, exact: true }).click();
+			await picker.getByRole('button', { name: 'Done', exact: true }).click();
 		};
+		const chatSettings = () => page.getByRole('dialog', { name: 'Project settings', exact: true });
+		const save = async (dialog: Locator) => {
+			await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+			await expect(dialog).toHaveCount(0);
+		};
+		const expectChatColor = () => expect(header(chat.name).locator('.ash-sessions-list-project-icon')).toHaveAttribute('style', /color: var\(--ash-terminal-ansiRed\)/);
 
 		await header(chat.name).click({ button: 'right' });
-		await expectProjectMenu();
+		await expectChatProjectMenu();
 		await page.keyboard.press('Escape');
 		await header(chat.name).hover();
 		await more(chat.projectId).click();
-		await expectProjectMenu();
-		await pick('Change Icon...', 'Change project icon', 'Chat');
+		await expectChatProjectMenu();
+		await page.getByRole('menuitem', { name: 'Project settings', exact: true }).click();
+		await setAppearance(chatSettings(), 'chat', 'Red');
+		await save(chatSettings());
 		await expect(header(chat.name).locator('[data-ash-icon-id="chat"]')).toHaveCount(1);
-		await header(chat.name).press('Shift+F10');
-		await pick('Change Color...', 'Change project color', 'Red');
 		await expect.poll(async () => (await read(chat.projectId)).color).toBe('terminal.ansiRed');
-		await expect(header(chat.name).locator('.ash-sessions-list-project-icon')).toHaveAttribute('style', /color: var\(--ash-terminal-ansiRed\)/);
+		await expectChatColor();
 		await setPinned(chat.projectId, chat.name, true);
 
 		page = await workbench.reopenAgentsWindow(application, page);
 		await expect(projectRow(chat.projectId)).toHaveAttribute('data-parent-section', 'pinned');
 		await setPinned(chat.projectId, chat.name, false);
 		await expect(header(chat.name).locator('[data-ash-icon-id="chat"]')).toHaveCount(1);
+		await expectChatColor();
 		await header(chat.name).press('Shift+F10');
-		await pick('Change Icon...', 'Change project icon', 'Default');
+		await page.getByRole('menuitem', { name: 'Project settings', exact: true }).press('Enter');
+		await setAppearance(chatSettings(), 'projects');
+		await save(chatSettings());
 		await expect.poll(async () => (await read(chat.projectId)).icon).toBeUndefined();
+		await expect(header(chat.name).locator('[data-ash-icon-id="projects"]')).toHaveCount(1);
 		expect((await read(chat.projectId)).color).toBe('terminal.ansiRed');
 
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
@@ -95,22 +109,25 @@ test('sidebar project menus share actions and retain appearance across window re
 		await header(code.name).click();
 		await expect(page.getByRole('menu')).toHaveCount(0);
 		await header(code.name).click({ button: 'right' });
-		await expectProjectMenu();
-		await pick('Change Icon...', 'Change project icon', 'Chat');
-		await expect(header(code.name).locator('[data-ash-icon-id="chat"]')).toHaveCount(1);
-		expect((await read(code.projectId)).icon).toBe('chat');
+		await expectCodeProjectMenu();
+		await page.keyboard.press('Escape');
 		await header(code.name).press('Tab');
+		await expect(projectRow(code.projectId).getByRole('button', { name: 'New conversation in this project', exact: true })).toBeFocused();
+		await page.keyboard.press('Tab');
 		await expect(more(code.projectId)).toBeFocused();
 		await more(code.projectId).press('Enter');
-		await expectProjectMenu();
-		await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-		const rename = page.getByRole('dialog', { name: 'Rename project', exact: true });
-		const name = rename.getByRole('textbox', { name: 'Project name', exact: true });
+		await expectCodeProjectMenu();
+		await page.getByRole('menuitem', { name: 'Edit', exact: true }).press('Enter');
+		const edit = page.getByRole('dialog', { name: 'Edit', exact: true });
+		const name = edit.getByRole('textbox', { name: 'What are you working on?', exact: true });
 		await expect(name).toHaveValue(code.name);
+		await setAppearance(edit, 'chat');
 		await name.fill('Renamed Code project');
-		await name.press('Enter');
+		await save(edit);
 		const renamed = header('Renamed Code project');
 		await expect(renamed).toBeVisible();
+		await expect(renamed.locator('[data-ash-icon-id="chat"]')).toHaveCount(1);
+		expect((await read(code.projectId)).icon).toBe('chat');
 		const createSession = async (title: string) => (await client.request(APP_SERVER_METHODS['session/create'], {
 			commandId: randomUUID(), kind: 'code', title, agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory },
 		})).session.sessionId;
@@ -384,10 +401,15 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			await card.click();
 			await expect(page.locator('.ash-projects')).toHaveAccessibleName(project.name);
 		};
-		const projectChats = () => page.getByRole('list', { name: 'Project conversations', exact: true }).locator('button.ash-projects-conversation');
 		const sidebar = () => page.locator('.ash-projects-view');
 		const projectName = () => sidebar().getByRole('button', { name: project.name, exact: true });
-		const sidebarChats = () => sidebar().locator('[data-parent-project] > .ash-chat-navigation-item:visible');
+		const expandProject = async () => {
+			if (await projectName().getAttribute('aria-expanded') === 'false') await projectName().press('ArrowRight');
+			await expect(projectName()).toHaveAttribute('aria-expanded', 'true');
+		};
+		const projectChatRows = `[data-parent-project="project:${project.projectId}"] > .ash-chat-navigation-item:visible`;
+		const sidebarChats = () => sidebar().locator(projectChatRows);
+		const composer = () => page.locator('.ash-projects-composer');
 		const activeChat = () => page.locator('.ash-native-chat-widget:visible .ash-chat:visible');
 		const send = async (editor: Editor, text: string) => {
 			await editor.input.focus();
@@ -397,12 +419,13 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		const prompts = ['Compare magnetic models.', 'Organize experiment data.'];
 		const threadIds: string[] = [];
 		await openProject();
-		await expect(page.getByText('No chats in this project', { exact: true })).toBeVisible();
+		await expect(composer().getByRole('textbox', { name: 'New chat in project', exact: true })).toBeEditable();
+		await expect(projectName()).not.toHaveAttribute('aria-expanded');
+		await expect(sidebarChats()).toHaveCount(0);
 		for (const prompt of prompts) {
-			const composer = page.locator('.ash-projects-composer');
-			await composer.getByRole('button', { name: 'Select model', exact: true }).click();
+			await composer().getByRole('button', { name: 'Select model', exact: true }).click();
 			await page.getByRole('dialog', { name: 'Choose a chat model' }).getByRole('menuitemradio', { name: model.model, exact: true }).click();
-			const input = new Editor(composer);
+			const input = new Editor(composer());
 			if (prompt === prompts[0]) {
 				await input.input.evaluate(element => {
 					const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='), character => character.charCodeAt(0));
@@ -410,7 +433,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 					clipboard.items.add(new File([bytes], 'project-image.png', { type: 'image/png' }));
 					element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: clipboard }));
 				});
-				await expect(composer.getByRole('button', { name: 'Preview project-image.png', exact: true }).locator('img')).toBeVisible();
+				await expect(composer().getByRole('button', { name: 'Preview project-image.png', exact: true }).locator('img')).toBeVisible();
 			}
 			await send(input, prompt);
 			await expect(activeChat()).toContainText(reply);
@@ -422,14 +445,14 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			expect(session).toBeDefined();
 			expect(session?.kind).toBe('chat');
 			await openProject();
-			await expect(projectChats()).toHaveCount(threadIds.length);
+			await expandProject();
+			await expect(sidebarChats()).toHaveText(prompts.slice(0, threadIds.length).reverse());
 		}
 		expect(new Set(threadIds).size).toBe(2);
-		const expanded = (await projectName().getAttribute('aria-expanded'))!;
-		await expect(projectChats().first()).toHaveAccessibleName(prompts[1]);
-		await projectChats().first().focus();
+		await expect(sidebarChats().first()).toHaveAccessibleName(prompts[1]);
+		await sidebarChats().first().focus();
 		await page.keyboard.press('ArrowDown');
-		await expect(projectChats().last()).toBeFocused();
+		await expect(sidebarChats().last()).toBeFocused();
 		await page.keyboard.press('Enter');
 		await expect(activeChat()).toHaveAttribute('data-thread-id', threadIds[0]);
 		await expect(projectsActivity()).toHaveAttribute('aria-current', 'page');
@@ -437,7 +460,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		const titleBar = page.locator('.ash-sessions-titlebar');
 		await expect(titleBar.locator('.ash-sessions-titlebar-page-content')).toBeHidden();
 		await expect(titleBar.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: `Chat actions (${prompts[0]})`, exact: true })).toBeVisible();
-		await expect(projectName()).toHaveAttribute('aria-expanded', expanded);
+		await expect(projectName()).toHaveAttribute('aria-expanded', 'true');
 		await expect(sidebar().locator('[data-parent-section="recent"] .ash-chat-navigation-item')).toHaveCount(0);
 		await projectName().press('ArrowLeft');
 		await expect(projectName()).toHaveAttribute('aria-expanded', 'false');
@@ -466,12 +489,8 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await projectsActivity().click();
 		await expect(projectName()).toHaveAttribute('aria-expanded', 'true');
 		await expect(sidebarChats()).toHaveText([...prompts].reverse());
-		await projectName().click();
-		await expect(projectChats()).toHaveCount(2);
-		await expect(projectChats().first()).toHaveAccessibleName(prompts[1]);
-		await expect(projectChats().last()).toHaveAccessibleName(prompts[0]);
 		await page.screenshot({ path: testInfo.outputPath('project-chats-restored.png') });
-		await projectChats().and(page.getByRole('button', { name: prompts[0], exact: true })).click();
+		await sidebarChats().and(page.getByRole('button', { name: prompts[0], exact: true })).click();
 		await expect(activeChat()).toHaveAttribute('data-thread-id', threadIds[0]);
 		await expect(activeChat()).toContainText(prompts[0]);
 		await send(new Editor(activeChat()), 'Continue the first project conversation.');
@@ -482,6 +501,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 
 		await openProject();
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		await expandProject();
 		const card = page.locator('.ash-projects-view [data-project-id]').filter({ has: page.getByRole('button', { name: project.name, exact: true }) });
 		await card.hover();
 		await card.getByRole('button', { name: 'More project actions', exact: true }).click();
@@ -491,7 +511,13 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		const pinnedProject = chatSidebar.locator('.ash-chat-navigation-project[data-parent-section="pinned"]');
 		await expect(pinnedProject).toContainText(project.name);
 		await expect(pinnedProject.getByRole('button', { name: project.name, exact: true })).toHaveAttribute('aria-expanded', 'true');
-		await expect(chatSidebar.locator('[data-parent-project] > .ash-chat-navigation-item:visible')).toHaveCount(2);
+		await expect(chatSidebar.locator(projectChatRows)).toHaveCount(2);
+		const chatProjectRow = chatSidebar.locator(`[data-project-id="${project.projectId}"]`);
+		const chatToolbar = chatProjectRow.getByRole('toolbar');
+		await expect(chatToolbar.getByRole('button', { name: 'New conversation in this project' })).toHaveCount(0);
+		await chatToolbar.getByRole('button', { name: 'Unpin project', exact: true }).press('Enter');
+		await expect(chatProjectRow).toHaveAttribute('data-parent-section', 'projects');
+		await expect(chatToolbar.getByRole('button', { name: 'More project actions', exact: true })).toBeFocused();
 	} finally {
 		try { await connection?.close(); }
 		finally {
@@ -639,13 +665,29 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 			expect([...project.sessionIds].sort()).toEqual([...sessionIds].sort());
 			expect((await client.request(APP_SERVER_METHODS['project/list'], { scope: 'chat' })).projects).toEqual([]);
 
-			const header = () => page.locator(`[data-project-id="${project.projectId}"]`).getByRole('button', { name: project.name, exact: true });
+			const projectRow = () => page.locator(`[data-project-id="${project.projectId}"]`);
+			const header = () => projectRow().getByRole('button', { name: project.name, exact: true });
+			const toolbar = projectRow().getByRole('toolbar');
+			const newConversation = toolbar.getByRole('button', { name: '在此项目中新建对话', exact: true });
+			const more = toolbar.getByRole('button', { name: '更多项目操作', exact: true });
 			const expectProjectMenu = () => expect(page.getByRole('menuitem')).toHaveText([
 				'在此项目中新建对话', '置顶', '编辑', '机器人管理', '归档', '删除',
 			]);
+			await header().press('Tab');
+			await expect(newConversation).toBeFocused();
+			await page.keyboard.press('Tab');
+			await expect(more).toBeFocused();
 			await header().click({ button: 'right' });
 			await expectProjectMenu();
 			await page.keyboard.press('Escape');
+			await header().press('Shift+F10');
+			await expectProjectMenu();
+			await page.getByRole('menuitem', { name: '置顶', exact: true }).press('Enter');
+			await expect(projectRow()).toHaveAttribute('data-parent-section', 'pinned');
+			await expect(newConversation).toBeVisible();
+			await toolbar.getByRole('button', { name: '取消置顶项目', exact: true }).press('Enter');
+			await expect(projectRow()).toHaveAttribute('data-parent-section', 'projects');
+			await expect(more).toBeFocused();
 			await header().press('Shift+F10');
 			await expectProjectMenu();
 			await page.getByRole('menuitem', { name: '编辑', exact: true }).click();

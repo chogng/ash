@@ -11,15 +11,17 @@ import { AbstractDisposable, Disposable, type IDisposable } from '../../../../ba
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { MenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import type { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import type { ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { Menus } from '../../../browser/menus.js';
 import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { SidebarProjectIsCodeContext, SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
 import { SessionListPreview } from './sessionHoverContent.js';
 
 export function rowMoreAction(run: () => void, project: boolean): IAction {
@@ -39,7 +41,8 @@ export class SessionListSection extends Disposable {
 	private readonly label: SessionListTitle;
 	private readonly icon: HTMLElement;
 	private readonly appearanceIcon: HTMLElement;
-	private readonly actions: WorkbenchToolBar | undefined;
+	private readonly actions: MenuWorkbenchToolBar | undefined;
+	private readonly projectPinState: IContextKey<typeof SidebarProjectPinStateContext.defaultValue> | undefined;
 	private spinner: HTMLSpanElement | undefined;
 	private open: (() => void) | undefined;
 	private contextMenu: ((anchor: ContextMenuAnchor) => void) | undefined;
@@ -52,8 +55,8 @@ export class SessionListSection extends Disposable {
 	get rowClassName(): string { return this.subgroup ? 'ash-sessions-list-subgroup-row' : 'ash-sessions-list-section-row'; }
 
 	constructor(document: Document, key: string, private readonly kind: SessionListSectionKind, private readonly mode: 'chat' | 'code',
-		toggle: (() => void) | undefined, projectId: string | undefined,
-		@IContextMenuService contextMenus: IContextMenuService, @IInstantiationService instantiation: IInstantiationService,
+		toggle: (() => void) | undefined, project: { readonly id: string; readonly unpin: (restoreFocus: () => void) => void; } | undefined,
+		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService instantiation: IInstantiationService,
 		@ILabelService private readonly labels: ILabelService) {
 		super();
 		this.domNode = h(document, 'section', { className: this.subgroup ? 'ash-sessions-list-subgroup' : 'ash-sessions-list-section' });
@@ -69,26 +72,29 @@ export class SessionListSection extends Disposable {
 		this.button.append(...(this.subgroup ? [this.icon, this.label.element] : [this.label.element, this.icon]));
 		this.heading.append(this.button);
 		this.domNode.append(this.heading);
-		if (kind === 'project') {
+		if (project) {
 			this.domNode.classList.add('ash-sessions-list-project-row');
 			if (!toggle) this.domNode.classList.add('ash-sessions-list-project-navigation');
 			const more = rowMoreAction(() => {
 				if (this.moreButton) this.contextMenu?.(this.moreButton);
 			}, true);
-			if (projectId) {
-				this.actions = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.domNode, Menus.SessionSectionToolbar, {
-					ariaLabel: localize('projects.toolbar', 'Project actions'),
-					tabNavigation: 'each-action',
-					menuOptions: { arg: { projectId } },
-					leadingActions: [more],
-					actionViewItemProvider: (action, options) => action instanceof MenuItemAction
-						? new MenuEntryActionViewItem(action, { ...options, iconOnly: true })
-						: undefined,
-				} satisfies IMenuWorkbenchToolBarOptions));
-			} else {
-				this.actions = this._register(new WorkbenchToolBar(this.domNode, contextMenus, { ariaLabel: more.label }));
-				this.actions.setActions([more]);
-			}
+			const context = this._register(contextKeys.createScoped(this.domNode));
+			SidebarProjectIsCodeContext.bindTo(context).set(mode === 'code');
+			this.projectPinState = SidebarProjectPinStateContext.bindTo(context);
+			const target: SidebarProjectMenuTarget = {
+				projectId: project.id,
+				actions: { unpin: () => project.unpin(() => this.moreButton?.focus()) },
+			};
+			this.actions = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.domNode, Menus.SessionSectionToolbar, {
+				ariaLabel: localize('projects.toolbar', 'Project actions'),
+				tabNavigation: mode === 'code' ? 'each-action' : undefined,
+				contextKeyService: context,
+				menuOptions: { arg: target },
+				actionViewItemProvider: (action, options) => action instanceof MenuItemAction
+					? new MenuEntryActionViewItem(action, { ...options, iconOnly: true })
+					: undefined,
+			} satisfies IMenuWorkbenchToolBarOptions));
+			this.actions.setTrailingActions([more]);
 			this.actions.element.classList.add('ash-sessions-list-actions');
 			this.actions.element.hidden = true;
 			this.label.observeActions(this.actions.element);
@@ -170,6 +176,10 @@ export class SessionListSection extends Disposable {
 		} else {
 			this.spinner?.remove();
 		}
+	}
+
+	setProjectPinState(pinned: boolean, busy: boolean): void {
+		this.projectPinState?.set(pinned ? (busy ? 'busy' : 'pinned') : 'unpinned');
 	}
 
 	update(title: string, options?: { readonly open?: () => void; readonly select?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {

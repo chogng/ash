@@ -2530,8 +2530,10 @@ test.describe('Ash project file copies', () => {
 		await installService(application, false, '', false, true, false, { name, body: await readFile(testWorkspace.pdfFile, 'utf8') });
 		const page = await workbench.openAgentsWindow('electron');
 		const chatSidebar = page.locator('.ash-chat-navigation-list');
+		const projectGuide = '.ash-tree-indent-guide[data-tree-parent-id^="section:catalog-project:"]';
 		await chatSidebar.getByRole('button', { name: 'File project fixture', exact: true }).press('ArrowRight');
 		await expect(chatSidebar.getByRole('button', { name: 'First native history', exact: true })).toBeVisible();
+		await expect(chatSidebar.locator(projectGuide).first()).not.toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
 		await expect(chatSidebar.getByRole('button', { name, exact: true })).toHaveCount(0);
 		const more = chatSidebar.getByRole('button', { name: '更多会话操作', exact: true });
 		await more.press('Enter');
@@ -2558,6 +2560,11 @@ test.describe('Ash project file copies', () => {
 			await expect(file).toBeVisible();
 			await expect(context.getByRole('button', { name: 'other-fixture.txt', exact: true })).toBeVisible();
 			await expect(conversation).toBeVisible();
+			await expect(sidebar.locator(projectGuide).first()).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
+			await project.press('ArrowRight');
+			await expect(conversation).toBeFocused();
+			await conversation.press('ArrowLeft');
+			await expect(project).toBeFocused();
 			await expect(sidebar.getByRole('button', { name: /^(project-fixture\.pdf|other-fixture\.txt)$/u })).toHaveCount(0);
 			await expect(details.getByRole('button', { name: 'First native history', exact: true })).toHaveCount(0);
 			await expect(details.getByRole('tabpanel')).toHaveAccessibleName('来源');
@@ -2584,6 +2591,35 @@ test.describe('Ash project file copies', () => {
 		await project.press('Enter');
 		await sources.click();
 		await expect(file).toBeVisible();
+
+		const projectRow = project.locator('xpath=ancestor::*[@data-project-id][1]');
+		const toolbar = projectRow.getByRole('toolbar');
+		const unpin = toolbar.getByRole('button', { name: '取消置顶项目', exact: true });
+		const moreActions = toolbar.getByRole('button', { name: '更多项目操作', exact: true });
+		await expect(unpin).toHaveCount(0);
+		await project.press('Shift+F10');
+		await page.getByRole('menuitem', { name: '置顶', exact: true }).press('Enter');
+		await sources.focus();
+		await context.hover();
+		await expect(toolbar).toHaveCSS('opacity', '0');
+		await project.hover();
+		await expect(toolbar).toHaveCSS('opacity', '1');
+		await expect(unpin.locator('[data-ash-icon-id="pin-filled"]')).toBeVisible();
+		const pinBounds = (await unpin.boundingBox())!;
+		const moreBounds = (await moreActions.boundingBox())!;
+		expect(pinBounds.x + pinBounds.width).toBeLessThanOrEqual(moreBounds.x);
+		expect(pinBounds.y + pinBounds.height / 2).toBeCloseTo(moreBounds.y + moreBounds.height / 2);
+		await moreActions.press('Enter');
+		await expect(page.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible();
+		await expect(toolbar).toHaveCSS('opacity', '1');
+		await page.screenshot({ path: testInfo.outputPath('project-sidebar-pinned.png') });
+		await page.keyboard.press('Escape');
+		await expect(moreActions).toBeFocused();
+		await moreActions.press('ArrowLeft');
+		await expect(unpin).toBeFocused();
+		await unpin.press('Enter');
+		await expect(unpin).toHaveCount(0);
+		await expect(moreActions).toBeFocused();
 		expect(await application.evaluate(() => ashNativeFixture.sends)).toBe(0);
 	});
 
