@@ -10,14 +10,17 @@
 	flex-direction: column;
 }
 
-.ash-sessions-settings-title {
-	width: 100%;
-	max-width: 820px;
-	box-sizing: border-box;
-	margin: var(--ash-spacing-size240) auto;
-	padding-inline: var(--ash-spacing-size160);
-	font-size: var(--ash-fontSize-heading1);
-	font-weight: var(--ash-fontWeight-semiBold);
+.ash-editor-pane-toolbar.ash-sessions-settings-toolbar {
+	display: grid;
+	padding-inline: 0;
+}
+
+.ash-sessions-settings-hooks-header:not(:empty) {
+	display: grid;
+}
+
+.ash-sessions-settings-hooks-header > .ash-hooks-header {
+	padding-block: 0;
 }
 
 .ash-sessions-settings-inline-navigation:not(:empty) {
@@ -126,7 +129,7 @@
 .ash-sessions-settings-page-content {
 	max-width: 820px;
 	margin-inline: auto;
-	padding-block-end: var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size120);
 	padding-inline: var(--ash-spacing-size160);
 }
 
@@ -461,12 +464,6 @@
 
 .ash-sessions-settings-status[hidden] {
 	display: none;
-}
-
-.ash-sessions-settings-inline-navigation:not(:empty)
-	+ .ash-sessions-settings-page
-	.ash-sessions-settings-page-content {
-	padding-block-start: var(--ash-spacing-size120);
 }
 
 @container sessions-settings-page (min-width: 520px) {

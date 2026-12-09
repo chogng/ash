@@ -3,7 +3,10 @@ import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings
 import { expect, test } from '../../../automation/test.js';
 import { captureElectronMenu } from '../../../automation/menus.js';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
+import { connectProfile } from './sessionProfileFixture.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { EditorGroup } from '../../../automation/editors.js';
 import { Editor } from '../../../automation/editor.js';
@@ -51,11 +54,23 @@ test('Agent Window download history opens inside Settings and returns keyboard f
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
-	test('Settings opens without searching and shows Hooks alongside the browser categories', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
+	test('Settings opens without searching and shows Hooks alongside the browser categories', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
+		if (target.appServerMode === 'required') {
+			const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+			try {
+				for (const name of ['Ash Project', 'Pagination Project']) {
+					await connection.client.request(APP_SERVER_METHODS['project/create'], {
+						commandId: randomUUID(), projectId: randomUUID(), name, description: '', scope: 'code', materials: [],
+					});
+				}
+			} finally {
+				await connection.close();
+			}
+		}
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
-		await expect(settings.getByRole('heading', { name: '设置', exact: true })).toBeFocused();
+		await expect(settings.getByRole('heading', { name: '通用', exact: true })).toBeFocused();
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).not.toBeFocused();
 		const hooks = sessionsSettingsNavigation(settings).getByRole('button', { name: '钩子', exact: true });
 		await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
@@ -63,11 +78,42 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
 		if (target.appServerMode === 'required') {
 			await expect(settings.getByText(/33 种事件 · 已配置 \d+ 个 Hook/u)).toBeVisible();
+			const tabs = page.locator('.ash-hooks-header').getByRole('tablist');
+			for (const name of ['Ash Project', 'Pagination Project']) {
+				await expect(tabs.getByRole('tab', { name, exact: true })).toBeVisible();
+			}
 		}
 		const beforeTool = settings.locator('[data-hook-event="preToolUse"]');
-		await beforeTool.locator('summary').press('Enter');
-		await expect(beforeTool.getByText('工具执行前。', { exact: true })).toBeVisible();
+		const summary = beforeTool.locator('summary');
+		const badge = summary.locator('.ash-count-badge');
+		const trigger = summary.getByText('工具执行前', { exact: true });
+		await expect(beforeTool).toHaveJSProperty('open', false);
+		await expect(trigger).toBeVisible();
+		await expect(summary).toHaveAccessibleDescription('工具执行前');
+		const title = await summary.getByText('PreToolUse', { exact: true }).boundingBox();
+		const description = await trigger.boundingBox();
+		expect(description!.y).toBeGreaterThanOrEqual(title!.y + title!.height);
+		if (target.appServerMode === 'required') {
+			await expect(badge).toHaveText(/^\d+$/u);
+			await expect(summary).toHaveAccessibleName(/^PreToolUse · 已配置 \d+ 个$/u);
+			const count = await badge.boundingBox();
+			expect(count!.x).toBeGreaterThan(title!.x + title!.width);
+			expect(count!.y + count!.height / 2).toBeCloseTo(title!.y + title!.height / 2, 0);
+		} else {
+			await expect(badge).toBeHidden();
+			await expect(summary).toHaveAccessibleName('PreToolUse');
+		}
+		const notification = settings.locator('[data-hook-event="notification"] > summary');
+		const restingBackground = await notification.evaluate(row => getComputedStyle(row).backgroundColor);
+		await notification.hover();
+		await expect(notification).toHaveCSS('background-color', restingBackground);
 		await testInfo.attach('hooks-in-sessions-settings', { body: await page.screenshot(), contentType: 'image/png' });
+		await settings.getByRole('searchbox', { name: /^搜索事件/u }).press('Tab');
+		await expect(summary).toBeFocused();
+		await expect(summary).toHaveCSS('outline-style', 'solid');
+		await summary.press('Enter');
+		await expect(beforeTool).toHaveJSProperty('open', true);
+		await expect(beforeTool.getByText('工具执行前', { exact: true })).toHaveCount(1);
 		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="browser"]').click();
 		await expect(settings.getByRole('heading', { name: '下载', exact: true })).toBeVisible();
 		await expect(settings.getByRole('heading', { name: '可信域名', exact: true })).toBeVisible();

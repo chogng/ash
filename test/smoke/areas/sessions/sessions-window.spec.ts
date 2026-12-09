@@ -2471,7 +2471,7 @@ test(
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await expect(settings).toBeVisible();
-		await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeVisible();
 		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true })).toBeVisible();
 		const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 		await expect(navigation.locator('.ash-scrollbar-viewport')).toHaveCSS('scrollbar-width', 'none');

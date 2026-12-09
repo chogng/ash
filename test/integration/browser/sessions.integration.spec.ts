@@ -1668,7 +1668,7 @@ test.describe('Sessions settings components', () => {
 		await expect(settings).toBeVisible();
 		const viewport = page.viewportSize()!;
 		await page.setViewportSize({ width: 540, height: 500 });
-		await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+		await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeVisible();
 		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true })).toBeVisible();
 		await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
 		const general = sessionsSettingsNavigation(settings).locator('[data-settings-category-id="general"]');

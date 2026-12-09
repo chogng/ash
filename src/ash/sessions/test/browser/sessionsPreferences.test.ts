@@ -19,6 +19,7 @@ import { IContentSearchConfigurationService, type ContentSearchEngine } from '..
 import { ILanguageServerService, type LanguageServerEnablement } from '../../../platform/language/common/languageServerService.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
+import { IProjectService, type ProjectSummary } from '../../../platform/projects/common/projectService.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient } from '../../../workbench/contrib/chat/browser/speechToText/voiceCodeTranscriptionClient.js';
 import { ITelemetryService } from '../../../platform/telemetry/common/telemetry.js';
@@ -334,6 +335,15 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	services.registerInstance(IDialogService, {} as IDialogService);
+	const codeProjects: readonly ProjectSummary[] = [
+		{ id: 'code-a', name: 'First Code project', revision: 1, archived: false, sessionCount: 0, folders: [URI.file('/first')] },
+		{ id: 'code-b', name: 'Second Code project', revision: 1, archived: false, sessionCount: 0, folders: [URI.file('/second')] },
+		{ id: 'code-archived', name: 'Archived Code project', revision: 1, archived: true, sessionCount: 0, folders: [] },
+	];
+	services.registerInstance(IProjectService, {
+		onDidChange: Event.None,
+		list: async scope => { assert.equal(scope, 'code'); return codeProjects; },
+	} as IProjectService);
 	services.registerInstance(IAppServerHookApi, {
 		onDidChangeHooks: Event.None,
 		list: async () => [{
@@ -542,9 +552,11 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		editorReveals++;
 	}, async () => { });
 	using view = new MutableDisposable();
+	const toolbar = window.document.createElement('div');
+	window.document.body.append(toolbar);
 	using viewHost = autorun(reader => {
 		const descriptor = views.activeCustomView.read(reader);
-		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body) : undefined;
+		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body, toolbar) : undefined;
 		if (descriptor?.editorInput) preferences.focus();
 	});
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
@@ -622,6 +634,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(window.document.querySelectorAll('.ash-sessions-settings [data-hook-event]').length, 33);
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(window.document.querySelector('[data-hook-event="preToolUse"]')?.textContent ?? '', /user:hook:fixture/u);
+	assert.deepEqual([...window.document.querySelectorAll('.ash-hooks-header [role="tab"]')].map(tab => tab.textContent),
+		['User', 'First Code project', 'Second Code project']);
 	await preferences.open({ section: 'git' });
 	assert.equal(categoryButton('git').closest('[role="group"]')?.querySelector('.ash-sessions-settings-navigation-group-title')?.textContent, 'Coding');
 	await new Promise(resolve => setTimeout(resolve, 0));

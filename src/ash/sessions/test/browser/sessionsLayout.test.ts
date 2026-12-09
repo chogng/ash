@@ -805,7 +805,15 @@ suite('sessions browser component', () => {
 			await expect(page.locator('[data-part="customview"]')).toBeHidden();
 			await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
-			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+			await expect(settings.getByRole('heading', { name: 'Appearance', exact: true, level: 1 })).toBeVisible();
+			await expect(settings.locator('.ash-sessions-settings-page-content')).toHaveCSS('padding-block-start', '12px');
+			const editorHeader = page.locator('[data-part="editor"] .ash-editor-title-toolbar-only');
+			await expect(editorHeader).toBeVisible();
+			const fixedRowHeight = await editorHeader.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-pane-titleHeight').trim());
+			expect(Number.parseFloat(fixedRowHeight)).toBeGreaterThan(0);
+			await expect(editorHeader).toHaveCSS('height', fixedRowHeight);
+			await expect(editorHeader.getByRole('button')).toHaveCount(0);
+			await expect(settings.locator('.ash-editor-pane-toolbar')).toHaveCount(0);
 			const back = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true });
 			await expect(back).toBeVisible();
 			const general = sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true });
@@ -856,14 +864,19 @@ suite('sessions browser component', () => {
 			expect(sidebarBounds).not.toBeNull();
 			expect(pageBounds).not.toBeNull();
 			expect(sidebarBounds!.x + sidebarBounds!.width).toBeLessThanOrEqual(pageBounds!.x + 1);
+			const editorHeaderBounds = (await editorHeader.boundingBox())!;
+			expect(pageBounds!.y).toBeCloseTo(editorHeaderBounds.y + editorHeaderBounds.height, 0);
 			await page.setViewportSize({ width: 540, height: 500 });
 			await expect(settings).toBeVisible();
 			await expect(settings.locator('.ash-sessions-settings-inline-navigation .ash-sessions-settings-sidebar')).toBeVisible();
+			await expect(editorHeader).toHaveCSS('height', fixedRowHeight);
 			const narrowSidebarBounds = await sidebar.boundingBox();
 			const narrowPageBounds = await settingsPage.boundingBox();
+			const narrowHeaderBounds = (await editorHeader.boundingBox())!;
 			expect(narrowSidebarBounds).not.toBeNull();
 			expect(narrowPageBounds).not.toBeNull();
 			expect(narrowSidebarBounds!.y + narrowSidebarBounds!.height).toBeLessThanOrEqual(narrowPageBounds!.y + 1);
+			expect(narrowSidebarBounds!.y).toBeCloseTo(narrowHeaderBounds.y + narrowHeaderBounds.height, 0);
 			await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 			await page.setViewportSize(viewport);
 			await back.click();
@@ -875,8 +888,13 @@ suite('sessions browser component', () => {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
-			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
+			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeFocused();
 			await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).not.toBeFocused();
+			for (const category of await navigation.locator('[data-settings-category-id]').all()) {
+				await category.click();
+				await expect(category).toHaveAttribute('aria-current', 'page');
+				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
+			}
 			for (const [section, categories] of [
 				['Basics', ['General', 'Account', 'Appearance', 'Voice']],
 				['Development', ['Agents', 'Design', 'Models', 'Browser']],
@@ -894,8 +912,31 @@ suite('sessions browser component', () => {
 			await expect(hooks.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'hook');
 			await hooks.click();
 			await expect(settings.locator('[data-hook-event]')).toHaveCount(33);
-			await expect(settings.getByRole('button', { name: 'Configure Hooks…' })).toBeVisible();
+			const editorHeader = page.locator('[data-part="editor"] .ash-editor-title-toolbar-only');
+			const hooksHeader = editorHeader.locator('.ash-editor-pane-toolbar-host .ash-sessions-settings-hooks-header');
+			const refresh = hooksHeader.getByRole('toolbar', { name: 'Hook actions' }).getByRole('button', { name: 'Refresh', exact: true });
+			const tabs = hooksHeader.getByRole('tablist', { name: 'Configuration scope' });
+			await expect(hooksHeader.locator('.ash-tab-list-navigation')).toBeVisible();
+			await expect(tabs.getByRole('tab', { name: 'User', exact: true })).toHaveAttribute('aria-selected', 'true');
+			await expect(refresh.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'refresh');
+			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
+			await expect(settings.getByRole('heading', { name: 'Hooks', exact: true })).toHaveCount(0);
+			await expect(settings.getByText(/Choose a scope to edit its TOML/)).toHaveCount(0);
+			await expect(settings.getByRole('button', { name: 'Configure Hooks…' })).toHaveCount(0);
+			const headerBounds = (await hooksHeader.boundingBox())!;
+			const refreshBounds = (await refresh.boundingBox())!;
+			const fixedRowHeight = await editorHeader.evaluate(element => getComputedStyle(element).getPropertyValue('--ash-pane-titleHeight').trim());
+			await expect(editorHeader).toHaveCSS('height', fixedRowHeight);
+			const toolbarSlotBounds = (await editorHeader.boundingBox())!;
+			expect(headerBounds).toEqual(toolbarSlotBounds);
+			expect(refreshBounds.x).toBeGreaterThan(headerBounds.x + headerBounds.width / 2);
+			await refresh.press('Escape');
+			await expect(settings).toHaveCount(0);
+			await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 			await navigation.getByRole('button', { name: 'General', exact: true }).click();
+			await expect(hooksHeader).toBeEmpty();
+			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeVisible();
 			await expect(navigation.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page');
 			await expect(navigation.getByRole('button', { name: 'General' })).toHaveCSS('background-color', 'rgb(212, 212, 212)');
 			await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
@@ -994,7 +1035,7 @@ suite('sessions browser component', () => {
 			const editorBounds = await editor.boundingBox();
 			await page.keyboard.press('ControlOrMeta+,');
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
+			await expect(settings.getByRole('heading', { name: 'General', exact: true, level: 1 })).toBeFocused();
 			await expect(modeControl).toBeHidden();
 			await expect(conversation).toBeHidden();
 			await expect(rail).toBeHidden();

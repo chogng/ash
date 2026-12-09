@@ -67,7 +67,7 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	document.body.append(container);
 	resources.add(toDisposable(() => container.remove()));
 	pane.create(container);
-	return { pane, container, workspace, saved };
+	return { pane, container, workspace, saved, services };
 }
 
 async function waitForRefresh(container: HTMLElement): Promise<void> {
@@ -92,7 +92,7 @@ test('Hook management renders source-owned event descriptions and status through
 		pane.setVisible(true);
 		await waitForRefresh(container);
 		assert.match(container.querySelector('[role="status"]')?.textContent ?? '', /^\d+ 种事件 · 已配置 1 个 Hook$/u);
-		assert.ok(container.querySelector('[data-hook-event="preToolUse"]')?.textContent?.includes('工具执行前。'));
+		assert.equal(container.querySelector('[data-hook-event="preToolUse"] .ash-hooks-event-description')?.textContent, '工具执行前');
 	} finally { resetNlsResolver(); }
 });
 
@@ -141,6 +141,83 @@ test('Hook management rejects a late response after its workspace changes and re
 	assert.match(container.querySelector('[role="status"]')!.textContent!, /current read failed/u);
 	assert.equal(container.querySelectorAll('.ash-hooks-declaration').length, 0);
 	assert.equal(container.querySelector('section')!.getAttribute('aria-busy'), 'false');
+});
+
+test('Embedded Hooks follows the Code project catalog independently of the current workspace', async () => {
+	using resources = new DisposableStore();
+	const { container, workspace, services } = setup(resources, async () => [source]);
+	const host = document.createElement('div');
+	container.append(host);
+	const changed = resources.add(new Emitter<void>());
+	const fixture = { id: 'code-fixture', name: 'Fixture project', folders: [URI.file('/fixture')] };
+	const other = { id: 'code-other', name: 'Other project', folders: [URI.file('/other')] };
+	let projects = [fixture, other];
+	const widget = resources.add(services.createInstance(HooksManagementWidget, host, {
+		embedded: true, projects: { onDidChange: changed.event, list: async () => projects },
+	}));
+	const count = widget.domNode.querySelector<HTMLElement>('[data-hook-event="preToolUse"] .ash-hooks-event-count')!;
+	assert.equal(count.hidden, true);
+	widget.setVisible(true);
+	await waitForRefresh(host);
+	assert.equal(count.hidden, false);
+	assert.equal(count.textContent, '0');
+	const tabList = widget.domNode.querySelector('[role="tablist"]')!;
+	const tabs = () => [...tabList.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+	const labels = () => tabs().map(tab => tab.textContent);
+	assert.deepEqual(labels(), ['User', 'Fixture project', 'Other project']);
+	const userTab = tabs()[0];
+	const fixtureTab = tabs()[1];
+	fixtureTab.click();
+	assert.equal(count.textContent, '1');
+	const otherTab = tabs()[2];
+	otherTab.focus();
+	otherTab.click();
+	assert.equal(otherTab.getAttribute('aria-selected'), 'true');
+	assert.equal(widget.domNode.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby'), otherTab.id);
+	assert.equal(count.hidden, true);
+	assert.match(widget.domNode.querySelector('[role="status"]')!.textContent!, /Open a Code session/u);
+	workspace.updateWorkspace({ id: 'different-workspace', folders: [] });
+	await waitForRefresh(host);
+	assert.equal(tabs()[2], otherTab);
+	const renamed = { ...fixture, name: 'Renamed project' };
+	const added = { id: 'code-new', name: 'New project', folders: [] };
+	projects = [renamed, added];
+	changed.fire();
+	await waitForRefresh(host);
+	assert.deepEqual(labels(), ['User', 'Renamed project', 'New project']);
+	assert.equal(tabs()[1], fixtureTab);
+	assert.equal(tabs()[0], userTab);
+	assert.equal(userTab.getAttribute('aria-selected'), 'true');
+	assert.equal(document.activeElement, userTab);
+	assert.equal(count.textContent, '0');
+});
+
+test('Embedded Hooks opens User configuration from an empty event row', async () => {
+	using resources = new DisposableStore();
+	const { container, services } = setup(resources, async () => []);
+	const embeddedServices = resources.add(services.createChild());
+	const opened = new DeferredPromise<void>();
+	embeddedServices.registerInstance(IWorkbenchHostService, {
+		downloadText: () => assert.fail('Unexpected download'),
+		editUserConfiguration: () => opened.complete(),
+	});
+	const host = document.createElement('div');
+	container.append(host);
+	const widget = resources.add(embeddedServices.createInstance(HooksManagementWidget, host, {
+		embedded: true, projects: { onDidChange: Event.None, list: async () => [] },
+	}));
+	widget.setVisible(true);
+	await waitForRefresh(host);
+	const row = widget.domNode.querySelector<HTMLDetailsElement>('.ash-hooks-card > [data-hook-event="preToolUse"]')!;
+	assert.equal(row.open, false);
+	assert.equal(row.querySelector('summary .ash-hooks-event-description')?.textContent, 'Before a tool executes');
+	row.open = true;
+	assert.equal(row.querySelectorAll('.ash-hooks-event-description').length, 1);
+	const edit = row.querySelector<HTMLButtonElement>('[data-hook-action="edit-event"]')!;
+	assert.equal(edit.getAttribute('aria-label'), 'Edit PreToolUse configuration');
+	assert.equal(edit.disabled, false);
+	edit.click();
+	await opened.p;
 });
 
 suite('aiCustomization browser component', () => {
