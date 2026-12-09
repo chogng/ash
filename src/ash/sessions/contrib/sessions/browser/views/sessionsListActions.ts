@@ -102,7 +102,7 @@ export function startConversationRename(row: HTMLElement, store: DisposableStore
 }
 
 export function getSessionsListGroupingHelp(): string {
-	return localize('sessions.list.groupingHelp', 'Use Tab to reach More Sessions Actions in the Projects heading, or in Recents when using Flat List, and press Enter. Under Group By, choose Projects to browse conversations by project or Flat List to browse recent conversations together. Chat and Code remember their choices separately. Sort By changes the order of conversations. Under Show, Include Task Run Conversations lists task runs while respecting conversations you hid individually. Reset Filters restores the defaults. Use Undo in the notification to restore the previous settings.');
+	return localize('sessions.list.groupingHelp', 'In the Projects heading, use Tab to reach the toolbar and Left or Right Arrow to move between actions. Press Enter or Space on Expand All Projects or Collapse All Projects to show or hide conversations within this section. Open More Sessions Actions in Projects, or in Recents when using Flat List. Under Group By, choose Projects to browse conversations by project or Flat List to browse recent conversations together. Chat and Code remember their choices separately. Sort By changes the order of conversations. Under Show, Include Task Run Conversations lists task runs while respecting conversations you hid individually. Reset Filters restores the defaults. Use Undo in the notification to restore the previous settings.');
 }
 
 export function getSessionsListAttentionHelp(): string {

@@ -28,6 +28,60 @@ suite('Sessions list toolbar', () => {
 		const moreName = chinese ? '更多会话操作' : 'More Sessions Actions';
 		const createName = chinese ? '创建项目' : 'Create project';
 
+		test(`folds project rows from the heading toolbar (${locale})`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+			const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+			const projects = list.locator('[data-section="projects"]');
+			const toggle = projects.getByRole('button', { name: projectsName, exact: true });
+			const toolbar = projects.getByRole('toolbar');
+			const project = list.getByRole('button', { name: 'Code project fixture', exact: true });
+			const conversation = list.getByRole('button', { name: 'Task from Host A', exact: true });
+			const collapse = toolbar.getByRole('button', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
+			const expand = toolbar.getByRole('button', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
+			const more = toolbar.getByRole('button', { name: moreName, exact: true });
+
+			await expect(conversation).toBeVisible();
+			await more.focus();
+			await page.keyboard.press('ArrowLeft');
+			await expect(collapse).toBeFocused();
+			await expect(collapse).toHaveAttribute('aria-pressed', 'true');
+			await expect(collapse.locator('[data-ash-icon-id="fold"]')).toBeVisible();
+			const bounds = (await collapse.boundingBox())!;
+			expect(bounds).toMatchObject({ width: 24, height: 24 });
+			expect((await more.boundingBox())!.x - bounds.x - bounds.width).toBeCloseTo(4);
+			await page.keyboard.press('Enter');
+			await expect(expand).toBeFocused();
+			await expect(expand).toHaveAttribute('aria-pressed', 'false');
+			await expect(expand.locator('[data-ash-icon-id="unfold"]')).toBeVisible();
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			await expect(project).toHaveAttribute('aria-expanded', 'false');
+			await expect(conversation).toHaveCount(0);
+
+			await page.keyboard.press('Space');
+			await expect(collapse).toBeFocused();
+			await expect(conversation).toBeVisible();
+			await project.press('ArrowLeft');
+			await expect(expand).toBeVisible();
+			await toggle.press('ArrowLeft');
+			await expect(expand).toHaveCount(0);
+			await expect(more).toBeVisible();
+			await toggle.press('ArrowRight');
+			await expect(project).toHaveAttribute('aria-expanded', 'false');
+			await expect(expand).toBeVisible();
+
+			const group = page.locator('.ash-sessions-list-menu').getByRole('menuitem', { name: chinese ? '分组方式 项目' : 'Group By Projects', exact: true });
+			await more.press('Enter');
+			await group.press('ArrowRight');
+			await page.getByRole('menuitemradio', { name: chinese ? '平铺' : 'Flat List', exact: true }).press('Enter');
+			const flatToolbar = list.locator('[data-section="recent"]').getByRole('toolbar');
+			const flatMore = flatToolbar.getByRole('button', { name: moreName, exact: true });
+			await expect(flatMore).toBeFocused();
+			await expect(flatToolbar.getByRole('button')).toHaveCount(2);
+		});
+
 		for (const mode of ['chat', 'code']) {
 			suite(`${mode} (${locale})`, () => {
 				setup(async () => {

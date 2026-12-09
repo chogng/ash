@@ -33,7 +33,6 @@ export class NewCanvasSessionAction extends Action2 {
 			id: 'workbench.action.agentSessions.newCanvasSession',
 			title: localize2('canvas.newSession', 'New Canvas Session…'),
 			f1: true,
-			menu: { id: Menus.SessionsViewFilter, group: 'new' },
 		});
 	}
 

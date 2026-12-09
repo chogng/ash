@@ -7,7 +7,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
+import { SessionsCanToggleProjectExpansionContext, SessionsHasExpandedProjectsContext, SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -28,6 +28,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { projectFolders } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { SidebarProjectIsCodeContext } from '../../../projects/browser/projectsActions.js';
+import { SessionsList } from './sessionsList.js';
 
 const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
 const routinesAvailable = ContextKeyExpr.and(SessionsWorkspaceModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsAvailable'));
@@ -166,6 +167,28 @@ async function promptForSessionGroupName(input: IQuickInputService): Promise<str
 	});
 	return name?.trim();
 }
+
+registerAction2(class ToggleProjectExpansionAction extends Action2 {
+	constructor() {
+		const collapse = localize2('sessions.list.collapseProjects', 'Collapse All Projects');
+		super({
+			id: 'sessions.list.toggleProjectExpansion',
+			title: localize2('sessions.list.expandProjects', 'Expand All Projects'),
+			icon: Lxicon.unfold,
+			toggled: {
+				condition: SessionsHasExpandedProjectsContext.isEqualTo(true),
+				title: collapse,
+				tooltip: collapse,
+				icon: Lxicon.fold,
+			},
+			menu: { id: Menus.SidebarSessionsHeader, group: 'navigation', order: 0, when: SessionsCanToggleProjectExpansionContext.isEqualTo(true) },
+		});
+	}
+
+	override run(_accessor: ServicesAccessor, target: unknown): void {
+		if (target instanceof SessionsList) target.toggleProjectExpansion();
+	}
+});
 
 MenusRegistry.appendMenuItems([
 	{

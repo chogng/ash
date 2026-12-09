@@ -1,11 +1,13 @@
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
+import { CodeConversationPageContext, SessionsCanToggleProjectExpansionContext, SessionsHasExpandedProjectsContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../services/sessions/browser/sessionsListModelService.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../platform/actions/browser/toolbar.js';
+import { MenuEntryActionViewItem } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { ISessionGroupsService, type SessionGroup } from '../../../../services/sessions/browser/sessionGroupsService.js';
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
 import { addDisposableListener, getWindow, h, isHTMLElement, isNode } from '../../../../../base/browser/dom.js';
@@ -246,6 +248,7 @@ export class SessionsList extends DomWidget {
 	readonly loading: IObservable<boolean>;
 	private readonly list: HTMLDivElement;
 	private readonly listToolbar: MenuWorkbenchToolBar | undefined;
+	private readonly projectsExpansion: { readonly available: IContextKey<boolean>; readonly expanded: IContextKey<boolean>; } | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
 	private selectedNativeRow: SessionListItem | undefined;
@@ -394,6 +397,9 @@ export class SessionsList extends DomWidget {
 			}
 			const key = element.dataset.section;
 			if (!collapsed && key && this.catalogProjects.has(key)) this.catalogPaging.schedule();
+			if (key === 'projects' || element.dataset.parentSection === 'projects' && element.dataset.projectId !== undefined) {
+				this.updateProjectsExpansion();
+			}
 			if (key === undefined || this.search?.hasQuery) return;
 			this.storage.store(this.collapseKey(key), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
 		}));
@@ -409,9 +415,13 @@ export class SessionsList extends DomWidget {
 			run: create,
 		} : undefined;
 		if (!this.projectsOnly) {
+			this.projectsExpansion = menuContext && {
+				available: SessionsCanToggleProjectExpansionContext.bindTo(menuContext),
+				expanded: SessionsHasExpandedProjectsContext.bindTo(menuContext),
+			};
 			this.listToolbar = createSessionsListToolbar(
 				h(ownerDocument, 'div'), this._store, this.instantiation, contextMenus, menuContext,
-				Menus.SidebarSessionsHeader, Menus.SessionsViewFilter, actions => this.getFilterActions(actions), createProject,
+				Menus.SidebarSessionsHeader, Menus.SessionsViewFilter, actions => this.getFilterActions(actions), this, createProject,
 			);
 			this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
 			this.search = this._register(new SessionsListSearch(this.domNode, this.list, () => this.render(), () => {
@@ -581,6 +591,33 @@ export class SessionsList extends DomWidget {
 				this.showUndo(localize('sessions.list.filtersReset', 'Session list filters reset.'), restore);
 			},
 		}]);
+	}
+
+	private getExpandableProjects(): readonly ObjectTreeNode<HTMLElement>[] {
+		const projects = this.tree.model.getNode('section:projects');
+		if (!projects || projects.collapsed || this.search?.hasQuery) return [];
+		return projects.children.filter(node => node.collapsible && node.element.dataset.projectId !== undefined);
+	}
+
+	private updateProjectsExpansion(): void {
+		const { projectsExpansion, menuContext } = this;
+		if (!projectsExpansion || !menuContext) return;
+		const projects = this.getExpandableProjects();
+		menuContext.bufferChangeEvents(() => {
+			projectsExpansion.available.set(projects.length > 0);
+			projectsExpansion.expanded.set(projects.some(project => !project.collapsed));
+		});
+	}
+
+	toggleProjectExpansion(): void {
+		if (this.isDisposed) return;
+		const projects = this.getExpandableProjects();
+		if (!projects.length) return;
+		const collapse = projects.some(project => !project.collapsed);
+		for (const project of projects) this.tree.setRowCollapsed(project.id, collapse);
+		status(collapse
+			? localize('sessions.list.projectsCollapsed', 'Projects collapsed.')
+			: localize('sessions.list.projectsExpanded', 'Projects expanded.'));
 	}
 
 	private openCatalogItem(open: (signal: AbortSignal) => void | Promise<void>): void {
@@ -1812,6 +1849,8 @@ export class SessionsList extends DomWidget {
 		else if (focusedRow && !focusedRow.isConnected && this.tree.model.has(SessionsListTree.id(focusedRow))) this.tree.focusRow(focusedRow, true);
 		else if (focusedRow && !focusedRow.isConnected && ownerDocument.activeElement === ownerDocument.body) this.focus();
 		else if (focusedRow?.dataset.section === attentionSection && !attentionRows.length) this.focus();
+		// Restore focus after moving the toolbar before a menu refresh can replace its buttons.
+		this.updateProjectsExpansion();
 	}
 
 	private syncTreeSelection(): void {
@@ -1838,13 +1877,16 @@ function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly
 function createSessionsListToolbar(container: HTMLElement, disposables: DisposableStore, instantiation: IInstantiationService,
 	contextMenus: IContextMenuService, contextKeys: IContextKeyService | undefined,
 	menuId: MenuId, submenu: MenuId, getActions: (contributed: readonly IAction[]) => readonly IAction[],
-	createProject: IAction | undefined): MenuWorkbenchToolBar {
+	target: SessionsList, createProject: IAction | undefined): MenuWorkbenchToolBar {
 	const toolbar = disposables.add(instantiation.createInstance(MenuWorkbenchToolBar, container, menuId, {
 		ariaLabel: localize('sessions.list.headerActions', 'Sessions List Actions'),
 		contextKeyService: contextKeys,
 		// The popup reads list state even when the submenu has no registered commands.
-		menuOptions: { preserveEmptySubmenus: true },
+		menuOptions: { preserveEmptySubmenus: true, arg: target },
 		actionViewItemProvider: (action, options) => {
+			if (action instanceof MenuItemAction && action.icon) {
+				return new MenuEntryActionViewItem(action, { ...options, iconOnly: true });
+			}
 			if (action === createProject) {
 				return new CreateProjectActionViewItem(action, { ...options, iconOnly: true });
 			}
@@ -2290,10 +2332,11 @@ class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 		const current = this.isCollapsed(id);
 		if (current === undefined || current === collapsed) return;
 		if (collapsed ?? !current) {
-			const active = this.element.ownerDocument.activeElement;
+			const document = this.element.ownerDocument;
+			const active = document.activeElement;
 			const row = this.model.getElement(id);
 			this.collapse(id);
-			if (active && !active.isConnected && row) this.focusRow(row, true);
+			if (active && !active.isConnected && document.activeElement === document.body && row) this.focusRow(row, true);
 		} else {
 			this.expand(id);
 		}

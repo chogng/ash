@@ -29,6 +29,8 @@ suite('Sessions Canvas actions', () => {
 		using resources = new DisposableStore();
 		const services = resources.add(new InstantiationService());
 		resources.add(registerAction2(NewCanvasSessionAction));
+		assert.equal(MenusRegistry.getMenuItems(Menus.SessionsViewFilter)
+			.some(item => isMenuItem(item) && item.command.id === 'workbench.action.agentSessions.newCanvasSession'), false);
 		const definitions: ICanvasDefinition[] = [
 			{ extensionId: 'test.canvases', canvasId: 'board', extensionSource: 'user', displayName: 'Board', description: '', requiresInput: false },
 			{ extensionId: 'test.canvases', canvasId: 'form', extensionSource: 'user', displayName: 'Form', description: '', requiresInput: true },
