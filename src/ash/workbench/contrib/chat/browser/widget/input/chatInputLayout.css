@@ -6,6 +6,17 @@
 	row-gap: var(--ash-spacing-size80);
 }
 
+.ash-chat-input-adaptive.model-picker-inline {
+	/* Long model labels share the available width with the editor and action buttons. */
+	grid-template-columns: max-content minmax(0, 1fr) minmax(0, max-content);
+}
+
+.model-picker-inline
+	> .ash-chat-input-toolbars
+	> :not(.ash-chat-input-model-selector) {
+	flex-shrink: 0;
+}
+
 .ash-chat-input-container.ash-chat-input-adaptive.expanded {
 	grid-template-areas:
 		"editor editor editor"

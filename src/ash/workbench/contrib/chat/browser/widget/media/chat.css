@@ -384,6 +384,15 @@
 	min-width: 0;
 }
 
+.ash-chat-input-footer:not(:has(> :not([hidden], .empty))) {
+	display: none;
+}
+
+.ash-chat-input-footer:has(> .ash-chat-input-toolbars.empty)
+	> .ash-chat-input-workspace-slot {
+	max-width: 100%;
+}
+
 .ash-chat-input-footer > .ash-chat-input-toolbars {
 	flex: 1 1 auto;
 	margin-top: 0;

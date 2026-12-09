@@ -16,11 +16,12 @@ import { installChatInputLayout } from './chatInputLayout.js';
 import '../media/chat.css';
 
 export type ChatInputLayout = 'compact' | 'compact-without-footer';
+export type ChatInputModelPickerPosition = 'leading' | 'trailing' | 'inline';
 
 interface ChatInputSurfaceOptions<T extends IChatInputEditor> {
 	readonly createEditor: (container: HTMLElement) => T;
 	readonly submit: () => void;
-	readonly modelPickerPosition: 'leading' | 'trailing';
+	readonly modelPickerPosition: ChatInputModelPickerPosition;
 	readonly layout?: ChatInputLayout;
 	readonly alwaysExpanded?: IObservable<boolean>;
 	readonly actionViewItemProvider: ActionViewItemProvider;
@@ -71,8 +72,13 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 				ariaLabel: localize('chat.context.add', 'Add context'),
 				actionViewItemProvider,
 			}));
-			this.inlineActionsToolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, { ariaLabel, actionViewItemProvider }));
+			const inlineModelPicker = options.modelPickerPosition === 'inline';
+			this.inlineActionsToolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, {
+				ariaLabel, actionViewItemProvider,
+				tabNavigation: inlineModelPicker ? 'each-action' : undefined,
+			}));
 			this.inlineActionsToolbar.element.classList.add('ash-chat-input-toolbars');
+			this.form.classList.toggle('model-picker-inline', inlineModelPicker);
 			this._register(installChatInputLayout(this.form, this.editor, this.inlineActionsToolbar.element, this.attachmentToolbar.element, options.alwaysExpanded));
 		}
 		this._register(addDisposableListener(this.form, 'submit', event => {

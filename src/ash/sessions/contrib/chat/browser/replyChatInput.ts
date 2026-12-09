@@ -34,6 +34,7 @@ export interface ReplyChatDraftPicker extends IDisposable {
 
 interface ReplyChatInputOptions {
 	readonly inputLabel?: string;
+	readonly modelPickerPosition?: ChatInputPartOptions['modelPickerPosition'];
 	readonly explicitModelSelection?: true;
 	readonly useWorkbenchModelManagement?: true;
 	readonly persistentDraftScope?: string;
@@ -73,6 +74,7 @@ export class ReplyChatInputFactory {
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
 			configureModelInMenu: true,
 			chatModelSlider: true,
+			modelPickerPosition: options.modelPickerPosition ?? 'trailing',
 			renderLeadingFooter: createDraftPicker && (footer => draftPicker = createDraftPicker(footer)),
 			attachMenuHost: { getProjectActions: () => draftPicker?.getAttachMenuProjectActions?.() },
 			inputLabel: options.inputLabel,
@@ -105,6 +107,7 @@ export class ReplyChatInputFactory {
 		}, { placeholder: '', height: SESSIONS_COMPACT_INPUT_HEIGHT }, {
 			replyOnly: true,
 			replySideChat: true,
+			modelPickerPosition: 'trailing',
 			accessibilityHelp: () => `${getNativeChatAccessibilityHelp()}\n${getChatCreationHelp()}`,
 			statusText: (state, _contexts, text) => !state.aiDisabled && model.untitledSessionId !== undefined && state.phase === 'loading' && !state.error ? '' : text,
 		});
@@ -149,7 +152,7 @@ export class ReplyChatInputFactory {
 	}
 
 	private createInput(container: HTMLElement, delegate: ChatInputDelegate, editor: Pick<ChatInputEditorOptions, 'placeholder' | 'height' | 'tabFocusMode'>,
-		options: Omit<ChatInputPartOptions, 'layout' | 'alwaysExpanded' | 'agentPicker' | 'modelPickerPosition' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
+		options: Omit<ChatInputPartOptions, 'layout' | 'alwaysExpanded' | 'agentPicker' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
 		const observableLayout = observableConfigValue<'compact' | 'stacked'>(SessionsConfiguration.chatInputLayout, 'compact', this.configuration);
 		return this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
 			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, { ...editorOptions, ...editor }),
@@ -157,7 +160,7 @@ export class ReplyChatInputFactory {
 			...options,
 			layout: 'compact',
 			alwaysExpanded: derived((reader: IReader) => observableLayout.read(reader) === 'stacked'),
-			agentPicker: 'hidden', modelPickerPosition: 'trailing', renderSecondaryToolbar: false, draftStorage: 'host',
+			agentPicker: 'hidden', renderSecondaryToolbar: false, draftStorage: 'host',
 		});
 	}
 

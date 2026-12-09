@@ -1282,12 +1282,14 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await page.route('**/service/backend-api/models?*', route => {
 					releaseCatalog = () => route.fulfill({ json: simpleChatGPTModelCatalog([{ slug: 'fixture', title: 'Fixture model' }]) });
 				});
-				await page.goto(`/chatgptNavigation.html?focus=1&locale=${locale}&theme=${theme}`);
+				await page.goto(`/chatgptNavigation.html?focus=1&dictation=1&locale=${locale}&theme=${theme}`);
 				const composer = page.locator('.ash-chat-input-container');
 				const input = composer.getByRole('textbox', { name: locale === 'en' ? 'Ask ChatGPT' : '询问 ChatGPT' });
 				const attach = composer.locator('.ash-chat-input-attachment-toolbar button');
 				const target = page.getByRole('button', { name: locale === 'en' ? 'Project or folder' : '项目或文件夹', exact: true });
-				const model = page.locator('.ash-chat-input-model-action');
+				const model = composer.locator('.ash-chat-input-model-action');
+				const dictation = composer.locator('.ash-chat-input-mic-action');
+				const send = composer.getByRole('button', { name: /^(Send|发送)$/u });
 				await expect(input).toBeFocused();
 				await expect(input).toHaveAttribute('aria-readonly', 'true');
 				await expect(composer).toHaveCSS('outline-style', 'none');
@@ -1305,18 +1307,26 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await input.press('Tab');
 				await expect(attach).toBeFocused();
 				await page.keyboard.press('Tab');
-				await expect(composer.locator('.ash-chat-input-inline-toolbar:not(.ash-chat-input-attachment-toolbar):focus-within')).toBeVisible();
-				await page.keyboard.press('Tab');
-				await expect(target).toBeFocused();
-				await expect(target).toHaveCSS('outline-style', 'solid');
-				await page.keyboard.press('Tab');
 				await expect(model).toBeFocused();
 				await expect(model).toHaveCSS('outline-style', 'solid');
 				await expect(model).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
-				await page.keyboard.press('Shift+Tab');
+				await page.keyboard.press('ArrowRight');
+				await expect(dictation).toBeFocused();
+				await page.keyboard.press('ArrowLeft');
+				await expect(model).toBeFocused();
+				await page.keyboard.press('Tab');
+				await expect(dictation).toBeFocused();
+				await page.keyboard.press('Tab');
+				await expect(send).toBeFocused();
+				await page.keyboard.press('Tab');
 				await expect(target).toBeFocused();
+				await expect(target).toHaveCSS('outline-style', 'solid');
 				await page.keyboard.press('Shift+Tab');
-				await expect(composer.locator('.ash-chat-input-inline-toolbar:not(.ash-chat-input-attachment-toolbar):focus-within')).toBeVisible();
+				await expect(send).toBeFocused();
+				await page.keyboard.press('Shift+Tab');
+				await expect(dictation).toBeFocused();
+				await page.keyboard.press('Shift+Tab');
+				await expect(model).toBeFocused();
 				await page.keyboard.press('Shift+Tab');
 				await expect(attach).toBeFocused();
 				await page.keyboard.press('Shift+Tab');
@@ -1324,7 +1334,7 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await testInfo.attach('composer-ready-focus', { body: await page.screenshot(), contentType: 'image/png' });
 			});
 
-			test(`ChatGPT composer uses the compact Code layout in ${locale} ${theme}`, async function () {
+			test(`ChatGPT composer keeps the model in the adaptive input in ${locale} ${theme}`, async function () {
 				const { page } = browserTests;
 				const testInfo = browserTests.info;
 
@@ -1334,7 +1344,8 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				const input = composer.getByRole('textbox', { name: locale === 'en' ? 'Ask ChatGPT' : '询问 ChatGPT' });
 				const editor = composer.locator('.ash-chat-input-editor');
 				const attach = composer.locator('.ash-chat-input-attachment-toolbar button');
-				const model = page.locator('.ash-chat-input-model-action');
+				const model = composer.locator('.ash-chat-input-model-action');
+				const dictation = composer.locator('.ash-chat-input-mic-action');
 				const voice = composer.getByRole('button', { name: /^(Voice conversation|语音对话)$/u });
 				const send = composer.getByRole('button', { name: /^(Send|发送)$/u });
 				await expect(input).toBeEnabled();
@@ -1345,12 +1356,14 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await expect(voice).toHaveCSS('height', '28px');
 				await expect(voice.locator('.ash-icon')).toHaveCSS('font-size', '18px');
 				await expect(voice.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'voice-mode');
-				const [editorBounds, attachBounds, modelBounds, sendBounds] = await Promise.all(
-					[editor, attach, model, voice].map(control => control.boundingBox()),
+				const [editorBounds, attachBounds, modelBounds, dictationBounds, sendBounds] = await Promise.all(
+					[editor, attach, model, dictation, voice].map(control => control.boundingBox()),
 				);
 				expect(attachBounds!.y + attachBounds!.height / 2).toBeCloseTo(editorBounds!.y + editorBounds!.height / 2);
 				expect(attachBounds!.y).toBe(sendBounds!.y);
-				expect(modelBounds!.y).toBeGreaterThan(sendBounds!.y + sendBounds!.height);
+				expect(modelBounds!.y).toBeCloseTo(sendBounds!.y);
+				expect(editorBounds!.x + editorBounds!.width).toBeLessThanOrEqual(modelBounds!.x);
+				expect(modelBounds!.x + modelBounds!.width).toBeLessThanOrEqual(dictationBounds!.x);
 				await page.mouse.move(1, 1);
 				const restingShadow = await composer.evaluate(element => getComputedStyle(element).boxShadow);
 				const activeShadow = /0px 2px 8px 0px/u;
@@ -1377,17 +1390,20 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await fillMessage(page, 'Long prompt that wraps automatically. '.repeat(20));
 				await expect.poll(async () => (await editor.boundingBox())!.height).toBeGreaterThan(40);
 				await page.setViewportSize({ width: 580, height: 600 });
-				for (const control of [editor, attach, model, send]) {
+				for (const control of [editor, attach, model, dictation, send]) {
 					const controlBounds = await control.boundingBox();
 					const composerBounds = await composer.boundingBox();
 					expect(controlBounds!.x).toBeGreaterThanOrEqual(composerBounds!.x);
 					expect(controlBounds!.x + controlBounds!.width).toBeLessThanOrEqual(composerBounds!.x + composerBounds!.width);
+					expect(controlBounds!.y + controlBounds!.height).toBeLessThanOrEqual(composerBounds!.y + composerBounds!.height);
 				}
 				await expect(input).toBeFocused();
 				await fillMessage(page, Array.from({ length: 30 }, (_, index) => `Line ${index}`).join('\n'));
 				await expect(editor).toHaveCSS('height', '240px');
 				await fillMessage(page, 'Hi');
 				await expect(editor).toHaveCSS('height', '20px');
+				await expect(composer).toHaveClass(/\bexpanded\b/u);
+				await page.setViewportSize({ width: 1280, height: 720 });
 				await expect(composer).not.toHaveClass(/\bexpanded\b/u);
 				await page.mouse.move(1, 1);
 				await page.locator('.ash-chat-navigation .ash-sessions-list-section-toggle').first().focus();
@@ -1412,6 +1428,33 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 			});
 		}
 	}
+
+	test('keeps a long ChatGPT model label and the send action inside a narrow composer', async () => {
+		const { page } = browserTests;
+		const title = 'A ChatGPT model with a deliberately long display name';
+		await page.setViewportSize({ width: 580, height: 600 });
+		await mockChatGPTRequests(page);
+		await page.route('**/service/backend-api/models?*', route => route.fulfill({
+			json: simpleChatGPTModelCatalog([{ slug: 'fixture', title }]),
+		}));
+		await page.goto('/chatgptNavigation.html?locale=en&theme=light');
+		const composer = page.locator('.ash-chat-input-container');
+		const model = composer.getByRole('button', { name: title, exact: true });
+		const label = model.locator('.ash-chat-input-picker-label').first();
+		const send = composer.getByRole('button', { name: 'Send', exact: true });
+		await expect(model).toBeEnabled();
+		await fillMessage(page, 'A draft');
+		await expect(composer).toHaveClass(/\bexpanded\b/u);
+		await expect(label).toHaveCSS('text-overflow', 'ellipsis');
+		await expect.poll(() => label.evaluate(element => element.clientWidth > 0 && element.scrollWidth > element.clientWidth)).toBe(true);
+		const [composerBounds, modelBounds, sendBounds] = await Promise.all([composer, model, send].map(control => control.boundingBox()));
+		expect(modelBounds!.x + modelBounds!.width).toBeLessThanOrEqual(sendBounds!.x);
+		expect(sendBounds!.x + sendBounds!.width).toBeLessThanOrEqual(composerBounds!.x + composerBounds!.width);
+		await model.press('Enter');
+		await expect(page.getByRole('dialog', { name: 'Choose a chat model' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(model).toBeFocused();
+	});
 
 	test('ChatGPT sidebar and editor share drafts and selection with keyboard navigation and independent sizing', async function () {
 		const { page } = browserTests;

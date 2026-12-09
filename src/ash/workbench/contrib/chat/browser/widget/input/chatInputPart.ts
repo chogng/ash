@@ -41,7 +41,7 @@ import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
-import { ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputLayout } from './chatInputSurface.js';
+import { ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
 import { ChatChangesPill } from './chatChangesPill.js';
@@ -184,13 +184,14 @@ export interface ChatInputPartOptions {
 	readonly replyOnly?: true;
 	/** Lets a reply composer expose the Side Chat controls for an Ash conversation. */
 	readonly replySideChat?: true;
-	readonly modelPickerPosition: 'leading' | 'trailing';
+	/** Inline places the model before voice and send controls in an adaptive input. */
+	readonly modelPickerPosition: ChatInputModelPickerPosition;
 	readonly configureModelInMenu?: boolean;
 	/** The host supplies its own catalog and model settings when false. */
 	readonly useWorkbenchModelManagement?: boolean;
 	readonly chatModelSlider?: boolean;
 	readonly workspacePickerDelegate?: IWorkspacePickerDelegate;
-	/** Mounts host-owned controls before the compact footer's model toolbar. */
+	/** Mounts host-owned controls at the start of the compact footer. */
 	readonly renderLeadingFooter?: (footer: HTMLElement) => IDisposable;
 	/** Keep attachment and dictation or stop beside the editor and submit with Enter. */
 	readonly layout?: ChatInputLayout;
@@ -1043,6 +1044,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	get usesInlineVoiceControls(): boolean { return this.inlineActionsToolbar !== undefined; }
 	get composerFooter(): HTMLElement | undefined { return this.inputFooter; }
 
+	private get isModelPickerInline(): boolean {
+		return this.inlineActionsToolbar !== undefined && this.options.modelPickerPosition === 'inline';
+	}
+
 	public useResponsiveFooter(getLeadingPickers: () => readonly IChatInputPickerResponsiveLayoutItem[]): void {
 		if (!this.inputFooter) return;
 		this.pickerResponsiveLayout?.setFooter(this.inputFooter, () => [
@@ -1455,7 +1460,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 
 	openModelPicker(): void {
 		if (this.isDisposed || !this.visible || this.state.aiDisabled) return;
-		if (this.inputToolbar) {
+		if (this.inputToolbar || this.isModelPickerInline) {
 			this.modelPickerActionItem?.openModelPicker();
 		} else {
 			// Model recovery actions still work in a composer with no picker trigger.
@@ -1546,7 +1551,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		return [
 			this.replyOnly && this.state.aiDisabled && this.statusText(this.state),
 			this.replyOnly
-				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar })
+				? getReplyInputAccessibilityHelp(!!this.delegate.draft, commands.length > 0, { hasModelControl: !!this.inputToolbar || this.isModelPickerInline })
 				: getChatInputAccessibilityHelp(this.imageEditors.accessibilityHelp, !!this.secondaryToolbarContainer, commands.length > 0,
 					{
 						changes: this.delegate.readWorkspaceChanges ? 'workspace' : this.delegate.openChanges ? 'conversation' : undefined,
@@ -2054,8 +2059,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const additionalActions = this.additionalActions.filter(action => action.id !== 'ash.chat.input.attach').map(action => ({ ...action, run: (...args: readonly unknown[]) => action.run(...args) }));
 		if (!this.secondaryToolbarContainer && !this.attachmentToolbar) additionalActions.unshift(this.attachAction);
 		const commandInput = this.toolbarState.inputKind === 'command';
+		const inlineModelPicker = this.isModelPickerInline;
 		const pickerActions: IAction[] = agentAction ? [agentAction] : [];
-		if (!commandInput) pickerActions.push(this.modelAction);
+		if (!commandInput && !inlineModelPicker) pickerActions.push(this.modelAction);
 		if (this.options.primaryPermissionPicker) pickerActions.push(this.options.primaryPermissionPicker.action);
 		const dictationActions: IAction[] = [];
 		if (segmentedVoice) {
@@ -2079,8 +2085,13 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.attachmentToolbar?.setActions([this.attachAction]);
 		const showInlineDictation = recording || trailingActions.length === 0
 			|| executionActions.length === 0 && !this.toolbarState.canInterrupt && !voice?.isActive;
-		this.inlineActionsToolbar?.setActions(showInlineDictation ? [...dictationActions, ...trailingActions] : trailingActions);
+		this.inlineActionsToolbar?.setActions([
+			...(inlineModelPicker && !commandInput ? [this.modelAction] : []),
+			...(showInlineDictation ? dictationActions : []),
+			...trailingActions,
+		]);
 		this.inputToolbar?.setActions(this.inlineActionsToolbar ? inputActions : [...inputActions, ...trailingActions]);
+		if (inlineModelPicker) this.inputToolbar?.element.classList.toggle('empty', inputActions.length === 0);
 		this.modelPickerPresentationChanged.fire();
 		this.pickerResponsiveLayout?.layout();
 	}

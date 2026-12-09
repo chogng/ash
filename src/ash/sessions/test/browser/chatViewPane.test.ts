@@ -3158,6 +3158,7 @@ function createWidgetModel(chat: IChatService, selection: import('../../browser/
 	const services = inputResources.add(new InstantiationService());
 	services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
+	services.registerInstance(ICommandService, inputResources.add(new CommandService(services)));
 	services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
