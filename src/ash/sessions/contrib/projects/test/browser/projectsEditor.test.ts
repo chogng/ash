@@ -478,9 +478,16 @@ suite('Projects toolbar', () => {
 			await page.goto(`/sessions.html?search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			const row = page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle');
-			await row.click();
+			const projectRow = page.locator('.ash-projects-view .ash-sessions-list-project-row');
+			const row = projectRow.locator('.ash-sessions-list-section-toggle');
 			const project = page.locator('.ash-projects');
+			await expect(project).toBeFocused();
+			await expect(row).toBeVisible();
+			const rowActions = projectRow.locator('.ash-sessions-list-actions');
+			await expect(rowActions).toHaveCSS('opacity', '0');
+			await row.focus();
+			await expect(rowActions).toHaveCSS('opacity', '1');
+			await page.keyboard.press('Enter');
 			const overview = project.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true });
 			const sources = project.getByRole('tab', { name: chinese ? '来源' : 'Sources', exact: true });
 			await expect(overview).toHaveAttribute('aria-selected', 'true');

@@ -33,7 +33,7 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { TestWorkspaceService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
-import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
+import { IEditorService, type EditorOpenOptions } from '../../../../../workbench/services/editor/common/editorService.js';
 import type { EditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorState.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import { ILifecycleService, StartupKind } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
@@ -271,7 +271,8 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		await file;
 		assert.equal(await conversation, false);
 		assert.equal(fixture.contextKeys.getValue(projectsEntry.activityContext), false);
-		assert.equal(fixture.activeInput, projectsEntry.editorInput);
+		assert.equal(fixture.activeGroupId, 'documents');
+		assert.deepEqual(fixture.pageInputs, [projectsEntry.editorInput]);
 		assert.equal(fixture.visible.get('editor'), false);
 		assert.equal(fixture.service.activeSidebarFile.get(), undefined);
 	});
@@ -870,6 +871,25 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		assert.equal(fixture.focused, 'conversation');
 	});
 
+	test('initializes the active product editor before focusing it with its sidebar attached', async () => {
+		using fixture = new EntryFixture();
+		const sidebarReady = new DeferredPromise<void>();
+		fixture.navigationGate = sidebarReady.p;
+		const opening = fixture.service.openEntry(projectsEntry, () => {
+			assert.equal(fixture.activeGroupId, 'pages');
+			assert.equal(fixture.activeInput, projectsEntry.editorInput);
+			return projectsEntry;
+		});
+		await Promise.race([opening, fixture.navigationStarted.p]);
+		try {
+			assert.deepEqual(fixture.editorFocuses, []);
+		} finally {
+			await sidebarReady.complete();
+			await opening;
+		}
+		assert.deepEqual(fixture.editorFocuses, [{ group: 'pages', visible: true, sidebar: projectsEntry.sidebarContainerId }]);
+	});
+
 	test('a product page without a navigation container keeps global navigation and its own selected entry', async () => {
 		using fixture = new EntryFixture({ website: { sidebar: false, details: false, panel: false, documents: false } });
 		await fixture.service.openEntry({ ...chatEntry, id: 'website', activityContext: 'sessions.activity.websiteSelected', restoreCommand: 'sessions.show.website', content: 'editor', sidebarContainerId: undefined, showEditorTabs: false, focus: 'editor' });
@@ -1046,6 +1066,7 @@ class EntryFixture extends Disposable {
 	public readonly partChanges: string[] = [];
 	public readonly groupChanges: string[] = [];
 	public readonly documentInputs: IResourceEditorInput[] = [];
+	public readonly pageInputs: IResourceEditorInput[] = [];
 	public pageTitleVisible = true;
 	public filesDetailsOpen = false;
 	public readonly opened: { id: string; focus: boolean | undefined; }[] = [];
@@ -1053,6 +1074,7 @@ class EntryFixture extends Disposable {
 	public defaultSidebarId = SESSIONS_NAVIGATION_CONTAINER_ID;
 	public readonly errors: string[] = [];
 	public focused: string | undefined;
+	public readonly editorFocuses: { group: string; visible: boolean | undefined; sidebar: string | undefined; }[] = [];
 	public conversationGate: Promise<void> | undefined;
 	public readonly visits: { id: string; open: () => Promise<void>; }[] = [];
 	public navigationGate: Promise<void> | undefined;
@@ -1099,9 +1121,14 @@ class EntryFixture extends Disposable {
 				return true;
 			},
 		};
-		const pageGroup = { id: 'pages', inputs: [] as IResourceEditorInput[], setTitleVisible: (visible: boolean) => { this.pageTitleVisible = visible; } };
+		const pageGroup = { id: 'pages', inputs: this.pageInputs, setTitleVisible: (visible: boolean) => { this.pageTitleVisible = visible; } };
 		const groups = [documentGroup, pageGroup];
-		let activeGroup = documentGroup;
+		let activeGroup: typeof groups[number] = documentGroup;
+		const activeInputs = new Map<string, IResourceEditorInput>();
+		const focusEditor = () => {
+			this.focused = 'editor';
+			this.editorFocuses.push({ group: activeGroup.id, visible: this.visible.get('editor'), sidebar: this.sidebarId });
+		};
 		this.services.registerInstance(ISessionEditorWorkingSetService, this.services.createInstance(SessionEditorWorkingSetService));
 		this.services.registerInstance(IStorageService, this.storage);
 		this.services.registerInstance(IConfigurationService, this.configuration);
@@ -1145,20 +1172,26 @@ class EntryFixture extends Disposable {
 				this.groupVisibility.set(id, visible);
 				this.groupChanges.push(id + ':' + visible);
 			},
-			activateGroup: (id: string) => this.groupChanges.push('activate:' + id),
+			activateGroup: (id: string) => {
+				activeGroup = groups.find(group => group.id === id)!;
+				this.activeInput = activeInputs.get(id);
+				this.groupChanges.push('activate:' + id);
+			},
 			focus: () => { this.focused = 'editor'; },
 		} as unknown as IEditorPart);
 		this.services.registerInstance(IEditorService, {
-			openEditor: async (input: IResourceEditorInput, _options: unknown, target: { groupId: string; }) => {
+			openEditor: async (input: IResourceEditorInput, options: EditorOpenOptions, target: { groupId: string; }) => {
 				const group = groups.find(group => group.id === target.groupId)!;
 				if (!group.inputs.includes(input)) group.inputs.push(input);
-				activeGroup = group as typeof documentGroup;
-				fixture.activeInput = input;
+				activeInputs.set(group.id, input);
+				if (!options.preserveFocus) activeGroup = group;
+				if (activeGroup === group) fixture.activeInput = input;
 				fixture.revealActiveEditor.fire();
+				if (!options.preserveFocus) focusEditor();
 			},
 			onDidActiveEditorChange: this.activeEditorChanged.event, onDidVisibleEditorsChange: this.visibleEditorsChanged.event,
 			get activeEditor() { return fixture.activeInput; }, visibleEditors: [],
-			focusActiveEditor: () => { this.focused = 'editor'; },
+			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
 		this.services.registerInstance(ISessionsService, { onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, activeSelection: undefined, getSelection: () => ({ activeSelection: undefined, visibleSelections: [] }) } as unknown as ISessionsService);
 		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, materializedSessions: observableValue('materialized', new Map()), state: 'loading' } as unknown as ISessionsManagementService);

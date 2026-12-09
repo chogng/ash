@@ -23,13 +23,12 @@ import { IContextMenuService } from '../../../../platform/contextview/browser/co
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { IProjectsService, projectsViewId, type ProjectsState } from './projectsService.js';
+import { IProjectsService, type ProjectsState } from './projectsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService, readCatalogProjectEdit, type ChatProjectEdit } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
 import { ProjectsActions } from './projectsActions.js';
-import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { renderProjectsEmptyState } from './projectsWelcomePage.js';
 import './projects.css';
 
@@ -84,7 +83,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
-		@IViewsService private readonly views: IViewsService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
 		super('sessions.editor.projects', themeService, storageService);
@@ -286,20 +284,12 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.domNode.classList.toggle('narrow', dimension.width < 760);
 	}
 	public override focus(): void {
-		const state = this.projects.state.get();
-		if (!state.selectedId && !state.conversationProjectId) {
-			this.focusNavigation();
-		} else if (this.activeTab === 'overview' && this.activeProjectInput) {
+		const { selectedId, conversationProjectId } = this.projects.state.get();
+		if ((selectedId || conversationProjectId) && this.activeTab === 'overview' && this.activeProjectInput) {
 			this.activeProjectInput.focus();
 		} else {
 			this.focusPage();
 		}
-	}
-
-	private focusNavigation(): void {
-		const view = this.views.isViewVisible(projectsViewId) ? this.views.getViewWithId(projectsViewId) : null;
-		if (view) view.focus();
-		else this.focusPage();
 	}
 
 	private focusPage(): void {

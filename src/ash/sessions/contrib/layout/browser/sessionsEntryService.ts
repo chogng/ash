@@ -624,9 +624,11 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 			this.isChangingContent = true;
 			try {
 				if (entry.editorInput) {
-					await this.editors.openEditor(entry.editorInput, { pinned: true }, { groupId: this.pageGroupId });
+					await this.editors.openEditor(entry.editorInput, { pinned: true, preserveFocus: true }, { groupId: this.pageGroupId });
 				}
 				if (this.isDisposed) { return; }
+				// Initializers read the active pane. Select its group now and focus the composed entry later.
+				if (entry.editorInput) { this.editor.activateGroup(this.pageGroupId); }
 				entry = initialize ? initialize() : entry;
 				// Keep the editor's entry independent of the Chat source selected when it was opened.
 				const editorEntry = entry;
@@ -721,7 +723,8 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 						this.layout.hidePart('auxiliarybar');
 					}
 				});
-				const focusSidebar = entry.focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
+				const focus = options?.focus ?? entry.focus;
+				const focusSidebar = focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
 				// Keep the workspace sidebar attached while only the central page changes.
 				const sidebar = await this.openEntrySidebar(focusSidebar);
 				if (this.isDisposed) { return; }
@@ -752,8 +755,8 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 					await this.openEntry(destination, initialize, destination.content === 'documents' ? { focus: 'conversation' } : undefined);
 				}, entry.content !== 'editor');
 				if (keepingSidebarFile || this.customViews.activeCustomView.get()) { return; }
-				if ((options?.focus ?? entry.focus) === 'conversation') { this.layout.focus(); }
-				else if (entry.focus === 'editor') { documents ? this.controller.focus() : this.editors.focusActiveEditor(); }
+				if (focus === 'conversation') { this.layout.focus(); }
+				else if (focus === 'editor') { documents ? this.controller.focus() : this.editors.focusActiveEditor(); }
 				else if (!sidebarVisible) { this.layout.focus(); }
 				else if (focusSidebar) { sidebar?.focus(); }
 			} finally { this.isChangingContent = false; }
