@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import type { Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,7 +20,7 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	const openSettings = async () => {
 		await new QuickAccess(page).runCommand('workbench.action.openSettings');
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		await settings.getByRole('button', { name: 'Agents', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Agents', exact: true }).click();
 		return settings.locator('.ash-sessions-agents');
 	};
 	let panel = await openSettings();
@@ -44,9 +45,9 @@ test('Agent settings show model controls, role definitions and Teams together', 
 			row: [layout.display, layout.minHeight, layout.padding, layout.gap],
 		};
 	});
-	await settings.getByRole('button', { name: 'General', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
 	const referenceStyles = await readRowStyles(settings.getByRole('group', { name: 'Interface language', exact: true }));
-	await settings.getByRole('button', { name: 'Agents', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Agents', exact: true }).click();
 	const selectors = settings.locator('.ash-configuration-setting > .ash-select-box-field').getByRole('combobox');
 	await expect(selectors).toHaveCount(3);
 	for (const id of ['chat.advisor', 'chat.threadTitle', 'chat.threadRecap']) {
@@ -133,7 +134,7 @@ test.describe('Agents Chinese interface', () => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await new QuickAccess(page).runCommand('workbench.action.openSettings');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
-		await settings.getByRole('button', { name: '智能体', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: '智能体', exact: true }).click();
 		const panel = settings.locator('.ash-sessions-agents');
 		await expect(settings.getByRole('heading', { name: '对话标题', exact: true })).toBeVisible();
 		await expect(settings.getByRole('heading', { name: '对话回顾', exact: true })).toBeVisible();

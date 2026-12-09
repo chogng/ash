@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../../../test/automation/sessionsSettings.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { EditorGroup } from '../../../../../test/automation/editors.js';
 import { Editor } from '../../../../../test/automation/editor.js';
@@ -755,7 +756,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
 		const settings = page.locator('.ash-sessions-settings');
 		await expect(settings).toBeVisible();
-		await expect(settings.getByRole('navigation').getByRole('button', { name: label, exact: true })).toHaveCount(0);
+		await expect(sessionsSettingsNavigation(settings).getByRole('navigation').getByRole('button', { name: label, exact: true })).toHaveCount(0);
 	});
 
 	suite('Sessions settings components', () => {
@@ -772,7 +773,7 @@ suite('sessions browser component', () => {
 		test('layout scope uses the shared settings owner and persists through window recreation', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 			const scope = settings.locator('[data-configuration-key="sessions.experimental.layoutScope"]').getByRole('combobox');
 			await expect(scope).toHaveText('Session');
 			await scope.click();
@@ -785,7 +786,7 @@ suite('sessions browser component', () => {
 			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
 			await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-			await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 			await expect(scope).toHaveText('Chat, shared visibility');
 		});
 
@@ -796,20 +797,35 @@ suite('sessions browser component', () => {
 			const viewport = page.viewportSize();
 			if (!viewport) throw new Error('Browser test requires a viewport');
 			await page.setViewportSize({ width: 1440, height: 900 });
-			await expect(settings).toHaveAttribute('data-custom-view-id', 'settings');
-			await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
+			await expect(page.locator('[data-part="editor"] .ash-sessions-settings')).toBeVisible();
+			await expect(page.locator('[data-part="sidebar"] .ash-sessions-settings-sidebar')).toBeVisible();
+			await expect(page.locator('[data-part="sidebar"] > .ash-workbench-part-title')).toBeHidden();
+			await expect(page.locator('[data-part="customview"]')).toBeHidden();
 			await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
-			await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-			const back = settings.getByRole('button', { name: 'Back', exact: true });
+			const back = sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true });
 			await expect(back).toBeVisible();
+			const general = sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true });
+			const returnBounds = (await back.boundingBox())!;
+			const categoryBounds = (await general.boundingBox())!;
+			expect(returnBounds.x).toBe(categoryBounds.x);
+			expect(returnBounds.width).toBe(categoryBounds.width);
+			expect(returnBounds.height).toBe(categoryBounds.height);
+			await general.hover();
+			const rowHover = await general.evaluate(element => getComputedStyle(element).backgroundColor);
+			expect(rowHover).not.toBe('rgba(0, 0, 0, 0)');
+			await back.hover({ position: { x: returnBounds.width - 4, y: returnBounds.height / 2 } });
+			await expect(back).toHaveCSS('background-color', rowHover);
 			await expect(settings.locator('.ash-sessions-settings-list').first()).toHaveCSS('border-top-width', '0px');
 			const cards = settings.locator('.ash-sessions-settings-list.ash-settings-card:has(> .ash-configuration-setting)');
 			await expect(cards).toHaveCount(4);
 			for (const name of ['Layout', 'Font', 'Chat', 'Editor']) {
 				await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 			}
-			await expect(cards.first()).toHaveCSS('background-color', 'rgb(243, 243, 243)');
+			await expect(cards.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(cards.first()).toHaveCSS('outline-style', 'solid');
+			await expect(cards.first()).toHaveCSS('outline-width', '1px');
 			const row = cards.first().locator('.ash-configuration-setting').first();
 			const title = row.locator('.ash-configuration-setting-title');
 			const control = row.getByRole('combobox');
@@ -831,22 +847,22 @@ suite('sessions browser component', () => {
 			await expect(control).toBeFocused();
 			await expect(title).toHaveCSS('color', 'rgb(59, 59, 59)');
 			await expect(row.locator('.ash-configuration-setting-description:not([hidden])')).toHaveCSS('color', 'color(srgb 0.442157 0.442157 0.442157)');
-			const sidebar = settings.locator('.ash-sessions-settings-sidebar');
+			const sidebar = sessionsSettingsNavigation(settings);
 			const settingsPage = settings.locator('.ash-sessions-settings-page');
 			const sidebarBounds = await sidebar.boundingBox();
 			const pageBounds = await settingsPage.boundingBox();
 			expect(sidebarBounds).not.toBeNull();
 			expect(pageBounds).not.toBeNull();
 			expect(sidebarBounds!.x + sidebarBounds!.width).toBeLessThanOrEqual(pageBounds!.x + 1);
-			expect(sidebarBounds!.y + sidebarBounds!.height).toBeGreaterThanOrEqual(pageBounds!.y + pageBounds!.height - 1);
 			await page.setViewportSize({ width: 540, height: 500 });
 			await expect(settings).toBeVisible();
+			await expect(settings.locator('.ash-sessions-settings-inline-navigation .ash-sessions-settings-sidebar')).toBeVisible();
 			const narrowSidebarBounds = await sidebar.boundingBox();
 			const narrowPageBounds = await settingsPage.boundingBox();
 			expect(narrowSidebarBounds).not.toBeNull();
 			expect(narrowPageBounds).not.toBeNull();
 			expect(narrowSidebarBounds!.y + narrowSidebarBounds!.height).toBeLessThanOrEqual(narrowPageBounds!.y + 1);
-			await expect(settings.getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
+			await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 			await page.setViewportSize(viewport);
 			await back.click();
 			await expect(settings).toHaveCount(0);
@@ -856,7 +872,9 @@ suite('sessions browser component', () => {
 		test('settings categories, localization icons and search display their own contents', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
+			const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
+			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
+			await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).not.toBeFocused();
 			for (const [section, categories] of [
 				['Basics', ['General', 'Account', 'Appearance', 'Voice']],
 				['Development', ['Agents', 'Design', 'Models', 'Browser']],
@@ -900,9 +918,9 @@ suite('sessions browser component', () => {
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 			await expect(settings.getByRole('heading', { name: 'Appearance' })).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
-			const searchSettings = settings.getByRole('searchbox', { name: 'Search settings' });
+			const searchSettings = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
 			await expect(searchSettings).toHaveAttribute('placeholder', 'Search');
-			await expect(settings.locator('.ash-sessions-settings-search [data-ash-icon-id="search"]')).toBeVisible();
+			await expect(sessionsSettingsNavigation(settings).locator('.ash-sessions-settings-search [data-ash-icon-id="search"]')).toBeVisible();
 			await searchSettings.fill('layout');
 			await expect(settings.getByRole('heading', { name: 'Search results' })).toBeVisible();
 			await expect(settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"]')).toBeVisible();
@@ -916,23 +934,23 @@ suite('sessions browser component', () => {
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const activityNavigation = page.locator('.ash-sessions-activity-content');
 			const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
-			await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance' }).click();
+			await sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance' }).click();
 			const layoutStyle = settings.locator('[data-configuration-key="sessions.layoutStyle"]').getByRole('combobox');
 			const originalLayoutStyle = (await layoutStyle.textContent())!.trim();
 			const changedLayoutStyle = originalLayoutStyle === 'Flat' ? 'Modern' : 'Flat';
 			await layoutStyle.click();
 			await page.getByRole('option', { name: changedLayoutStyle }).click();
 			await expect(layoutStyle).toHaveText(changedLayoutStyle);
-			await settings.getByRole('button', { name: 'Back', exact: true }).click();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
 			await expectActivityIconSize(activityNavigation, 18);
 			await accounts.click();
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-			await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 			await layoutStyle.click();
 			await page.getByRole('option', { name: originalLayoutStyle }).click();
-			await settings.getByRole('searchbox').press('Escape');
+			await sessionsSettingsNavigation(settings).getByRole('searchbox').press('Escape');
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
 		});
@@ -945,7 +963,10 @@ suite('sessions browser component', () => {
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await page.goto('/sessions.html?multiHost&catalog');
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: mode === 'Chat' ? 'Chat / Agents' : 'Code', exact: true }).click();
+			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'right'));
+			const modeControl = page.locator('.ash-window-mode-control');
+			const modeButton = modeControl.getByRole('button', { name: mode === 'Chat' ? 'Chat / Agents' : 'Code', exact: true });
+			await modeButton.click();
 			const conversation = page.locator('[data-part="sessions"]');
 			const editor = page.locator('[data-part="editor"]');
 			const composerEditor = conversation.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor');
@@ -954,6 +975,9 @@ suite('sessions browser component', () => {
 				await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 				await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 				await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
+				const sidebar = page.locator('[data-part="sidebar"]');
+				const rail = sidebar.locator('.ash-sessions-activity-host.side');
+				await expect(rail).toBeVisible();
 			}
 			await input.focus();
 			await page.keyboard.insertText(`Unsent ${mode} settings draft`);
@@ -962,10 +986,13 @@ suite('sessions browser component', () => {
 			const editorBounds = await editor.boundingBox();
 			await page.keyboard.press('ControlOrMeta+,');
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			await expect(settings.getByRole('searchbox')).toBeFocused();
+			await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
+			await expect(modeControl).toBeHidden();
 			await expect(conversation).toBeHidden();
-			await expect(editor).toBeHidden();
-			await settings.getByRole('button', { name: 'Back', exact: true }).click();
+			await expect(rail).toBeHidden();
+			await expect(sidebar).not.toHaveAttribute('data-activity-bar-side');
+			await expect(editor.getByRole('region', { name: 'Settings', exact: true })).toBeVisible();
+			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
 			await expect(input).toBeFocused();
 			await expect(composerEditor).toContainText(`Unsent ${mode} settings draft`);
@@ -973,6 +1000,10 @@ suite('sessions browser component', () => {
 			await expect.poll(() => conversation.boundingBox()).toEqual(conversationBounds);
 			await expect.poll(() => editor.boundingBox()).toEqual(editorBounds);
 			if (mode === 'Code') await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
+			await expect(modeButton).toBeVisible();
+			await expect(modeButton).toHaveAttribute('aria-pressed', 'true');
+			await expect(rail).toBeVisible();
+			await expect(sidebar).toHaveAttribute('data-activity-bar-side', 'right');
 		});
 	}
 
@@ -1325,15 +1356,29 @@ suite('sessions browser component', () => {
 		await expect(done.getByRole('button', { name: 'Task from Host A Unread reply' })).toBeFocused();
 	});
 
-	test('Automatic Activity Bar uses the inside left rail in the browser', async () => {
+	test('Outside Window Activity Bar uses the inside left rail in the browser', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?automaticActivityBar&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const rail = page.locator('[data-part="window-edge-activitybar"]');
 		await expect(rail).toBeVisible();
 		await page.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
-		await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
-		await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeVisible();
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const modeControl = page.locator('.ash-window-mode-control');
+		const accounts = rail.getByRole('button', { name: '账户', exact: true });
+		await expect(sidebar).toBeHidden();
+		await expect(modeControl).toBeHidden();
+		await accounts.click();
+		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		await expect(sessionsSettingsNavigation(settings)).toBeVisible();
+		await expect(modeControl).toBeHidden();
+		await expect(rail).toBeHidden();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: '返回应用', exact: true }).click();
+		await expect(sidebar).toBeHidden();
+		await expect(modeControl).toBeHidden();
+		await expect(rail).toBeVisible();
+		await expect(accounts).toBeFocused();
 	});
 
 	test('Activity Bar uses fixed sizes across positions and preserves account ownership', async function () {
@@ -2702,7 +2747,7 @@ suite('sessions browser component', () => {
 			const openAppearance = async () => {
 				await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
 				await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
-				await dialog.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
 			};
 			const preferences = (chinese
 				? ['自动跟随新回复', '显示 Agent 回复时间']
@@ -2755,16 +2800,16 @@ suite('sessions browser component', () => {
 		const settings = page.locator('.ash-sessions-settings');
 		await accounts.click();
 		await settingsAction.click();
-		await settings.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
 		for (const name of chinese ? ['布局', '字体', '聊天', '编辑器'] : ['Layout', 'Font', 'Chat', 'Editor']) {
 			await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 		}
-		await settings.getByRole('searchbox').fill('@id:chat.input.fontSize');
+		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:chat.input.fontSize');
 		const fontSize = settings.locator('[data-settings-item-id="chat.input.fontSize"]').getByRole('spinbutton');
 		await expect(fontSize).toHaveValue('14');
 		await fontSize.fill('18');
 		await fontSize.press('Tab');
-		const search = settings.getByRole('searchbox');
+		const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
 		await search.fill('');
 		await search.press('Escape');
 		await expect(settings).toBeHidden();
@@ -2796,10 +2841,10 @@ suite('sessions browser component', () => {
 		const categoryTitle = settings.locator('.ash-sessions-settings-page-title');
 		await expect(categoryTitle).toHaveCSS('font-size', '14px');
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
-		await settings.locator('[data-settings-category-id="account"]').click();
+		await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]').click();
 		await expect(settings.locator('.ash-settings-section > p:not([role="status"])')).toHaveCSS('font-size', '13px');
-		await expect(settings.getByRole('searchbox')).toHaveCSS('font-size', '14px');
-		await settings.getByRole('searchbox').fill('@id:sessions.experimental.layoutScope');
+		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');
+		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.experimental.layoutScope');
 		const layoutScope = settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"]');
 		await expect(layoutScope.locator('.ash-configuration-setting-title')).toHaveCSS('font-size', '14px');
 		await expect(layoutScope.locator('.ash-configuration-setting-title')).toHaveCSS('font-weight', '400');

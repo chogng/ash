@@ -225,6 +225,44 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 
 	public get pageGroupId(): number { return this.filesPart.pageGroupId; }
+
+	/** Temporarily present a page without replacing the workspace's editor inputs or groups. */
+	public async openCoveringPage(input: IResourceEditorInput, restoreTitle: () => boolean): Promise<{
+		readonly pane: IEditorPane;
+		close(): Promise<void>;
+	}> {
+		const part = this.filesPart;
+		const page = part.groups.find(group => group.id === this.pageGroupId)!;
+		const previousInput = page.activeInput;
+		const previousGroup = this.activeGroup;
+		const visible = new Set(part.groups.filter(group => part.isGroupVisible(group.id)));
+		const close = async (): Promise<void> => {
+			if (this.isDisposed) return;
+			if (page.getEditorPane(input)) {
+				await page.closeEditor(input, { skipConfirmation: true, reason: 'reset' });
+			}
+			if (this.isDisposed) return;
+			if (previousInput && page.getEditorPane(previousInput) && page.activeInput !== previousInput) {
+				await page.openEditor(previousInput, { preserveFocus: true });
+			}
+			if (this.isDisposed) return;
+			for (const group of part.groups) part.setGroupVisible(group.id, visible.has(group));
+			page.setTitleVisible(restoreTitle());
+			if (this.groups.includes(previousGroup)) this.activateGroup(previousGroup.id);
+			this.syncArea();
+		};
+		try {
+			const pane = await this.openEditor(input, { pinned: true, preserveFocus: true }, { groupId: page.id });
+			for (const group of part.groups) part.setGroupVisible(group.id, group === page);
+			page.setTitleVisible(false);
+			this.activateGroup(page.id);
+			this.syncArea();
+			return { pane, close };
+		} catch (error) {
+			await close();
+			throw error;
+		}
+	}
 	public createRetainedGroup(tool: 'browser' | 'files'): IEditorGroupView {
 		return tool === 'files' ? this.filesPart.createRetainedGroup() : (this.hosts.get('browser') as DesktopToolEditorPart).createRetainedGroup();
 	}

@@ -72,7 +72,7 @@ import { IAppServerRemoteAgentService } from '../../../workbench/services/remote
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
 import { NullLoggerService } from '../../../platform/log/common/log.js';
-import type { AbstractCustomView } from '../../services/customView/browser/customView.js';
+import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
@@ -528,13 +528,13 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		await Promise.resolve();
 		editorRevealing = false;
 		editorReveals++;
-	});
-	using view = new MutableDisposable<AbstractCustomView>();
+	}, async () => { });
+	using view = new MutableDisposable();
 	using viewHost = autorun(reader => {
 		const descriptor = views.activeCustomView.read(reader);
-		view.value = descriptor ? services.createInstance(descriptor.ctor) : undefined;
-		view.value?.render(window.document.body);
-		view.value?.focus();
+		services.registerInstance(ILayoutService, { isPartVisible: () => false, onDidChangePartVisibility: Event.None } as unknown as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);
+		view.value = descriptor?.editorInput ? preferences.mountEditor(window.document.body) : undefined;
+		if (descriptor?.editorInput) preferences.focus();
 	});
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
 	const back = () => settingsPage()!.querySelector<HTMLButtonElement>('.ash-sessions-settings-back')!.click();
@@ -1135,37 +1135,33 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
 	back();
 	const openCategoryAction = async (section: string, label: string): Promise<void> => {
-		const opening = preferences.open({ section });
+		await preferences.open({ section });
 		const button = [...window.document.querySelectorAll<HTMLButtonElement>('.ash-sessions-settings-page button')].find(button => button.textContent === label);
 		assert.ok(button, `${section} offers ${label}`);
 		button.click();
-		await opening;
 		await new Promise<void>(resolve => setImmediate(resolve));
 	};
 	const openRestoreAction = async (): Promise<void> => {
-		const opening = preferences.open({ section: 'desktop-app' });
+		await preferences.open({ section: 'desktop-app' });
 		window.document.querySelector<HTMLButtonElement>('[data-settings-item-id="sessions.storage"] button')!.click();
 		const restore = [...window.document.querySelectorAll<HTMLButtonElement>('.ash-sessions-storage-dialog button')].find(button => button.textContent === 'Restore');
 		assert.ok(restore);
 		restore.click();
-		await opening;
 		await new Promise<void>(resolve => setImmediate(resolve));
 	};
 	const revealsBeforeRestore = editorReveals;
-	const memoryOpening = preferences.open({ section: 'memory' });
-	await Promise.resolve();
+	await preferences.open({ section: 'memory' });
 	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
 	back();
-	await memoryOpening;
 	await openRestoreAction();
 	assert.equal(editorReveals, revealsBeforeRestore, 'the restore picker preserves the underlying entry and document working set');
 	assert.equal(restoreOpened, 1);
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);
 	await openCategoryAction('tab', 'Open Tab settings');
-	const generalSettings = preferences.open({ section: 'general' });
+	await preferences.open({ section: 'general' });
 	const terminalLocation = window.document.querySelector('[data-settings-item-id="terminal.integrated.defaultLocation"]');
 	assert.ok(terminalLocation);
 	const terminalLocationSelect = terminalLocation.querySelector<HTMLButtonElement>('[role="combobox"]');
@@ -1183,45 +1179,40 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(terminalLocationSelect.textContent?.trim(), label);
 	}
 	back();
-	await generalSettings;
 
-	const environmentSettings = preferences.open({ section: 'environment' });
+	await preferences.open({ section: 'environment' });
 	const environmentPage = settingsPage()!;
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="sessions.terminal."]'), null);
 	assert.equal(environmentPage.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
 	assert.doesNotMatch(environmentPage.textContent ?? '', /Select Default Profile/u);
 	back();
-	await environmentSettings;
 	assert.deepEqual(editorOpens.map(open => ({ section: new URL(open.resource).searchParams.get('target'), target: open.target })), [
 		{ section: 'editor-opening', target: 'modalGroup' },
 	]);
 	assert.equal(editorReveals, 1);
 
-	const editSettingOpen = preferences.open({ section: 'appearance' });
+	await preferences.open({ section: 'appearance' });
 	const editSettingMenu = openCopyMenu();
 	const editSetting = [...editSettingMenu.menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent === 'Edit in settings.json');
 	assert.ok(editSetting, 'ordinary settings expose the shared JSON entry');
 	editSetting.click();
-	await editSettingOpen;
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true, revealSetting: { key: 'accessibility.verbosity.designCanvas', edit: true } } });
 	await configuration.updateValue('workbench.settings.editor', 'json');
 	const callsBeforeDefaultUI = preferenceOpens.length;
-	const defaultUI = preferences.open();
+	await preferences.open();
 	assert.ok(settingsPage(), 'Sessions defaults to UI even when IDE settings default to JSON');
 	assert.equal(preferenceOpens.length, callsBeforeDefaultUI);
 	await preferences.open({ query: '@id:workbench.settings.editor' });
 	assert.equal(window.document.querySelector('[data-settings-item-id="workbench.settings.editor"]'), null, 'Sessions search excludes the IDE-only preference');
 	back();
-	await defaultUI;
 	assert.equal(configuration.getValue('workbench.settings.editor'), 'json');
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true } });
 	assert.equal(editorReveals, 3);
-	const explicitUI = preferences.open({ jsonEditor: false });
+	await preferences.open({ jsonEditor: false });
 	assert.ok(settingsPage(), 'explicit UI remains available with a JSON default');
 	back();
-	await explicitUI;
 	beginLogin = async () => ({ type: 'browser', loginId: 'closed-login', authorizationUrl: 'https://example.invalid/auth' });
 	const pendingAccountOpen = preferences.open({ section: 'account' });
 	await new Promise<void>(resolve => setImmediate(resolve));
@@ -1251,10 +1242,9 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false } });
 	assert.equal(editorReveals, 5);
-	const cancelledOpen = preferences.open({ section: 'desktop-app' });
+	await preferences.open({ section: 'desktop-app' });
 	const callsBeforeCancel = restoreOpened;
 	settingsPage()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-	await cancelledOpen;
 	assert.equal(window.document.querySelector('dialog'), null);
 	assert.equal(restoreOpened, callsBeforeCancel, 'cancelling Settings cannot open or edit a profile resource');
 	rejectRestore = true;

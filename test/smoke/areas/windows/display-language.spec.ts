@@ -1,4 +1,5 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -209,7 +210,7 @@ test('Agents settings use the window confirmation layout for display language ch
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.openSettings');
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
-	await settings.getByRole('button', { name: 'General', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'General', exact: true }).click();
 	const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
 	await language.press('Enter');
 	await settings.getByRole('option', { name: '简体中文', exact: true }).click();

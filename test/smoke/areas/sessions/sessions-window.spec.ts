@@ -1,4 +1,5 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { waitForElectronWindowState } from '../../../automation/electronDriver.js';
 import { Menus } from '../../../automation/menus.js';
 import { expect, test } from '../../../automation/test.js';
@@ -530,7 +531,7 @@ test('Sessions Design contribution keeps its viewport and applies canvas cursor 
 			() => navigation.getByRole('button', { name: 'Accounts', exact: true }).click(),
 			['Settings'],
 		);
-		await settings
+		await sessionsSettingsNavigation(settings)
 			.getByRole('navigation', { name: 'Settings categories' })
 			.getByRole('button', { name: 'Design', exact: true })
 			.click();
@@ -1768,7 +1769,7 @@ test('Chat input layout switches live in Settings and survives reopening', { tag
 		await new Workbench(page).menus.select(application,
 			() => navigation.getByRole('button', { name: 'Accounts', exact: true }).click(), ['Settings']);
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance', exact: true }).click();
 		return settings;
 	};
 	let settings = await openLayoutSettings();
@@ -2248,7 +2249,7 @@ test(
 		await page.locator('.ash-sessions-activity-bottom button').last().click();
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
+		const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
 		const originalViewport = page.viewportSize();
 		if (!originalViewport) throw new Error('Browser test requires a viewport');
@@ -2295,7 +2296,7 @@ test(
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
-		await settings
+		await sessionsSettingsNavigation(settings)
 			.getByRole('navigation', { name: 'Settings categories' })
 			.getByRole('button', { name: 'Models' })
 			.click();
@@ -2320,7 +2321,7 @@ test(
 		await expect(catalogSearch).toBeFocused();
 		await expect(apiConnection).toBeVisible();
 		await catalogSearch.fill('');
-		const modelSearch = settings.getByRole('searchbox', { name: 'Search settings' });
+		const modelSearch = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
 		await modelSearch.fill('no-such-model');
 		await expect(settings.getByText('No settings found.', { exact: true })).toBeVisible();
 		await expect(modelRows.first()).toBeHidden();
@@ -2350,7 +2351,7 @@ test(
 		await page.keyboard.press('Escape');
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
-		await settings
+		await sessionsSettingsNavigation(settings)
 			.getByRole('navigation', { name: 'Settings categories' })
 			.getByRole('button', { name: 'Models' })
 			.click();
@@ -2471,8 +2472,8 @@ test(
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await expect(settings).toBeVisible();
 		await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-		await expect(settings.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
-		const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
+		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true })).toBeVisible();
+		const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 		await expect(navigation.locator('.ash-scrollbar-viewport')).toHaveCSS('scrollbar-width', 'none');
 		await expect(settings.locator('.ash-sessions-settings-page .ash-scrollbar-viewport')).toHaveCSS(
 			'scrollbar-width',
@@ -2480,7 +2481,7 @@ test(
 		);
 		await expect(navigation.locator('.ash-scrollbar-track-vertical')).toHaveCount(1);
 		await expect(settings.locator('.ash-sessions-settings-page .ash-scrollbar-track-vertical')).toHaveCount(1);
-		const sidebarBounds = await settings.locator('.ash-sessions-settings-sidebar').boundingBox();
+		const sidebarBounds = await sessionsSettingsNavigation(settings).boundingBox();
 		const scrollTrackBounds = await navigation.locator('.ash-scrollbar-track-vertical').boundingBox();
 		expect(sidebarBounds).not.toBeNull();
 		expect(scrollTrackBounds).not.toBeNull();
@@ -2506,7 +2507,7 @@ test(
 		await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
 		await navigation.getByRole('button', { name: 'Models' }).click();
 		await expect(settings.getByRole('heading', { name: 'Models', exact: true })).toBeVisible();
-		await expect(settings.getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
+		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
 		await expect(settings.getByRole('combobox', { name: 'Search models', exact: true })).toBeVisible();
 		await expect(settings.locator('.ash-local-transcription-model-controls')).toHaveCount(0);
 		await expect(settings.getByRole('heading', { name: 'API key' })).toBeVisible();
@@ -2528,7 +2529,7 @@ test(
 		await layoutStyle.click();
 		await page.getByRole('option', { name: originalLayoutStyle }).click();
 		await expect(settings.locator('.ash-dialog-actions')).toHaveCount(0);
-		await settings.getByRole('button', { name: 'Back', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(settings).toHaveCount(0);
 		await expect(accountButton).toBeFocused();
 	},

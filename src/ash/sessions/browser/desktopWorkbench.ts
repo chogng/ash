@@ -408,7 +408,7 @@ export class DesktopWorkbenchLayout
 
 	private primaryPart: 'sessions' | 'editor' = 'sessions';
 	private customViewVisible = false;
-	private customViewHidesSidebar = false;
+	private customEditorSidebar: { visible: boolean; width: number; } | undefined;
 	private editorParts: EditorParts | undefined;
 	private reopenFilesDetails = true;
 	private get mainEditor(): DesktopMainEditorPart | undefined { return this.editorParts?.filesPart; }
@@ -682,7 +682,7 @@ export class DesktopWorkbenchLayout
 		this.restorePartVisibility();
 		this.updateLayoutChrome();
 		this.gridChangeHandle.value = combinedDisposable(this.grid.onDidSashChange(() => {
-			if (!this.compactTools && !this.sidebarSuppressed) this.sidebarWidth = this.getPartSize('sidebar').width;
+			if (!this.compactTools && !this.sidebarSuppressed) this.rememberSidebarWidth();
 			if (!this.grid.hasMaximizedView() && this.isViewVisible(this.view('auxiliarybar')))
 				this.detailsWidth = this.getViewSize(this.view('auxiliarybar')).width;
 			if (this.primaryPart === 'editor' && this.isPartVisible('sessions') && this.isPartVisible('editor'))
@@ -692,8 +692,10 @@ export class DesktopWorkbenchLayout
 		}), this.grid.onDidChange(() => {
 			if (this.partUpdateDepth === 0) {
 				// Sash snapping changes Grid visibility directly; retain it across page changes and reloads.
-				if (!this.compactTools && !this.sidebarSuppressed && !this.unavailableParts.has('sidebar'))
-					this.desiredVisibility.sidebar = this.isViewVisible(this.view('sidebar'));
+				if (!this.compactTools && !this.sidebarSuppressed && !this.unavailableParts.has('sidebar')) {
+					if (this.customEditorSidebar) this.customEditorSidebar.visible = this.isViewVisible(this.view('sidebar'));
+					else this.desiredVisibility.sidebar = this.isViewVisible(this.view('sidebar'));
+				}
 				this.updateContentCorners();
 				this.updateLayoutChrome();
 				this.publishPartVisibility();
@@ -777,7 +779,7 @@ export class DesktopWorkbenchLayout
 		// Constraints may temporarily squeeze a Part. Only explicit resizes replace
 		// its requested width, so expanding the window restores the user's layout.
 		if (this.isPartVisible('auxiliarybar')) this.grid.resizeView(this.view('auxiliarybar'), { width: this.detailsWidth });
-		if (this.isPartVisible('sidebar')) this.grid.resizeView(this.view('sidebar'), { width: this.sidebarWidth });
+		if (this.isPartVisible('sidebar')) this.grid.resizeView(this.view('sidebar'), { width: this.customEditorSidebar?.width ?? this.sidebarWidth });
 		if (!this.isPartVisible('sessions') || !this.isPartVisible('editor')) return;
 		if (this.primaryPart === 'editor') {
 			this.grid.resizeView(this.view('sessions'), { width: this.conversationWidth });
@@ -1061,7 +1063,7 @@ export class DesktopWorkbenchLayout
 			}
 		}
 		this.resizeView(this.view(partId as SessionsPartId), dimension);
-		if (partId === 'sidebar') this.sidebarWidth = this.getPartSize('sidebar').width;
+		if (partId === 'sidebar') this.rememberSidebarWidth();
 		if (partId === 'auxiliarybar' || this.isPartVisible('auxiliarybar')) this.detailsWidth = this.getPartSize('auxiliarybar').width;
 		if (this.primaryPart === 'editor' && (partId === 'editor' || partId === 'sessions')
 			&& this.isPartVisible('sessions') && this.isPartVisible('editor')) {
@@ -1087,6 +1089,13 @@ export class DesktopWorkbenchLayout
 		}
 		if (partId === 'titlebar' || partId === 'sessions')
 			throw new Error('Required Sessions Part cannot be hidden: ' + partId);
+		if (partId === 'sidebar' && this.customEditorSidebar) {
+			this.updateParts(() => {
+				this.customEditorSidebar!.visible = visible;
+				this.applyCustomViewVisibility();
+			});
+			return;
+		}
 		this.updateParts(() => {
 			// The conversation resumes when the editor that covered it closes.
 			if (partId === 'editor' && !visible && this.primaryPart === 'sessions') this.setPartAvailable('sessions', true);
@@ -1103,6 +1112,7 @@ export class DesktopWorkbenchLayout
 
 	/** Workspace preferences survive temporary visibility changes from the responsive layout. */
 	public isPartRequested(partId: 'sidebar' | 'editor' | 'auxiliarybar'): boolean {
+		if (partId === 'sidebar' && this.customEditorSidebar) return this.customEditorSidebar.visible && this.isPartAvailable(partId);
 		return this.desiredVisibility[partId] && this.isPartAvailable(partId);
 	}
 
@@ -1122,13 +1132,14 @@ export class DesktopWorkbenchLayout
 	}
 
 	/** Independent pages retain their underlying layout and may keep its workspace navigation visible. */
-	public setCustomViewVisible(visible: boolean, hideSidebar = false): void {
-		if (visible === this.customViewVisible && hideSidebar === this.customViewHidesSidebar) return;
+	public setCustomViewVisible(visible: boolean, host: 'customView' | 'editor' = 'customView'): void {
+		const useEditor = visible && host === 'editor';
+		if (visible === this.customViewVisible && useEditor === !!this.customEditorSidebar) return;
 		// Covering several leaves is one composition change; intermediate Grid
 		// constraints must not replace the retained user widths.
 		this.updateParts(() => {
 			this.customViewVisible = visible;
-			this.customViewHidesSidebar = hideSidebar;
+			this.customEditorSidebar = useEditor ? this.customEditorSidebar ?? { visible: true, width: this.sidebarWidth } : undefined;
 			if (visible) this.applyCustomViewVisibility();
 			else {
 				this.setViewVisible(this.view('customview'), false);
@@ -1143,13 +1154,16 @@ export class DesktopWorkbenchLayout
 		});
 	}
 	private applyCustomViewVisibility(): void {
-		this.setViewVisible(this.view('customview'), true);
+		this.setViewVisible(this.view('customview'), !this.customEditorSidebar);
 		for (const id of ['sidebar', 'sessions', 'editor', 'auxiliarybar'] as const) {
-			this.setViewVisible(
-				this.view(id),
-				id === 'sidebar' && this.desiredVisibility.sidebar && !this.unavailableParts.has('sidebar'),
-			);
+			this.setViewVisible(this.view(id), id === 'editor' ? !!this.customEditorSidebar : id === 'sidebar' && this.isPartRequested('sidebar'));
 		}
+	}
+
+	private rememberSidebarWidth(): void {
+		const width = this.getPartSize('sidebar').width;
+		if (this.customEditorSidebar) this.customEditorSidebar.width = width;
+		else this.sidebarWidth = width;
 	}
 
 	private saveState(): void {
@@ -1173,7 +1187,7 @@ export class DesktopWorkbenchLayout
 		const editorVisible = this.grid ? this.isPartVisible('editor') : this.isPartRequested('editor');
 		const sessionsVisible = this.grid ? this.isPartVisible('sessions') : this.desiredVisibility.sessions;
 		const mainPart: SessionsPartId = this.customViewVisible
-			? 'customview'
+			? this.customEditorSidebar ? 'editor' : 'customview'
 			: sessionsVisible
 				? 'sessions'
 				: 'editor';
@@ -1230,7 +1244,7 @@ export class DesktopWorkbenchLayout
 	private isViewVisible(view: ISerializableView): boolean { return this.grid.isViewVisible(view); }
 	private setViewVisible(view: ISerializableView, visible: boolean): void {
 		if (this.auxiliaryBarDocked && view === this.view('auxiliarybar')) visible = false;
-		if (view === this.view('sidebar') && (this.customViewHidesSidebar || !this.compactTools && this.sidebarSuppressed)) visible = false;
+		if (view === this.view('sidebar') && !this.compactTools && this.sidebarSuppressed) visible = false;
 		this.grid.setViewVisible(view, visible);
 	}
 	private getViewSize(view: ISerializableView): IDimension { return this.grid.getViewSize(view); }

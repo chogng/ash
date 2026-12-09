@@ -676,6 +676,40 @@ test('Custom Views cover retained content without changing its desired visibilit
 	}
 });
 
+test('An editor-hosted Settings visit restores sidebar visibility and width', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	const parts = createParts(dom.window.document);
+	parts.set('customview', new TestSessionsPart('customview', dom.window.document.body));
+	try {
+		using layout = createLayout(dom.window.document.body, parts, { initialDimension: new Dimension(1600, 1000) });
+		layout.resizePart('sidebar', new Dimension(320, 1000));
+		layout.hidePart('sidebar');
+		const previous = layout.state;
+
+		layout.setCustomViewVisible(true, 'editor');
+		assert.equal(layout.isPartVisible('sidebar'), true);
+		assert.equal(layout.isPartVisible('editor'), true);
+		assert.equal(layout.isPartVisible('sessions'), false);
+		assert.equal(layout.isPartVisible('customview'), false);
+		layout.resizePart('sidebar', new Dimension(420, 1000));
+		assert.equal(layout.getPartSize('sidebar').width, 420);
+		layout.hidePart('sidebar');
+		assert.equal(layout.isPartVisible('sidebar'), false);
+		layout.showPart('sidebar');
+		assert.equal(layout.getPartSize('sidebar').width, 420);
+		assert.deepEqual(layout.state, previous);
+
+		layout.setCustomViewVisible(false);
+		assert.equal(layout.isPartVisible('sidebar'), false);
+		assert.equal(layout.isPartVisible('sessions'), true);
+		layout.showPart('sidebar');
+		assert.equal(layout.getPartSize('sidebar').width, 320);
+	} finally {
+		for (const part of parts.values()) part.dispose();
+		dom.window.close();
+	}
+});
+
 test('Sessions layout owns a fixed Sessions-first Part topology', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const container = h(dom.window.document, 'main');

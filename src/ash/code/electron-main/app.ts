@@ -125,7 +125,7 @@ import { NATIVE_HOST_ACCESSIBILITY_SUPPORT_CHANGED_CHANNEL, NATIVE_HOST_TERMINAL
 import { DialogMainService, IDialogMainService } from '../../platform/dialogs/electron-main/dialogMainService.js';
 import type { DialogRequest } from '../../platform/dialogs/common/dialogs.js';
 import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
-import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_READY, validateActivityBarWindowName } from '../../sessions/common/activityBarWindow.js';
+import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_LAYOUT, validateActivityBarWindowLayout, type IActivityBarWindowLayout } from '../../sessions/common/activityBarWindow.js';
 import { ActivityBarWindow, supportsExternalActivityBar } from '../../sessions/electron-main/activityBarWindow.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, validateAgentsWindowHandoffComplete, validateAgentsWindowHandoffTake, type AgentsWindowHandoff, type IAgentsWindowHandoffResult } from '../../platform/window/common/window.js';
 import { GlobalKeybindingsMainService } from '../../platform/globalKeybindings/electron-main/globalKeybindingsMainService.js';
@@ -2624,9 +2624,9 @@ export class AshApplication extends Disposable {
 					];
 					ipcRoutes.push(...this.contextMenuIpcRoutes(systemContextMenu, menuWindows));
 					if (activityBar) ipcRoutes.push({
-						channel: SESSIONS_ACTIVITY_BAR_WINDOW_READY,
-						validate: validateActivityBarWindowName,
-						invoke: name => activityBar.showWhenPlaced(name as string),
+						channel: SESSIONS_ACTIVITY_BAR_WINDOW_LAYOUT,
+						validate: validateActivityBarWindowLayout,
+						invoke: layout => activityBar.updateLayout(layout as IActivityBarWindowLayout),
 					});
 					if (this.nativeMenubar) {
 						windowDisposables.add(this.nativeMenubar.registerWindow(window));

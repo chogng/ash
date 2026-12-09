@@ -1,18 +1,26 @@
 import { addDisposableListener, h } from '../../base/browser/dom.js';
 import { cloneDocumentStyles } from '../../base/browser/domStylesheets.js';
-import { observeMutations } from '../../base/browser/observer.js';
+import { observeMutations, observeResize } from '../../base/browser/observer.js';
 import { Emitter } from '../../base/common/event.js';
-import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { generateUuid } from '../../base/common/uuid.js';
 import { localize } from '../../nls.js';
 import { invoke, subscribe } from '../../platform/ipc/electron-browser/rendererIpc.js';
 import type { IExternalActivityBarHost } from '../browser/parts/activitybar/activityBarPart.js';
-import { ActivityBarWindowNamePrefix, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, SESSIONS_ACTIVITY_BAR_WINDOW_READY, validateActivityBarWindowPlacement } from '../common/activityBarWindow.js';
+import { ActivityBarWindowNamePrefix, SESSIONS_ACTIVITY_BAR_WINDOW_LAYOUT, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, validateActivityBarWindowPlacement, type IActivityBarWindowLayout } from '../common/activityBarWindow.js';
 
 /** The same-origin mouse surface never owns Workbench commands or keyboard focus. */
 export class ActivityBarWindow extends Disposable implements IExternalActivityBarHost {
 	private readonly hostChanged = this._register(new Emitter<HTMLElement | undefined>());
 	readonly onDidChangeHost = this.hostChanged.event;
+	private visible = true;
+	private reportLayout: (() => void) | undefined;
+
+	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		this.reportLayout?.();
+	}
 
 	constructor(source: HTMLElement) {
 		super();
@@ -47,12 +55,33 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 			this._register(observeMutations(sourceChrome, sync, { attributes: true, attributeFilter: attributes }));
 			this._register(observeMutations(source, sync, { attributes: true, attributeFilter: ['data-interface-font'] }));
 			const styles = this._register(cloneDocumentStyles(source.ownerDocument, document));
+			const resize = this._register(new MutableDisposable());
 			let currentHost: HTMLElement | undefined;
 			const setVisible = (visible: boolean): void => {
 				const host = visible ? root : undefined;
 				if (host === currentHost) return;
+				resize.clear();
 				currentHost = host;
 				this.hostChanged.fire(host);
+				const toolbar = host?.firstElementChild;
+				if (toolbar) {
+					resize.value = observeResize(toolbar, reportLayout, { box: 'border-box' });
+					reportLayout();
+				}
+			};
+			const reportLayout = this.reportLayout = (): void => {
+				if (target.closed || this.isDisposed) return;
+				// The toolbar retains its intrinsic size even when the window clips it for scrolling.
+				const toolbar = this.visible ? currentHost?.firstElementChild : undefined;
+				let contentHeight: number | null = null;
+				if (toolbar) {
+					const frame = target.getComputedStyle(root);
+					contentHeight = toolbar.getBoundingClientRect().height + parseFloat(frame.borderTopWidth) + parseFloat(frame.borderBottomWidth);
+				}
+				void invoke<void>(SESSIONS_ACTIVITY_BAR_WINDOW_LAYOUT, { name, contentHeight } satisfies IActivityBarWindowLayout).catch(() => {
+					setVisible(false);
+					this.dispose();
+				});
 			};
 			const placement = subscribe<unknown>(SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, raw => {
 				const event = validateActivityBarWindowPlacement(raw);
@@ -69,14 +98,11 @@ export class ActivityBarWindow extends Disposable implements IExternalActivityBa
 				setVisible(false);
 				this.dispose();
 			}));
-			const place = (): Promise<void> => target.closed || this.isDisposed
-				? Promise.resolve()
-				: invoke<void>(SESSIONS_ACTIVITY_BAR_WINDOW_READY, name);
-			void styles.whenStylesHaveLoaded.then(async () => {
-				await place();
+			void styles.whenStylesHaveLoaded.then(() => {
 				if (!this.isDisposed && !target.closed) {
+					reportLayout();
 					// Renderer zoom can resize the viewport without changing the native bounds.
-					this._register(addDisposableListener(owner, 'resize', () => { void place().catch(() => setVisible(false)); }));
+					this._register(addDisposableListener(owner, 'resize', reportLayout));
 				}
 			}).catch(() => {
 				setVisible(false);

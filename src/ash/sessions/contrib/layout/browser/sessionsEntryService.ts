@@ -1,4 +1,5 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../common/sessionsLayoutConfiguration.js';
@@ -24,6 +25,8 @@ import type { IResourceEditorInput } from '../../../../workbench/common/editor.j
 import { IEditorService, type EditorOpenTarget } from '../../../../workbench/services/editor/common/editorService.js';
 import { ILifecycleService, StartupKind } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
+import { IPaneCompositePartService } from '../../../../workbench/services/panecomposite/browser/panecomposite.js';
+import type { PaneCompositePartService } from '../../../../workbench/browser/parts/paneCompositePartService.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { ISessionsEntryService, type ISessionsEntry, type ISessionsEntryOpenOptions, type ISessionsSidebarFile, type ISessionsSidebarFileOpenOptions } from '../../../services/layout/common/sessionsEntryService.js';
@@ -60,6 +63,30 @@ type ActiveEntry = ISessionsEntry & {
 function isChatConversationEntry(entry: ISessionsEntry | undefined): boolean {
 	return entry?.content === 'conversation' && entry.workspaceMode !== 'code'
 		&& (entry.id === 'chat' || entry.chatSource !== undefined);
+}
+
+function captureCoveringFocus(container: HTMLElement): () => boolean {
+	const document = container.ownerDocument;
+	const active = getActiveElement(document);
+	if (!isHTMLElement(active) || !container.contains(active)) return () => false;
+	const action = active.closest<HTMLElement>('[data-action-id]');
+	const actionId = action?.dataset.actionId;
+	const scope = action?.closest<HTMLElement>('[data-part]') ?? container;
+	return () => {
+		const focus = (target: HTMLElement | undefined): boolean => {
+			if (!target?.isConnected || !target.getClientRects().length) return false;
+			target.focus({ preventScroll: true });
+			return getActiveElement(document) === target;
+		};
+		if (focus(active)) return true;
+		// Context-dependent toolbars can replace the original node when Parts change visibility.
+		if (!actionId) return false;
+		const controls = 'button:not(:disabled), [tabindex="0"]';
+		for (const item of scope.querySelectorAll<HTMLElement>('[data-action-id]')) {
+			if (item.dataset.actionId === actionId && focus(item.matches(controls) ? item : item.querySelector<HTMLElement>(controls) ?? undefined)) return true;
+		}
+		return false;
+	};
 }
 
 const visibilityKey = 'sessions.layout.entryVisibility';
@@ -110,6 +137,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 	private readonly activityKeys = new Map<string, IContextKey<boolean>>();
 	private readonly pageGroupId: number;
 	private navigationQueue = Promise.resolve();
+	private customViewOperation = Promise.resolve();
 	public isChangingContent = false;
 	public get isSessionContent(): boolean { return !this.customViews.activeCustomView.get() && this.activeEntry.get()?.content !== 'editor'; }
 	public readonly sessionEditorRestorationEnabled = derived(reader => {
@@ -261,6 +289,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		@IEditorPart private readonly editor: IEditorPart,
 		@IEditorService private readonly editors: IEditorService,
 		@IViewsService private readonly views: IViewsService,
+		@IPaneCompositePartService private readonly panes: PaneCompositePartService,
 		@IViewDescriptorService private readonly viewDescriptors: IViewDescriptorService,
 		@ILayoutService private readonly layout: IAgentWorkbenchLayoutService,
 		@IStorageService private readonly storage: IStorageService,
@@ -442,9 +471,54 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 				});
 			}
 		}));
-		const customViewSidebar = derived(reader => this.customViews.activeCustomView.read(reader)?.sidebarContainerId);
+		let showingCoveringEditor = false;
+		let covered: {
+			readonly sidebarId: string | undefined;
+			readonly restoreFocus: () => boolean;
+			readonly closeEditor: () => Promise<void>;
+		} | undefined;
 		this._register(autorun(reader => {
-			if (customViewSidebar.read(reader) === this.appliedCustomViewSidebarId) { return; }
+			const opening = this.customViews.activeCustomViewOpen.read(reader);
+			const descriptor = opening?.descriptor;
+			const editorInput = descriptor?.editorInput;
+			if (showingCoveringEditor || editorInput) {
+				showingCoveringEditor = !!editorInput;
+				const restoreFocus = captureCoveringFocus(this.layout.mainContainer);
+				this.customViewOperation = this.runOperation(async () => {
+					if (opening !== this.customViews.activeCustomViewOpen.get()) return;
+					const previous = covered;
+					this.isChangingContent = true;
+					try {
+						await previous?.closeEditor();
+						covered = undefined;
+						if (this.isDisposed) return;
+						this.appliedCustomViewSidebarId = descriptor?.sidebarContainerId;
+						if (editorInput) {
+							const sidebarId = previous ? previous.sidebarId
+								: this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id ?? this.entrySidebarId;
+							const editor = await (this.editor as EditorParts).openCoveringPage(
+								editorInput, () => this.activeEntry.get()?.showEditorTabs !== false,
+							);
+							covered = { sidebarId, restoreFocus: previous?.restoreFocus ?? restoreFocus, closeEditor: editor.close };
+							await this.panes.openPaneComposite(descriptor.sidebarContainerId, ViewContainerLocation.Sidebar, false, { reveal: false });
+							if (opening === this.customViews.activeCustomViewOpen.get()) editor.pane.focus();
+						} else {
+							const sidebarId = descriptor?.sidebarContainerId ?? previous?.sidebarId ?? this.entrySidebarId;
+							await this.panes.openPaneComposite(sidebarId, ViewContainerLocation.Sidebar, false, { reveal: false });
+							if (!opening && !this.customViews.activeCustomViewOpen.get() && previous && !previous.restoreFocus()) {
+								this.layout.focus();
+							}
+						}
+					} catch (error) {
+						if (editorInput && opening === this.customViews.activeCustomViewOpen.get()) this.customViews.hideCustomView();
+						throw error;
+					} finally {
+						this.isChangingContent = false;
+					}
+				});
+				return;
+			}
+			if (descriptor?.sidebarContainerId === this.appliedCustomViewSidebarId) { return; }
 			// Closing a Custom View can leave the underlying entry selected without opening it again.
 			void this.runOperation(async () => {
 				const sidebarVisible = this.layout.isPartRequested('sidebar');
@@ -462,6 +536,7 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		}));
 		const followBrowser = observableConfigValue(BROWSER_FOLLOWS_SESSION_SETTING, false, configuration);
 		this._register(autorun(reader => {
+			if (this.customViews.activeCustomView.read(reader)?.editorInput) return;
 			const entry = this.activeEntry.read(reader);
 			const context = entry?.browserContext?.read(reader);
 			const follow = followBrowser.read(reader);
@@ -508,11 +583,17 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 		return pending;
 	}
 
+	public whenCustomViewReady(): Promise<void> { return this.customViewOperation; }
+
 	public openEntry(entry: ISessionsEntry, initialize?: () => ISessionsEntry, options?: ISessionsEntryOpenOptions): Promise<void> {
 		return this.applyEntry(entry, initialize, options);
 	}
 
 	private applyEntry(entry: ActiveEntry, initialize?: () => ISessionsEntry, options?: ISessionsEntryOpenOptions, isCurrent?: () => boolean): Promise<void> {
+		// A new entry needs the product group after the temporary editor returns it.
+		if (!isCurrent && options?.source !== 'restore' && this.customViews.activeCustomView.get()?.editorInput) {
+			this.customViews.hideCustomView();
+		}
 		const operation = this.runOperation(async () => {
 			if (isCurrent?.() === false) return;
 			const sidebarFile = this.activeSidebarFileEditor !== undefined;
@@ -683,9 +764,13 @@ export class SessionsEntryService extends Disposable implements ISessionsEntrySe
 
 	private openEntrySidebar(reopen: boolean): ReturnType<IViewsService['openViewContainer']> {
 		if (this.entrySidebarId === undefined) { return Promise.resolve(null); }
-		const customViewSidebarId = this.customViews.activeCustomView.get()?.sidebarContainerId;
+		const customView = this.customViews.activeCustomView.get();
+		const customViewSidebarId = customView?.sidebarContainerId;
 		const sidebarId = customViewSidebarId ?? this.entrySidebarId;
 		this.appliedCustomViewSidebarId = customViewSidebarId;
+		if (customView?.editorInput) {
+			return this.panes.openPaneComposite(sidebarId, ViewContainerLocation.Sidebar, false, { reveal: false }).then(view => view ?? null);
+		}
 		return reopen || this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id !== sidebarId
 			? this.views.openViewContainer(sidebarId, false)
 			: Promise.resolve(null);

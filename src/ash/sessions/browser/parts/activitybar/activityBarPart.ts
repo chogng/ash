@@ -58,6 +58,7 @@ for (const menuId of [Menus.ActivityBarContext, Menus.TitleBarContext]) {
 
 export interface IExternalActivityBarHost extends IDisposable {
 	readonly onDidChangeHost: Event<HTMLElement | undefined>;
+	setVisible(visible: boolean): void;
 }
 
 /** Fixed Grid slot for window-edge navigation, outside the conversation sidebar. */

@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
@@ -141,8 +142,8 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await page.keyboard.press('Escape');
 	await expect(tasks.getByRole('textbox', { name: '工作流文件' })).toBeFocused();
 	await page.keyboard.press('ControlOrMeta+,');
-	const execution = page.locator('[data-custom-view-id="settings"]');
-	await execution.getByRole('button', { name: '执行与权限', exact: true }).click();
+	const execution = page.locator('.ash-sessions-settings');
+	await sessionsSettingsNavigation(execution).getByRole('button', { name: '执行与权限', exact: true }).click();
 	const approval = execution.getByRole('combobox', { name: '默认审批模式' });
 	await expect(approval).toBeVisible(); await approval.focus(); await page.keyboard.press('Alt+F1');
 	await expect(page.getByRole('dialog', { name: '无障碍帮助' }).getByRole('textbox')).toHaveValue(/执行与权限设置/u);
@@ -161,7 +162,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		await page.keyboard.press('ControlOrMeta+,');
 		let settings = page.locator('[data-custom-view-id="settings"]');
 		await expect(settings).toBeVisible();
-		await settings.getByRole('button', { name: 'Execution and permissions', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Execution and permissions', exact: true }).click();
 		const approval = settings.getByRole('combobox', { name: 'Default approval mode' });
 		await expect(approval).toBeEnabled();
 		await approval.focus(); await page.keyboard.press('Alt+F1');
@@ -223,7 +224,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		} else { await page.keyboard.press('ControlOrMeta+,'); }
 		settings = page.locator('[data-custom-view-id="settings"]');
 		await expect(settings).toBeVisible();
-		await settings.getByRole('button', { name: 'Execution and permissions', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Execution and permissions', exact: true }).click();
 		await expect(settings.getByRole('combobox', { name: 'Default approval mode' })).toHaveText('Auto');
 		await expect(settings.getByRole('combobox', { name: 'Command file access' })).toHaveText('Read only');
 		await expect(settings.getByRole('combobox', { name: 'Command network access' })).toHaveText('Allowed');

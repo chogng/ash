@@ -137,7 +137,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		super.showComposite(id, focus);
 		this.contentDomNode.insertBefore(this.getComposite(id)!.element, this.updateStatus);
 	}
-	setNavigationLocation(location: SessionsActivityBarLocation, windowEdgeHost: HTMLElement): HTMLElement {
+	setNavigationLocation(location: SessionsActivityBarLocation, windowEdgeHost: HTMLElement, showRail: boolean): HTMLElement {
 		const side = getSessionsActivityBarSide(location);
 		const atWindowEdge = isWindowEdgeActivityBar(location);
 		const integrated = location === ActivityBarPosition.DEFAULT;
@@ -146,7 +146,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this.topActivityBarHost.classList.toggle('integrated', integrated);
 		this.bottomActivityBarHost.classList.toggle('integrated', !atBottom);
 		this.topActivityBarHost.hidden = atBottom || side !== undefined;
-		this.sideActivityBarHost.hidden = side === undefined || atWindowEdge;
+		this.sideActivityBarHost.hidden = side === undefined || atWindowEdge || !showRail;
 		this.bottomActivityBarHost.hidden = side !== undefined;
 		const footerHost = atWindowEdge ? windowEdgeHost : side ? this.sideActivityBarHost : this.bottomActivityBarHost;
 		this.footerToolbar.setOrientation(side ? 'vertical' : 'horizontal');
@@ -154,11 +154,11 @@ export class SidebarPart extends WorkbenchSidebarPart {
 			footerHost.append(this.footer);
 			if (isHTMLElement(focused) && this.footer.contains(focused)) focused.focus();
 		}
+		if (!this.sideActivityBarHost.hidden && side) this.domNode.dataset.activityBarSide = side;
+		else delete this.domNode.dataset.activityBarSide;
 		if (side && !atWindowEdge) {
-			this.domNode.dataset.activityBarSide = side;
 			return this.sideActivityBarHost;
 		}
-		delete this.domNode.dataset.activityBarSide;
 		return atWindowEdge ? windowEdgeHost : atBottom ? this.bottomNavigationHost : this.topActivityBarHost;
 	}
 }

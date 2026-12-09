@@ -2144,6 +2144,7 @@ test('settingsLayout is the single projection from registered settings to catego
 			'interaction',
 			'chat-usage',
 			'chat-appearance',
+			'chat-sharing',
 			'agents',
 			'teams',
 			'memory',

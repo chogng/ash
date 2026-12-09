@@ -80,6 +80,8 @@ export interface ISessionsEntryService extends IDisposable {
 	setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; }): Promise<void>;
 	/** Initialize retained content after its editor is created and when history revisits the entry. Restoration preserves any covering Custom View and its focus. */
 	openEntry(entry: ISessionsEntry, initialize?: () => ISessionsEntry, options?: ISessionsEntryOpenOptions): Promise<void>;
+	/** Wait for a covering page's editor and sidebar to finish opening or returning. */
+	whenCustomViewReady(): Promise<void>;
 	replaceEditorResource(sourceGroupId: number, input: IResourceEditorInput, replacement: IResourceEditorInput): Promise<void>;
 	restore(): Promise<void>;
 }

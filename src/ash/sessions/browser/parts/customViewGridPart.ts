@@ -3,7 +3,7 @@ import { IInstantiationService } from '../../../platform/instantiation/common/in
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { Part } from '../../../workbench/browser/part.js';
-import type { ICustomViewDescriptor } from '../../services/customView/browser/customView.js';
+import type { ICustomViewPageDescriptor } from '../../services/customView/browser/customView.js';
 import type { ICustomViewGridPartService } from '../../services/customView/browser/customViewGridPartService.js';
 import { CustomViewNode } from './customViewNode.js';
 import './media/customViewGridPart.css';
@@ -11,7 +11,7 @@ import './media/customViewGridPart.css';
 /** Passive host. Workbench selects the view and commits its visibility before focusing it. */
 export class CustomViewGridPart extends Part implements ICustomViewGridPartService {
 	private readonly node = this._register(new MutableDisposable<CustomViewNode>());
-	private descriptor: ICustomViewDescriptor | undefined;
+	private descriptor: ICustomViewPageDescriptor | undefined;
 
 	override get minimumWidth(): number { return 300; }
 
@@ -23,7 +23,7 @@ export class CustomViewGridPart extends Part implements ICustomViewGridPartServi
 		this.titleDomNode.hidden = true;
 	}
 
-	setView(descriptor: ICustomViewDescriptor | undefined): void {
+	setView(descriptor: ICustomViewPageDescriptor | undefined): void {
 		if (descriptor === this.descriptor) return;
 		this.node.clear();
 		this.descriptor = undefined;

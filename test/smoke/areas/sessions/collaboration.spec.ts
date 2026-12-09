@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test } from '../../../automation/test.js';
 
@@ -20,7 +21,7 @@ test('Collab retains channel navigation while Agent settings are open', { tag: [
 	await expect(page.locator('[data-part="sidebar"] .ash-sidebar-title-label')).toHaveText('Collab');
 	await new QuickAccess(page).runCommand('workbench.action.openSettings');
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
-	await settings.getByRole('button', { name: 'Agents', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Agents', exact: true }).click();
 	await expect(settings.getByRole('button', { name: 'New Team', exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(settings).toHaveCount(0);

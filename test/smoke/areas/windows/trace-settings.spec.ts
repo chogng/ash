@@ -1,4 +1,5 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 
@@ -70,7 +71,7 @@ test('Execution trace Settings persists backend intent and shares it with Agents
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const agentsSettings = page.getByRole('region', { name: 'Settings', exact: true });
 	await expect(agentsSettings).toBeVisible();
-	await agentsSettings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Execution trace', exact: true }).click();
+	await sessionsSettingsNavigation(agentsSettings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Execution trace', exact: true }).click();
 	await expect(agentsSettings.getByRole('switch', { name: 'Record detailed requests and responses' })).toBeChecked();
 	await expect(agentsSettings.getByRole('textbox', { name: 'Save directory on the App Server host' })).toHaveValue(directory);
 	await expect(agentsSettings.getByRole('button', { name: 'Save trace settings' })).toBeDisabled();
@@ -82,7 +83,7 @@ test('Execution trace Settings persists backend intent and shares it with Agents
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 	const restored = page.getByRole('region', { name: 'Settings', exact: true });
 	await expect(restored).toBeVisible();
-	await restored.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Execution trace', exact: true }).click();
+	await sessionsSettingsNavigation(restored).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Execution trace', exact: true }).click();
 	await expect(restored.getByRole('switch', { name: 'Record detailed requests and responses' })).toBeChecked();
 	await expect(restored.getByRole('textbox', { name: 'Save directory on the App Server host' })).toHaveValue(directory);
 	await expect(restored.getByRole('button', { name: 'Save trace settings' })).toBeDisabled();

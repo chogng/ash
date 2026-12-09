@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -516,7 +517,7 @@ test('Desktop startup window setting is shared across IDE and Agent settings wit
 		const agents = await workbench.openAgentsWindow('electron');
 		await new Workbench(agents).quickaccess.runCommand('workbench.action.openSettings');
 		const agentSettings = agents.getByRole('region', { name: '设置', exact: true });
-		const categories = agentSettings.getByRole('navigation');
+		const categories = sessionsSettingsNavigation(agentSettings).getByRole('navigation');
 		await expect(categories.getByRole('button', { name: '快捷键', exact: true })).toHaveCount(0);
 		await expect(categories.getByRole('button', { name: '存储空间', exact: true })).toHaveCount(0);
 		await categories.getByRole('button', { name: '桌面应用', exact: true }).click();

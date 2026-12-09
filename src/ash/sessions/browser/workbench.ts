@@ -178,7 +178,7 @@ import './activityBarAccessibility.js';
 import '../../workbench/contrib/accessibility/browser/accessibilityConfiguration.js';
 import { NotificationActionRunner } from '../../workbench/browser/parts/notifications/notificationsCommands.js';
 import '../../workbench/contrib/accessibility/browser/accessibleViewActions.js';
-import { addDisposableListener, getActiveElement, h, isHTMLElement, type IDimension } from '../../base/browser/dom.js';
+import { addDisposableListener, h, type IDimension } from '../../base/browser/dom.js';
 import { isModifierKey } from '../../base/browser/keyboardEvent.js';
 import { canceled, errorHandler, getErrorMessage, onUnexpectedError, setUnexpectedErrorHandler } from '../../base/common/errors.js';
 import { DeferredPromise } from '../../base/common/async.js';
@@ -358,13 +358,13 @@ import { TeamsManagementService } from '../services/teams/browser/teamsManagemen
 import { ITeamsManagementService } from '../../workbench/services/teams/common/teamsManagement.js';
 import { SessionsAccountMenu } from '../contrib/accounts/browser/sessionsAccountMenu.js';
 import { SessionsModernUIContribution } from '../contrib/modernUI/browser/modernUI.contribution.js';
-import { SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
+import { ISessionsPreferences, SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
 import { registerWorktreeStorageSuggestion } from '../contrib/preferences/browser/sessionsStorageContent.js';
 import { IProfileStorageService } from '../../platform/storage/common/profileStorageService.js';
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID } from '../common/sessionCommands.js';
-import { isWindowEdgeActivityBar, SessionsConfiguration, type SessionsActivityBarLocation, type SessionsBackgroundColor } from '../common/configuration.js';
+import { getSessionsActivityBarSide, isWindowEdgeActivityBar, SessionsConfiguration, type SessionsActivityBarLocation, type SessionsBackgroundColor } from '../common/configuration.js';
 import { getSessionsWindowColorOverrides } from '../common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -491,7 +491,7 @@ export abstract class Workbench extends Disposable {
 		this.showChat = () => commandService.executeCommand<void>('sessions.open.chat');
 		this.openLinkedArtifact = resource => commandService.executeCommand<boolean>(openLinkedArtifactCommand, resource);
 		const activitybar = this._register(services.createInstance(ActivityBarPart, this.domNode));
-		const activityBar = this.createActivityBar(services, sidebar, activitybar, accountMenu, !!options.api.agentHosts, options.createExternalActivityBarHost);
+		const setActivityBarLocation = this.createActivityBar(services, sidebar, activitybar, accountMenu, !!options.api.agentHosts, options.createExternalActivityBarHost);
 
 		this.sessionsPart = this.createSessionsPart(services);
 		this.registerConversationNavigation(services, providerId);
@@ -501,8 +501,7 @@ export abstract class Workbench extends Disposable {
 
 		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, activitybar, auxiliarybar, panel, customview: customViewPart });
 		if (browsers) this.registerBrowserTool(services, editor, browsers);
-		layout.updateParts(() => activityBar.setLocation(activityBar.initialLocation));
-		this.registerWorkbenchListeners(services, editor, customViewPart, activityBar.setLocation);
+		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart, setActivityBarLocation);
 
 		const { contributions, terminalContribution } = this.startContributions(services, options, editor);
 		this.layoutService.layout();
@@ -1096,7 +1095,8 @@ export abstract class Workbench extends Disposable {
 			await commandService.executeCommand('sessions.open.code');
 			// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 			this.layoutService.showPart('editor');
-		}));
+		}, () => services.get(ISessionsEntryService).whenCustomViewReady()));
+		services.registerInstance(ISessionsPreferences, preferences);
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(Promise.resolve(preferences.confirmClose()).then(confirmed => !confirmed), 'Sessions settings edits');
 		}));
@@ -1207,47 +1207,56 @@ export abstract class Workbench extends Disposable {
 		accountMenu: SessionsAccountMenu,
 		hasAgentHosts: boolean,
 		createExternalHost: IWorkbenchOptions['createExternalActivityBarHost'],
-	): { initialLocation: SessionsActivityBarLocation; setLocation: (location: SessionsActivityBarLocation) => void; } {
+	): (location: SessionsActivityBarLocation, hideRail: boolean | undefined) => void {
 		const configurationService = this.configurationService;
 		const contextKeys = services.get(IContextKeyService);
 		const accessibleViewService = services.get(IAccessibleViewService);
 		const activitybar = this._register(services.createInstance(ActivityBar, sidebar.domNode));
 		this._register(accountMenu.registerActionViewItems(services.get(IActionViewItemService), event => activitybar.showContextMenu(event)));
 		const locationContext = SessionsActivityBarLocationContext.bindTo(contextKeys);
-		const activityBarLocation = configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
+		const activityBarVisible = contextKeys.createKey<boolean>('sessions.activityBarVisible', true);
 		const layout = this.layoutService;
-		const externalHost = this._register(new MutableDisposable<DisposableStore>());
+		const externalHost = this._register(new MutableDisposable<IDisposable & { host: IExternalActivityBarHost; }>());
 		const keyboardPicker = this._register(new MutableDisposable<DisposableStore>());
 		let externalContainer: HTMLElement | undefined;
 		const setHost = (container: HTMLElement | undefined, atWindowEdge: boolean): void => {
 			externalContainer = container;
-			if (atWindowEdge && !container) layout.showPart('window-edge-activitybar');
+			const insideWindow = visible && atWindowEdge && !container;
+			if (insideWindow) layout.showPart('window-edge-activitybar');
 			windowEdge.moveHost(container);
+			let currentLocation: SessionsActivityBarLocation | undefined;
+			let visible = true;
 			layout.setExternalActivityBarWindow(container?.ownerDocument.defaultView ?? undefined);
-			if (!atWindowEdge || container) layout.hidePart('window-edge-activitybar');
+			if (!insideWindow) layout.hidePart('window-edge-activitybar');
 		};
-		const setActivityBarLocation = (location: SessionsActivityBarLocation): void => {
+		const setActivityBarLocation = (location: SessionsActivityBarLocation, hideRail: boolean | undefined): void => {
+			const show = !hideRail || getSessionsActivityBarSide(location) === undefined;
+			if (currentLocation === location && visible === show) return;
+			currentLocation = location;
+			visible = show;
+			activityBarVisible.set(show);
 			const atWindowEdge = isWindowEdgeActivityBar(location);
-			if (location !== 'auto' || !externalHost.value) setHost(undefined, atWindowEdge);
+			setHost(location === 'auto' && externalHost.value ? externalContainer : undefined, atWindowEdge);
 			if (location !== 'auto') externalHost.clear();
-			this.domNode.toggleAttribute('data-window-edge-activitybar', atWindowEdge);
-			const host = sidebar.setNavigationLocation(location, windowEdge.host);
+			this.domNode.toggleAttribute('data-window-edge-activitybar', atWindowEdge && show);
+			windowEdge.host.inert = !show;
+			const host = sidebar.setNavigationLocation(location, windowEdge.host, show);
 			activitybar.setLocation(location, host);
 			locationContext.set(location);
 			if (location === 'auto' && createExternalHost && !externalHost.value) {
-				const lifetime = externalHost.value = new DisposableStore();
-				const external = lifetime.add(createExternalHost(this.domNode));
-				lifetime.add(external.onDidChangeHost(container => {
-					if (externalHost.value === lifetime) layout.updateParts(() => setHost(container, true));
-				}));
+				const host = createExternalHost(this.domNode);
+				const listener = host.onDidChangeHost(container => layout.updateParts(() => setHost(container, true)));
+				externalHost.value = Object.assign(toDisposable(() => { listener.dispose(); host.dispose(); }), { host });
 			}
 		};
 		const focusActivityBar = 'sessions.action.activityBar.focus';
 		this._register(CommandsRegistry.register(focusActivityBar, () => {
 			if (externalContainer) {
+				externalHost.value?.host.setVisible(show);
 				// Native focus stays in the main window. Run the same navigation actions through a keyboard picker.
 				const lifetime = keyboardPicker.value = new DisposableStore();
 				const picker = lifetime.add(services.get(IQuickInputService).createQuickPick<{ label: string; run: () => Promise<void>; }>());
+				if (!visible) return;
 				picker.title = localize('sessions.activityBar.windowTitle', 'Activity Bar');
 				picker.items = activitybar.getNavigationActions().map(action => ({ label: action.label, run: async () => { await action.run(); } }));
 				lifetime.add(picker.onDidAccept(() => {
@@ -1269,6 +1278,7 @@ export abstract class Workbench extends Disposable {
 		const activityBarContext = this._register(contextKeys.createScoped(activitybar.domNode));
 		activityBarContext.createKey('sessionsActivityBarFocused', true);
 		this._register(AccessibleViewRegistry.register({
+			when: ContextKeyExpr.has('sessions.activityBarVisible'),
 			type: AccessibleViewType.Help,
 			priority: 100,
 			name: 'sessionsActivityBarHelp',
@@ -1289,7 +1299,7 @@ export abstract class Workbench extends Disposable {
 			if (event.affectsConfiguration(AccessibilityVerbositySettingId.SessionsActivityBar)) updateActivityBarHelpHint();
 		}));
 		updateActivityBarHelpHint();
-		return { initialLocation: activityBarLocation, setLocation: setActivityBarLocation };
+		return setActivityBarLocation;
 	}
 
 	private createSessionsPart(services: InstantiationService): SessionsPart {
@@ -1535,7 +1545,9 @@ export abstract class Workbench extends Disposable {
 		const workbenchPreferences = this._register(services.createInstance(PreferencesService));
 		services.registerInstance(IPreferencesService, {
 			openSettings: options => preferences.open(options),
-			openUserSettings: options => workbenchPreferences.openUserSettings(options),
+			openUserSettings: async options => {
+				if (await preferences.close()) await workbenchPreferences.openUserSettings(options);
+			},
 			openGlobalKeybindingSettings: (textual, options) => workbenchPreferences.openGlobalKeybindingSettings(textual, options),
 		});
 		this._register(new WorkbenchEditorContextKeysHandler(contextKeys, editors, editors));
@@ -1681,33 +1693,27 @@ export abstract class Workbench extends Disposable {
 		services: InstantiationService,
 		editor: EditorParts,
 		customViewPart: CustomViewGridPart,
-		setActivityBarLocation: (location: SessionsActivityBarLocation) => void,
+		setActivityBarLocation: (location: SessionsActivityBarLocation, hideRail: boolean | undefined) => void,
 	): void {
 		const layout = this.layoutService;
+		titlebar: TitlebarPart,
 		const configurationService = this.configurationService;
 		const textModels = services.get(IFileTextModelService);
 		const workingCopies = services.get(IWorkingCopyService);
 		const customViews = services.get(ICustomViewService);
-		let coveredFocus: HTMLElement | undefined;
-		let restoringCoveredFocus = false;
+		const getActivityBarLocation = () => configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
+		// Capture focus before the layout observer covers any of the existing Parts.
+		services.get(ISessionsEntryService);
 		this._register(autorun(reader => {
 			const opening = customViews.activeCustomViewOpen.read(reader);
-			const preservesWorkspace = opening?.descriptor.preserveCoveredWorkspace === true;
-			if (preservesWorkspace && !restoringCoveredFocus) {
-				const focused = getActiveElement(this.domNode.ownerDocument);
-				coveredFocus = isHTMLElement(focused) && this.domNode.contains(focused) ? focused : undefined;
-			}
-			customViewPart.setView(opening?.descriptor);
-			layout.setCustomViewVisible(!!opening, opening?.descriptor.hideSidebar);
-			if (opening?.source === 'explicit' || preservesWorkspace) customViewPart.focusActiveView();
-			if (restoringCoveredFocus && !preservesWorkspace) {
-				if (!opening) {
-					if (coveredFocus?.isConnected && coveredFocus.getClientRects().length > 0) coveredFocus.focus({ preventScroll: true });
-					else layout.focus();
-				}
-				coveredFocus = undefined;
-			}
-			restoringCoveredFocus = preservesWorkspace;
+			const descriptor = opening?.descriptor;
+			customViewPart.setView(descriptor?.ctor ? descriptor : undefined);
+			layout.updateParts(() => {
+				layout.setCustomViewVisible(!!opening, descriptor?.editorInput ? 'editor' : 'customView');
+				titlebar.setWorkspaceModeControlHidden(descriptor?.hideWorkspaceModeControl === true);
+				setActivityBarLocation(getActivityBarLocation(), descriptor?.hideActivityBarRail);
+			});
+			if (opening?.source === 'explicit') customViewPart.focusActiveView();
 		}));
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(textModels.waitForSaveRecovery().then(() => false), 'Sessions text save recovery');
@@ -1721,8 +1727,7 @@ export abstract class Workbench extends Disposable {
 		}));
 		this._register(configurationService.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(SessionsConfiguration.activityBarLocation)) {
-				const location = configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-				layout.updateParts(() => setActivityBarLocation(location));
+				layout.updateParts(() => setActivityBarLocation(getActivityBarLocation(), customViews.activeCustomView.get()?.hideActivityBarRail));
 			}
 		}));
 	}
@@ -1892,7 +1897,7 @@ export interface IAgentWorkbenchLayoutService extends ILayoutService {
 	/** Determines which center absorbs window resizing; supporting Parts retain their user widths. */
 	setPrimaryPart(partId: 'sessions' | 'editor'): void;
 	setAuxiliaryBarDocked(docked: boolean): void;
-	setCustomViewVisible(visible: boolean, hideSidebar?: boolean): void;
+	setCustomViewVisible(visible: boolean, host?: 'customView' | 'editor'): void;
 	isPartVisible(partId: SessionsPartId): boolean;
 	isSidePaneVisible(): boolean;
 	/** Toggles the active conversation's editor area and returns its effective visibility. */

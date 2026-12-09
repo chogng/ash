@@ -50,6 +50,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private hostedTabWidth = 0;
 	private readonly editorRegionSpaceChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeEditorRegionSpace = this.editorRegionSpaceChanged.event;
+	public readonly setWorkspaceModeControlHidden: (hidden: boolean) => void;
 	private readonly relayoutActions: AnimationFrameScheduler;
 
 	/** Intrinsic left controls, their gaps and the sidebar-aligned outer insets. */
@@ -118,12 +119,18 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			agents: environment.runtime === 'electron' ? SHOW_CHAT_WORKSPACE_COMMAND : 'sessions.open.chat',
 			code: 'sessions.open.code',
 		}));
+		let workspaceModeControlHidden = false;
 		const updateModeVisibility = (): void => {
-			const visible = contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false;
+			const visible = !workspaceModeControlHidden && contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false;
 			if (!visible && modeHost.contains(container.ownerDocument.activeElement)) {
 				menubar.domNode.querySelector<HTMLElement>('[data-action-id="ash.sessions.toggleSidebar"] button')?.focus();
 			}
 			modeHost.hidden = !visible;
+		};
+		this.setWorkspaceModeControlHidden = hidden => {
+			if (workspaceModeControlHidden === hidden) return;
+			workspaceModeControlHidden = hidden;
+			updateModeVisibility();
 		};
 		const modeVisibilityKeys = new Set([SideBarVisibleContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {

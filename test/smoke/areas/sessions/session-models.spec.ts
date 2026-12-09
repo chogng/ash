@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { Workbench } from '../../../automation/workbench.js';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import type { WebLaunchResult } from '../../../automation/playwrightWeb.js';
@@ -974,8 +975,8 @@ for (const locale of ['en', 'zh-CN']) {
 				});
 				await expect(modelButton()).toHaveAccessibleName(`${primary.display_name} ${copy.high}`);
 				await new QuickAccess(page).runCommand('workbench.action.openSettings');
-				const settings = () => page.locator('[data-custom-view-id="settings"]');
-				await settings().getByRole('button', { name: copy.environment, exact: true }).click();
+				const settings = () => page.locator('.ash-sessions-settings');
+				await sessionsSettingsNavigation(settings()).getByRole('button', { name: copy.environment, exact: true }).click();
 				let approval = settings().getByRole('combobox', { name: copy.approval, exact: true });
 				await approval.click();
 				await page.getByRole('option', { name: copy.auto, exact: true }).click();
@@ -999,7 +1000,7 @@ for (const locale of ['en', 'zh-CN']) {
 				await expect
 					.poll(async () => (await client.request(APP_SERVER_METHODS['config/read'], {})).execution)
 					.toEqual({ approvalMode: 'auto', commandFileAccess: 'readOnly', commandNetworkAccess: 'allowed' });
-				await settings().getByRole('button', { name: copy.agents, exact: true }).click();
+				await sessionsSettingsNavigation(settings()).getByRole('button', { name: copy.agents, exact: true }).click();
 				const advisorPicker = () => settings().getByRole('combobox', { name: copy.advisor, exact: true });
 				await advisorPicker().click();
 				await page.getByRole('option').filter({ hasText: advisor.display_name }).first().click();
@@ -1037,7 +1038,7 @@ for (const locale of ['en', 'zh-CN']) {
 				expect(primaryRequests.every(request => request.reasoning?.effort === 'high')).toBe(true);
 				expect(defaultsEndpoint.requests.some(request => request.model === advisor.model.model)).toBe(true);
 				await new QuickAccess(page).runCommand('workbench.action.openSettings');
-				await settings().getByRole('button', { name: copy.agents, exact: true }).click();
+				await sessionsSettingsNavigation(settings()).getByRole('button', { name: copy.agents, exact: true }).click();
 				await expect(advisorPicker()).toContainText(advisor.display_name);
 				await advisorPicker().click();
 				await page.getByRole('option', { name: copy.disableAdvisor, exact: true }).click();

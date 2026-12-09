@@ -1,11 +1,11 @@
 import { app, screen, type BrowserWindow, type BrowserWindowConstructorOptions, type HandlerDetails, type Rectangle } from 'electron';
 import { structuralEquals } from '../../base/common/equals.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
-import { SessionsWindowTitlebarHeight } from '../../platform/window/common/window.js';
-import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, sessionsActivityBarWidth, type IActivityBarWindowInsets, type IActivityBarWindowPlacement } from '../common/activityBarWindow.js';
+import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_PLACEMENT, sessionsActivityBarWidth, type IActivityBarWindowInsets, type IActivityBarWindowLayout, type IActivityBarWindowPlacement } from '../common/activityBarWindow.js';
 
 const activityBarGap = 8;
 const shadowPadding = 6;
+const minimumAvailableHeight = 120;
 
 export function supportsExternalActivityBar(): boolean {
 	if (process.platform !== 'linux') return true;
@@ -22,6 +22,7 @@ export class ActivityBarWindow extends Disposable {
 		readonly window: BrowserWindow;
 		readonly name: string;
 		ready: boolean;
+		contentHeight: number | null;
 		contentInsets: IActivityBarWindowInsets | null;
 	} | undefined;
 
@@ -91,7 +92,7 @@ export class ActivityBarWindow extends Disposable {
 			maximizable: false,
 			fullscreenable: false,
 			width: sessionsActivityBarWidth,
-			height: 360,
+			height: minimumAvailableHeight,
 			webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, zoomFactor: this.owner.webContents.getZoomFactor() },
 		};
 	}
@@ -99,7 +100,7 @@ export class ActivityBarWindow extends Disposable {
 	register(window: BrowserWindow, name: string): void {
 		if (this.child || this.isDisposed) { window.close(); return; }
 		const lifetime = this.childLifetime.value = new DisposableStore();
-		this.child = { window, name, ready: false, contentInsets: null };
+		this.child = { window, name, ready: false, contentHeight: null, contentInsets: null };
 		const clear = () => this.childLifetime.clear();
 		window.once('closed', clear);
 		const contents = window.webContents;
@@ -118,9 +119,11 @@ export class ActivityBarWindow extends Disposable {
 		}));
 	}
 
-	showWhenPlaced(name: string): void {
-		if (this.child?.name !== name) return;
-		this.child.ready = true;
+	updateLayout({ name, contentHeight }: IActivityBarWindowLayout): void {
+		const child = this.child;
+		if (child?.name !== name) return;
+		child.ready = true;
+		if (child.contentInsets) child.contentHeight = contentHeight;
 		this.update();
 	}
 
@@ -130,17 +133,21 @@ export class ActivityBarWindow extends Disposable {
 		const eligible = this.owner.isVisible() && !this.owner.isMinimized() && !this.owner.isMaximized() && !this.owner.isFullScreen();
 		const zoom = this.owner.webContents.getZoomFactor();
 		const ownerBounds = this.owner.getBounds();
-		const placement = eligible ? getPlacement(ownerBounds, screen.getDisplayMatching(ownerBounds).workArea, zoom) : undefined;
+		const placement = eligible ? getPlacement(ownerBounds, screen.getDisplayMatching(ownerBounds).workArea, zoom, child.contentHeight ?? minimumAvailableHeight) : undefined;
 		const window = child.window;
 		if (placement) {
 			const { bounds } = placement;
 			if (window.webContents.getZoomFactor() !== zoom) window.webContents.setZoomFactor(zoom);
 			const current = window.getBounds();
 			if (current.x !== bounds.x || current.y !== bounds.y || current.width !== bounds.width || current.height !== bounds.height) window.setBounds(bounds);
+		} else {
+			// The renderer measures again after the toolbar moves back out of the main window.
+			child.contentHeight = null;
 		}
+		// Place the hidden window first so the renderer can mount and measure the toolbar.
 		// A non-focusable X11 window can float above other apps and workspaces.
 		// Hide its native surface on blur while keeping the toolbar's layout in place.
-		const show = placement && (process.platform !== 'linux' || this.owner.isFocused());
+		const show = placement && child.contentHeight !== null && (process.platform !== 'linux' || this.owner.isFocused());
 		if (show && !window.isVisible()) window.showInactive();
 		else if (!show && window.isVisible()) window.hide();
 		const contentInsets = placement?.contentInsets ?? null;
@@ -155,13 +162,16 @@ export class ActivityBarWindow extends Disposable {
 	}
 }
 
-function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number): { bounds: Rectangle; contentInsets: IActivityBarWindowInsets; } | undefined {
+function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number, contentHeight: number): { bounds: Rectangle; contentInsets: IActivityBarWindowInsets; } | undefined {
 	const width = Math.round(sessionsActivityBarWidth * zoom);
 	const x = owner.x - width - activityBarGap;
-	const y = Math.max(workArea.y, owner.y + Math.round(SessionsWindowTitlebarHeight * zoom));
+	const centerY = owner.y + owner.height / 2;
 	const workAreaBottom = workArea.y + workArea.height;
-	const height = Math.min(owner.y + owner.height, workAreaBottom) - y;
-	if (x < workArea.x || x + width > workArea.x + workArea.width || height < 120 * zoom) return undefined;
+	// Limit the height symmetrically so a scrollable rail can stay centered even near a screen edge.
+	const availableHeight = Math.floor(2 * Math.min(centerY - workArea.y, workAreaBottom - centerY));
+	if (x < workArea.x || x + width > workArea.x + workArea.width || availableHeight < minimumAvailableHeight * zoom) return undefined;
+	const height = Math.min(Math.ceil(contentHeight * zoom), availableHeight);
+	const y = Math.round(centerY - height / 2);
 
 	// On macOS the native window fits the CSS surface so there is no outer frame to composite.
 	// Elsewhere, keep shadow pixels inside the work area and leave a gap before the owner window.

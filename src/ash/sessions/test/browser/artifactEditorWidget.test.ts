@@ -171,7 +171,7 @@ services.registerInstance(IAssetService, { getCatalog: unexpected, updateEntry: 
 services.registerInstance(ISessionsEntryService, {
 	...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, checkpointEditorLayout: unexpected,
 	conversationEditors: [], isConversationEditor: () => false, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
-	openEntry: unexpected, replaceEditorResource: unexpected, restore: unexpected,
+	openEntry: unexpected, whenCustomViewReady: unexpected, replaceEditorResource: unexpected, restore: unexpected,
 });
 const fileProvider: IFileSystemProvider = {
 	capabilities: FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy,
@@ -1298,6 +1298,7 @@ class ArtifactFixture extends Disposable {
 			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, checkpointEditorLayout: unexpected,
 			conversationEditors: [], isConversationEditor: () => false, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 			openEntry: async (_entry, initialize) => { initialize?.(); },
+			whenCustomViewReady: unexpected,
 			replaceEditorResource: unexpected, restore: unexpected,
 		});
 		const root = browser.window.document.body;
@@ -3052,6 +3053,7 @@ test('Table artifact commands open resource inputs and restore the same file wit
 		conversationEditors: [], isConversationEditor: () => false, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 		replaceEditorResource: unexpected, restore: unexpected,
 		openEntry: async (entry, initialize) => { entries.push(entry); initialize?.(); },
+		whenCustomViewReady: unexpected,
 	});
 	using commands = new CommandService(fixture.child);
 	await tables.ready;

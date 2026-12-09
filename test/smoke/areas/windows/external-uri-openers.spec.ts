@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { createServer } from 'node:http';
@@ -244,7 +245,7 @@ test('Local links follow the window default and the user can choose the system b
 		const openLocalLinkSettings = async () => {
 			await quickaccess.runCommand('workbench.action.openSettings2');
 			const preferences = agents.getByRole('region', { name: 'Settings', exact: true });
-			await preferences.getByRole('button', { name: 'Browser', exact: true }).click();
+			await sessionsSettingsNavigation(preferences).getByRole('button', { name: 'Browser', exact: true }).click();
 			await preferences.getByRole('button', { name: 'Open Browser settings', exact: true }).click();
 		};
 		const openAgentLink = async (url: string) => {

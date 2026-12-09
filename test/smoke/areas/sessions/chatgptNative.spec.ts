@@ -9,6 +9,7 @@ import { Editor } from '../../../automation/editor.js';
 import { drawImageAnnotation } from '../../../automation/design.js';
 import type { Workbench } from '../../../automation/workbench.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { simpleChatGPTModelCatalog } from '../../../fixtures/chatGPTModels.js';
 import { chatGPTAuthDocument } from '../../../fixtures/chatGPTAuth.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -774,8 +775,8 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 		await expect(native).toContainText('First chunk, second chunk, complete');
 
 		await commands.runCommand('workbench.action.openSettings');
-		const settings = page.locator('[data-custom-view-id="settings"]');
-		await settings.getByRole('button', { name: '通用', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: '通用', exact: true }).click();
 		const backend = settings.getByRole('combobox', { name: '默认 ChatGPT 入口', exact: true });
 		await expect(backend).toHaveText('ChatGPT（实验性）');
 		await backend.press('Enter');
@@ -2144,7 +2145,7 @@ test.describe('Unified Chat sidebar', () => {
 			await window.getByRole('button', { name: '账户', exact: true }).click();
 			await window.getByRole('menuitem', { name: '设置', exact: true }).click();
 			const appearance = window.getByRole('region', { name: '设置', exact: true });
-			await appearance.getByRole('button', { name: '外观', exact: true }).click();
+			await sessionsSettingsNavigation(appearance).getByRole('button', { name: '外观', exact: true }).click();
 			const timestamps = appearance.getByRole('switch', { name: '显示 Agent 回复时间', exact: true });
 			await expect(timestamps).toHaveAttribute('aria-checked', String(!enabled));
 			await timestamps.press('Space');
@@ -2619,7 +2620,7 @@ test.describe('Ash project file copies', () => {
 		await new QuickAccess(page).runCommand('workbench.action.openSettings');
 		const settings = page.locator('[data-custom-view-id="settings"]');
 		const folderSetting = settings.locator('[data-settings-item-id="sessions.projects.localFilesLocation"]');
-		await settings.getByRole('navigation').getByRole('button', { name: '桌面应用', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('navigation').getByRole('button', { name: '桌面应用', exact: true }).click();
 		await expect(folderSetting).toContainText(URI.file(originalRoot).fsPath);
 		const change = folderSetting.getByRole('button', { name: '更改', exact: true });
 		await settings.screenshot({ path: testInfo.outputPath('project-files-settings-zh-CN.png') });

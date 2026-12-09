@@ -1,4 +1,5 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
 
 test('Built-in Media Preview settings live under Features and retain existing profile values', { tag: ['@electron-app-server'] }, async ({ workbench }, testInfo) => {
@@ -523,7 +524,7 @@ test('Desktop Voice shares installed models and model deletion with Sessions', {
 	await sessionsPage.locator('.ash-sessions-activity-bottom button').last().click();
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
 	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettings.getByRole('navigation').getByRole('button', { name: 'Voice', exact: true }).click();
+	await sessionsSettingsNavigation(sessionsSettings).getByRole('navigation').getByRole('button', { name: 'Voice', exact: true }).click();
 	const installed = sessionsSettings.locator('[data-model-id="paraformer-large-online-ec6a3c64"]');
 	await expect(installed).toContainText('Ready', { timeout: 30000 });
 	await expect(installed.getByRole('button', { name: 'Install', exact: true })).toBeHidden();
@@ -594,7 +595,7 @@ test('Workbench and Sessions Models share model visibility', { tag: ['@electron-
 	await accounts.click();
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
 	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
+	await sessionsSettingsNavigation(sessionsSettings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
 	const sessionSwitch = sessionsSettings.getByRole('switch', { name: modelLabel });
 	await expect(sessionSwitch).toHaveAttribute('aria-checked', String(!initiallyVisible));
 	await sessionSwitch.locator('..').locator('.ash-switch-track').click();
@@ -623,7 +624,7 @@ test('Browser Workbench and Sessions persist model visibility across page naviga
 	await page.locator('.ash-sessions-activity-bottom button').last().click();
 	await page.getByRole('menuitem', { name: 'Settings' }).click();
 	const sessionsSettings = page.getByRole('region', { name: 'Settings', exact: true });
-	await sessionsSettings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
+	await sessionsSettingsNavigation(sessionsSettings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
 	const sessionSwitch = sessionsSettings.getByRole('switch', { name: modelLabel });
 	await expect(sessionSwitch).toHaveAttribute('aria-checked', String(!initiallyVisible));
 	await sessionSwitch.locator('..').locator('.ash-switch-track').click();

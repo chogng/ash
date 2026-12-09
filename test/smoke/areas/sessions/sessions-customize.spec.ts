@@ -1,3 +1,4 @@
+import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
 import type { Locator, Page } from '@playwright/test';
@@ -60,7 +61,7 @@ test('Settings place Advisor in Agents and retain Customize controls across tabs
 	const failures: string[] = [];
 	page.on('pageerror', error => failures.push(error.message));
 	const settings = await openSettings(page);
-	const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
+	const navigation = sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' });
 	await expect(navigation.getByRole('button', { name: 'Personalization', exact: true })).toHaveCount(0);
 	await expect(navigation.getByRole('button', { name: 'Extensions', exact: true })).toHaveCount(0);
 	for (const name of ['General', 'Appearance', 'Models']) await expect(navigation.getByRole('button', { name, exact: true })).toBeVisible();
@@ -96,7 +97,7 @@ test('Settings place Advisor in Agents and retain Customize controls across tabs
 		await page.keyboard.press('Escape');
 		await expect(settings).toHaveCount(0);
 		await openSettings(page);
-		await settings.getByRole('button', { name: 'Agents', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Agents', exact: true }).click();
 		await expect(advisorModel).toBeEnabled();
 		await expect(advisorModel).toHaveAccessibleName('Advisor model: Disable');
 		await advisorModel.click();
@@ -146,7 +147,7 @@ test('Settings place Advisor in Agents and retain Customize controls across tabs
 		await expect(page.getByRole('tab', { name: 'config.toml', exact: true })).toBeVisible();
 		await expect(page.getByRole('textbox', { name: 'config.toml', exact: true })).toBeFocused();
 		await openSettings(page);
-		await settings.getByRole('button', { name: 'Customize', exact: true }).click();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Customize', exact: true }).click();
 		await tabs.getByRole('tab', { name: 'Hooks', exact: true }).click();
 		await settings.getByRole('button', { name: 'Manage Hooks', exact: true }).click();
 		await selectLastScope();
@@ -194,11 +195,11 @@ test('Sessions Customize uses Chinese labels and localized Hooks controls', asyn
 	await originalPage.locator('.ash-modal-editor-close').click();
 	const page = await workbench.openAgentsWindow(target.kind);
 	const settings = await openSettings(page, '设置');
-	await settings.getByRole('button', { name: '智能体', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: '智能体', exact: true }).click();
 	await expect(settings.getByRole('button', { name: /^顾问模型：/u })).toBeVisible();
-	await settings.getByRole('button', { name: '快捷键', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: '快捷键', exact: true }).click();
 	await expect(settings.locator('.ash-sessions-settings-page')).toContainText('按分类浏览 Agent 窗口中可用的快捷键。');
-	await settings.getByRole('button', { name: '自定义', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: '自定义', exact: true }).click();
 	await expect(settings.getByRole('button', { name: '打开工作台设置', exact: true })).toBeVisible();
 	const tabs = settings.getByRole('tablist', { name: '自定义标签页' });
 	await expect(tabs.getByRole('tab')).toHaveText(['设置', 'Hooks']);
@@ -221,7 +222,7 @@ test('Sessions Customize settings hands off to the same Workbench settings and J
 	if (target.kind === 'electron' && process.platform === 'darwin') await useCustomMenus(workbench.page);
 	const page = await workbench.openAgentsWindow(target.kind);
 	let settings = await openSettings(page);
-	await settings.locator('[data-settings-category-id="customize"]').click();
+	await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="customize"]').click();
 	await settings.getByRole('button', { name: 'Open Workbench Settings', exact: true }).click();
 	await expect(settings).toHaveCount(0);
 	const sharedSettings = page.locator('.ash-settings-editor');
@@ -236,13 +237,13 @@ test('Sessions Customize settings hands off to the same Workbench settings and J
 	await page.getByRole('toolbar', { name: 'Close Ash Settings', exact: true }).getByRole('button').click();
 	await expect(sharedSettings).toHaveCount(0);
 	settings = await openSettings(page);
-	await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
 	const followReplies = settings.locator('[data-settings-item-id="chat.autoFollowReplies"]').getByRole('switch');
 	await expect(followReplies).toBeChecked();
 	await followReplies.press('Space');
 	await expect(followReplies).not.toBeChecked();
 	await expect(followReplies).toBeEnabled();
-	await settings.locator('[data-settings-category-id="customize"]').click();
+	await sessionsSettingsNavigation(settings).locator('[data-settings-category-id="customize"]').click();
 	await settings.getByRole('button', { name: 'Preferences: Open User Settings (JSON)', exact: true }).click();
 	await expect(settings).toHaveCount(0);
 	const settingsJson = page.getByRole('tabpanel', { name: 'User Settings (JSON)', exact: true });

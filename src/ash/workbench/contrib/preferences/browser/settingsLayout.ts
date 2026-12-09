@@ -729,6 +729,20 @@ export const SettingsNavigation = [
 				],
 			},
 			{
+				id: 'chat-sharing',
+				label: localize('settings.chatSharing.label', 'Sharing'),
+				description: '',
+				presentation: 'general',
+				groups: [
+					{
+						id: 'chat-share-services',
+						label: localize('settings.chatSharing.label', 'Sharing'),
+						description: '',
+						settings: ['sessions.chat.shareServiceUrl', 'sessions.chat.privateShareServiceUrl'],
+					},
+				],
+			},
+			{
 				id: 'agents',
 				label: localize({ bundle: 'ash.settings', key: 'categories.agents.label' }, 'Agents'),
 				description: '',
