@@ -522,7 +522,7 @@ test('Desktop Voice shares installed models and model deletion with Sessions', {
 	const sessionsPage = await sessionPagePromise;
 	await sessionsPage.locator('.ash-sessions-activity-bottom button').last().click();
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
-	const sessionsSettings = sessionsPage.getByRole('dialog', { name: 'Settings', exact: true });
+	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettings.getByRole('navigation').getByRole('button', { name: 'Voice', exact: true }).click();
 	const installed = sessionsSettings.locator('[data-model-id="paraformer-large-online-ec6a3c64"]');
 	await expect(installed).toContainText('Ready', { timeout: 30000 });
@@ -593,7 +593,7 @@ test('Workbench and Sessions Models share model visibility', { tag: ['@electron-
 	const accounts = sessionsPage.locator('.ash-sessions-activity-bottom button').last();
 	await accounts.click();
 	await sessionsPage.getByRole('menuitem', { name: 'Settings' }).click();
-	const sessionsSettings = sessionsPage.getByRole('dialog', { name: 'Settings', exact: true });
+	const sessionsSettings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
 	const sessionSwitch = sessionsSettings.getByRole('switch', { name: modelLabel });
 	await expect(sessionSwitch).toHaveAttribute('aria-checked', String(!initiallyVisible));
@@ -622,7 +622,7 @@ test('Browser Workbench and Sessions persist model visibility across page naviga
 	await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 	await page.locator('.ash-sessions-activity-bottom button').last().click();
 	await page.getByRole('menuitem', { name: 'Settings' }).click();
-	const sessionsSettings = page.getByRole('dialog', { name: 'Settings', exact: true });
+	const sessionsSettings = page.getByRole('region', { name: 'Settings', exact: true });
 	await sessionsSettings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Models' }).click();
 	const sessionSwitch = sessionsSettings.getByRole('switch', { name: modelLabel });
 	await expect(sessionSwitch).toHaveAttribute('aria-checked', String(!initiallyVisible));

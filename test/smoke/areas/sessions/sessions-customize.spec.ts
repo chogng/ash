@@ -16,7 +16,7 @@ async function useCustomMenus(page: Page): Promise<void> {
 async function openSettings(page: Page, label = 'Settings'): Promise<Locator> {
 	await page.locator('.ash-sessions-activity-bottom button').last().click();
 	await page.getByRole('menuitem', { name: label, exact: true }).click();
-	const settings = page.locator('.ash-sessions-settings-dialog');
+	const settings = page.locator('[data-custom-view-id="settings"]');
 	await expect(settings).toBeVisible();
 	return settings;
 }

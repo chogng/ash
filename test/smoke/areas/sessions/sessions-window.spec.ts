@@ -523,7 +523,7 @@ test('Sessions Design contribution keeps its viewport and applies canvas cursor 
 	await page.mouse.up();
 	await expect(viewport).toHaveCSS('cursor', /url\("data:image\/svg\+xml,/u);
 
-	const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	const openDesignSettings = async (): Promise<void> => {
 		await new Workbench(page).menus.select(
 			application,
@@ -1767,7 +1767,7 @@ test('Chat input layout switches live in Settings and survives reopening', { tag
 		const navigation = page.locator('.ash-sessions-activity-bottom');
 		await new Workbench(page).menus.select(application,
 			() => navigation.getByRole('button', { name: 'Accounts', exact: true }).click(), ['Settings']);
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await settings.getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance', exact: true }).click();
 		return settings;
 	};
@@ -2235,7 +2235,7 @@ test(
 		await page.locator('[data-action-id="ash.code.open-sessions"] button').click();
 		await page.locator('.ash-sessions-activity-bottom button').last().click();
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
 		const originalViewport = page.viewportSize();
@@ -2282,7 +2282,7 @@ test(
 		const accounts = page.locator('.ash-sessions-activity-bottom button').last();
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await settings
 			.getByRole('navigation', { name: 'Settings categories' })
 			.getByRole('button', { name: 'Models' })
@@ -2456,10 +2456,10 @@ test(
 		await accountButton.click();
 		await expect(accountButton).toHaveAttribute('aria-expanded', 'true');
 		await page.getByRole('menuitem', { name: 'Settings' }).click();
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await expect(settings).toBeVisible();
 		await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
-		await expect(settings.getByRole('button', { name: 'Close Dialog', exact: true })).toBeVisible();
+		await expect(settings.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
 		const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
 		await expect(navigation.locator('.ash-scrollbar-viewport')).toHaveCSS('scrollbar-width', 'none');
 		await expect(settings.locator('.ash-sessions-settings-page .ash-scrollbar-viewport')).toHaveCSS(
@@ -2516,9 +2516,7 @@ test(
 		await layoutStyle.click();
 		await page.getByRole('option', { name: originalLayoutStyle }).click();
 		await expect(settings.locator('.ash-dialog-actions')).toHaveCount(0);
-		const dialogBounds = await settings.boundingBox();
-		expect(dialogBounds).not.toBeNull();
-		await page.mouse.click(dialogBounds!.x - 8, dialogBounds!.y - 8);
+		await settings.getByRole('button', { name: 'Back', exact: true }).click();
 		await expect(settings).toHaveCount(0);
 		await expect(accountButton).toBeFocused();
 	},

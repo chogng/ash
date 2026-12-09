@@ -285,7 +285,7 @@ for (const host of ['IDE', 'Agents Window'] as const) {
 			await expect(page.getByRole('dialog', { name: 'Ash Settings', exact: true })).toBeVisible();
 			await expect(page.locator('[data-settings-container]')).toHaveAttribute('data-active-settings-category', 'chat-appearance');
 		} else {
-			const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			await expect(settings.getByRole('region', { name: 'Appearance', exact: true })).toBeVisible();
 		}
 	});

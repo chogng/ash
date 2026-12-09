@@ -10,6 +10,11 @@ export interface ICustomViewDescriptor {
 	readonly entryCommand?: string;
 	/** Navigation shown in the window sidebar while this page is active. */
 	readonly sidebarContainerId?: string;
+	/** The page provides its own navigation within the content area. */
+	readonly hideSidebar?: true;
+	/** Returning to the covered visit reveals it without replaying its open operation. */
+	readonly preserveCoveredWorkspace?: true;
+	readonly confirmLeave?: () => boolean | Promise<boolean>;
 	readonly actions?: { readonly menuId: MenuId; readonly primaryActionId?: string; readonly style?: 'toolbar'; };
 	/** Fill the available content area rather than sizing a scrolling document. */
 	readonly layout?: 'fill';

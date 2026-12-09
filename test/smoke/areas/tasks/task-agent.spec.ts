@@ -105,7 +105,7 @@ const test = base.extend<{ taskScenario: TaskScenario; taskKind: 'process' | 'sh
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Mock Agent Task Regression' }).click();
 			await workbench.quickaccess.runCommand('workbench.action.openSettings2');
-			const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			await settings.getByRole('button', { name: 'Models', exact: true }).click();
 			const provider = settings.locator(`[data-provider-id="${taskModel.provider}"] .ash-models-custom-declarations`);
 			await provider.locator('summary').click();

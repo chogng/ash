@@ -208,7 +208,7 @@ test('display language startup recovers from missing and damaged Ash packs and r
 test('Agents settings use the window confirmation layout for display language changes', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.openSettings');
-	const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	await settings.getByRole('button', { name: 'General', exact: true }).click();
 	const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
 	await language.press('Enter');

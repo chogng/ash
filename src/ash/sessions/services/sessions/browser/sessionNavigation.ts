@@ -7,7 +7,7 @@ export class SessionsNavigation<T> {
 	constructor(
 		private readonly key: (entry: T) => string | undefined,
 		private readonly canOpen: (entry: T) => boolean,
-		private readonly open: (entry: T) => boolean | Promise<boolean>,
+		private readonly open: (entry: T, previous: T) => boolean | Promise<boolean>,
 		private readonly onNavigate: () => void,
 	) { }
 
@@ -87,7 +87,7 @@ export class SessionsNavigation<T> {
 		try {
 			while (target !== undefined) {
 				this.index = target;
-				if (await this.open(this.entries[target]!)) {
+				if (await this.open(this.entries[target]!, this.entries[origin]!)) {
 					return;
 				}
 				// A destination can disappear between recording the visit and reopening it.

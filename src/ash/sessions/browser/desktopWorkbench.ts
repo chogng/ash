@@ -408,6 +408,7 @@ export class DesktopWorkbenchLayout
 
 	private primaryPart: 'sessions' | 'editor' = 'sessions';
 	private customViewVisible = false;
+	private customViewHidesSidebar = false;
 	private editorParts: EditorParts | undefined;
 	private reopenFilesDetails = true;
 	private get mainEditor(): DesktopMainEditorPart | undefined { return this.editorParts?.filesPart; }
@@ -1121,12 +1122,13 @@ export class DesktopWorkbenchLayout
 	}
 
 	/** Independent pages retain their underlying layout and may keep its workspace navigation visible. */
-	public setCustomViewVisible(visible: boolean): void {
-		if (visible === this.customViewVisible) return;
+	public setCustomViewVisible(visible: boolean, hideSidebar = false): void {
+		if (visible === this.customViewVisible && hideSidebar === this.customViewHidesSidebar) return;
 		// Covering several leaves is one composition change; intermediate Grid
 		// constraints must not replace the retained user widths.
 		this.updateParts(() => {
 			this.customViewVisible = visible;
+			this.customViewHidesSidebar = hideSidebar;
 			if (visible) this.applyCustomViewVisibility();
 			else {
 				this.setViewVisible(this.view('customview'), false);
@@ -1228,7 +1230,8 @@ export class DesktopWorkbenchLayout
 	private isViewVisible(view: ISerializableView): boolean { return this.grid.isViewVisible(view); }
 	private setViewVisible(view: ISerializableView, visible: boolean): void {
 		if (this.auxiliaryBarDocked && view === this.view('auxiliarybar')) visible = false;
-		this.grid.setViewVisible(view, visible && !(!this.compactTools && this.sidebarSuppressed && view === this.view('sidebar')));
+		if (view === this.view('sidebar') && (this.customViewHidesSidebar || !this.compactTools && this.sidebarSuppressed)) visible = false;
+		this.grid.setViewVisible(view, visible);
 	}
 	private getViewSize(view: ISerializableView): IDimension { return this.grid.getViewSize(view); }
 	private resizeView(view: ISerializableView, dimension: IDimension): void { this.grid.resizeView(view, dimension); }

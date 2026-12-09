@@ -38,7 +38,7 @@ export default {
 				expect(profile).toMatch(/ash-scenario-/u);
 				modelRoot = join(profile, 'dictation-models');
 				await workbench.quickaccess.runCommand('workbench.action.openSettings');
-				const settings = page.getByRole('dialog', { name: '设置', exact: true });
+				const settings = page.getByRole('region', { name: '设置', exact: true });
 				await settings.getByRole('button', { name: '语音', exact: true }).click();
 				models = settings.getByRole('group', { name: '本地听写模型' });
 				await expect(models.locator('tr[data-model-id]')).toHaveCount(fixtures.length);

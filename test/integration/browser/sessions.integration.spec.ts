@@ -1625,7 +1625,7 @@ test.describe('Sessions settings components', () => {
 	test('modified settings refresh after configuration changes and reset without replacing search', async ({
 		page,
 	}) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const search = settings.getByRole('searchbox', { name: 'Search settings' });
 		const setting = settings.locator('[data-settings-item-id="chat.tips.enabled"]');
 		const empty = settings.locator('.ash-sessions-settings-empty');
@@ -1648,14 +1648,11 @@ test.describe('Sessions settings components', () => {
 		await expect(setting.getByRole('switch')).not.toBeChecked();
 		await expect(empty).toBeHidden();
 		await expect(search).toBeFocused();
-		const more = setting.getByRole('button', { name: 'More actions for Show Chat tips', exact: true });
+		const toggle = setting.getByRole('switch');
 		await search.press('ArrowDown');
-		await expect(more).toBeFocused();
-		await expect(more).toBeInViewport();
-		const actionBounds = await more.boundingBox();
-		expect(actionBounds).toMatchObject({ width: 28, height: 28 });
-		await expect(more.locator('.ash-icon')).toHaveCSS('font-size', '18px');
-		await more.press('Enter');
+		await expect(toggle).toBeFocused();
+		await expect(setting.locator('.ash-switch-track')).toBeInViewport();
+		await toggle.press('Shift+F10');
 		await settings.getByRole('menuitem', { name: 'Reset Setting', exact: true }).click();
 		await expect(setting).toHaveCount(0);
 		await expect(empty).toBeVisible();
@@ -1668,7 +1665,7 @@ test.describe('Sessions settings components', () => {
 	test('preferences keyboard navigation works in a narrow window and Accounts opens Agent Window shortcuts', async ({
 		page,
 	}, testInfo) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const search = settings.getByRole('searchbox');
 		await search.fill('compact');
 		await search.press('Escape');
@@ -1677,23 +1674,9 @@ test.describe('Sessions settings components', () => {
 		await expect(settings).toBeVisible();
 		const viewport = page.viewportSize()!;
 		await page.setViewportSize({ width: 540, height: 500 });
-		const edgeGap = await settings.evaluate(dialog => {
-			const track = dialog.querySelector('.ash-sessions-settings-page-scrollable > .ash-scrollbar-track-vertical')!;
-			return dialog.getBoundingClientRect().right - parseFloat(getComputedStyle(dialog).borderRightWidth)
-				- track.getBoundingClientRect().right;
-		});
-		expect(edgeGap).toBeCloseTo(0, 1);
-		const header = settings.locator('.ash-dialog-header');
-		const close = header.getByRole('button', { name: 'Close Dialog', exact: true });
-		await expect(header).toHaveCSS('height', '28px');
-		expect(await header.evaluate(element => getComputedStyle(element, '::after').borderBlockStartWidth)).toBe('1px');
-		await expect(close).toHaveCSS('width', '28px');
-		await expect(close).toHaveCSS('height', '28px');
-		await close.hover();
-		await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		const title = await header.getByRole('heading', { name: 'Settings', exact: true }).boundingBox();
-		const closeBox = await close.boundingBox();
-		expect(title!.y + title!.height / 2).toBeCloseTo(closeBox!.y + closeBox!.height / 2, 1);
+		await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+		await expect(settings.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+		await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
 		const general = settings.locator('[data-settings-category-id="general"]');
 		await expect(general).toBeInViewport();
 		await general.focus();
@@ -1734,14 +1717,14 @@ test.describe('Sessions settings components', () => {
 	});
 
 	test('Browser settings show trusted domains directly in the Agent Window', async ({ page }) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await settings.locator('[data-settings-category-id="browser"]').click();
 		await expect(settings.getByRole('button', { name: 'Open Browser settings', exact: true })).toHaveCount(0);
 		const table = settings.getByRole('table', { name: 'Trusted domains', exact: true });
 		const input = settings.getByRole('textbox', { name: 'Domain to trust', exact: true });
 		const card = settings.locator('.ash-settings-card').filter({ has: page.getByRole('textbox', { name: 'Domain to trust', exact: true }) }).last();
 		await expect(input).toBeVisible();
-		await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(card).toHaveCSS('background-color', 'rgb(243, 243, 243)');
 		await expect(table).toBeHidden();
 		await input.fill('https://example.test/docs?source=settings#top');
 		await input.press('Enter');
@@ -1759,7 +1742,7 @@ test.describe('Sessions settings components', () => {
 	});
 
 	test('Code Intelligence and Environment show their settings in the Agent Window', async ({ page }) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await settings.locator('[data-settings-category-id="code-intelligence"]').click();
 		const codeIntelligence = settings.getByRole('region', { name: 'Code Intelligence', exact: true });
 		await expect(codeIntelligence.getByRole('switch', { name: 'Enable LSPs', exact: true })).toBeVisible();
@@ -1775,7 +1758,7 @@ test.describe('Sessions settings components', () => {
 	test('Customize and Tab open their Workbench settings', async ({
 		page,
 	}, testInfo) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await settings.locator('[data-settings-category-id="customize"]').click();
 		await settings.getByRole('button', { name: 'Open Workbench Settings', exact: true }).click();
 		await expect(settings).toHaveCount(0);
@@ -1812,7 +1795,7 @@ test.describe('Sessions settings components', () => {
 	test('preferences JSON actions reveal ordinary Code editors with their shared configuration resources', async ({
 		page,
 	}) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		await settings.locator('[data-settings-category-id="customize"]').click();
 		await settings.getByRole('button', { name: 'Preferences: Open User Settings (JSON)', exact: true }).click();
 		await expect(settings).toHaveCount(0);
@@ -1833,7 +1816,7 @@ test.describe('Sessions settings components', () => {
 	});
 
 	test('dictation settings switch between local models and API connections', async ({ page }) => {
-		const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
 		const navigation = settings.getByRole('navigation', { name: 'Settings categories' });
 		await navigation.getByRole('button', { name: 'Voice', exact: true }).click();
 		await expect(settings.locator('[data-configuration-key="dictation.backend"]')).toBeVisible();

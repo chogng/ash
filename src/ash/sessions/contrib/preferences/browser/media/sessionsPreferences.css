@@ -1,46 +1,18 @@
-.ash-sessions-settings-dialog.ash-dialog {
-	--ash-fontSize-heading3: 15px;
-	width: 960px;
-	height: min(640px, calc(100dvh - min(90px, 20dvh)));
-	container-type: inline-size;
-}
-
-.ash-sessions-settings-dialog.ash-dialog[open] {
-	display: grid;
-	grid-template-rows: auto minmax(0, 1fr);
-	overflow: hidden;
-}
-
-.ash-sessions-settings-dialog > .ash-dialog-header {
-	position: relative;
-}
-
-.ash-sessions-settings-dialog > .ash-dialog-header > .ash-dialog-title,
-.ash-sessions-settings-page-title {
-	font-size: var(--ash-fontSize-heading3);
-}
-
-.ash-sessions-settings-dialog > .ash-dialog-header::after {
-	position: absolute;
-	inset-block-start: calc(100% + var(--ash-spacing-size80));
-	inset-inline: 0;
-	border-block-start: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-widget-border));
-	content: "";
-	pointer-events: none;
-}
-
-.ash-sessions-settings-dialog > .ash-dialog-body {
-	display: grid;
-	min-width: 0;
-	min-height: 0;
-	grid-template-columns: clamp(200px, 24%, 232px) minmax(0, 1fr);
-	grid-template-rows: minmax(0, 1fr);
-	padding: 0;
+.ash-sessions-settings-host {
+	container: sessions-settings-host / inline-size;
 }
 
 .ash-sessions-settings {
-	display: contents;
+	position: relative;
+	display: grid;
+	height: 100%;
+	grid-template-columns: clamp(200px, 24%, 232px) minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+}
+
+.ash-sessions-settings-back.ash-button {
+	align-self: flex-start;
+	margin-block-end: var(--ash-spacing-size80);
 }
 
 .ash-sessions-settings-sidebar {
@@ -128,18 +100,15 @@
 	container: sessions-settings-page / inline-size;
 }
 
-.ash-sessions-settings-page-scrollable {
-	/* Extend the track into the dialog gutter while keeping the content inset. */
-	margin-inline-end: calc(0px - var(--ash-dialog-form-padding));
-}
-
 .ash-sessions-settings-page-content {
+	max-width: 820px;
+	margin-inline: auto;
 	padding-block-end: var(--ash-spacing-size120);
-	padding-inline: var(--ash-spacing-size160)
-		calc(var(--ash-spacing-size160) + var(--ash-dialog-form-padding));
+	padding-inline: var(--ash-spacing-size160);
 }
 
 .ash-sessions-settings-page-title {
+	font-size: var(--ash-fontSize-heading3);
 	margin: 0 0 var(--ash-spacing-size160);
 	color: var(--ash-foreground);
 	font-weight: var(--ash-fontWeight-semiBold);
@@ -180,37 +149,16 @@
 	line-height: 1.5;
 }
 
+/* The category heading already names the card for its ungrouped settings. */
 .ash-sessions-settings-page
-	.ash-sessions-settings-list
-	> *
-	+ :is(
-		.ash-settings-tree-group,
-		.ash-settings-card-section,
-		.ash-sessions-agents
-	),
-.ash-sessions-settings-page
-	.ash-sessions-settings-list
-	> :is(
-		.ash-settings-tree-group,
-		.ash-settings-card-section,
-		.ash-sessions-agents
-	)
-	+ * {
-	margin-block-start: var(--ash-spacing-size200);
-}
-
-.ash-sessions-settings-page .ash-settings-card {
-	border-radius: 0;
-	background: transparent;
+	[data-settings-tree-group-id$=".group.preferences"]
+	> .ash-settings-tree-group-title {
+	display: none;
 }
 
 .ash-sessions-settings-page .ash-bound-string-array-setting {
 	padding: var(--ash-spacing-size80) var(--ash-spacing-size80)
 		var(--ash-spacing-size80) 0;
-}
-
-.ash-sessions-settings-page .ash-settings-item-list > * + *::before {
-	inset-inline: 0;
 }
 
 .ash-sessions-settings-page
@@ -233,13 +181,10 @@
 .ash-sessions-settings-page .ash-configuration-setting {
 	min-height: 0;
 	padding-block: var(--ash-spacing-size80);
-	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-sessions-settings-page
 	:is(
-		.ash-configuration-setting,
-		.ash-settings-field-row,
 		.ash-settings-section,
 		.ash-settings-section-status,
 		.ash-memories .memories-manager,
@@ -441,8 +386,7 @@
 	--ash-select-style-select-background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-sessions-settings-dialog
-	.ash-context-view-default:has(> .ash-select-box-list) {
+.ash-sessions-settings .ash-context-view-default:has(> .ash-select-box-list) {
 	color: var(--ash-menu-foreground);
 	background: var(--ash-menu-background);
 	border-color: var(--ash-contrastBorder, var(--ash-border));
@@ -450,12 +394,12 @@
 }
 
 :is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-sessions-settings-dialog
+	.ash-sessions-settings
 	.ash-context-view-default:has(> .ash-select-box-list) {
 	box-shadow: none;
 }
 
-.ash-sessions-settings-dialog .ash-select-box-list.ash-list {
+.ash-sessions-settings .ash-select-box-list.ash-list {
 	--ash-list-rowHeight: var(--ash-spacing-size280);
 	--ash-list-hoverBackground: var(--ash-menu-hoverBackground);
 	padding: var(--ash-spacing-size60);
@@ -463,7 +407,7 @@
 	background: inherit;
 }
 
-.ash-sessions-settings-dialog .ash-select-box-option {
+.ash-sessions-settings .ash-select-box-option {
 	padding-inline: var(
 		--ash-menu-item-padding-inline,
 		var(--ash-spacing-size120)
@@ -483,11 +427,11 @@
 	display: none;
 }
 
-@container (max-width: 600px) {
-	.ash-sessions-settings-dialog > .ash-dialog-body {
+@container sessions-settings-host (max-width: 600px) {
+	.ash-sessions-settings {
 		grid-template-columns: minmax(0, 1fr);
 		/* The navigation's absolute scroll viewport has no intrinsic height. */
-		grid-template-rows: min(180px, 40%) minmax(0, 1fr);
+		grid-template-rows: min(200px, 44%) minmax(0, 1fr);
 	}
 
 	.ash-sessions-settings-sidebar {

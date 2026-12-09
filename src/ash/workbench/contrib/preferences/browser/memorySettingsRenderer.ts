@@ -33,6 +33,10 @@ export class MemorySettingsRenderer extends SettingsPageRenderer<SettingsSection
 		return this.editor?.canClose() ?? true;
 	}
 
+	public get hasUnsavedChanges(): boolean {
+		return this.editor?.hasUnsavedChanges ?? false;
+	}
+
 	protected buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
 		const id = 'memory.manage';
 		const description = localize({ bundle: 'ash.settings', key: 'memory.description' }, 'Manage Instructions, AGENTS.md, Chats and Code memory switches, and saved memories.');

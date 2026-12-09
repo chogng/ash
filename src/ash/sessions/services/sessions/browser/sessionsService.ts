@@ -65,7 +65,7 @@ type SessionPlacement = SessionSlotPlacement | 'focus';
 
 export const ISessionsService = createServiceIdentifier<ISessionsService>('sessionsService');
 
-type NavigationEntry = (SessionsViewReference | { readonly kind: 'customView'; readonly id: string; readonly state?: string; } | { readonly kind: 'entry'; readonly id: string; readonly open: () => Promise<void>; }) & { readonly reveal?: () => Promise<void>; };
+type NavigationEntry = (SessionsViewReference | { readonly kind: 'customView'; readonly id: string; readonly state?: string; readonly coveredVisit?: string; } | { readonly kind: 'entry'; readonly id: string; readonly open: () => Promise<void>; }) & { readonly reveal?: () => Promise<void>; };
 
 /** Dedicated Sessions-window view state layered over the canonical Session model service. */
 export class SessionsService extends Disposable implements ISessionsService {
@@ -79,7 +79,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private readonly navigation = new SessionsNavigation<NavigationEntry>(
 		navigationKey,
 		entry => entry.kind === 'customView' || entry.kind === 'entry' || this.resolve(entry) !== undefined,
-		entry => this.openHistoryEntry(entry),
+		(entry, previous) => this.openHistoryEntry(entry, previous),
 		() => this._onDidChange.fire(),
 	);
 	private _navigationRevision = 0;
@@ -126,8 +126,13 @@ export class SessionsService extends Disposable implements ISessionsService {
 			if (!opening) return;
 			// A custom-view open supersedes an in-flight Thread open without changing the covered selection.
 			this._navigationRevision++;
-			const entry = { kind: 'customView', id: opening.descriptor.id, state: opening.state, reveal: this.entryNavigation?.open } as const;
-			if (opening.source === 'explicit') this.recency.markOpened(entry);
+			const covered = opening.descriptor.preserveCoveredWorkspace;
+			const entry = {
+				kind: 'customView', id: opening.descriptor.id, state: opening.state,
+				coveredVisit: covered ? navigationKey(this.navigation.current) : undefined,
+				reveal: covered ? undefined : this.entryNavigation?.open,
+			} as const;
+			if (opening.source === 'explicit' && !covered) this.recency.markOpened(entry);
 			if (opening.source !== 'history' && (opening.source !== 'restore' || this.initialized)) this.navigation.recordOpened(entry);
 			this._onDidChange.fire();
 		}));
@@ -418,8 +423,20 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this._onDidChange.fire();
 	}
 
-	async openPreviousSession(): Promise<void> { await this.navigation.goBack(); }
-	async openNextSession(): Promise<void> { await this.navigation.goForward(); }
+	async openPreviousSession(): Promise<void> {
+		if (this.canNavigateBack) await this.navigateHistory(() => this.navigation.goBack());
+	}
+	async openNextSession(): Promise<void> {
+		if (this.canNavigateForward) await this.navigateHistory(() => this.navigation.goForward());
+	}
+
+	private async navigateHistory(navigate: () => Promise<void>): Promise<void> {
+		const current = this.customViews.activeCustomViewOpen.get();
+		if (current?.descriptor.confirmLeave) {
+			if (!await current.descriptor.confirmLeave() || current !== this.customViews.activeCustomViewOpen.get()) return;
+		}
+		await navigate();
+	}
 
 	private syncFromSessionService(): void {
 		if (this.closeDrafts.size) {
@@ -497,7 +514,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 		return this.sessionService.state === 'loading' || this.sessionService.state === 'error';
 	}
 
-	private async openHistoryEntry(entry: NavigationEntry): Promise<boolean> {
+	private async openHistoryEntry(entry: NavigationEntry, previous: NavigationEntry): Promise<boolean> {
+		if (previous.kind === 'customView' && previous.coveredVisit === navigationKey(entry)
+			&& entry.kind !== 'customView' && this.customViews.activeCustomView.get()?.id === previous.id) {
+			this.customViews.hideCustomView();
+			return true;
+		}
 		if (entry.kind === 'entry') {
 			await entry.open();
 			return true;

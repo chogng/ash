@@ -243,7 +243,7 @@ test('Local links follow the window default and the user can choose the system b
 		const { quickaccess, settingsEditor } = new Workbench(agents);
 		const openLocalLinkSettings = async () => {
 			await quickaccess.runCommand('workbench.action.openSettings2');
-			const preferences = agents.getByRole('dialog', { name: 'Settings', exact: true });
+			const preferences = agents.getByRole('region', { name: 'Settings', exact: true });
 			await preferences.getByRole('button', { name: 'Browser', exact: true }).click();
 			await preferences.getByRole('button', { name: 'Open Browser settings', exact: true }).click();
 		};

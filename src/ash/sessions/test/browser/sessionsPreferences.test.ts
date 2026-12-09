@@ -10,7 +10,7 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../platform/models/common/agentModels.js';
 import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
-import { constObservable } from '../../../base/common/observable.js';
+import { autorun, constObservable } from '../../../base/common/observable.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
 import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
@@ -35,7 +35,7 @@ import { PromptsService } from '../../../workbench/contrib/chat/common/promptSyn
 import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
-import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { errorHandler } from '../../../base/common/errors.js';
 import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
 import { IGlobalExtensionEnablementService } from '../../../platform/extensionManagement/common/extensionManagement.js';
@@ -70,6 +70,9 @@ import { IWorkspaceContextService } from '../../../platform/workspace/common/wor
 import { TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { NullLoggerService } from '../../../platform/log/common/log.js';
+import type { AbstractCustomView } from '../../services/customView/browser/customView.js';
 import { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
@@ -384,6 +387,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IChatSessionNavigationService, { createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
 	using storage = new BrowserStorageService({ ownerWindow: window as unknown as Window, workspaceId: 'sessions-preferences', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
+	using views = new CustomViewService(new NullLoggerService(), storage);
+	services.registerInstance(ICustomViewService, views);
 	const { ITrustedDomainService } = await import('../../../workbench/contrib/url/common/trustedDomainService.js');
 	const { TrustedDomainService } = await import('../../../workbench/contrib/url/browser/trustedDomainService.js');
 	services.registerSingleton(ITrustedDomainService, () => services.createInstance(TrustedDomainService));
@@ -394,7 +399,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	const editorOpens: { resource: string; target: unknown; }[] = [];
 	services.registerInstance(IEditorService, {
 		openEditor: async (input, _options, target) => {
-			assert.equal(window.document.querySelector('dialog[open]'), null, 'the modal is closed before editor ownership changes');
+			assert.equal(window.document.querySelector('.ash-sessions-settings'), null, 'Settings leaves the page before editor ownership changes');
 			editorOpens.push({ resource: input.resource.toString(), target });
 			return undefined;
 		}
@@ -524,8 +529,16 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		editorRevealing = false;
 		editorReveals++;
 	});
-	const opened = preferences.open();
-	await Promise.race([opened, Promise.resolve()]);
+	using view = new MutableDisposable<AbstractCustomView>();
+	using viewHost = autorun(reader => {
+		const descriptor = views.activeCustomView.read(reader);
+		view.value = descriptor ? services.createInstance(descriptor.ctor) : undefined;
+		view.value?.render(window.document.body);
+		view.value?.focus();
+	});
+	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
+	const back = () => settingsPage()!.querySelector<HTMLButtonElement>('.ash-sessions-settings-back')!.click();
+	await preferences.open();
 	await preferences.open({ query: 'subscription' });
 	assert.equal(window.document.querySelector('.ash-sessions-customize'), null);
 	await preferences.open({ section: 'general' });
@@ -615,7 +628,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	settingsSearch.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	assert.equal(settingsSearch.value, '');
 	assert.equal(window.document.activeElement, settingsSearch);
-	assert.ok(window.document.querySelector('dialog[open]'), 'clearing a search must not dismiss Settings');
+	assert.ok(settingsPage(), 'clearing a search keeps the page open');
 	categoryButton('general').focus();
 	categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
 	assert.equal(window.document.activeElement, categoryButton('environment'));
@@ -624,12 +637,12 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(window.document.activeElement, categoryButton('general'));
 	await preferences.open({ section: 'general' });
 	const openCopyMenu = (category = 'Design', copyLabel = 'Copy Setting as JSON') => {
-		const dialog = window.document.querySelector<HTMLDialogElement>('dialog')!;
-		[...dialog.querySelectorAll<HTMLButtonElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === category)!.click();
-		const control = dialog.querySelector<HTMLInputElement>('[data-configuration-key="accessibility.verbosity.designCanvas"][role="switch"]')!;
+		const settings = settingsPage()!;
+		[...settings.querySelectorAll<HTMLButtonElement>('.ash-sessions-settings-navigation-item')].find(button => button.textContent === category)!.click();
+		const control = settings.querySelector<HTMLInputElement>('[data-configuration-key="accessibility.verbosity.designCanvas"][role="switch"]')!;
 		control.focus();
 		control.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
-		const menu = dialog.querySelector<HTMLElement>('[role="menu"]')!;
+		const menu = settings.querySelector<HTMLElement>('[role="menu"]')!;
 		assert.ok(menu);
 		menu.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
 		menu.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
@@ -637,7 +650,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		const copy = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent === copyLabel)!;
 		assert.ok(copy);
 		assert.equal(window.document.activeElement, copy);
-		assert.equal(dialog.querySelectorAll('.ash-context-view').length, 1);
+		assert.equal(settings.querySelectorAll('.ash-context-view').length, 1);
 		return { copy, menu, control };
 	};
 	const firstMenu = openCopyMenu();
@@ -912,8 +925,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 			models: { embeddingModel: { provider: 'local', model: 'vendor/embed' }, rerankModel: { provider: 'local', model: 'rank' } },
 		},
 	});
-	assert.equal(editorOpens.length, editorCount, 'editing Codebase settings stays in the Agent Window dialog');
-	assert.ok(window.document.querySelector('dialog[open]')?.contains(codebase));
+	assert.equal(editorOpens.length, editorCount, 'editing Codebase settings stays on the Agent Window settings page');
+	assert.ok(settingsPage()?.contains(codebase));
 	assert.equal(categoryButton('code-intelligence').getAttribute('aria-current'), 'page');
 	const codeIntelligencePage = codebase.closest('.ash-sessions-settings-page')!;
 	assert.doesNotMatch(codeIntelligencePage.textContent ?? '', /Open Code Intelligence settings|Open the settings editor/u);
@@ -968,8 +981,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await Promise.resolve();
 	assert.deepEqual(advisorWrites, [{ model: advisorModel, enabled: false, maxCalls: 5, maxOutputTokens: 4096, reasoningEffort: 'high' }]);
 	const closingMenu = openCopyMenu();
-	window.document.querySelector<HTMLDialogElement>('dialog')?.close();
-	await opened;
+	back();
 	assert.equal(closingMenu.menu.isConnected, false);
 	assert.equal(window.document.querySelector('dialog'), null);
 	await configuration.updateValue('accessibility.verbosity.designCanvas', true);
@@ -990,7 +1002,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
-		const reopened = preferences.open({ query: 'accessibility.verbosity.designCanvas' });
+		await preferences.open({ query: 'accessibility.verbosity.designCanvas' });
 		const reopenedSearch = window.document.querySelector<HTMLInputElement>('.ash-sessions-settings-search input[type="search"]')!;
 		assert.equal(reopenedSearch.value, 'accessibility.verbosity.designCanvas');
 		assert.equal(window.document.activeElement, reopenedSearch);
@@ -1113,28 +1125,22 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.doesNotMatch(window.document.querySelector('.ash-sessions-settings-page-content')?.textContent ?? '', /账号已连接|未连接/u);
 		assert.equal([...window.document.querySelectorAll('button')].some(button => button.textContent === '管理账户' || button.textContent === '刷新'), false);
 
-		window.document.querySelector<HTMLDialogElement>('dialog')?.close();
-		await reopened;
+		back();
 	} finally {
 		resetNlsResolver();
 	}
-	const retiringOpen = preferences.open({ section: 'general' });
-	window.document.querySelector<HTMLDialogElement>('dialog')!.close();
-	const replacementOpen = preferences.open({ section: 'desktop-app' });
-	await Promise.race([replacementOpen, Promise.resolve()]);
-	const replacementDialog = window.document.querySelector<HTMLDialogElement>('dialog[open]');
-	await retiringOpen;
-	assert.equal(replacementDialog?.open, true, 'the retired opening cannot dispose a replacement dialog');
+	await preferences.open({ section: 'general' });
+	back();
+	await preferences.open({ section: 'desktop-app' });
 	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
-	replacementDialog!.close();
-	await replacementOpen;
+	back();
 	const openCategoryAction = async (section: string, label: string): Promise<void> => {
 		const opening = preferences.open({ section });
 		const button = [...window.document.querySelectorAll<HTMLButtonElement>('.ash-sessions-settings-page button')].find(button => button.textContent === label);
 		assert.ok(button, `${section} offers ${label}`);
 		button.click();
 		await opening;
-		await Promise.resolve();
+		await new Promise<void>(resolve => setImmediate(resolve));
 	};
 	const openRestoreAction = async (): Promise<void> => {
 		const opening = preferences.open({ section: 'desktop-app' });
@@ -1143,15 +1149,15 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.ok(restore);
 		restore.click();
 		await opening;
-		await Promise.resolve();
+		await new Promise<void>(resolve => setImmediate(resolve));
 	};
 	const revealsBeforeRestore = editorReveals;
 	const memoryOpening = preferences.open({ section: 'memory' });
 	await Promise.resolve();
-	assert.ok(window.document.querySelector('dialog[open] .ash-sessions-settings-page .ash-memories'));
+	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
-	window.document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+	back();
 	await memoryOpening;
 	await openRestoreAction();
 	assert.equal(editorReveals, revealsBeforeRestore, 'the restore picker preserves the underlying entry and document working set');
@@ -1176,15 +1182,15 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		assert.equal(configuration.getValue('terminal.integrated.defaultLocation'), value);
 		assert.equal(terminalLocationSelect.textContent?.trim(), label);
 	}
-	window.document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+	back();
 	await generalSettings;
 
 	const environmentSettings = preferences.open({ section: 'environment' });
-	const settingsDialog = window.document.querySelector<HTMLDialogElement>('dialog[open]')!;
-	assert.equal(settingsDialog.querySelector('[data-settings-item-id^="sessions.terminal."]'), null);
-	assert.equal(settingsDialog.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
-	assert.doesNotMatch(settingsDialog.textContent ?? '', /Select Default Profile/u);
-	settingsDialog.close();
+	const environmentPage = settingsPage()!;
+	assert.equal(environmentPage.querySelector('[data-settings-item-id^="sessions.terminal."]'), null);
+	assert.equal(environmentPage.querySelector('[data-settings-item-id^="terminal.integrated."]'), null);
+	assert.doesNotMatch(environmentPage.textContent ?? '', /Select Default Profile/u);
+	back();
 	await environmentSettings;
 	assert.deepEqual(editorOpens.map(open => ({ section: new URL(open.resource).searchParams.get('target'), target: open.target })), [
 		{ section: 'editor-opening', target: 'modalGroup' },
@@ -1197,31 +1203,31 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.ok(editSetting, 'ordinary settings expose the shared JSON entry');
 	editSetting.click();
 	await editSettingOpen;
-	await Promise.resolve();
+	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true, revealSetting: { key: 'accessibility.verbosity.designCanvas', edit: true } } });
 	await configuration.updateValue('workbench.settings.editor', 'json');
 	const callsBeforeDefaultUI = preferenceOpens.length;
 	const defaultUI = preferences.open();
-	assert.ok(window.document.querySelector('dialog[open]'), 'Sessions defaults to UI even when IDE settings default to JSON');
+	assert.ok(settingsPage(), 'Sessions defaults to UI even when IDE settings default to JSON');
 	assert.equal(preferenceOpens.length, callsBeforeDefaultUI);
 	await preferences.open({ query: '@id:workbench.settings.editor' });
 	assert.equal(window.document.querySelector('[data-settings-item-id="workbench.settings.editor"]'), null, 'Sessions search excludes the IDE-only preference');
-	window.document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+	back();
 	await defaultUI;
 	assert.equal(configuration.getValue('workbench.settings.editor'), 'json');
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { jsonEditor: true } });
 	assert.equal(editorReveals, 3);
 	const explicitUI = preferences.open({ jsonEditor: false });
-	assert.ok(window.document.querySelector('dialog[open]'), 'explicit UI remains available with a JSON default');
-	window.document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+	assert.ok(settingsPage(), 'explicit UI remains available with a JSON default');
+	back();
 	await explicitUI;
 	beginLogin = async () => ({ type: 'browser', loginId: 'closed-login', authorizationUrl: 'https://example.invalid/auth' });
 	const pendingAccountOpen = preferences.open({ section: 'account' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
-	window.document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+	back();
 	await pendingAccountOpen;
 	assert.ok(cancelledLogins.includes('closed-login'), 'closing Settings cancels its pending login');
 	const lateStart = new DeferredPromise<AccountLoginChallenge>();
@@ -1229,14 +1235,14 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	const lateAccountOpen = preferences.open({ section: 'account' });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	connectionButton('github').click();
-	window.document.querySelector<HTMLDialogElement>('dialog[open]')!.close();
+	back();
 	await lateAccountOpen;
 	await lateStart.complete({ type: 'browser', loginId: 'late-login', authorizationUrl: 'https://example.invalid/auth' });
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.ok(cancelledLogins.includes('late-login'), 'a late start response cannot leave a login owned by a closed dialog');
+	assert.ok(cancelledLogins.includes('late-login'), 'a late start response cannot leave a login owned by a closed settings page');
 	await preferences.open({ target: 5, query: '@lang:plaintext @id:editor.fontSize' });
 	assert.deepEqual(preferenceOpens.at(-1), { user: { target: 5, query: '@lang:plaintext @id:editor.fontSize', jsonEditor: false } });
-	assert.equal(window.document.querySelector('dialog[open]'), null, 'scoped settings use the shared Workbench pane');
+	assert.equal(settingsPage(), null, 'scoped settings use the shared Workbench pane');
 	assert.equal(editorReveals, 3);
 	await configuration.updateValue('workbench.settings.editor', 'ui');
 	await preferences.open({ groupId: 7, query: '@id:editor.fontSize', jsonEditor: false });
@@ -1247,7 +1253,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.equal(editorReveals, 5);
 	const cancelledOpen = preferences.open({ section: 'desktop-app' });
 	const callsBeforeCancel = restoreOpened;
-	window.document.querySelector<HTMLDialogElement>('dialog')!.dispatchEvent(new window.Event('cancel', { cancelable: true }));
+	settingsPage()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	await cancelledOpen;
 	assert.equal(window.document.querySelector('dialog'), null);
 	assert.equal(restoreOpened, callsBeforeCancel, 'cancelling Settings cannot open or edit a profile resource');

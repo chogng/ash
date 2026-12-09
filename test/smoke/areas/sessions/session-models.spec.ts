@@ -974,7 +974,7 @@ for (const locale of ['en', 'zh-CN']) {
 				});
 				await expect(modelButton()).toHaveAccessibleName(`${primary.display_name} ${copy.high}`);
 				await new QuickAccess(page).runCommand('workbench.action.openSettings');
-				const settings = () => page.locator('.ash-sessions-settings-dialog');
+				const settings = () => page.locator('[data-custom-view-id="settings"]');
 				await settings().getByRole('button', { name: copy.environment, exact: true }).click();
 				let approval = settings().getByRole('combobox', { name: copy.approval, exact: true });
 				await approval.click();

@@ -79,8 +79,8 @@ test('GitHub settings share the Preferences renderer in Workbench and Sessions a
 	await expect(workbench.settingsEditor.element).toBeHidden();
 	const sessionsPage = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(sessionsPage).runCommand('workbench.action.openSettings');
-	const settings = sessionsPage.getByRole('dialog', { name: 'Settings', exact: true });
-	await settings.getByRole('button', { name: 'Git & PRs', exact: true }).click();
+	const settings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
+	await settings.getByRole('button', { name: 'Codex PR cloud review', exact: true }).click();
 	const sessionsSection = settings.locator('.ash-settings-section');
 	const automaticReviews = sessionsSection.getByRole('button', { name: 'Manage automatic reviews', exact: true });
 	await expect(automaticReviews).toBeVisible();
@@ -92,8 +92,8 @@ test('GitHub settings share the Preferences renderer in Workbench and Sessions a
 test('Sessions Git and PRs settings switch review comment placement', async ({ workbench, target }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.openSettings');
-	const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-	await settings.getByRole('button', { name: 'Git & PRs', exact: true }).click();
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
+	await settings.getByRole('button', { name: 'Code Review', exact: true }).click();
 	const style = settings.getByRole('combobox', { name: 'Review comment style', exact: true });
 	await expect(style).toContainText('Inline');
 	await style.click();

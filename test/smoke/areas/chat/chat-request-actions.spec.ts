@@ -276,14 +276,14 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 					await expect(transcript).toContainText('Request action answer 2');
 					await expect(chat.locator('.ash-prompt-timeline-gutter, .ash-prompt-timeline-ruler')).toHaveCount(0);
 					await window.quickaccess.runCommand('workbench.action.openSettings2');
-					const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+					const settings = page.getByRole('region', { name: 'Settings', exact: true });
 					await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
 					const display = settings.getByRole('combobox', { name: 'Prompt timeline', exact: true });
 					await expect(display).toHaveText('Off');
 					await display.press('Enter');
 					await page.getByRole('option', { name: 'Gutter', exact: true }).click();
 					await expect(display).toHaveText('Gutter');
-					await settings.getByRole('button', { name: 'Close Dialog', exact: true }).click();
+					await settings.getByRole('button', { name: 'Back', exact: true }).click();
 					await expect(promptList).toBeVisible();
 				}
 				const openTurnChanges = async (answer: 1 | 2) => {

@@ -178,7 +178,7 @@ import './activityBarAccessibility.js';
 import '../../workbench/contrib/accessibility/browser/accessibilityConfiguration.js';
 import { NotificationActionRunner } from '../../workbench/browser/parts/notifications/notificationsCommands.js';
 import '../../workbench/contrib/accessibility/browser/accessibleViewActions.js';
-import { addDisposableListener, h, type IDimension } from '../../base/browser/dom.js';
+import { addDisposableListener, getActiveElement, h, isHTMLElement, type IDimension } from '../../base/browser/dom.js';
 import { isModifierKey } from '../../base/browser/keyboardEvent.js';
 import { canceled, errorHandler, getErrorMessage, onUnexpectedError, setUnexpectedErrorHandler } from '../../base/common/errors.js';
 import { DeferredPromise } from '../../base/common/async.js';
@@ -1097,6 +1097,9 @@ export abstract class Workbench extends Disposable {
 			// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 			this.layoutService.showPart('editor');
 		}));
+		this._register(this.lifecycleService.onBeforeShutdown(event => {
+			event.veto(Promise.resolve(preferences.confirmClose()).then(confirmed => !confirmed), 'Sessions settings edits');
+		}));
 		if (services.has(IProfileStorageService)) {
 			this._register(registerWorktreeStorageSuggestion(
 				services.get(ISessionsManagementService), services.get(IProfileStorageService), services.get(INotificationService),
@@ -1685,11 +1688,26 @@ export abstract class Workbench extends Disposable {
 		const textModels = services.get(IFileTextModelService);
 		const workingCopies = services.get(IWorkingCopyService);
 		const customViews = services.get(ICustomViewService);
+		let coveredFocus: HTMLElement | undefined;
+		let restoringCoveredFocus = false;
 		this._register(autorun(reader => {
 			const opening = customViews.activeCustomViewOpen.read(reader);
+			const preservesWorkspace = opening?.descriptor.preserveCoveredWorkspace === true;
+			if (preservesWorkspace && !restoringCoveredFocus) {
+				const focused = getActiveElement(this.domNode.ownerDocument);
+				coveredFocus = isHTMLElement(focused) && this.domNode.contains(focused) ? focused : undefined;
+			}
 			customViewPart.setView(opening?.descriptor);
-			layout.setCustomViewVisible(!!opening);
-			if (opening?.source === 'explicit') customViewPart.focusActiveView();
+			layout.setCustomViewVisible(!!opening, opening?.descriptor.hideSidebar);
+			if (opening?.source === 'explicit' || preservesWorkspace) customViewPart.focusActiveView();
+			if (restoringCoveredFocus && !preservesWorkspace) {
+				if (!opening) {
+					if (coveredFocus?.isConnected && coveredFocus.getClientRects().length > 0) coveredFocus.focus({ preventScroll: true });
+					else layout.focus();
+				}
+				coveredFocus = undefined;
+			}
+			restoringCoveredFocus = preservesWorkspace;
 		}));
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(textModels.waitForSaveRecovery().then(() => false), 'Sessions text save recovery');
@@ -1874,7 +1892,7 @@ export interface IAgentWorkbenchLayoutService extends ILayoutService {
 	/** Determines which center absorbs window resizing; supporting Parts retain their user widths. */
 	setPrimaryPart(partId: 'sessions' | 'editor'): void;
 	setAuxiliaryBarDocked(docked: boolean): void;
-	setCustomViewVisible(visible: boolean): void;
+	setCustomViewVisible(visible: boolean, hideSidebar?: boolean): void;
 	isPartVisible(partId: SessionsPartId): boolean;
 	isSidePaneVisible(): boolean;
 	/** Toggles the active conversation's editor area and returns its effective visibility. */

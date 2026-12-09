@@ -295,6 +295,10 @@ export class MemoriesEditor extends Disposable {
 		this.scope.hide();
 	}
 
+	public get hasUnsavedChanges(): boolean {
+		return this.dirty;
+	}
+
 	public async canClose(): Promise<boolean> {
 		if (!this.dirty) { return true; }
 		if (this.working) { return false; }

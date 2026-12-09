@@ -515,7 +515,7 @@ test('Desktop startup window setting is shared across IDE and Agent settings wit
 
 		const agents = await workbench.openAgentsWindow('electron');
 		await new Workbench(agents).quickaccess.runCommand('workbench.action.openSettings');
-		const agentSettings = agents.getByRole('dialog', { name: '设置', exact: true });
+		const agentSettings = agents.getByRole('region', { name: '设置', exact: true });
 		const categories = agentSettings.getByRole('navigation');
 		await expect(categories.getByRole('button', { name: '快捷键', exact: true })).toHaveCount(0);
 		await expect(categories.getByRole('button', { name: '存储空间', exact: true })).toHaveCount(0);

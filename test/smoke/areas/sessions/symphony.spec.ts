@@ -141,7 +141,7 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await page.keyboard.press('Escape');
 	await expect(tasks.getByRole('textbox', { name: '工作流文件' })).toBeFocused();
 	await page.keyboard.press('ControlOrMeta+,');
-	const execution = page.locator('.ash-sessions-settings-dialog');
+	const execution = page.locator('[data-custom-view-id="settings"]');
 	await execution.getByRole('button', { name: '执行与权限', exact: true }).click();
 	const approval = execution.getByRole('combobox', { name: '默认审批模式' });
 	await expect(approval).toBeVisible(); await approval.focus(); await page.keyboard.press('Alt+F1');
@@ -159,7 +159,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		}
 		let page = await workbench.openAgentsWindow(target.kind);
 		await page.keyboard.press('ControlOrMeta+,');
-		let settings = page.locator('.ash-sessions-settings-dialog');
+		let settings = page.locator('[data-custom-view-id="settings"]');
 		await expect(settings).toBeVisible();
 		await settings.getByRole('button', { name: 'Execution and permissions', exact: true }).click();
 		const approval = settings.getByRole('combobox', { name: 'Default approval mode' });
@@ -221,7 +221,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 			await page.locator('.ash-sessions-activity-bottom button').last().click();
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 		} else { await page.keyboard.press('ControlOrMeta+,'); }
-		settings = page.locator('.ash-sessions-settings-dialog');
+		settings = page.locator('[data-custom-view-id="settings"]');
 		await expect(settings).toBeVisible();
 		await settings.getByRole('button', { name: 'Execution and permissions', exact: true }).click();
 		await expect(settings.getByRole('combobox', { name: 'Default approval mode' })).toHaveText('Auto');
