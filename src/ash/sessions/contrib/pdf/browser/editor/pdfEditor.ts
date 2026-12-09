@@ -41,6 +41,7 @@ import { registerResourceEditorAccessibility } from '../../../../../workbench/se
 import { PdfDocumentModel, type PdfAnnotationPatch, type IPdfEditorInput } from '../pdfDocumentModel.js';
 import { IPdfWorkingCopyService } from '../pdfWorkingCopyService.js';
 import { PdfPageView } from '../pdfPageView.js';
+import { PdfRasterWorkerClient } from '../pdfRasterWorkerClient.js';
 import { PdfAnnotations, isReviewAnnotation } from '../annotations/pdfAnnotations.js';
 import { PdfNavigation } from '../navigation/pdfNavigation.js';
 import { PdfContinuousView } from '../pdfContinuousView.js';
@@ -71,6 +72,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private readonly inputLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly pageLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private readonly continuousLifetime = this._register(new MutableDisposable<DisposableStore>());
+	private readonly rasterWorker = this._register(new PdfRasterWorkerClient());
 	private continuous: PdfContinuousView | undefined;
 	private pagedView!: PdfPageView;
 	private activeView!: PdfPageView;
@@ -646,7 +648,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			pointerMove: event => this.handlePointerMove(event),
 			pointerUp: event => { if (event.pointerId === this.pointerId) { void this.perform(() => this.finishStroke()); } },
 			pointerCancel: () => this.cancelStroke(),
-		}, (page, dimension, region, signal) => this.model!.renderRegion(page.page, dimension, region, signal, page.annotationVersion));
+		}, (page, dimension, region, signal) => this.model!.renderRegion(page.page, dimension, region, signal, page.annotationVersion), this.rasterWorker);
 		return view;
 	}
 
@@ -1627,6 +1629,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.renderedDimension = initialRasterDimension;
 		this.textLifetime.clear(); this.cancelStroke(); this.selectTool(undefined);
 		this.continuous = undefined; this.continuousLifetime.clear(); this.activeView = this.pagedView; this.stage = this.pagedView?.domNode; this.scrollMode = PdfScrollMode.Paged;
+		this.rasterWorker.reset();
 		if (this.pageScroll) { this.surface = this.pageScroll.element; this.surface.hidden = false; }
 		this.pageLifetime.clear(); this.inputLifetime.clear(); this.discardOnClose = false; this.model = undefined; this.pageNumber = 1;
 		this.regionLatency = 0;

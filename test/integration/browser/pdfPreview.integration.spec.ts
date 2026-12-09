@@ -2235,9 +2235,11 @@ test.describe('PDF on a HiDPI display', () => {
 	test.use({ deviceScaleFactor: 2, viewport: { width: 1500, height: 1200 } });
 
 	test('PDF prepares a display-density page before it scrolls into view and retains it with text', async ({ page }) => {
-		await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(6), contentType: 'application/pdf' }));
+		const stream = 'q 1 0 0 rg 24 360 35 22 re f Q BT /F1 18 Tf 30 220 Td (aspdf native review) Tj ET';
+		await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(6, undefined, stream), contentType: 'application/pdf' }));
 		await page.goto('/pdfPreview.html?scrollMode=continuous&regions=2&localRasters=1');
 		await page.waitForFunction(() => !!window.aspdfTest);
+		const rasterWorker = page.waitForEvent('worker', worker => worker.url().includes('/pdfRasterWorker'));
 		await page.evaluate(async () => {
 			window.aspdfTest.resize(895, 730);
 			await window.aspdfTest.open(true);
@@ -2253,12 +2255,22 @@ test.describe('PDF on a HiDPI display', () => {
 			if (raster) { raster.dataset.prefetched = 'true'; }
 			return !!raster;
 		})).toBe(true);
+		await rasterWorker;
 		await viewport.evaluate(element => {
 			const row = element.querySelector('[data-page-number="2"]')!.closest('.ash-sessions-pdf-page-row')!;
 			element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top;
 		});
 		await expect(second.locator('.ash-sessions-pdf-text-content')).toHaveText('aspdf native review');
-		await expect(second.locator('canvas[data-prefetched="true"]')).toBeInViewport();
+		const prefetched = second.locator('canvas[data-prefetched="true"]');
+		await expect(prefetched).toBeInViewport();
+		const sample = await prefetched.evaluate((raster: HTMLCanvasElement) => {
+			const probe = document.createElement('canvas');
+			probe.width = probe.height = 1;
+			const context = probe.getContext('2d')!;
+			context.drawImage(raster, Math.floor(raster.width * 40 / 300), Math.floor(raster.height * 30 / 400), 1, 1, 0, 0, 1, 1);
+			return Array.from(context.getImageData(0, 0, 1, 1).data);
+		});
+		expect(sample).toEqual([255, 0, 0, 255]);
 	});
 
 	function sharpVisiblePages(element: Element, { pages, multipleColumns }: { pages: string[]; multipleColumns?: boolean; }): boolean[] {

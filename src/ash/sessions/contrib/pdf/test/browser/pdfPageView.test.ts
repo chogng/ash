@@ -5,6 +5,7 @@ import { test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import type { PdfPage } from '../../../../../platform/pdf/common/pdfService.js';
 import { PdfPageView } from '../../browser/pdfPageView.js';
+import { PdfRasterWorkerClient } from '../../browser/pdfRasterWorkerClient.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
@@ -12,9 +13,10 @@ test('PDF page eviction detaches the raster without resetting its source', async
 	const { window } = new JSDOM();
 	window.HTMLImageElement.prototype.decode = async () => { };
 	try {
+		using worker = new PdfRasterWorkerClient();
 		using view = new PdfPageView(window.document, {
 			pointerDown() { }, pointerMove() { }, pointerUp() { }, pointerCancel() { },
-		}, async () => undefined);
+		}, async () => undefined, worker);
 		const page: PdfPage = {
 			page: 1, revision: 0, sha256: '', pageCount: 1, width: 1, height: 1, widthPoints: 1, heightPoints: 1,
 			text: '', textTruncated: false, characters: [], annotations: [], annotationsTruncated: false,

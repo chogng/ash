@@ -5,6 +5,7 @@ import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDispos
 import type { PdfPage, PdfRasterImage, PdfRasterRegion, PdfRect, PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
 import type { PdfAnnotationPatch } from './pdfDocumentModel.js';
 import { getPdfDetailEditRegion, getPdfRasterDetails, getPdfViewportDetail, getPdfZoomRaster, pdfZoomOutRasterScale, pdfRasterEncloses, pdfRasterIntersects, projectPdfZoomBounds, splitPdfRasterRegion, type PdfRasterDetail, type PdfZoomProjection, type PdfZoomRaster } from './pdfRasterDetail.js';
+import type { PdfRasterWorkerClient } from './pdfRasterWorkerClient.js';
 import { PdfTextLayerRenderer } from './pdfTextLayer.js';
 import { PdfTextSelection } from './pdfTextSelection.js';
 
@@ -147,7 +148,8 @@ export class PdfPageView extends Disposable {
 		pointerMove(event: PointerEvent): void;
 		pointerUp(event: PointerEvent): void;
 		pointerCancel(): void;
-	}, private readonly readRegion: (page: PdfPage, dimension: number, region: PdfRasterRegion, signal: AbortSignal) => Promise<PdfRegionRaster | undefined>) {
+	}, private readonly readRegion: (page: PdfPage, dimension: number, region: PdfRasterRegion, signal: AbortSignal) => Promise<PdfRegionRaster | undefined>,
+		private readonly rasterWorker: PdfRasterWorkerClient) {
 		super();
 		this.domNode = h(document, 'div', { className: 'ash-sessions-pdf-stage' });
 		this.rasterLayer = h(document, 'div', { className: 'ash-sessions-pdf-rasters', attributes: { 'aria-hidden': 'true' } });
@@ -195,11 +197,17 @@ export class PdfPageView extends Disposable {
 
 	public async renderPreview(thumbnail: PdfRasterImage, signal: AbortSignal, annotationVersion?: number): Promise<void> {
 		const { bytes, width, height, widthPoints, heightPoints } = thumbnail;
-		const canPaint = () => !this.snapshot && !this.isDisposed && Math.max(width, height) > this.previewDimension;
+		const generation = this.generation;
+		const canPaint = () => generation === this.generation && !this.snapshot && !this.isDisposed && Math.max(width, height) > this.previewDimension;
 		if (!canPaint()) { return; }
 		signal.throwIfAborted();
 		if (!(bytes instanceof Uint8Array)) {
-			const canvas = this.createPixelCanvas(bytes.rgba, width, height);
+			const canvas = await this.createPixelCanvas(bytes.rgba, width, height, signal);
+			if (signal.aborted || !canPaint()) {
+				canvas.width = 0;
+				signal.throwIfAborted();
+				return;
+			}
 			canvas.classList.add('ash-sessions-pdf-page-thumbnail');
 			this.showPreview({ canvas, widthPoints, heightPoints, annotationVersion });
 			return;
@@ -703,16 +711,30 @@ export class PdfPageView extends Disposable {
 				throw error;
 			}
 		}
-		const image = this.createPixelCanvas(bytes.rgba, width, height);
+		const image = await this.createPixelCanvas(bytes.rgba, width, height, signal);
 		return { image, resource: toDisposable(() => { image.remove(); image.width = 0; }) };
 	}
 
-	private createPixelCanvas(rgba: Uint8ClampedArray<ArrayBuffer>, width: number, height: number): HTMLCanvasElement {
+	private async createPixelCanvas(rgba: Uint8ClampedArray<ArrayBuffer>, width: number, height: number, signal: AbortSignal): Promise<HTMLCanvasElement> {
 		const image = h(this.domNode.ownerDocument, 'canvas', { properties: { width, height }, attributes: { 'aria-hidden': 'true' } });
-		const context = image.getContext('2d');
-		if (!context) { throw new Error('PDF detail canvas is unavailable'); }
-		context.putImageData(new ImageData(rgba, width, height), 0, 0);
-		return image;
+		// ImageData conversion does pixel work before its promise resolves.
+		// Do that off the renderer and transfer the completed bitmap to the canvas.
+		const bitmap = await this.rasterWorker.decode(rgba, width, height, signal);
+		try {
+			signal.throwIfAborted();
+			if (bitmap) {
+				const context = image.getContext('bitmaprenderer');
+				if (!context) { throw new Error('PDF detail canvas is unavailable'); }
+				context.transferFromImageBitmap(bitmap);
+			} else {
+				const context = image.getContext('2d');
+				if (!context) { throw new Error('PDF detail canvas is unavailable'); }
+				context.putImageData(new ImageData(rgba, width, height), 0, 0);
+			}
+			return image;
+		} finally {
+			bitmap?.close();
+		}
 	}
 
 	private prepareRaster<T extends RasterSurface>(image: T, resource: IDisposable, version: number | undefined, bounds?: PdfRect): DecodedRaster<T> {
