@@ -1,3 +1,5 @@
+import { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
+import { isNative } from '../../../../base/common/platform.js';
 import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource } from '../../chat/browser/chatListModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { confirmSessionDeletion } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
@@ -58,6 +60,7 @@ interface SettingsWidgetContribution {
 
 interface SessionsSettingsRendererOptions {
 	readonly container: HTMLElement;
+	readonly openWorktrees: () => void;
 	readonly beforeOpenAgent: () => Promise<void>;
 	readonly openTeamRun: (run: TeamRun) => Promise<void>;
 	readonly onOpenAgentFailed: (error: unknown) => void;
@@ -84,6 +87,10 @@ export class SessionsSettingsRenderers extends SettingsPageRenderer<SettingsSect
 			getNodes: () => account.getNodes((id, element) => this.retainElement(id, element)),
 			setVisible: visible => account.setVisible(visible),
 		}, this.widget('archived-chats', archivedChatsSettingsTitle, archivedChats)];
+		if (isNative) {
+			const storage = this._register(instantiation.createInstance(StorageSettingsWidget, container, options.openWorktrees));
+			widgets.push(this.widget('storage', deviceStorageTitle, storage));
+		}
 		widgets.push(this.widget('agents', () => localize('sessions.settings.agents', 'Agents'), agents, 'agents.management'));
 		this.hooks = this._register(instantiation.createInstance(HooksSettingsWidget, container.ownerDocument));
 		widgets.push(this.widget('hooks', () => localize('sessions.settings.hooks', 'Hooks'), this.hooks,
@@ -760,4 +767,130 @@ class ArchivedChatsSettingsWidget extends Disposable {
 			if (this.visible && !this.isDisposed) this.render();
 		}
 	}
+}
+
+export const deviceStorageTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.storage.deviceTitle' }, 'Device Storage');
+
+class StorageSettingsWidget extends Disposable {
+	readonly domNode: HTMLElement;
+	private readonly total: HTMLElement;
+	private readonly chart: HTMLElement;
+	private readonly legend: HTMLElement;
+	private readonly pathDetails: HTMLDetailsElement;
+	private readonly roots: HTMLElement;
+	private readonly status: HTMLElement;
+	private readonly refreshButton: Button;
+	private request: AbortController | undefined;
+	private visible = false;
+
+	constructor(container: HTMLElement, openWorktrees: () => void,
+		@IProfileStorageService private readonly storage: IProfileStorageService,
+	) {
+		super();
+		const document = container.ownerDocument;
+		this.domNode = h(document, 'section', { className: 'ash-sessions-storage' });
+		const summary = h(document, 'div', { className: 'ash-sessions-storage-summary' });
+		const header = h(document, 'div', { className: 'ash-sessions-storage-header' });
+		this.total = h(document, 'span', { className: 'ash-sessions-storage-total' });
+		const usageTitle = h(document, 'h3', { className: 'ash-sessions-storage-section-title' },
+			localize({ bundle: 'ash.sessions', key: 'sessions.storage.usage' }, 'Disk space used'));
+		header.append(usageTitle, this.total);
+		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
+		this.refreshButton = this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'secondary', size: 'small',
+			icon: Lxicon.refresh,
+			label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.refresh' }, 'Refresh'),
+			onClick: () => { void this.refresh(); },
+		}));
+		this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'secondary', size: 'small',
+			label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageWorktrees' }, 'Manage worktrees'),
+			onClick: openWorktrees,
+		}));
+		this.chart = h(document, 'div', { className: 'ash-sessions-storage-chart', attributes: { 'aria-hidden': 'true' } });
+		this.chart.hidden = true;
+		this.legend = h(document, 'ul', { className: 'ash-sessions-storage-legend' });
+		this.roots = h(document, 'p', { className: 'ash-sessions-storage-details' });
+		this.status = h(document, 'p', { className: 'ash-sessions-storage-details', attributes: { role: 'status' } });
+		summary.append(header, this.status, this.chart, this.legend);
+		this.pathDetails = h(document, 'details', { className: 'ash-sessions-storage-disclosure' },
+			storageDisclosureSummary(document, localize({ bundle: 'ash.sessions', key: 'sessions.storage.pathDetails' }, 'Details')),
+			this.roots);
+		this.pathDetails.hidden = true;
+		this.domNode.append(summary, this.pathDetails, actions);
+		this._register(toDisposable(() => this.request?.abort()));
+	}
+
+	setVisible(visible: boolean): void {
+		const mounted = visible && this.domNode.isConnected;
+		if (mounted === this.visible) return;
+		this.visible = mounted;
+		if (mounted) void this.refresh();
+		else {
+			this.request?.abort();
+			this.request = undefined;
+		}
+	}
+
+	private async refresh(): Promise<void> {
+		if (this.request) return;
+		const request = this.request = new AbortController();
+		this.refreshButton.element.setAttribute('aria-disabled', 'true');
+		this.status.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.storage.measuring' }, 'Measuring storage…');
+		try {
+			const overview = await this.storage.readOverview(request.signal);
+			if (request.signal.aborted) return;
+			const categories = [
+				{ id: 'worktrees', label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.worktrees' }, 'Worktrees'), bytes: overview.worktreeBytes },
+				{ id: 'sessions', label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.sessions' }, 'Session data'), bytes: overview.sessionBytes },
+				{ id: 'other', label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.other' }, 'Other'), bytes: overview.otherBytes },
+			];
+			const total = categories.reduce((bytes, category) => bytes + category.bytes, 0);
+			const formattedTotal = formatStorageBytes(total);
+			this.total.textContent = overview.complete ? formattedTotal
+				: localize({ bundle: 'ash.sessions', key: 'sessions.storage.partial' }, 'At least {0}', formattedTotal);
+			this.chart.replaceChildren();
+			this.chart.hidden = total === 0;
+			this.legend.replaceChildren();
+			for (const { id, label, bytes } of categories) {
+				const document = this.domNode.ownerDocument;
+				if (bytes > 0) {
+					const segment = h(document, 'span', { className: `ash-sessions-storage-${id}` });
+					segment.style.flexGrow = String(bytes);
+					this.chart.append(segment);
+				}
+				const item = h(document, 'li', { className: `ash-sessions-storage-${id}` });
+				const marker = h(document, 'span', { className: 'ash-sessions-storage-marker', attributes: { 'aria-hidden': 'true' } });
+				item.append(marker, localize({ bundle: 'ash.sessions', key: 'sessions.storage.legend' }, '{0} · {1}', label, formatStorageBytes(bytes)));
+				this.legend.append(item);
+			}
+			this.roots.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.storage.roots' }, 'Profile at {0}\nWorktrees at {1}', overview.profileRoot, overview.worktreeRoot);
+			if (overview.desktopRoot) this.roots.append('\n', localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop data at {0}', overview.desktopRoot));
+			this.pathDetails.hidden = false;
+			this.status.textContent = overview.complete
+				? localize({ bundle: 'ash.sessions', key: 'sessions.storage.measured' }, 'Estimated file sizes. Session data includes the shared database and attachments.')
+				: localize({ bundle: 'ash.sessions', key: 'sessions.storage.incomplete' }, 'Some locations could not be measured.');
+		} catch {
+			if (!request.signal.aborted) this.status.textContent = localize({ bundle: 'ash.sessions', key: 'sessions.storage.failed' }, 'Could not measure local storage. Try refreshing.');
+		} finally {
+			if (this.request === request) this.request = undefined;
+			if (!request.signal.aborted) {
+				this.refreshButton.element.removeAttribute('aria-disabled');
+			}
+		}
+	}
+}
+
+function storageDisclosureSummary(document: Document, label: string): HTMLElement {
+	const summary = h(document, 'summary');
+	appendIcon(Lxicon.chevronRight, summary);
+	appendIcon(Lxicon.chevronDown, summary);
+	summary.append(label);
+	return summary;
+}
+
+function formatStorageBytes(bytes: number): string {
+	const unit = bytes >= 10 ** 9 ? 'gigabyte' : bytes >= 10 ** 6 ? 'megabyte' : bytes >= 10 ** 3 ? 'kilobyte' : 'byte';
+	const divisor = { gigabyte: 10 ** 9, megabyte: 10 ** 6, kilobyte: 10 ** 3, byte: 1 }[unit];
+	return new Intl.NumberFormat(undefined, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(bytes / divisor);
 }

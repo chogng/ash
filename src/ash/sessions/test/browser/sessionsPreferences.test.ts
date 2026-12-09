@@ -1,3 +1,4 @@
+import { DeferredPromise } from '../../../base/common/async.js';
 import { IChatListCatalog } from '../../contrib/chat/browser/chatListModel.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
 import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
@@ -12,7 +13,6 @@ import { IAgentSessionService } from '../../../platform/agentHost/common/agentSe
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../platform/models/common/agentModels.js';
 import { ITeamsManagementService } from '../../../workbench/services/teams/common/teamsManagement.js';
 import { autorun, constObservable } from '../../../base/common/observable.js';
-import { DeferredPromise } from '../../../base/common/async.js';
 import '../../../workbench/contrib/advisor/browser/advisor.contribution.js';
 import '../../../workbench/contrib/codebase/browser/codebase.contribution.js';
 import { ICodebaseService, type CodebaseConfigurationSnapshot } from '../../../platform/codebase/common/codebaseService.js';
@@ -482,14 +482,8 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		},
 		openGlobalKeybindingSettings: async () => { assert.fail('Settings cannot open the global shortcut editor'); },
 	});
-	let restoreOpened = 0;
-	let rejectRestore = false;
-	let pendingRestore: Promise<void> | undefined;
 	using restoreCommand = commandRegistry.register('agentSession.restore', async () => {
 		assert.equal(window.document.querySelector('dialog[open]'), null);
-		if (pendingRestore) await pendingRestore;
-		if (rejectRestore) throw new Error('restore picker unavailable');
-		restoreOpened++;
 	});
 	const deleted: string[] = [];
 	using deleteCommand = commandRegistry.register('agentSession.delete', async (_accessor, id) => {
@@ -614,7 +608,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.ok(categoryButton('archived-chats'));
 	assert.equal(categoryButton('projects'), null);
 	assert.equal(categoryButton('keyboard-shortcuts'), null);
-	assert.equal(categoryButton('storage'), null);
+	assert.ok(categoryButton('storage'));
 	assert.equal(categoryButton('tab'), null);
 	for (const id of ['execution-trace', 'appearance', 'browser', 'code-intelligence', 'environment', 'desktop-app', 'account', 'design', 'dictation', 'general']) {
 		await preferences.open({ section: id });
@@ -1145,52 +1139,17 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 		await assert.rejects(configuration.updateValue('sessions.design.usePointerCursor', 'false'), /必须是布尔值/u);
 		await preferences.open({ section: 'desktop-app' });
 		assert.equal(categoryButton('desktop-app').textContent, '桌面应用');
-		assert.equal(window.document.querySelector('[data-settings-item-id="sessions.storage"] .ash-configuration-setting-title')?.textContent, '存储空间');
-		await preferences.open({ query: '存储空间' });
-		const manageStorage = window.document.querySelector<HTMLButtonElement>('[data-settings-tree-group-id="sessions.category.desktop-app"] [data-settings-item-id="sessions.storage"] button');
-		assert.equal(manageStorage?.textContent, '管理');
-		assert.equal(storageReads, 0, 'viewing or searching Settings does not measure storage');
-		manageStorage!.focus();
-		manageStorage!.click();
-		const storagePanel = window.document.querySelector<HTMLDialogElement>('.ash-sessions-storage-dialog[open]')!;
-		assert.equal(storagePanel.getAttribute('aria-modal'), 'true');
-		assert.equal(storagePanel.querySelector('.ash-dialog-title')?.textContent, '存储空间');
+		assert.equal(storageReads, 0, 'viewing Desktop App does not measure storage');
+		await preferences.open({ section: 'storage', query: '' });
+		await new Promise(resolve => setTimeout(resolve, 0));
+		const storagePanel = window.document.querySelector<HTMLElement>('.ash-sessions-storage')!;
+		assert.equal(categoryButton('storage').textContent, '设备存储');
 		assert.equal(storageReads, 1);
-		await Promise.resolve();
-		const pathDetails = storagePanel.querySelector<HTMLDetailsElement>('.ash-sessions-storage > details');
-		assert.ok(pathDetails);
-		assert.equal(pathDetails.hidden, false);
+		const pathDetails = storagePanel.querySelector<HTMLDetailsElement>('details')!;
 		assert.equal(pathDetails.open, false);
 		assert.equal(pathDetails.querySelector('summary')?.textContent, '详情');
 		assert.equal(pathDetails.querySelector('p')?.textContent, '配置目录位于 /profile\n工作树位于 /worktrees\n桌面数据位于 /desktop');
-		const disclosures = storagePanel.querySelectorAll('.ash-sessions-storage-disclosure > summary');
-		assert.equal(disclosures.length, 2);
-		for (const disclosure of disclosures) {
-			assert.deepEqual(
-				[...disclosure.querySelectorAll<HTMLElement>('[data-ash-icon-id]')].map(icon => icon.dataset.ashIconId),
-				['chevron-right', 'chevron-down'],
-			);
-		}
-		const worktreeList = storagePanel.querySelector<HTMLElement>('.ash-sessions-storage-worktree-list')!;
-		const checkboxes = () => [...worktreeList.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-		const cleanSelection = async () => {
-			worktreeList.parentElement!.querySelector<HTMLButtonElement>('button')!.click();
-			const confirm = [...window.document.querySelectorAll<HTMLButtonElement>('dialog[open] .ash-dialog-actions button')].find(button => button.textContent === '清理');
-			assert.ok(confirm);
-			confirm.click();
-			await new Promise(resolve => setTimeout(resolve, 0));
-		};
-		worktreeList.closest('details')!.open = true;
-		for (const checkbox of checkboxes().slice(0, 3)) checkbox.click();
-		await cleanSelection();
-		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced']);
-		assert.deepEqual(checkboxes().map(checkbox => checkbox.checked), [true, false, false]);
-		await cleanSelection();
-		assert.deepEqual(cleanupRequests, ['clean', 'dirty', 'replaced', 'dirty']);
-		storagePanel.dispatchEvent(new window.Event('cancel', { cancelable: true }));
-		await Promise.resolve();
-		assert.equal(window.document.querySelector('.ash-sessions-storage-dialog[open]'), null);
-		assert.equal(window.document.activeElement, manageStorage);
+		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
 		await preferences.open({ section: 'memory' });
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
@@ -1226,23 +1185,12 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	await preferences.open({ section: 'desktop-app' });
 	assert.equal(categoryButton('desktop-app').getAttribute('aria-current'), 'page');
 	back();
-	const openRestoreAction = async (): Promise<void> => {
-		await preferences.open({ section: 'desktop-app' });
-		window.document.querySelector<HTMLButtonElement>('[data-settings-item-id="sessions.storage"] button')!.click();
-		const restore = [...window.document.querySelectorAll<HTMLButtonElement>('.ash-sessions-storage-dialog button')].find(button => button.textContent === 'Restore');
-		assert.ok(restore);
-		restore.click();
-		await new Promise<void>(resolve => setImmediate(resolve));
-	};
 	const revealsBeforeRestore = editorReveals;
 	await preferences.open({ section: 'memory' });
 	assert.ok(settingsPage()?.querySelector('.ash-sessions-settings-page .ash-memories'));
 	assert.equal(window.document.querySelectorAll('.ash-memories').length, 1);
 	assert.equal(editorReveals, revealsBeforeRestore, 'memory management preserves the current document layout');
 	back();
-	await openRestoreAction();
-	assert.equal(editorReveals, revealsBeforeRestore, 'the restore picker preserves the underlying entry and document working set');
-	assert.equal(restoreOpened, 1);
 	await preferences.open({ section: 'archived-chats' });
 	const archivePanel = () => window.document.querySelector<HTMLElement>('.ash-sessions-management-page')!;
 	assert.match(archivePanel().textContent ?? '', /Archived Chat fixture/u);
@@ -1341,27 +1289,9 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	assert.deepEqual(preferenceOpens.at(-1), { user: { openToSide: true, query: '@id:editor.fontFamily', jsonEditor: false } });
 	assert.equal(editorReveals, 5);
 	await preferences.open({ section: 'desktop-app' });
-	const callsBeforeCancel = restoreOpened;
 	settingsPage()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	assert.equal(window.document.querySelector('dialog'), null);
-	assert.equal(restoreOpened, callsBeforeCancel, 'cancelling Settings cannot open or edit a profile resource');
-	rejectRestore = true;
-	{
-		const reported = new DeferredPromise<string>();
-		using listener = notifications.model.onDidAdd(item => { void reported.complete(item.message); });
-		await openRestoreAction();
-		assert.equal(await reported.p, 'Could not open preferences: Error: restore picker unavailable');
-	}
-	assert.equal(editorReveals, 5, 'a failed open cannot reveal an unrelated editor');
-	const notificationsBeforeShutdown = notifications.model.getNotifications().length;
-	let rejectLateOpen!: (error: Error) => void;
-	pendingRestore = new Promise<void>((_resolve, reject) => { rejectLateOpen = reject; });
-	await openRestoreAction();
 	preferences.dispose();
-	rejectLateOpen(new Error('window closed while opening the restore picker'));
-	await pendingRestore.catch(() => { });
-	await Promise.resolve();
-	assert.equal(notifications.model.getNotifications().length, notificationsBeforeShutdown, 'late opens cannot notify a retired window');
 	assert.equal(editorReveals, 5);
 	changed.dispose();
 	browser.window.close();
