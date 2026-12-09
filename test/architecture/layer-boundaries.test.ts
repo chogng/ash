@@ -143,16 +143,20 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 		'common/sessionsManagement.ts',
 		'providers/agentHost/browser/sessionProviderScopeService.ts',
 	].map(entry => join(sessionContribution, entry)));
+	const sessionsViewService = join(sessionsServicesRoot, 'sessions/browser/sessionsService.ts');
+	const sessionNavigation = join(sessionContribution, 'browser/sessionNavigation.ts');
 	const appToolsContract = join(sessionsServicesRoot, 'appTools/browser/appTools.ts');
 	const taskModels = join(contributionRoot, 'tasks/common/tasks.ts');
 	const violations = productionTypeScriptFiles(sessionsServicesRoot).flatMap(file => localImportEdges(file)
 		.filter(({ target, typeOnly }) => target.startsWith(contributionRoot)
 			&& !publicSessionModules.has(target)
+			&& !(file === sessionsViewService && target === sessionNavigation)
 			// App Tools shares task descriptions and output types without loading the task runtime.
 			&& !(file === appToolsContract && target === taskModels && typeOnly))
 		.map(({ target }) => `${sourceName(file)} -> ${sourceName(target)}`));
 	const editorRegistration = join(sessionContribution, 'browser/editorWindow/editorWindowSessions.contribution.ts');
 	assert.ok(localImports(join(sourceRoot, 'workbench/workbench.common.main.ts')).includes(editorRegistration));
+	assert.ok(localImports(sessionsViewService).includes(sessionNavigation));
 	assert.equal(existsSync(join(sourceRoot, 'workbench/services/sessions/common/session.ts')), true);
 	assert.equal(existsSync(join(sessionsServicesRoot, 'sessions/common/session.ts')), false);
 	for (const entry of ['common/sessionsManagement.ts', 'browser/sessionsManagementService.ts', 'browser/sessionsProvidersService.ts', 'browser/sessionsRecentWorkspacesService.ts']) {

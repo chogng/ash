@@ -662,29 +662,34 @@ for (const locale of ['en', 'zh-CN'])
 	test(`Automations management stays selected through window restoration and yields to explicit navigation (${locale})`, async ({
 		page,
 	}) => {
-		await expect(page.getByRole('button', { name: 'Automations', exact: true })).toHaveCount(0);
 		await page.goto(`/sessions.html?automations=1&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chinese = locale === 'zh-CN';
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		const activity = page.locator('.ash-sessions-activity-content');
-		const manage = activity.getByRole('button', { name: chinese ? '自动化' : 'Automations', exact: true });
+		const routinesLabel = chinese ? '例行任务' : 'Routines';
+		const more = activity.getByRole('button', { name: chinese ? '更多' : 'More', exact: true });
+		const newSession = activity.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true });
+		const manage = page.getByRole('menuitemradio', { name: routinesLabel, exact: true });
 		const custom = page.locator('[data-part="customview"]');
+		const routines = custom.locator('[data-custom-view-id="sessions.customView.automations"]');
+		const activeDraft = page.locator('.ash-sessions-chat-slot.active [data-untitled-session-id]');
 		const code = page
 			.locator('.ash-window-mode-control')
 			.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true });
 		await code.click();
-		await expect(manage.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'clockface');
-		await expect(
-			page
-				.locator('.ash-sessions-list-navigation')
-				.getByRole('button', { name: chinese ? '自动化' : 'Automations', exact: true }),
-		).toHaveCount(0);
-		await manage.focus();
+		await expect(activeDraft).toHaveAttribute('data-untitled-session-id', /.+/);
+		let previousDraft = await activeDraft.getAttribute('data-untitled-session-id');
+		await expect(activity.getByRole('button', { name: routinesLabel, exact: true })).toHaveCount(0);
+		await more.click();
+		await expect(manage.locator('[data-ash-icon-id="clockface"]')).toBeVisible();
+		await expect(manage).toHaveAttribute('aria-checked', 'false');
 		await manage.press('Enter');
-		await expect(custom).toBeVisible();
-		await expect(manage).toHaveAttribute('aria-current', 'page');
-		await expect(manage.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'clockface');
+		await expect(routines).toBeVisible();
+		await expect(routines).toHaveAccessibleName(routinesLabel);
+		await more.click();
+		await expect(manage).toHaveAttribute('aria-checked', 'true');
+		await manage.press('Escape');
 		for (const part of ['sessions', 'editor', 'auxiliarybar', 'panel'])
 			await expect(page.locator(`[data-part="${part}"]:visible`)).toHaveCount(0);
 		await page.screenshot({ path: test.info().outputPath('automations-independent-page.png') });
@@ -692,32 +697,32 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('.ash-sessions-list-item.selected')).toHaveCount(0);
 		for (let attempt = 0; attempt < 2; attempt++) {
 			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-			await expect(custom).toBeVisible();
+			await expect(routines).toBeVisible();
 			await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-			await expect(manage).toHaveAttribute('aria-current', 'page');
+			await more.click();
+			await expect(manage).toHaveAttribute('aria-checked', 'true');
+			await manage.press('Escape');
 			await expect(code).toHaveAttribute('aria-pressed', 'true');
 			await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
-			await activity.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true }).click();
+			await newSession.click();
 			await expect(custom).toBeHidden();
 			await expect(code).toHaveAttribute('aria-pressed', 'true');
-			await expect(manage.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'clockface');
 			await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-			await expect(
-				page
-					.locator('[data-part="editor"] .ash-editor-title-control')
-					.getByRole('tab', { name: chinese ? '更改' : 'Changes', exact: true }),
-			).toBeVisible();
+			await expect(activeDraft).toHaveAttribute('data-untitled-session-id', /.+/);
+			await expect(activeDraft).not.toHaveAttribute('data-untitled-session-id', previousDraft!);
+			previousDraft = await activeDraft.getAttribute('data-untitled-session-id');
+			await more.click();
+			await expect(manage).toHaveAttribute('aria-checked', 'false');
 			await manage.click();
+			await expect(routines).toBeVisible();
 		}
-		await activity.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true }).click();
-		await expect(custom).toBeHidden();
-		await expect(manage).not.toHaveAttribute('aria-current', 'page');
-		await page
+		const chat = page
 			.locator('.ash-window-mode-control')
-			.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true })
-			.click();
-		await page.locator('.ash-sessions-list-item').first().click();
-		await expect(page.locator('.ash-sessions-list-item.selected')).toHaveCount(1);
+			.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true });
+		await chat.click();
+		await expect(chat).toHaveAttribute('aria-pressed', 'true');
+		await expect(custom).toBeHidden();
+		await expect(page.locator('.ash-sessions-chat-view:visible .ash-sessions-native-chat-input')).toBeVisible();
 	});
 
 test('Sessions owns shared panel placement across window layouts', async ({ page }) => {

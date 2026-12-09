@@ -69,7 +69,8 @@ Service layer sits alongside core. Provides shared service interfaces and implem
 
 - Everything `sessions/~` can import (**except** `ash/workbench/browser/**`, which is not granted to services), plus:
 - `ash/sessions/services/*/~` (sibling services)
-- Public Workbench Sessions contracts and draft persistence. Host registration may import their implementations. Other Workbench contributions are not service dependencies.
+- Public Workbench Sessions contracts and draft persistence. Host registration may import their implementations.
+- The window Sessions service imports the Workbench Sessions navigation helper and owns destination resolution and opening. Other Workbench contributions are not service dependencies.
 
 **Cannot import from:**
 
