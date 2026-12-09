@@ -60,6 +60,7 @@ export class EditorTitleControl extends Disposable {
 	private selectedIds: ReadonlySet<string> | undefined;
 	private activeInput: IResourceEditorInput | undefined;
 	private titleVisible = true;
+	private paneTitle: IEditorPane['editorTitlePresentation'];
 	private hasTitle: boolean;
 
 	constructor(
@@ -153,7 +154,7 @@ export class EditorTitleControl extends Disposable {
 
 	get height(): number {
 		if (this.domNode.hidden) return 0;
-		return this.tabsHeight + this.header.height;
+		return this.tabsHeight + (this.paneTitle === 'toolbar' ? 0 : this.header.height);
 	}
 
 	get editorToolbarHost(): HTMLElement | undefined {
@@ -162,10 +163,13 @@ export class EditorTitleControl extends Disposable {
 
 	get tabsHeight(): number {
 		if (this.domNode.hidden) return 0;
-		const rows = this.tabs instanceof MultiRowEditorControl ? this.tabs.rowCount : 1;
 		const rowHeight = this.viewOptions.headerRowHeight?.get()
 			?? (this.viewOptions.showHeader ? EditorHeaderControl.HEIGHT : EditorTitleControl.HEIGHT);
-		return Math.max(rowHeight * rows, this.header.toolbarRowHeight);
+		return Math.max(rowHeight * this.tabRows, this.header.toolbarRowHeight);
+	}
+
+	private get tabRows(): number {
+		return this.paneTitle === 'toolbar' || !(this.tabs instanceof MultiRowEditorControl) ? 1 : this.tabs.rowCount;
 	}
 
 	setVisible(visible: boolean): boolean {
@@ -217,7 +221,6 @@ export class EditorTitleControl extends Disposable {
 		strip.classList.toggle('ash-editor-tab-strip-hosted', !!host);
 		this.domNode.classList.toggle('ash-editor-title-tabs-hosted', !!host);
 		target.prepend(strip);
-		if (this.viewOptions.hostLayoutActionsWithTabs) this.header.setLayoutActionsHost(host);
 		this.updateVisibility();
 		if (restoreFocus && focused?.isConnected) focused.focus({ preventScroll: true });
 		if (this.viewOptions.hostLayoutActionsWithTabs || this.height !== previousHeight) this.sizeEmitter.fire();
@@ -243,20 +246,27 @@ export class EditorTitleControl extends Disposable {
 		this.editors = editors;
 		this.selectedIds = selectedIds;
 		this.activeInput = activeInput;
+		this.paneTitle = activePane?.editorTitlePresentation;
 		this.tabs.setEditors(editors, activeInput, selectedIds);
 		this.header.setInput(activeInput, activePane);
 		// Single-content hosts retain their group controls even without an editor.
 		this.hasTitle = (this.viewOptions.showHeader || this.model.editorLimit === 1 || editors.length > 0)
-			&& !(editors.length === 1 && activePane?.prefersEditorTitleHidden === true);
+			&& !(editors.length === 1 && this.paneTitle === 'hidden');
 		this.updateVisibility();
 		if (this.domNode.hidden !== wasHidden || this.height !== previousHeight) this.sizeEmitter.fire();
 	}
 
 	private updateVisibility(): void {
-		const visible = this.titleVisible && this.hasTitle;
+		const toolbarOnly = this.paneTitle === 'toolbar';
+		const visible = this.titleVisible && this.hasTitle && !toolbarOnly;
 		const showHeader = !this.tabsHosted || this.viewOptions.showHeaderFor?.(this.activeInput) !== false;
-		this.domNode.hidden = this.headerElement.hidden = !visible || !showHeader;
+		this.domNode.classList.toggle('ash-editor-title-toolbar-only', toolbarOnly);
+		this.domNode.hidden = this.headerElement.hidden = !toolbarOnly && (!visible || !showHeader);
+		if (this.domNode.hasAttribute('draggable')) this.domNode.draggable = !this.domNode.hidden && !toolbarOnly;
 		if (this.tabStrip) this.tabStrip.hidden = !visible;
+		if (this.viewOptions.hostLayoutActionsWithTabs) {
+			this.header.setLayoutActionsHost(!toolbarOnly && this.tabsHosted ? this.tabStrip?.parentElement ?? undefined : undefined);
+		}
 		this.updateRows();
 	}
 
@@ -269,7 +279,7 @@ export class EditorTitleControl extends Disposable {
 			this.headerLabel.hidden = hasTabs || !label;
 			if (this.headerLabel.textContent !== label) this.headerLabel.textContent = label;
 		}
-		const rows = this.headerElement.hidden ? 0 : this.tabs instanceof MultiRowEditorControl ? this.tabs.rowCount : 1;
+		const rows = this.headerElement.hidden ? 0 : this.tabRows;
 		this.domNode.style.setProperty('--ash-editor-tab-rows', String(rows));
 	}
 

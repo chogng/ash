@@ -304,7 +304,7 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 	const dom = new JSDOM('<!doctype html><body><button>Outside</button></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
 	using registry = new EditorPaneRegistry();
-	const pane = new class extends TestEditorPane {
+	class ToolbarPane extends TestEditorPane {
 		readonly toolbar = h(dom.window.document, 'button');
 		public override create(parent: HTMLElement): void {
 			super.create(parent);
@@ -312,8 +312,11 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 			content.tabIndex = -1;
 			this.createEditorToolbar(this.toolbar, content);
 		}
-	}('test.editorToolbar');
+	}
+	const pane = new ToolbarPane('test.editorToolbar');
+	const settingsPane = Object.assign(new ToolbarPane('test.settingsToolbar'), { showEditorTab: false, editorTitlePresentation: 'toolbar' as const });
 	using registration = registry.registerEditorPane(descriptor(pane.id, '.ts', () => pane));
+	using settingsRegistration = registry.registerEditorPane(descriptor(settingsPane.id, '.settings', () => settingsPane));
 	class ToolbarEditorPart extends EditorPart {
 		protected override getGroupViewOptions() { return { showHeader: true, showEditorToolbar: true }; }
 	}
@@ -337,8 +340,26 @@ test('EditorPart keeps toolbar and content in one focus boundary when the title 
 	assert.equal(focusCount, 1);
 
 	editor.activeGroup.setTitleVisible(false);
+	assert.equal(editor.getTabsHeight(), 0);
 	assert.equal(pane.toolbar.parentElement, content);
 	editor.activeGroup.setTitleVisible(true);
+	assert.equal(pane.toolbar.parentElement, slot);
+	assert.equal(editor.activeGroup.domNode.querySelector<HTMLElement>('.ash-editor-tab-strip')!.hidden, false);
+
+	const normalTabsHeight = editor.getTabsHeight();
+	const settings = input('/project/toolbar.settings');
+	await editor.openEditor(settings, { pinned: true });
+	const strip = editor.activeGroup.domNode.querySelector<HTMLElement>('.ash-editor-tab-strip')!;
+	assert.equal(strip.hidden, true);
+	assert.equal(editor.getTabsHeight(), normalTabsHeight);
+	assert.equal(settingsPane.toolbar.parentElement, slot);
+	assert.equal(settingsPane.getContainer()?.hasAttribute('aria-labelledby'), false);
+	editor.activeGroup.setTitleVisible(false);
+	assert.equal(editor.getTabsHeight(), normalTabsHeight);
+	editor.activeGroup.setTitleVisible(true);
+	assert.equal(strip.hidden, true);
+	await editor.activeGroup.closeEditor(settings);
+	assert.equal(strip.hidden, false);
 	assert.equal(pane.toolbar.parentElement, slot);
 });
 
@@ -2426,7 +2447,7 @@ test('EditorPart omits a standalone tool header and restores tab navigation for 
 		using registry = new EditorPaneRegistry();
 		registry.registerEditorPane(
 			descriptor('test.tool', '.tool', () =>
-				Object.assign(new TestEditorPane('test.tool'), { prefersEditorTitleHidden: true }),
+				Object.assign(new TestEditorPane('test.tool'), { editorTitlePresentation: 'hidden' as const }),
 			),
 		);
 		registry.registerEditorPane(descriptor('test.text', '.ts', () => new TestEditorPane('test.text')));

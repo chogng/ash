@@ -1026,6 +1026,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		if (this.titleControl.setVisible(visible)) {
 			this.panes.setToolbarHost(this.titleControl.editorToolbarHost);
 			this.layout(this.groupDimension);
+			this.sizeChangeEmitter.fire();
 		}
 	}
 

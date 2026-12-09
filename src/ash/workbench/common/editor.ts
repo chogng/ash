@@ -35,8 +35,8 @@ export interface IEditorPane extends IComposite, IDisposable {
 	readonly group?: IEditorGroup;
 	/** Set to false for a retained page reached through its own navigation. */
 	readonly showEditorTab?: boolean;
-	/** Tools with their own document controls can omit the group header when they are its only editor. */
-	readonly prefersEditorTitleHidden?: boolean;
+	/** A pane can collapse a single-editor title or reserve its shared toolbar row while active. */
+	readonly editorTitlePresentation?: 'hidden' | 'toolbar';
 	/** Tools can omit their auxiliary window's status bar while active. */
 	readonly prefersStatusbarHidden?: boolean;
 	/** Dedicated tools can replace auxiliary workbench actions with compact window controls. */
