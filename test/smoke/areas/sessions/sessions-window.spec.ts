@@ -2006,7 +2006,7 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 	const horizontal = await navigation.evaluate(element => element.classList.contains('horizontal'));
 	const labeled = await navigation.evaluate(element => element.classList.contains('labeled'));
 	const itemWidth = horizontal ? 24 : 36;
-	const itemHeight = horizontal ? 24 : 32;
+	const itemHeight = labeled ? 32 : itemWidth;
 	const entries = navigation.locator('.ash-composite-bar-navigation-item > .ash-sessions-activity-item');
 	await expect(entries).not.toHaveCount(0);
 	for (const item of await entries.all()) {
@@ -2118,7 +2118,8 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		await page.mouse.move(600, 400);
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
-		await expect(chat).toHaveCSS('border-radius', '8px');
+		const horizontal = await navigation.evaluate(element => element.classList.contains('horizontal'));
+		await expect(chat).toHaveCSS('border-radius', horizontal ? '6px' : '8px');
 		await expect(search).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		const foreground = await chat.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
 		await expect(search.locator('.ash-icon')).toHaveCSS('color', foreground);
@@ -2127,6 +2128,18 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		await expect(search.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
+	const setPosition = async (position: 'Sidebar' | 'Top' | 'Bottom'): Promise<void> => {
+		await chat.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Activity Bar Position', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: position, exact: true }).click();
+		if (position === 'Sidebar') {
+			await expect(navigation).toHaveClass(/labeled/u);
+		} else {
+			await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`)).toBeVisible();
+			await expect(navigation).toHaveClass(/horizontal/u);
+		}
+	};
+	await setPosition('Sidebar');
 	await chat.click();
 	await expectActivityIconSize(navigation, 18);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
@@ -2155,15 +2168,8 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 			}
 		}, previousHoverStyles);
 	}
-	for (const position of ['Top', 'Bottom', 'Default'] as const) {
-		await chat.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Activity Bar Position', exact: true }).press('ArrowRight');
-		await page.getByRole('menuitemradio', { name: position, exact: true }).click();
-		if (position === 'Default') await expect(navigation).toHaveClass(/labeled/u);
-		else {
-			await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`)).toBeVisible();
-			await expect(navigation).toHaveClass(/horizontal/u);
-		}
+	for (const position of ['Top', 'Bottom', 'Sidebar'] as const) {
+		await setPosition(position);
 		await expectActivityIconSize(navigation, 18);
 		await expectNavigationSkin();
 		await page.mouse.move(600, 400);
@@ -2179,23 +2185,29 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 
 		const originalChat = (await chat.elementHandle())!;
 		try {
+			const more = navigation.getByRole('button', { name: 'More', exact: true });
+			const item = page.getByRole('menuitemradio', { name: 'Collab', exact: true });
+			const pin = page.getByRole('menuitem', { name: 'Pin Collab to Sidebar', exact: true });
+			const unpin = page.getByRole('menuitem', { name: 'Unpin Collab from Sidebar', exact: true });
 			const collaboration = navigation.getByRole('button', { name: 'Collab', exact: true });
-			if (position === 'Default') {
-				const more = navigation.getByRole('button', { name: 'More', exact: true });
-				await more.press('Enter');
-				const item = page.getByRole('menuitemradio', { name: 'Collab', exact: true });
-				await expect(item.locator('.ash-menu-leading-slot [data-ash-icon-id="collab"]')).toBeVisible();
-				await item.press('Enter');
-				await more.press('Enter');
-				await expect(item).toHaveAttribute('aria-checked', 'true');
-				await expect(item.locator('.ash-menu-leading-slot [data-ash-icon-id="collab"]')).toBeVisible();
-				await expect(item.locator('.ash-menu-trailing-check [data-ash-icon-id="check"]')).toBeVisible();
-				await page.keyboard.press('Escape');
-			} else {
-				await collaboration.press('Enter');
-				await expect(collaboration).toHaveAttribute('aria-current', 'page');
-				await expect(collaboration).toHaveCSS('background-color', await background(selectionToken));
-			}
+			await more.press('Enter');
+			await item.press('Enter');
+			await more.press('Enter');
+			await expect(item).toHaveAttribute('aria-checked', 'true');
+			await expect(item.locator('.ash-menu-leading-slot [data-ash-icon-id="collab"]')).toBeVisible();
+			await expect(item.locator('.ash-menu-trailing-slot')).toHaveCount(0);
+			await item.press('ArrowRight');
+			await expect(pin).toBeFocused();
+			await pin.press('Enter');
+			await expect(collaboration).toHaveAttribute('aria-current', 'page');
+			await expect(collaboration).toHaveCSS('background-color', await background(selectionToken));
+			await expect(unpin.locator('[data-ash-icon-id="pin-filled"]')).toBeVisible();
+			await unpin.press('Enter');
+			await expect(collaboration).toHaveCount(0);
+			await expect(pin.locator('[data-ash-icon-id="pin"]')).toBeVisible();
+			await expect(item).toHaveAttribute('aria-checked', 'true');
+			await pin.press('Escape');
+			await expect(more).toBeFocused();
 			await expect(chat).not.toHaveAttribute('aria-current', 'page');
 			await chat.press('Enter');
 			await expect(chat).toHaveAttribute('aria-current', 'page');

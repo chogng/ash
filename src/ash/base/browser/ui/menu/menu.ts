@@ -46,6 +46,8 @@ export interface MenuActionViewItemOptions extends ActionViewItemOptions {
 		action: IAction,
 	) => ResolvedKeybinding | undefined;
 	readonly checkedActionRepresentation?: 'radio' | 'checkbox';
+	/** Controls the visual checkmark while retaining the checked state for assistive technology. */
+	readonly checkmark?: 'visible' | 'hidden';
 	readonly onWillOpenSubmenu?: (item: ActionViewItem) => void;
 	readonly openSubmenusImmediatelyOnHover?: boolean;
 }
@@ -209,7 +211,9 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
 		this.iconSlot = this.createIconSlot(this.iconPlacement === 'trailing' ? 'trailing' : 'leading');
-		this.checkSlot = this.iconPlacement === 'leading-with-trailing-check' ? this.createIconSlot('trailing') : this.iconSlot;
+		if (this.menuOptions.checkmark !== 'hidden') {
+			this.checkSlot = this.iconPlacement === 'leading-with-trailing-check' ? this.createIconSlot('trailing') : this.iconSlot;
+		}
 		if (this.menuOptions.ariaDescription) this.button.element.setAttribute('aria-description', this.menuOptions.ariaDescription);
 		if (this.menuOptions.inlineActions?.length) {
 			container.classList.add('has-inline-actions');

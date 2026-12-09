@@ -473,7 +473,7 @@ suite('sessions browser component', () => {
 		await more.click();
 		await expect(collaboration).toHaveAttribute('aria-checked', 'true');
 		await expect(collaboration.locator('.ash-menu-leading-slot [data-ash-icon-id="collab"]')).toBeVisible();
-		await expect(collaboration.locator('.ash-menu-trailing-check > [data-ash-icon-id="check"]')).toBeVisible();
+		await expect(collaboration.locator('.ash-menu-trailing-slot')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(page.locator('.ash-sessions-list[data-mode="chat"]')).toBeHidden();
 		await expect(page.locator('[data-part="auxiliarybar"] h2')).toBeHidden();

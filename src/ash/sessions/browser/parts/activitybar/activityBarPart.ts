@@ -485,7 +485,7 @@ class PinnableMenuActionViewItem extends MenuActionViewItem {
 	private readonly pinItem: ButtonActionViewItem;
 
 	constructor(action: IAction, options: MenuActionViewItemOptions, pinned: IObservable<boolean>, setPinned: (pinned: boolean) => void) {
-		super(action, options);
+		super(action, { ...options, checkmark: 'hidden' });
 		this.pinItem = this._register(new SidebarPinActionViewItem(action, options, pinned, setPinned, () => this.focus()));
 	}
 
