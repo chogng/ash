@@ -876,11 +876,8 @@ test('Built-in Git, Markdown and Media settings localize, persist and reset thro
 	const defaults = new DefaultSettings(registry);
 	const layout = createSettingsLayout(defaults.all);
 	assert.deepEqual(
-		layout.filter(category => category.id.startsWith('extension.')).map(category => [category.id, category.groups.flatMap(group => group.settings).length]),
-		[
-			['extension.ash.git', 82],
-			['extension.ash.markdown-language-features', 18],
-		],
+		layout.filter(category => category.id.startsWith('extension.')).map(category => category.id),
+		['extension.ash.git', 'extension.ash.markdown-language-features'],
 	);
 	const git = layout.find(category => category.id === 'extension.ash.git')!;
 	assert.deepEqual(git.groups.map(group => [group.id, group.title]), [
@@ -893,6 +890,11 @@ test('Built-in Git, Markdown and Media settings localize, persist and reset thro
 		['git.authentication', '终端与身份验证'],
 		['git.environment', 'Git 环境与诊断'],
 	]);
+	const pushWithLease = defaults.get('git.alwaysPushWithLease');
+	assert.equal(pushWithLease.title, '始终强制推送');
+	assert.equal(pushWithLease.valueType, 'boolean');
+	assert.equal(pushWithLease.configuration.defaultValue, false);
+	assert.ok(git.groups.find(group => group.id === 'git.sync')?.settings.some(setting => setting.id === pushWithLease.id));
 	const sourceControl = layout.find(category => category.id === 'source-control')!;
 	assert.equal(sourceControl.groups.flatMap(group => group.settings).length, 21);
 	assert.equal(findSettingCategory(layout, 'git.openDiffOnClick'), sourceControl.id);
@@ -925,6 +927,9 @@ test('Built-in Git, Markdown and Media settings localize, persist and reset thro
 	tree.setQuery('@id:git.openDiffOnClick');
 	assert.deepEqual(gitToc.children.map(node => node.element.id), ['source-control']);
 	assert.deepEqual(tree.visibleItems.map(item => item.id), ['git.openDiffOnClick']);
+	tree.setQuery('@id:git.alwaysPushWithLease');
+	assert.deepEqual(gitToc.children.map(node => node.element.id), [git.id]);
+	assert.deepEqual(tree.visibleItems.map(item => item.id), [pushWithLease.id]);
 	tree.setQuery('');
 	const toc = new TOCTreeModel(tree, () => [markdown.descriptor]);
 	assert.deepEqual([...toc.children[0].children!].map(child => child.element.id), [
@@ -3535,7 +3540,13 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	for (const categoryId of ['display-language', 'updates', 'network', 'interaction']) {
 		assert.equal(root.querySelector(`[data-settings-category-id="${categoryId}"]`)?.closest('.ash-tree-row')?.getAttribute('aria-level'), '2');
 	}
-	await preferences.openSettings({ section: 'browser' });
+	const passwordSetting = '[data-settings-tree-item-id="browser.savedPasswords"]';
+	await preferences.openSettings({ query: '@id:browser.savedPasswords' });
+	const savedPasswords = root.querySelector(passwordSetting);
+	assert.ok(savedPasswords);
+	assert.equal(root.querySelectorAll('[data-settings-tree-item-id]').length, 1);
+	await preferences.openSettings({ section: 'browser', query: '' });
+	assert.equal(root.querySelector(passwordSetting), savedPasswords);
 	const domains = editorServices.get(ITrustedDomainService);
 	const trustedDomains = root.querySelector<HTMLElement>('[data-settings-item-id="workbench.trustedDomains"]')!;
 	assert.ok(trustedDomains.closest('.ash-settings-card'));

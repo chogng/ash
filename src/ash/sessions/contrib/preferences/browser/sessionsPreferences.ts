@@ -7,7 +7,7 @@ import { GitInstructionsSettings } from './gitInstructionsSettings.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
 import { GitHubSettingsModel } from '../../../../workbench/contrib/github/browser/githubSettingsModel.js';
 import { TraceSettingsModel } from '../../../../workbench/contrib/trace/browser/traceSettingsModel.js';
-import { SettingsSectionRenderer } from '../../../../workbench/contrib/preferences/browser/settingsSectionRenderer.js';
+import { createContributedSettingsSections, SettingsSectionRenderer } from '../../../../workbench/contrib/preferences/browser/settingsSectionRenderer.js';
 import { trustedDomainsSetting } from '../../../../workbench/contrib/url/browser/trustedDomains.js';
 import { ITrustedDomainService } from '../../../../workbench/contrib/url/common/trustedDomainService.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
@@ -67,11 +67,9 @@ import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegi
 import { DefaultSettings } from '../../../../workbench/services/preferences/common/settingsModels.js';
 import { SettingsRenderer, SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
 import type { SettingsSectionField } from '../../../../workbench/services/preferences/common/preferences.js';
-import { getSettingsSections } from '../../../../workbench/services/preferences/browser/settingsSections.js';
 import { ModelSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/modelSettingsRenderer.js';
 import { DictationSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/dictationSettingsRenderer.js';
-import { SettingsTree } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
-import { SettingsLayout } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
+import { groupSettingsRows, SettingsLayout, settingsLayoutItem } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
 import { SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { SettingsSearchQuery } from '../../../../workbench/contrib/preferences/browser/settingsSearch.js';
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
@@ -610,16 +608,12 @@ export class SessionsPreferences extends Disposable {
 		management.set('code-intelligence', resources.add(contentServices.createInstance(SettingsSectionRenderer,
 			{ container: list, rowPresentation: 'general' }, resources.add(contentServices.createInstance(LspSettingsModel)),
 			AccessibleViewProviderId.LanguageServers, AccessibilityVerbositySettingId.LanguageServers)));
-		const contributed = getSettingsSections().filter(section => section.categoryId !== 'chat-usage').map(section => {
+		const contributed = createContributedSettingsSections(contentServices, resources, list, 'sessions', section => {
 			const categoryId = section.id === 'chat.codeReview' ? 'code-review'
 				: section.categoryId === 'editor-suggestions' ? 'code-intelligence' : section.categoryId;
-			const useGeneralRows = categoryId === 'agents' || categoryId === 'code-intelligence';
 			return {
 				categoryId,
-				content: resources.add(contentServices.createInstance(SettingsSectionRenderer,
-					useGeneralRows ? { container: list, rowPresentation: 'general' } : list,
-					resources.add(contentServices.createInstance(section.model)),
-					section.accessibleViewProviderId, section.accessibilityVerbositySettingId)),
+				rowPresentation: categoryId === 'agents' || categoryId === 'code-intelligence' ? 'general' : undefined,
 			};
 		});
 		const runCommand = (id: string) => this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(id));
@@ -714,7 +708,7 @@ export class SessionsPreferences extends Disposable {
 		const categories = sections.flatMap(section => section.categories);
 		const storageEntry = management.get('storage');
 		const categoryContents = (category: SettingsCategory): readonly SettingsPageRenderer[] => {
-			const pages = contributed.filter(section => section.categoryId === category.id).map(section => section.content);
+			const pages = contributed.filter(section => section.categoryId === category.id);
 			const downloadActions = category.id === 'browser' ? management.get('downloads') : undefined;
 			const content = [...category.content ? [category.content] : [], ...downloadActions ? [downloadActions] : []];
 			return [
@@ -724,9 +718,7 @@ export class SessionsPreferences extends Disposable {
 				...category.id === 'desktop-app' && storageEntry ? [storageEntry] : [],
 			];
 		};
-		for (const category of categories) {
-			for (const content of categoryContents(category)) resources.add(renderer.registerPage(content));
-		}
+		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-usage' ? 'account' : id === 'execution-permissions' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
@@ -738,16 +730,13 @@ export class SessionsPreferences extends Disposable {
 			// Keep service-only sections out of the local-user filter without creating configuration copies.
 			configurationRegistry.getConfiguration(id) !== undefined && this.configurationService.inspect(id).userLocalValue !== undefined,
 		));
-		const tree = resources.add(new SettingsTree(list, {
+		const tree = resources.add(renderer.createTree(list, {
 			model: treeModel,
 			rootClassName: 'ash-sessions-settings-content-tree',
 			groupClassName: 'ash-sessions-settings-content-group',
 			groupDescriptionClassName: 'ash-sessions-settings-group-description',
 			itemsClassName: 'ash-configuration-settings-list ash-sessions-settings-list',
-			renderGroupHeader: header => renderer.render(header),
-			renderItem: item => renderer.render(item.value),
-			updateItem: item => { if (!('rendererId' in item.value)) renderer.update(item.value); },
-			disposeItem: item => { if (!('rendererId' in item.value)) renderer.disposeSetting(item.id); },
+			presentation: 'outlined',
 		}));
 		const buttons: Button[] = [];
 		for (const section of sections) {
@@ -782,22 +771,21 @@ export class SessionsPreferences extends Disposable {
 		}
 		const render = (): void => {
 			const query = new SettingsSearchQuery(searchInput.value);
-			const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = categories.map((category, index) => ({
-				element: { kind: 'group', id: `sessions.category.${category.id}`, title: category.title, description: '' },
-				children: [
-					...category.settings.length ? new SettingsLayout(`sessions.category.${category.id}`, [{
-						id: 'preferences', title: category.title, description: '', settings: category.settings,
-					}]).nodes : [],
-					...categoryContents(category).flatMap(content => content.getNodes(query).flatMap(node => {
+			const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = categories.map(category => {
+				const id = `sessions.category.${category.id}`;
+				const children = groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
+					...category.settings.map(settingsLayoutItem),
+					...categoryContents(category).flatMap(content => content.getNodes(query)).flatMap(node => {
 						const group = node.element;
 						// The category heading already labels these rows, including in search results.
 						return group.kind === 'group' && group.title === category.title && !group.header && !group.description
 							? node.children ?? []
 							: [node];
-					})),
-					...category.settingGroups ? new SettingsLayout(`sessions.category.${category.id}`, category.settingGroups).nodes : [],
-				],
-			}));
+					}),
+					...category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
+				]);
+				return { element: { kind: 'group', id, title: category.title, description: '' }, children };
+			});
 			treeModel.setChildren(nodes);
 			tree.setNavigationTarget(query.isEmpty ? `sessions.category.${categories[activeCategory].id}` : undefined);
 			treeModel.setQuery(query);

@@ -6,7 +6,8 @@ import { createSettingWidget, type SettingWidget, type SettingWidgetOptions } fr
 import type { Event } from '../../../../base/common/event.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { SettingsSearchQuery } from './settingsSearch.js';
-import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
+import { SettingsTree, type SettingsTreeOptions } from './settingsTree.js';
+import type { SettingsSectionReference, SettingsTreeItem, SettingsTreeNode } from './settingsTreeModels.js';
 
 /** Creates and retains one Widget per stable Settings ID. */
 export class SettingsRenderer extends Disposable {
@@ -18,11 +19,27 @@ export class SettingsRenderer extends Disposable {
 		this._register(toDisposable(() => this.pages.clear()));
 	}
 
-	/** Page renderers and their controls belong to this opening's Preferences lifetime. */
-	public registerPage(page: SettingsPageRenderer<ISetting | SettingsSectionReference>): IDisposable {
-		if (this.pages.has(page.rendererId)) throw new Error('Settings page is already registered');
-		this.pages.set(page.rendererId, page);
-		return toDisposable(() => this.pages.delete(page.rendererId));
+	/** Routes references to the pages owned by this Settings opening. */
+	public registerPages(pages: readonly SettingsPageRenderer[]): IDisposable {
+		const registration = new Map<string, SettingsPageRenderer>();
+		for (const page of pages) {
+			if (this.pages.has(page.rendererId) || registration.has(page.rendererId)) throw new Error('Settings page is already registered');
+			registration.set(page.rendererId, page);
+		}
+		for (const [id, page] of registration) this.pages.set(id, page);
+		return toDisposable(() => {
+			for (const id of registration.keys()) this.pages.delete(id);
+		});
+	}
+
+	public createTree(container: HTMLElement, options: Omit<SettingsTreeOptions<ISetting | SettingsSectionReference>, 'renderGroupHeader' | 'renderItem' | 'updateItem' | 'disposeItem'>): SettingsTree<ISetting | SettingsSectionReference> {
+		return new SettingsTree(container, {
+			...options,
+			renderGroupHeader: header => this.render(header),
+			renderItem: item => this.render(item.value),
+			updateItem: item => this.update(item.value),
+			disposeItem: item => { if (!('rendererId' in item.value)) this.widgets.deleteAndDispose(item.id); },
+		});
 	}
 
 	public render(setting: ISetting | SettingsSectionReference): HTMLElement {
@@ -31,33 +48,22 @@ export class SettingsRenderer extends Disposable {
 			if (!page) throw new Error('Settings page renderer is not registered');
 			return page.renderItem(setting);
 		}
-		const existing = this.getWidget(setting.id);
+		const existing = this.widgets.get(setting.id);
 		if (existing) return existing.domNode;
 		const widget = createSettingWidget(this.container, setting, this.options, this.instantiationService);
 		this.widgets.set(setting.id, widget);
 		return widget.domNode;
 	}
 
-	public update(setting: ISetting | SettingsSectionReference): void {
+	private update(setting: ISetting | SettingsSectionReference): void {
 		if ('rendererId' in setting) return;
-		this.getWidget(setting.id)?.update(setting);
-	}
-
-	public disposeSetting(id: string): void {
-		this.widgets.deleteAndDispose(id);
+		this.widgets.get(setting.id)?.update(setting);
 	}
 
 	public focusSetting(id: string): void {
-		const widget = this.getWidget(id);
+		const widget = this.widgets.get(id);
 		widget?.domNode.scrollIntoView({ block: 'nearest' });
 		widget?.focus();
-	}
-
-	private getWidget(id: string): SettingWidget | undefined {
-		for (const [candidateId, widget] of this.widgets) {
-			if (candidateId === id) return widget;
-		}
-		return undefined;
 	}
 }
 
@@ -86,6 +92,10 @@ export abstract class SettingsPageRenderer<T extends ISetting | SettingsSectionR
 	protected retainElement(itemId: string, element: HTMLElement): SettingsSectionReference {
 		this.elements.set(itemId, element);
 		return { rendererId: this.rendererId, itemId, hidden: !!element.hidden };
+	}
+
+	protected retainSection(item: Omit<SettingsTreeItem<SettingsSectionReference>, 'kind' | 'layout' | 'value'>, element: HTMLElement): SettingsTreeNode<SettingsSectionReference> {
+		return { element: { ...item, kind: 'item', layout: 'section', value: this.retainElement(item.id, element) } };
 	}
 
 	public renderItem(reference: SettingsSectionReference): HTMLElement {

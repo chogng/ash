@@ -6,6 +6,8 @@ import { SettingsSearchQuery } from './settingsSearch.js';
 export interface SettingsTreeItem<T> {
 	readonly tags?: readonly string[];
 	readonly kind: 'item';
+	/** A complete section supplies its own layout and sits beside the row cards. */
+	readonly layout?: 'section';
 	readonly id: string;
 	readonly title: string;
 	readonly description: string;
@@ -16,6 +18,8 @@ export interface SettingsTreeItem<T> {
 export interface SettingsTreeGroup {
 	/** The Preferences renderer retains the interactive heading, independently of tree metadata. */
 	readonly header?: SettingsSectionReference;
+	/** The containing category already supplies the visible heading. */
+	readonly hideHeading?: true;
 	readonly kind: 'group';
 	readonly id: string;
 	readonly title: string;

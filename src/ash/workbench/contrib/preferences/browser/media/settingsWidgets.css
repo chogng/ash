@@ -68,6 +68,11 @@
 	background: var(--ash-settings-rowHoverBackground);
 }
 
+.ash-settings-tree.is-outlined .ash-configuration-setting {
+	min-height: 0;
+	padding-block: var(--ash-spacing-size80);
+}
+
 .ash-configuration-setting:focus-within {
 	background: var(--ash-settings-focusedRowBackground);
 }

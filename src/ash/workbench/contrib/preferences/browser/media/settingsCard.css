@@ -58,14 +58,35 @@
 }
 
 .ash-settings-card {
+	min-width: 0;
 	overflow: visible;
 	border-radius: var(--ash-cornerRadius-large);
 	background: var(--ash-settings-itemBackground);
 }
 
 /* A section supplies its own card below its heading, including inside Sessions lists. */
-.ash-settings-card:has(> .ash-settings-card-section) {
+.ash-settings-card:has(
+	> .ash-settings-card-section,
+	> .ash-settings-section-block
+) {
 	background: transparent;
+}
+
+.ash-settings-tree.is-outlined .ash-settings-card {
+	background: transparent;
+}
+
+.ash-settings-tree.is-outlined
+	.ash-settings-card:not(
+		:empty,
+		:has(
+			> .ash-settings-card-section,
+			> .ash-settings-section-block,
+			> .ash-settings-tree-group
+		)
+	) {
+	outline: var(--ash-strokeThickness) solid var(--ash-border);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
 :is(.ash-settings-card, .ash-settings-item-list) > * {
@@ -91,6 +112,7 @@
 		:not(
 			.ash-settings-tree-group,
 			.ash-settings-card-section,
+			.ash-settings-section-block,
 			.ash-settings-section-status,
 			.ash-settings-section-actions
 		)
@@ -99,6 +121,7 @@
 		:not(
 			.ash-settings-tree-group,
 			.ash-settings-card-section,
+			.ash-settings-section-block,
 			.ash-settings-section-status,
 			.ash-settings-section-actions
 		)

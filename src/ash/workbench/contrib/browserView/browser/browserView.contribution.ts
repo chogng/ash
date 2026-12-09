@@ -1,3 +1,11 @@
+import { Emitter } from '../../../../base/common/event.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
+import { IBrowserPasswordService, type BrowserPasswordState, type BrowserSavedPassword } from '../../../../platform/browserView/common/browserPasswordService.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import { registerSettingsSection } from '../../../services/preferences/browser/settingsSections.js';
+import type { SettingsSectionField, SettingsSectionListRow, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { posix, win32 } from '../../../../base/common/path.js';
 import { isWindows } from '../../../../base/common/platform.js';
@@ -108,4 +116,146 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 		get title() { return localize({ bundle: 'ash', key: 'downloads.ask' }, 'Ask where to save each file before downloading'); },
 		get description() { return localize({ bundle: 'ash', key: 'downloads.ask.description' }, 'Choose a save location for each download.'); },
 	},
+});
+
+/** Supplies account metadata and confirmed mutations to the shared settings section. */
+class BrowserPasswords extends Disposable implements SettingsSectionModel {
+	readonly categoryId = 'browser';
+	readonly itemId = 'browser.savedPasswords';
+	readonly groupId = 'browser.passwords';
+	readonly hideInnerTitle = true;
+	readonly keywords = ['password', 'autofill', 'login', 'credentials'];
+	readonly title = localize('browser.passwords.title', 'Saved website passwords');
+	readonly description = localize('browser.passwords.description', 'Manage encrypted website logins on this device. Accounts are isolated by browser storage session. Password values are never displayed here.');
+	readonly help = localize('browser.passwords.help', 'Saved website passwords\nUse Search saved accounts to filter sites and usernames. Tab reaches Refresh, Delete all, and each account’s Edit and Delete buttons. Editing requires entering a new password; existing passwords are never shown. Escape cancels dialogs. Saved accounts use system encryption and are isolated by browser storage session. The save and autofill switches are in this Browser settings page. Autofill requires interaction with a visible same-origin login form or SPA panel. Username-first login can continue within this page and origin for two minutes. Verification codes are never filled. Agent and ephemeral sessions do not use saved accounts.');
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private state: BrowserPasswordState = { available: false, entries: [], corrupted: 0 };
+	private rows: readonly SettingsSectionListRow[] = [];
+	private query = '';
+	private status = '';
+	private visible = false;
+	private revision = 0;
+
+	constructor(
+		@IBrowserPasswordService private readonly passwords: IBrowserPasswordService,
+		@IDialogService private readonly dialogs: IDialogService,
+	) {
+		super();
+		this._register(passwords.onDidChange(() => { if (this.visible) { void this.load(); } }));
+	}
+
+	get fields(): readonly SettingsSectionField[] {
+		const search = localize('browser.passwords.search', 'Search saved accounts');
+		return [
+			{
+				id: 'search', kind: 'text', label: search, value: this.query, placeholder: '', enabled: true, setValue: value => {
+					this.query = value;
+					this.updateRows();
+					this.changed.fire();
+				}
+			},
+			{ id: 'refresh', kind: 'action', label: localize('browser.passwords.refresh', 'Refresh saved passwords'), enabled: true, run: () => this.load() },
+			{
+				id: 'clear', kind: 'action', label: localize('browser.passwords.clear', 'Delete all saved website passwords'), enabled: true, run: () => this.perform(async () => {
+					const result = await this.dialogs.confirm({
+						message: localize('browser.passwords.clearConfirm', 'Delete all saved website passwords on this device?'),
+						detail: localize('browser.passwords.clearDetail', 'This removes accounts from all browser storage sessions. HTTP and proxy authentication credentials are separate.'),
+					});
+					if (result.confirmed) await this.passwords.clear();
+					return result.confirmed;
+				})
+			},
+			{ id: 'status', kind: 'status', text: this.status },
+			{ id: 'accounts', kind: 'list', label: this.title, rows: this.rows },
+		];
+	}
+
+	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		this.revision++;
+		if (visible) void this.load();
+	}
+
+	private async load(): Promise<void> {
+		const revision = ++this.revision;
+		try {
+			const state = await this.passwords.readState();
+			if (this.isDisposed || !this.visible || revision !== this.revision) return;
+			this.state = state;
+			this.status = !state.available ? localize('browser.passwords.unavailable', 'Website password storage requires Desktop and available system encryption.')
+				: state.corrupted ? localize('browser.passwords.corrupted', '{0} saved accounts. {1} encrypted records could not be read and have been preserved.', state.entries.length, state.corrupted)
+					: localize('browser.passwords.count', '{0} saved accounts.', state.entries.length);
+			this.updateRows();
+			this.changed.fire();
+		} catch {
+			if (revision === this.revision) this.showFailure();
+		}
+	}
+
+	private updateRows(): void {
+		const filter = this.query.toLowerCase();
+		this.rows = this.state.entries.filter(entry => `${entry.origin} ${entry.username}`.toLowerCase().includes(filter)).map(entry => ({
+			label: `${entry.origin} · ${entry.username} · ${entry.scope === 'global' ? localize('browser.passwords.global', 'Global') : localize('browser.passwords.workspace', 'Workspace')}`,
+			actions: [{
+				label: localize('browser.passwords.edit', 'Edit'),
+				ariaLabel: localize('browser.passwords.editAccount', 'Edit account {0} on {1}', entry.username, entry.origin),
+				run: () => this.perform(() => this.edit(entry)),
+			}, {
+				label: localize('browser.passwords.delete', 'Delete'),
+				ariaLabel: localize('browser.passwords.deleteAccount', 'Delete account {0} on {1}', entry.username, entry.origin),
+				run: () => this.perform(async () => {
+					const result = await this.dialogs.confirm({
+						message: localize('browser.passwords.deleteConfirm', 'Delete the saved account {0} on {1}?', entry.username, entry.origin),
+					});
+					if (result.confirmed) await this.passwords.delete(entry.id);
+					return result.confirmed;
+				}),
+			}],
+		}));
+	}
+
+	private async edit(entry: BrowserSavedPassword): Promise<boolean> {
+		const result = await this.dialogs.input({
+			title: localize('browser.passwords.editTitle', 'Edit saved website account'),
+			message: entry.origin,
+			inputs: [
+				{ placeholder: localize({ bundle: 'ash.workbench', key: 'browser.auth.username' }, 'Username'), value: entry.username },
+				{ type: 'password', placeholder: localize('browser.passwords.newPassword', 'New password') },
+			],
+		});
+		if (!result.confirmed) return false;
+		const [username, password] = result.values ?? [];
+		if (!username || !password) {
+			this.status = localize('browser.passwords.required', 'Enter a username and a new password.');
+			this.changed.fire();
+			return false;
+		}
+		await this.passwords.update(entry.id, username, password);
+		return true;
+	}
+
+	private async perform(run: () => Promise<boolean>): Promise<void> {
+		try {
+			if (await run() && this.visible && !this.isDisposed) await this.load();
+		} catch {
+			this.showFailure();
+		}
+	}
+
+	private showFailure(): void {
+		if (this.isDisposed || !this.visible) return;
+		this.status = localize('browser.passwords.failed', 'Could not access saved website passwords. Check system encryption and retry.');
+		this.changed.fire();
+	}
+}
+
+registerSettingsSection({
+	id: 'browser.savedPasswords',
+	categoryId: 'browser',
+	host: 'workbench',
+	model: new SyncDescriptor(BrowserPasswords),
+	accessibleViewProviderId: AccessibleViewProviderId.Browser,
+	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.Browser,
 });

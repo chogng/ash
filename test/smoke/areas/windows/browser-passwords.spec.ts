@@ -179,7 +179,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			const values = () => view!.evaluate(view => view.webContents.executeJavaScript(`Array.from(document.querySelectorAll('input'),input=>input.value)`));
 			const settings = async () => {
 				await workbench.settingsEditor.openUserSettingsUI(); await workbench.settingsEditor.selectGroup('workbench'); await workbench.settingsEditor.selectCategory('browser');
-				const panel = workbench.page.locator('.ash-browser-passwords'); await expect(panel).toBeVisible(); return panel;
+				const panel = workbench.settingsEditor.element.locator('[data-settings-item-id="browser.savedPasswords"]'); await expect(panel).toBeVisible(); return panel;
 			};
 			const closeSettings = () => workbench.settingsEditor.element.locator('.ash-modal-editor-close').click();
 			const setSwitch = async (name: string, checked: boolean) => {

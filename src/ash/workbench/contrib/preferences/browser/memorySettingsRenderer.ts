@@ -40,12 +40,7 @@ export class MemorySettingsRenderer extends SettingsPageRenderer<SettingsSection
 	protected buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
 		const id = 'memory.manage';
 		const description = localize({ bundle: 'ash.settings', key: 'memory.description' }, 'Manage Instructions, AGENTS.md, Chats and Code memory switches, and saved memories.');
-		return [{
-			element: {
-				kind: 'item', id, title: memorySettingsTitle(), description,
-				value: this.retainElement(id, this.element),
-			}
-		}];
+		return [this.retainSection({ id, title: memorySettingsTitle(), description }, this.element)];
 	}
 
 	public setVisible(visible: boolean): void {

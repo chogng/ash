@@ -30,8 +30,35 @@ test('Agent Window download history opens inside Settings and returns keyboard f
 	expect(button!.x).toBeGreaterThan(copy!.x + copy!.width);
 	expect(button!.width).toBeLessThan(150);
 	await expect(settings.getByRole('heading', { name: 'Downloads', exact: true })).toBeVisible();
-	await expect(settings.getByRole('group', { name: 'Download location', exact: true }).getByRole('button', { name: 'Change', exact: true })).toBeVisible();
-	await expect(settings.getByRole('group', { name: 'Browsing history', exact: true }).getByRole('button', { name: 'Manage', exact: true })).toBeVisible();
+	const location = settings.getByRole('group', { name: 'Download location', exact: true });
+	await expect(location.getByRole('button', { name: 'Change', exact: true })).toBeVisible();
+	const browsing = settings.getByRole('group', { name: 'Browsing history', exact: true });
+	await expect(browsing.getByRole('button', { name: 'Manage', exact: true })).toBeVisible();
+	const cards = settings.locator('.ash-settings-card');
+	const preferences = cards.filter({ has: page.getByRole('switch', { name: 'Browser follows session', exact: true }) });
+	const downloads = cards.filter({ has: page.getByRole('group', { name: 'Download location', exact: true }) });
+	const trustedDomains = page.getByRole('group', { name: 'Trusted domains', exact: true });
+	const domains = cards.filter({ has: trustedDomains });
+	await expect(preferences.getByRole('group', { name: 'Browsing history', exact: true })).toBeVisible();
+	await expect(preferences.getByRole('group', { name: 'Clear data', exact: true })).toBeVisible();
+	await expect(preferences.getByRole('heading')).toHaveCount(0);
+	const reference = (await preferences.boundingBox())!;
+	for (const card of [preferences, downloads, domains]) {
+		await expect(card).toHaveCSS('outline-style', 'solid');
+		const bounds = (await card.boundingBox())!;
+		expect(bounds.x).toBeCloseTo(reference.x, 0);
+		expect(bounds.width).toBeCloseTo(reference.width, 0);
+	}
+	const referenceCopy = (await location.locator('.ash-configuration-setting-copy').boundingBox())!;
+	expect(copy!.x).toBeCloseTo(referenceCopy.x, 0);
+	const domainInput = trustedDomains.locator('.ash-settings-array-table-form > .ash-input-box');
+	await expect(domainInput.getByRole('textbox', { name: 'Domain to trust' })).toBeVisible();
+	expect((await domainInput.boundingBox())!.x).toBeCloseTo(referenceCopy.x, 0);
+	expect((await trustedDomains.locator('p').first().boundingBox())!.x).toBeCloseTo(referenceCopy.x, 0);
+	const dividerStyle = (row: Locator) => row.evaluate(element => getComputedStyle(element, '::before').borderTopStyle);
+	expect(await dividerStyle(preferences.locator('.ash-settings-section'))).toBe('solid');
+	expect(await dividerStyle(browsing)).toBe('none');
+	expect(await dividerStyle(clear)).toBe('solid');
 	await expect(settings.getByRole('switch', { name: 'Ask where to save each file before downloading', exact: true })).toBeVisible();
 	const history = settings.getByRole('group', { name: 'Download history', exact: true }).getByRole('button', { name: 'Manage', exact: true });
 	await history.focus();

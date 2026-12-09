@@ -3,9 +3,12 @@ import type { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '
 import type { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { SettingsSectionModel } from '../common/preferences.js';
 
+export type SettingsHost = 'workbench' | 'sessions';
+
 export interface SettingsSectionContribution {
 	readonly id: string;
 	readonly categoryId: string;
+	readonly host?: SettingsHost;
 	readonly model: SyncDescriptor<SettingsSectionModel & IDisposable>;
 	readonly accessibleViewProviderId: AccessibleViewProviderId;
 	readonly accessibilityVerbositySettingId: AccessibilityVerbositySettingId;
@@ -20,6 +23,6 @@ export function registerSettingsSection(section: SettingsSectionContribution): I
 	return toDisposable(() => sections.delete(section.id));
 }
 
-export function getSettingsSections(): readonly SettingsSectionContribution[] {
-	return [...sections.values()];
+export function getSettingsSections(host: SettingsHost): readonly SettingsSectionContribution[] {
+	return [...sections.values()].filter(section => !section.host || section.host === host);
 }

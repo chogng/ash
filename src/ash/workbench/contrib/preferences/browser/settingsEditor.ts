@@ -1,5 +1,4 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { BrowserPasswordSettingsRenderer } from './browserPasswordSettingsRenderer.js';
 import { MemorySettingsRenderer } from './memorySettingsRenderer.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -7,10 +6,11 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { ExtensionSettingBinding } from './extensionSettingBinding.js';
 import { GitHubSettingsModel } from '../../github/browser/githubSettingsModel.js';
 import { TraceSettingsModel } from '../../trace/browser/traceSettingsModel.js';
-import { SettingsSectionRenderer } from './settingsSectionRenderer.js';
+import { createContributedSettingsSections, SettingsSectionRenderer } from './settingsSectionRenderer.js';
+import { AgentRolesSettingsRenderer } from './agentRolesSettingsRenderer.js';
+import { ScreenshotSettingsRenderer } from './screenshotSettingsRenderer.js';
 import { trustedDomainsSetting } from '../../url/browser/trustedDomains.js';
 import { ITrustedDomainService } from '../../url/common/trustedDomainService.js';
-import { ScreenshotSettingsRenderer } from './screenshotSettingsRenderer.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -53,13 +53,11 @@ import type { IOpenSettingsOptions, ISetting } from '../../../services/preferenc
 import { isSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
 import { configurationSettingBinding, DefaultSettings, SettingsEditorModel } from '../../../services/preferences/common/settingsModels.js';
 import type { SettingWidgetOptions } from './settingsWidgets.js';
-import { SettingsRenderer, SettingsPageRenderer } from './settingsRenderers.js';
+import { SettingsRenderer, type SettingsPageRenderer } from './settingsRenderers.js';
 import { AICustomizationManagementEditorInput } from '../../chat/browser/aiCustomization/aiCustomizationManagementEditorInput.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { LanguageServerSettingsRenderer } from './languageServerSettingsRenderer.js';
-import { getSettingsSections } from '../../../services/preferences/browser/settingsSections.js';
 import { AgentTaskModelSettingsModel } from '../../chat/browser/agentTaskModelSettingsModel.js';
-import { AgentRolesSettingsRenderer } from './agentRolesSettingsRenderer.js';
 import { ModelSettingsRenderer } from './modelSettingsRenderer.js';
 import { DictationSettingsRenderer } from './dictationSettingsRenderer.js';
 import { AgentCapabilitiesSettings } from './agentCapabilitiesSettings.js';
@@ -68,7 +66,7 @@ import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/c
 import { SettingsSearchQuery } from './settingsSearch.js';
 import { SettingsSearchWidget } from './settingsWidgets.js';
 import { createSettingsLayout, settingsRootNodes, SettingsCategories, SettingsNavigation, type SettingsLayoutCategory, type SettingsNavigationDescriptor, type SettingsCategoryDescriptor, type SettingsCategoryGroupDescriptor } from './settingsLayout.js';
-import { SettingsTree } from './settingsTree.js';
+import type { SettingsTree } from './settingsTree.js';
 import { SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from './settingsTreeModels.js';
 import { TOCTree, TOCTreeModel, type SettingsTOCOpenEntry } from './tocTree.js';
 
@@ -275,7 +273,6 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.contents.push(
 			this._register(this.instantiationService.createInstance(AgentRolesSettingsRenderer, settingsContent)),
 			this._register(this.instantiationService.createInstance(ScreenshotSettingsRenderer, settingsContent)),
-			this._register(this.instantiationService.createInstance(BrowserPasswordSettingsRenderer, settingsContent)),
 			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, sandboxSettings, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings)),
 			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, traceSettings, AccessibleViewProviderId.TraceSettings, AccessibilityVerbositySettingId.TraceSettings)),
 			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, githubSettings, AccessibleViewProviderId.GitHubSettings, AccessibilityVerbositySettingId.GitHubSettings)),
@@ -283,11 +280,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 				await this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(CLOSE_EDITOR_COMMAND_ID));
 			}, undefined)),
 			this._register(this.instantiationService.createInstance(NetworkSettingsRenderer, settingsContent)),
-			...getSettingsSections().map(section => this._register(this.instantiationService.createInstance(
-				SettingsSectionRenderer, settingsContent,
-				this._register(this.instantiationService.createInstance(section.model)),
-				section.accessibleViewProviderId, section.accessibilityVerbositySettingId,
-			))),
+			...createContributedSettingsSections(this.instantiationService, this._store, settingsContent, 'workbench'),
 			this._register(this.instantiationService.createInstance(SettingsSectionRenderer, settingsContent, this._register(this.instantiationService.createInstance(AgentTaskModelSettingsModel, 'commitMessageModel')), AccessibleViewProviderId.ChatModelConfiguration, AccessibilityVerbositySettingId.ChatModelConfiguration)),
 			this._register(modelServices.createInstance(ModelSettingsRenderer, settingsContent)),
 			this._register(this.instantiationService.createInstance(DictationSettingsRenderer, settingsContent, { showGroupHeader: true })),
@@ -308,7 +301,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		);
 		this.languageServerSettings = this._register(this.instantiationService.createInstance(LanguageServerSettingsRenderer, settingsContent));
 		this.contents.push(this.languageServerSettings);
-		for (const content of this.contents) this._register(settingsRenderer.registerPage(content));
+		this._register(settingsRenderer.registerPages(this.contents));
 		this.rebuildContent();
 		for (const content of this.contents) {
 			this._register(content.onDidChange(() => this.rebuildContent()));
@@ -321,16 +314,12 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			}
 		}
 		this.treeModel.setNavigationTarget(initialCategory.id);
-		this.settingsTree = this._register(new SettingsTree(settingsContent, {
+		this.settingsTree = this._register(settingsRenderer.createTree(settingsContent, {
 			model: this.treeModel,
 			rootClassName: 'ash-settings-content-tree',
 			groupClassName: 'ash-configuration-settings-group ash-settings-content-group',
 			groupDescriptionClassName: 'ash-configuration-settings-group-description',
 			itemsClassName: 'ash-configuration-settings-list',
-			renderGroupHeader: header => settingsRenderer.render(header),
-			renderItem: item => settingsRenderer.render(item.value),
-			updateItem: item => { if (!('rendererId' in item.value)) settingsRenderer.update(item.value); },
-			disposeItem: item => { if (!('rendererId' in item.value)) settingsRenderer.disposeSetting(item.id); },
 		}));
 		this._register(this.treeModel.onDidChange(() => this.updateSearchPresentation()));
 		this.agentCapabilitiesSettings = this._register(new AgentCapabilitiesSettings(settingsContent, this.agentCapabilitiesService, this.remoteAgentService, this.workspaceTrust, this.localizationService, this.executionSettings));

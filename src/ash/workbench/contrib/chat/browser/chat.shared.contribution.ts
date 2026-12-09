@@ -181,12 +181,12 @@ registerSettingsSection({
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });
 registerSettingsSection({
-	id: 'chat.subscriptionUsage', categoryId: 'chat-usage', model: new SyncDescriptor(SubscriptionUsageSettingsModel),
+	id: 'chat.subscriptionUsage', categoryId: 'chat-usage', host: 'workbench', model: new SyncDescriptor(SubscriptionUsageSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatUsage,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatUsage,
 });
 registerSettingsSection({
-	id: 'chat.usage', categoryId: 'chat-usage', model: new SyncDescriptor(ChatUsageSettingsModel),
+	id: 'chat.usage', categoryId: 'chat-usage', host: 'workbench', model: new SyncDescriptor(ChatUsageSettingsModel),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatUsage,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatUsage,
 });

@@ -7,12 +7,20 @@ import { DisposableStore, toDisposable } from '../../../../../base/common/lifecy
 import { Emitter } from '../../../../../base/common/event.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import type { IBrowserPasswordService, BrowserPasswordState } from '../../../../../platform/browserView/common/browserPasswordService.js';
+import { IBrowserPasswordService, type BrowserPasswordState } from '../../../../../platform/browserView/common/browserPasswordService.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import type { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { DialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
-import { BrowserPasswordSettingsRenderer } from '../../browser/browserPasswordSettingsRenderer.js';
+import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { getSettingsSections } from '../../../../services/preferences/browser/settingsSections.js';
+import { SettingsSectionRenderer } from '../../../preferences/browser/settingsSectionRenderer.js';
+import '../../browser/browserView.contribution.js';
 
 suite('Saved website password settings', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -30,8 +38,21 @@ suite('Saved website password settings', () => {
 		const service: IBrowserPasswordService = { onDidChange: changed.event, readState: async () => state, update: async (...args) => { updates.push(args); }, delete: async id => { deleted.push(id); }, clear: async () => { deleted.push('*'); } };
 		const dialogs = store.add(new DialogService());
 		const configuration = store.add(new InMemoryConfigurationService());
-		const renderer = store.add(new BrowserPasswordSettingsRenderer(node, service, dialogs, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService, configuration));
-		return { [Symbol.dispose]: () => store.dispose(), renderer, dialogs, service, state, node: renderer.domNode, updates, deleted };
+		const services = store.add(new InstantiationService());
+		services.registerInstance(IBrowserPasswordService, service);
+		services.registerInstance(IDialogService, dialogs);
+		services.registerInstance(IConfigurationService, configuration);
+		services.registerInstance(IContextKeyService, store.add(new ContextKeyService()));
+		services.registerInstance(IContextViewService, store.add(new BrowserContextViewService(node)));
+		services.registerInstance(IContextMenuService, {} as IContextMenuService);
+		services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
+		const section = getSettingsSections('workbench').find(section => section.id === 'browser.savedPasswords')!;
+		const model = store.add(services.createInstance(section.model));
+		const renderer = store.add(services.createInstance(SettingsSectionRenderer, node, model,
+			section.accessibleViewProviderId, section.accessibilityVerbositySettingId));
+		const card = renderer.renderSection();
+		node.append(card);
+		return { [Symbol.dispose]: () => store.dispose(), renderer, dialogs, model, service, state, node: card, updates, deleted };
 	}
 
 	test('metadata can be filtered, edited with a fresh masked password and deleted through confirmation', async () => {
@@ -53,9 +74,26 @@ suite('Saved website password settings', () => {
 	});
 
 	test('a late metadata read cannot overwrite a hidden or disposed settings page', async () => {
-		using f = fixture(); const pending = promiseWithResolvers<BrowserPasswordState>();
-		f.service.readState = () => pending.promise; f.renderer.setVisible(true); f.renderer.setVisible(false);
-		pending.resolve(f.state); await settle(); assert.equal(f.node.querySelectorAll('li').length, 0);
-		f.renderer.dispose(); await settle(); assert.equal(f.node.isConnected, false);
+		using f = fixture();
+		let changes = 0;
+		using listener = f.model.onDidChange!(() => changes++);
+
+		const hidden = promiseWithResolvers<BrowserPasswordState>();
+		f.service.readState = () => hidden.promise;
+		f.renderer.setVisible(true);
+		f.renderer.setVisible(false);
+		hidden.resolve(f.state);
+		await settle();
+		assert.equal(changes, 0);
+		assert.equal(f.node.querySelector('li'), null);
+
+		const disposed = promiseWithResolvers<BrowserPasswordState>();
+		f.service.readState = () => disposed.promise;
+		f.renderer.setVisible(true);
+		f.renderer.dispose();
+		disposed.resolve(f.state);
+		await settle();
+		assert.equal(changes, 0);
+		assert.equal(f.node.isConnected, false);
 	});
 });

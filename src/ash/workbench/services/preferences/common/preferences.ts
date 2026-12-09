@@ -35,8 +35,18 @@ export type SettingsMenuOption =
 		| { readonly id: string; readonly options: readonly SettingsMenuOption[]; /** A local selection independent of the parent menu. */ readonly selectedValue?: string; }))
 	| { readonly separator: true; };
 
+export interface SettingsSectionListRow {
+	readonly label: string;
+	readonly actions: readonly {
+		readonly label: string;
+		readonly ariaLabel: string;
+		readonly run: () => Promise<void>;
+	}[];
+}
+
 export type SettingsSectionField = { readonly description?: string; } & (
 	| { readonly id: string; readonly kind: 'status'; readonly text: string; }
+	| { readonly id: string; readonly kind: 'list'; readonly label: string; readonly rows: readonly SettingsSectionListRow[]; }
 	| { readonly id: string; readonly kind: 'boolean'; readonly label: string; readonly value: boolean; readonly enabled: boolean; readonly setValue: (value: boolean) => void; }
 	| {
 		readonly id: string;

@@ -102,7 +102,7 @@ export class SessionsAgentsContent extends SettingsPageRenderer<SettingsSectionR
 	protected override buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
 		return [{
 			element: {
-				kind: 'item', id: 'agents.management', title: localize('sessions.settings.agents', 'Agents'), description: '',
+				kind: 'item', layout: 'section', id: 'agents.management', title: localize('sessions.settings.agents', 'Agents'), description: '',
 				keywords: [...this.roles.keywords, localize({ bundle: 'ash.settings', key: 'roles.custom' }, 'Custom Agents'), localize('sessions.teams.title', 'Teams'), 'teams', 'members'],
 				value: this.retainElement('agents.management', this.domNode),
 			},

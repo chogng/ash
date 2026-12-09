@@ -14,7 +14,6 @@ import { DefaultSettings } from '../../../../../services/preferences/common/sett
 import { createSettingsLayout, settingsRootNodes } from '../../../../preferences/browser/settingsLayout.js';
 import { SettingsRenderer } from '../../../../preferences/browser/settingsRenderers.js';
 import { SettingsTreeModel, type SettingsSectionReference } from '../../../../preferences/browser/settingsTreeModels.js';
-import { SettingsTree } from '../../../../preferences/browser/settingsTree.js';
 import { TOCTree, TOCTreeModel } from '../../../../preferences/browser/tocTree.js';
 import type { ISetting } from '../../../../../services/preferences/common/preferences.js';
 import '../../../../preferences/browser/media/settingsEditor.css';
@@ -710,12 +709,9 @@ function prepareSettings(): void {
 		onStatus: (message: string) => { requests.push(['settingsStatus', message]); },
 		onOpenSettings: async (key: string) => { requests.push(['settingsJson', key]); },
 	}));
-	disposables.add(new SettingsTree(content, {
+	disposables.add(renderer.createTree(content, {
 		model, rootClassName: 'ash-settings-content-tree', groupClassName: 'ash-configuration-settings-group',
 		groupDescriptionClassName: 'ash-configuration-settings-group-description', itemsClassName: 'ash-configuration-settings-list',
-		renderGroupHeader: header => renderer.render(header),
-		renderItem: item => renderer.render(item.value),
-		updateItem: item => { if (!('rendererId' in item.value)) renderer.update(item.value); }, disposeItem: item => renderer.disposeSetting(item.id),
 	}));
 	const toc = disposables.add(new TOCTree(navigation, new TOCTreeModel(model, () => [{
 		id: 'extensions', label: localize({ bundle: 'ash.settings', key: 'groups.extensions.label' }, 'Extensions'), description: '', categories: layout.map(entry => entry.descriptor),

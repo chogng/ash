@@ -16,7 +16,7 @@ import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewType, type AccessibleViewProviderId, type AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -25,12 +25,42 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import type { SettingsMenuOption, SettingsSectionField, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { getSettingsSections, type SettingsHost, type SettingsSectionContribution } from '../../../services/preferences/browser/settingsSections.js';
+import type { SettingsMenuOption, SettingsSectionField, SettingsSectionListRow, SettingsSectionModel } from '../../../services/preferences/common/preferences.js';
 import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
+
+interface SettingsSectionPlacement {
+	readonly categoryId?: string;
+	readonly rowPresentation?: 'general';
+}
+
+/** Each Settings opening owns its contributed models and the sections that render them. */
+export function createContributedSettingsSections(
+	instantiation: IInstantiationService,
+	owner: DisposableStore,
+	container: HTMLElement,
+	host: SettingsHost,
+	place?: (section: SettingsSectionContribution) => SettingsSectionPlacement,
+): readonly SettingsSectionRenderer[] {
+	const resources = new DisposableStore();
+	try {
+		const renderers = getSettingsSections(host).map(section => {
+			const model = resources.add(instantiation.createInstance(section.model));
+			return resources.add(instantiation.createInstance(SettingsSectionRenderer, { container, ...place?.(section) }, model,
+				section.accessibleViewProviderId, section.accessibilityVerbositySettingId));
+		});
+		owner.add(resources);
+		return renderers;
+	} catch (error) {
+		resources.dispose();
+		throw error;
+	}
+}
 
 /** Renders service-backed sections from data while preserving controls and focus across updates. */
 export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectionReference> {
-	public get categoryId(): string { return this.model.categoryId; }
+	public readonly categoryId: string;
 	public override get settingIds(): readonly string[] | undefined { return this.model.settingIds; }
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
@@ -38,7 +68,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 	private readonly titleDomNode: HTMLElement | undefined;
 	private readonly descriptionDomNode: HTMLElement | undefined;
 	private readonly fieldsDomNode: HTMLElement;
-	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | SelectBox | Switch | HTMLElement>();
+	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | SelectBox | Switch | SettingsSectionList | HTMLElement>();
 	private readonly actionsDomNode: HTMLElement;
 	private readonly fields = new Map<string, SettingsSectionField>();
 	private readonly descriptions = new Map<string, HTMLElement>();
@@ -46,7 +76,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 	private pendingFocus: HTMLElement | undefined;
 	private readonly generalRows: boolean;
 
-	constructor(host: HTMLElement | { readonly container: HTMLElement; readonly rowPresentation?: 'general'; readonly hideInnerTitle?: boolean; }, private readonly model: SettingsSectionModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
+	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly hideInnerTitle?: boolean; }), private readonly model: SettingsSectionModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
 		@IContextViewService private readonly contextView: IContextViewService,
 		@IContextMenuService private readonly contextMenu: IContextMenuService,
 		@IConfigurationService configuration: IConfigurationService,
@@ -54,7 +84,8 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
 	) {
 		super();
-		const { container, rowPresentation, hideInnerTitle } = isHTMLElement(host) ? { container: host } : host;
+		const { container, categoryId, rowPresentation, hideInnerTitle } = isHTMLElement(host) ? { container: host } : host;
+		this.categoryId = categoryId ?? model.categoryId;
 		this.generalRows = rowPresentation === 'general';
 		const document = container.ownerDocument;
 		this.domNode = h(document, 'div'); this.domNode.className = 'ash-settings-section';
@@ -129,9 +160,19 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 	}
 
 	protected override buildNodes(): readonly SettingsTreeNode<SettingsSectionReference>[] {
-		const item: SettingsTreeNode<SettingsSectionReference> = { element: { kind: 'item', id: this.model.itemId ?? `${this.categoryId}.section`, title: this.model.title, description: this.model.description, keywords: [this.categoryId, ...this.model.keywords ?? [], ...this.model.fields.flatMap(field => field.kind === 'status' ? [] : [field.label])], value: this.retainElement(this.model.itemId ?? `${this.categoryId}.section`, this.renderSection()) } };
-		if (this.model.groupId === null) { return [item]; }
-		return [{ element: { kind: 'group', id: this.model.groupId ?? `${this.categoryId}.services`, title: this.model.groupTitle ?? this.model.title, description: '' }, children: [item] }];
+		const id = this.model.itemId ?? `${this.model.categoryId}.section`;
+		const metadata = {
+			id,
+			title: this.model.title,
+			description: this.model.description,
+			keywords: [this.model.categoryId, ...this.model.keywords ?? [], ...this.model.fields.flatMap(field => field.kind === 'status' ? [] : [field.label])],
+		};
+		const element = this.renderSection();
+		if (this.model.groupId === null) return [this.retainSection(metadata, element)];
+		return [{
+			element: { kind: 'group', id: this.model.groupId ?? `${this.model.categoryId}.services`, title: this.model.groupTitle ?? this.model.title, description: '' },
+			children: [{ element: { ...metadata, kind: 'item', value: this.retainElement(id, element) } }],
+		}];
 	}
 
 	public setVisible(visible: boolean): void {
@@ -149,6 +190,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 		const content = this.model.fields.map(field => {
 			switch (field.kind) {
 				case 'status': return field.text;
+				case 'list': return [field.label, ...field.rows.map(row => row.label)].join('\n');
 				case 'action': return [field.label, field.description, field.actionLabel].filter(Boolean).join(': ');
 				case 'text': return [`${field.label}: ${field.value}`, field.validationMessage].filter(Boolean).join('\n');
 				case 'select': return `${field.label}: ${field.options.find(option => option.value === field.value)?.label ?? ''}`;
@@ -174,7 +216,7 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 				const generalRow = settingAction || this.generalRows && standalone;
 				let container = this.fieldsDomNode;
 				let copy = container;
-				if (settingAction || standalone && field.kind !== 'status' && field.kind !== 'action') {
+				if (settingAction || standalone && field.kind !== 'status' && field.kind !== 'action' && field.kind !== 'list') {
 					container = h(this.domNode.ownerDocument, 'div');
 					container.className = generalRow ? 'ash-configuration-setting' : 'ash-settings-field-row';
 					if (settingAction) container.classList.add('ash-settings-action-row');
@@ -200,6 +242,10 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 					control.setAttribute('role', 'status');
 					control.setAttribute('aria-live', 'polite');
 					this.fieldsDomNode.append(control);
+				} else if (field.kind === 'list') {
+					control = this._register(new SettingsSectionList(this.fieldsDomNode, () => {
+						this.fieldsDomNode.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+					}));
 				} else if (field.kind === 'text') {
 					const label = h(this.domNode.ownerDocument, 'label');
 					label.textContent = field.label;
@@ -310,7 +356,9 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 				this.controls.set(field.id, control);
 			}
 			if (field.kind === 'status' && isHTMLElement(control)) { if (control.textContent !== field.text) { control.textContent = field.text; } }
+			else if (field.kind === 'list' && control instanceof SettingsSectionList) { control.update(field.label, field.rows); }
 			else if (field.kind === 'text' && control instanceof InputBox) {
+				control.placeholder = field.placeholder;
 				// Status and unrelated setting updates should leave uncommitted text alone.
 				if (!field.commitOnChange || !field.enabled || previous?.kind !== 'text' || previous.value !== field.value) {
 					control.value = field.value;
@@ -355,6 +403,40 @@ export class SettingsSectionRenderer extends SettingsPageRenderer<SettingsSectio
 	private menuValueLabel(field: Extract<SettingsSectionField, { kind: 'menu'; }>): string {
 		const value = field.valueDescription ? `${field.valueLabel} ${field.valueDescription}` : field.valueLabel;
 		return localize({ bundle: 'ash.settings', key: 'section.menuValue' }, '{0}: {1}', field.label, value);
+	}
+}
+
+class SettingsSectionList extends Disposable {
+	private readonly element: HTMLElement;
+	private readonly rowControls = this._register(new DisposableStore());
+	private rows: readonly SettingsSectionListRow[] | undefined;
+
+	constructor(container: HTMLElement, private readonly restoreFocus: () => void) {
+		super();
+		this.element = h(container.ownerDocument, 'ul', { className: 'ash-settings-section-list' });
+		container.append(this.element);
+	}
+
+	update(label: string, rows: readonly SettingsSectionListRow[]): void {
+		this.element.setAttribute('aria-label', label);
+		if (this.rows === rows) return;
+		this.rows = rows;
+		const document = this.element.ownerDocument;
+		const hadFocus = this.element.contains(document.activeElement);
+		this.rowControls.clear();
+		this.element.replaceChildren();
+		for (const row of rows) {
+			const item = h(document, 'li', { className: 'ash-settings-field-row' });
+			item.append(h(document, 'span', { className: 'ash-settings-field-copy' }, row.label));
+			const actions = h(document, 'div', { className: 'ash-settings-section-actions' });
+			item.append(actions);
+			this.element.append(item);
+			for (const action of row.actions) {
+				const button = this.rowControls.add(new Button(actions, { ...defaultButtonStyles, label: action.label, ariaLabel: action.ariaLabel, presentation: 'secondary' }));
+				this.rowControls.add(button.onDidClick(() => { void action.run(); }));
+			}
+		}
+		if (hadFocus) this.restoreFocus();
 	}
 }
 

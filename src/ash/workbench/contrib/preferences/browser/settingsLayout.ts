@@ -7,7 +7,7 @@ import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../comments/commo
 import type { IConfiguredSetting, ISetting, ISettingsGroup, SettingsPresentation } from '../../../services/preferences/common/preferences.js';
 import { TRUSTED_DOMAINS_SETTING_ID } from '../../url/browser/trustedDomains.js';
 import { localize } from '../../../../nls.js';
-import type { SettingsTreeNode } from './settingsTreeModels.js';
+import type { SettingsTreeGroup, SettingsTreeNode } from './settingsTreeModels.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../memories/browser/memorySettings.js';
 
 export interface SettingsGroupDescriptor {
@@ -961,21 +961,53 @@ export class SettingsLayout {
 					assertSettingsLayoutId('setting ID', setting.id);
 					assertSettingsLayoutText(`setting '${setting.id}' title`, setting.title);
 					addSettingsLayoutId(nodeIds, setting.id, 'setting');
-					return {
-						element: {
-							kind: 'item',
-							id: setting.id,
-							title: setting.title,
-							description: setting.description,
-							keywords: [setting.id, ...(setting.keywords ?? [])],
-							tags: setting.tags,
-							value: setting,
-						},
-					};
+					return settingsLayoutItem(setting);
 				}),
 			};
 		});
 	}
+}
+
+export function settingsLayoutItem(setting: ISetting): SettingsTreeNode<ISetting> {
+	return {
+		element: {
+			kind: 'item',
+			id: setting.id,
+			title: setting.title,
+			description: setting.description,
+			keywords: [setting.id, ...(setting.keywords ?? [])],
+			tags: setting.tags,
+			value: setting,
+		}
+	};
+}
+
+/** Place consecutive settings rows in one card without absorbing named groups or self-contained sections. */
+export function groupSettingsRows<T>(category: Pick<SettingsTreeGroup, 'id' | 'title'>, nodes: readonly SettingsTreeNode<T>[]): readonly SettingsTreeNode<T>[] {
+	const groups: SettingsTreeNode<T>[] = [];
+	let rows: SettingsTreeNode<T>[] | undefined;
+	for (const node of nodes) {
+		if (node.element.kind === 'group' || node.element.layout === 'section') {
+			groups.push(node);
+			rows = undefined;
+			continue;
+		}
+		if (!rows) {
+			rows = [];
+			groups.push({
+				element: {
+					kind: 'group',
+					id: `${category.id}.rows.${node.element.id}`,
+					title: category.title,
+					description: '',
+					hideHeading: true,
+				},
+				children: rows,
+			});
+		}
+		rows.push(node);
+	}
+	return groups;
 }
 
 export function settingsRootNodes(categories: readonly SettingsLayoutCategory[]): readonly SettingsTreeNode<ISetting>[] {

@@ -14,6 +14,32 @@
 	display: none;
 }
 
+.ash-settings-tree.is-outlined {
+	gap: var(--ash-spacing-size240);
+}
+
+.ash-settings-tree.is-outlined .ash-configuration-settings {
+	max-width: none;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-tree.is-outlined .ash-settings-tree-group-title {
+	margin: 0 0 var(--ash-spacing-size120);
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-heading3);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-settings-tree.is-outlined
+	.is-settings-root
+	> .ash-settings-tree-group-title {
+	margin-block-end: 0;
+}
+
+.ash-settings-tree.is-outlined .ash-settings-tree-group-description:empty {
+	display: none;
+}
+
 .ash-configuration-settings {
 	display: flex;
 	max-width: 760px;

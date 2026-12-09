@@ -10,6 +10,14 @@
 	padding: 0;
 }
 
+/* A section made of rows inherits the card's edges through those rows. */
+.ash-settings-section:not(
+		.ash-settings-card-section,
+		:has(> h5, > p:not(:empty))
+	):has(> .ash-settings-item-list) {
+	padding: 0;
+}
+
 .ash-settings-card > .ash-settings-section-status {
 	margin: 0;
 	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
@@ -30,6 +38,17 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-section-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ash-settings-section-list > .ash-settings-field-row {
+	padding-inline: 0;
+	overflow-wrap: anywhere;
 }
 
 .ash-settings-field-row.ash-settings-multiline-field {
