@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, type Dirent } from 'node:fs';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
@@ -31,11 +31,14 @@ export class PreparedInputs {
 export async function fingerprintPaths(paths: readonly string[], accepts: (path: string, directory: boolean) => boolean = () => true): Promise<string> {
 	const hash = createHash('sha256');
 	const files: string[] = [];
-	async function visit(path: string): Promise<void> {
-		let metadata;
-		try { metadata = await stat(path); }
-		catch (error) {
+	async function visit(path: string, entry?: Dirent): Promise<void> {
+		// Directory entries already give us the file type. Resolve explicit roots
+		// with stat so callers can still fingerprint a symlink to a file or directory.
+		const metadata = entry ?? await stat(path).catch(error => {
 			if (error.code !== 'ENOENT') { throw error; }
+			return undefined;
+		});
+		if (!metadata) {
 			hash.update(JSON.stringify([path, 'missing']));
 			return;
 		}
@@ -44,7 +47,7 @@ export async function fingerprintPaths(paths: readonly string[], accepts: (path:
 			hash.update(JSON.stringify([path, 'directory']));
 			// Match the generators' traversal and avoid following linked directory cycles.
 			for (const entry of (await readdir(path, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
-				if (!entry.isSymbolicLink()) { await visit(resolve(path, entry.name)); }
+				if (!entry.isSymbolicLink()) { await visit(resolve(path, entry.name), entry); }
 			}
 		} else if (metadata.isFile()) {
 			files.push(path);
@@ -59,7 +62,11 @@ export async function fingerprintPaths(paths: readonly string[], accepts: (path:
 			let content = fileFingerprints.get(path);
 			if (content?.signature !== signature) {
 				const digest = createHash('sha256');
-				for await (const bytes of createReadStream(path)) { digest.update(bytes); }
+				if (metadata.size <= 256n * 1024n) {
+					digest.update(await readFile(path));
+				} else {
+					for await (const bytes of createReadStream(path)) { digest.update(bytes); }
+				}
 				content = { signature, digest: digest.digest('hex') };
 				fileFingerprints.set(path, content);
 			}

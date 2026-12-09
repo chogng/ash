@@ -1,17 +1,20 @@
 import ts from 'typescript';
 import type { Plugin } from 'vite';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { LanguagePackCatalog } from '../../src/ash/platform/languagePacks/common/languagePackContract.ts';
 import { ASH_LOCALIZATION_CATALOG_VERSION, validateLanguagePackCatalog } from '../../src/ash/platform/languagePacks/common/languagePackContract.ts';
 import { watchRebuild } from '../lib/watchRebuild.ts';
-import { fingerprintPaths, PreparedInputs } from '../lib/preparedInputs.ts';
+import { fingerprintPaths, PreparedInputs, readJsonCache, writeJsonCache } from '../lib/preparedInputs.ts';
 import { readPreinstalledLanguagePackIds } from './languagePacks.ts';
 import { readExtensionUiTargets } from '../builtin/extensionManifest.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
 const localizationInputs = new PreparedInputs(resolve(repository, '.build/localization-inputs.json'));
+const localizationDirectory = resolve(repository, '.build/desktop/localization');
+const sourceMessagesPath = resolve(repository, '.build/localization-source-messages.json');
 export const localizationWatchRoots = ['src/ash', 'localization', 'extensions'].map(path => resolve(repository, path));
 
 export function isLocalizationInput(path: string): boolean {
@@ -47,14 +50,20 @@ export interface LocalizationSource { readonly path: string; readonly text: stri
 type RecordMessageLocation = (id: string, path: string, line: number, column: number) => void;
 
 /** Stable bundle/key IDs are retained when source files move between domains. */
-export function extractLocalizationMessages(sources: readonly LocalizationSource[], recordLocation?: RecordMessageLocation): Bundles {
+export function extractLocalizationMessages(
+	sources: readonly LocalizationSource[],
+	recordLocation?: RecordMessageLocation,
+	recordSourceMessages?: (path: string, messages: Bundles) => void,
+): Bundles {
 	const bundles: Bundles = {};
 	for (const input of sources) {
 		// Escapes can spell either an NLS import or registerColor, so keep those files on the parser path.
 		if (!/nls\.js|localizationService\.js|localizationKey|ariaLabelKey|registerColor|\\/u.test(input.text)) { continue; }
 		const source = ts.createSourceFile(input.path, input.text, ts.ScriptTarget.Latest, true);
+		const sourceMessages: Bundles | undefined = recordSourceMessages && {};
 		const declareMessage = (bundle: string, key: string, message: string, node: ts.Node): void => {
 			addMessage(bundles, bundle, key, message, input.path);
+			if (sourceMessages) { addMessage(sourceMessages, bundle, key, message, input.path); }
 			if (recordLocation) {
 				const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
 				recordLocation(`${bundle}/${key}`, input.path, line + 1, character + 1);
@@ -234,6 +243,7 @@ export function extractLocalizationMessages(sources: readonly LocalizationSource
 			ts.forEachChild(node, child => visit(child, services, wrappers));
 		};
 		visit(source);
+		if (sourceMessages && Object.keys(sourceMessages).length > 0) recordSourceMessages?.(input.path, sourceMessages);
 	}
 	return bundles;
 }
@@ -256,7 +266,7 @@ export function validateLocalizationTranslation(english: Bundles, translations: 
 export async function generateLocalization(check = false, reportMissing = false): Promise<boolean> {
 	if (check || reportMissing) { return generate(check, reportMissing); }
 	return localizationInputs.prepare(localizationFingerprint,
-		() => fingerprintPaths([resolve(repository, '.build/desktop/localization')]), () => generate(false));
+		() => fingerprintPaths([localizationDirectory, sourceMessagesPath]), () => generate(false));
 }
 
 async function generate(check: boolean, reportMissing = false): Promise<boolean> {
@@ -298,7 +308,10 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		if (previous) previous.push(location);
 		else locations.set(id, [location]);
 	};
-	const english = extractLocalizationMessages(sources, locations ? recordLocation : undefined);
+	const sourceMessages: Record<string, string> = Object.create(null);
+	const english = extractLocalizationMessages(sources, locations ? recordLocation : undefined, check ? undefined : (path, messages) => {
+		sourceMessages[path] = messageSignature(messages);
+	});
 	const declarations = await readDomains(resolve(resourceRoot, 'en')).catch(error => {
 		if (error.code === 'ENOENT') return {};
 		throw error;
@@ -382,7 +395,6 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		}
 	}
 	if (check) { return false; }
-	const directory = resolve(repository, '.build/desktop/localization');
 	const contract = '../../../src/ash/platform/languagePacks/common/languagePackContract.js';
 	const header = `// Generated by build/resources/localization.ts. Edit feature NLS declarations or language pack extensions instead.\nimport type { LanguagePackCatalog } from '${contract}';\n`;
 	// Optional catalogs are standalone packages only; hosts import the explicit product defaults.
@@ -462,23 +474,25 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		}
 	}
 	let changed = false;
-	for (const file of await readdir(directory).catch(error => {
+	for (const file of await readdir(localizationDirectory).catch(error => {
 		if (error.code === 'ENOENT') return [];
 		throw error;
 	})) {
 		if (/^localization(?:Catalog|Messages)\..+\.ts$/u.test(file) && !outputs.some(output => output.file === file)) {
-			await rm(resolve(directory, file));
+			await rm(resolve(localizationDirectory, file));
 			changed = true;
 		}
 	}
 	for (const output of outputs) {
-		const target = resolve(directory, output.file);
+		const target = resolve(localizationDirectory, output.file);
 		const current = await readFile(target, 'utf8').catch(error => { if (error.code === 'ENOENT') return ''; throw error; });
 		if (current === output.text) continue;
 		await mkdir(resolve(target, '..'), { recursive: true });
 		await writeFile(target, output.text);
 		changed = true;
 	}
+	// The watcher only parses files that change after these catalogs were generated.
+	await writeJsonCache(sourceMessagesPath, sourceMessages);
 	return changed;
 }
 
@@ -524,14 +538,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Compare saved product sources with the messages seen at the last successful preparation. */
 export async function createLocalizationWatchFilter(): Promise<(paths: ReadonlySet<string>, prepare: () => Promise<boolean>) => Promise<boolean>> {
+	await generateLocalization();
+	const snapshot = await readJsonCache(sourceMessagesPath);
+	if (!snapshot) throw new Error('Missing localization source messages after preparation');
 	const [sourceRoot] = localizationWatchRoots;
-	const signature = (input: LocalizationSource): string => JSON.stringify(sortBundles(extractLocalizationMessages([input])));
-	const empty = '{}';
 	const messages = new Map<string, string>();
-	for (const input of await readSources(sourceRoot)) {
-		const value = signature(input);
-		if (value !== empty) messages.set(resolve(sourceRoot, input.path), value);
+	for (const [path, value] of Object.entries(snapshot)) {
+		if (typeof value !== 'string' || !/^[a-f0-9]{64}$/u.test(value)) throw new Error('Invalid localization source message signature');
+		messages.set(resolve(repository, path), value);
 	}
+	const empty = messageSignature({});
 	return async (paths, prepare) => {
 		const updates = new Map<string, string>();
 		let changed = false;
@@ -546,7 +562,7 @@ export async function createLocalizationWatchFilter(): Promise<(paths: ReadonlyS
 				if (error.code === 'ENOENT') return '';
 				throw error;
 			});
-			const value = signature({ path: relative(sourceRoot, file), text });
+			const value = messageSignature(extractLocalizationMessages([{ path: relative(repository, file), text }]));
 			if (value !== (messages.get(file) ?? empty)) updates.set(file, value);
 		}
 		if (!changed && updates.size === 0) return false;
@@ -557,6 +573,10 @@ export async function createLocalizationWatchFilter(): Promise<(paths: ReadonlyS
 		}
 		return published;
 	};
+}
+
+function messageSignature(messages: Bundles): string {
+	return createHash('sha256').update(JSON.stringify(sortBundles(messages))).digest('hex');
 }
 
 /** Rebuild the startup resource when a feature declaration or translation changes. */
@@ -571,7 +591,7 @@ export function localizationPlugin(options: { watch?: boolean; } = {}): Plugin {
 			// Failed replacement preparation must not retire a still-serving dev server.
 			if (development) {
 				if (options.watch !== false) filter = await createLocalizationWatchFilter();
-				await generateLocalization();
+				else await generateLocalization();
 			}
 		},
 		async buildStart() {

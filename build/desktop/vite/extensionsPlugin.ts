@@ -20,7 +20,6 @@ export function browserExtensionsPlugin(): Plugin {
 				// Preflight resources while Vite still serves the previous configuration.
 				// A failed buildStart would run after that server has already closed.
 				localizationFilter = await createLocalizationWatchFilter();
-				await generateLocalization();
 				await prepareBuiltinExtensions();
 				for (const entry of await readdir(browserExtensionRoots[0], { withFileTypes: true })) {
 					if (!entry.isDirectory()) {

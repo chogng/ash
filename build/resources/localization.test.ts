@@ -272,7 +272,12 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	assert.equal(manifest.browser, undefined);
 	assert.deepEqual(await readdir(dirname(join(root, entry))), ['localizationCatalogs.ts']);
 	const before = await Promise.all(outputs.map(async file => (await stat(join(generated, file), { bigint: true })).mtimeNs));
+	// Recreate a damaged watch baseline without rewriting the product catalogs.
+	const watchSnapshot = join(root, '.build/localization-source-messages.json');
+	const originalSnapshot = await readFile(watchSnapshot, 'utf8');
+	await writeFile(watchSnapshot, '{}');
 	run(['build/resources/localization.ts']);
+	assert.equal(await readFile(watchSnapshot, 'utf8'), originalSnapshot);
 	assert.deepEqual(await Promise.all(outputs.map(async file => (await stat(join(generated, file), { bigint: true })).mtimeNs)), before);
 	for (const target of ['main', 'test']) {
 		const output = `.build/desktop/${target}`;
@@ -342,6 +347,15 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		} while (Date.now() < updatedBy);
 		assert.match(catalog, /After edit/, 'unimported declarations update the language resource');
 		assert.match(catalog, /Package after/, 'unimported package declarations update the language resource');
+
+		await rm(dormant);
+		const removedBy = Date.now() + 5_000;
+		do {
+			catalog = await readFile(join(generated, 'localizationCatalog.en.ts'), 'utf8');
+			if (!catalog.includes('After edit')) break;
+			await delay(20);
+		} while (Date.now() < removedBy);
+		assert.doesNotMatch(catalog, /After edit/, 'deleting a watched source removes its declarations');
 
 		const httpServer = server.httpServer!;
 		const translations = join(root, 'extensions/language-pack-zh-cn/translations/messages.json');
