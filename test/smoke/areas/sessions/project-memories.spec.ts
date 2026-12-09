@@ -27,17 +27,24 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		const first = await add('项目记忆样本', '本项目记忆');
 		const other = await add('另一个项目', '其他项目记忆');
 		await client.request(APP_SERVER_METHODS['project/create'], {
+			commandId: randomUUID(), projectId: randomUUID(), name: '代码项目样本', description: '', materials: [], scope: 'code',
+		});
+		await client.request(APP_SERVER_METHODS['project/create'], {
 			commandId: randomUUID(), projectId: randomUUID(), name: '空记忆项目', description: '', materials: [], scope: 'chat',
 		});
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const projects = page.locator('.ash-projects');
+		const sidebar = page.locator('.ash-projects-view');
+		const projectRow = (name: string) => sidebar.locator('[data-project-id]').filter({
+			has: page.getByRole('button', { name, exact: true }),
+		});
 		const view = projects.getByRole('button', { name: '查看记忆', exact: true });
 		const dialog = page.getByRole('dialog', { name: '项目记忆', exact: true });
 		const content = new Editor(dialog);
 		const save = dialog.getByRole('button', { name: '保存', exact: true });
 		const memories = dialog.getByRole('combobox', { name: '已保存的记忆' });
-		await projects.getByRole('button', { name: '空记忆项目', exact: true }).click();
+		await sidebar.getByRole('button', { name: '空记忆项目', exact: true }).click();
 		await view.press('Enter');
 		await expect(content.input).toBeEditable();
 		await expect(save).toBeDisabled();
@@ -49,8 +56,18 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		await content.waitForEditorContents(text => text === '新建的项目记忆');
 		await page.keyboard.press('Escape');
 		await expect(view).toBeFocused();
-		await page.locator('.ash-projects-breadcrumb').getByRole('button', { name: '项目', exact: true }).click();
-		await projects.getByRole('button', { name: '项目记忆样本', exact: true }).click();
+		const more = projectRow('项目记忆样本').getByRole('button', { name: '更多项目操作', exact: true });
+		await more.press('Enter');
+		await page.getByRole('menuitem', { name: '项目设置', exact: true }).press('ArrowDown');
+		const memoryEntry = page.getByRole('menuitem', { name: '项目记忆', exact: true });
+		await expect(memoryEntry).toBeFocused();
+		await memoryEntry.press('Enter');
+		await expect(memories).toHaveText('本项目记忆');
+		await content.waitForEditorContents(text => text === '初始内容');
+		await expect(projects).toHaveAccessibleName('空记忆项目');
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		await sidebar.getByRole('button', { name: '项目记忆样本', exact: true }).click();
 		await view.press('Enter');
 		await expect(memories).toHaveText('本项目记忆');
 		await expect(dialog).not.toHaveAttribute('aria-modal', 'true');
@@ -79,6 +96,10 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		const read = (memory: typeof first) => client.request(APP_SERVER_METHODS['memory/read'], memory);
 		expect((await read(first)).body).toBe('更新的项目记忆\n保留换行');
 		expect((await read(other)).body).toBe('初始内容');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		await page.getByRole('button', { name: '代码项目样本', exact: true }).press('Shift+F10');
+		await expect(page.getByRole('menuitem', { name: '置顶', exact: true })).toBeVisible();
+		await expect(memoryEntry).toHaveCount(0);
 	} finally {
 		await connection.close();
 	}

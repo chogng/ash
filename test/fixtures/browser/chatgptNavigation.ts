@@ -16,7 +16,6 @@ import { ILifecycleService } from '../../../src/ash/workbench/services/lifecycle
 import { ProjectsEditorPane } from '../../../src/ash/sessions/contrib/projects/browser/projectsEditor.js';
 import { Menus } from '../../../src/ash/sessions/browser/menus.js';
 import { ISessionFolderAuthorizationService } from '../../../src/ash/sessions/services/workspace/common/sessionFolderAuthorizationService.js';
-import { ProjectTitleBarContribution } from '../../../src/ash/sessions/contrib/projects/browser/projectTitleBarWidget.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../src/ash/platform/actions/browser/toolbar.js';
 import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
 import { IHistoryService } from '../../../src/ash/workbench/services/history/common/history.js';
@@ -676,7 +675,6 @@ async function openProjectsEntry(entry: Parameters<ISessionsEntryService['openEn
 const showProjectsSidebar = showProjectsPreview || parameters.has('projects') && !parameters.has('chatSidebar');
 await views.openViewContainer(showProjectsSidebar ? projectsViewContainerId : CHAT_WORKSPACE_NAVIGATION_ID);
 if (parameters.has('projects')) showProjectsEditor();
-resources.add(services.createInstance(ProjectTitleBarContribution));
 const resize = new ResizeObserver(layoutSidebar);
 resize.observe(host);
 resize.observe(title);

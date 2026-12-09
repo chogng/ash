@@ -179,7 +179,6 @@
 
 .ash-sessions-titlebar-page-content {
 	box-sizing: border-box;
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
 	padding-inline-end: var(--ash-spacing-size120);
 }
 

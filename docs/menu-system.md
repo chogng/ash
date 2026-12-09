@@ -271,6 +271,9 @@ Titlebar 因而只依赖 `MenuId.TitleBar`，不需要知道 Toggle Panel 是哪
 `MenuWorkbenchToolBar` 再接管菜单数据的解析和刷新。常驻工具栏使用 `role="toolbar"`，
 它的按钮可以打开菜单。按钮能打开菜单这件事本身与 action 来源无关。
 
+动作菜单通过共享下拉控件或上下文菜单委托指定 `menuWidth: 'content'`，使菜单和子菜单
+按内容定宽。默认模式采用宿主的菜单最小宽度。
+
 Workbench Part、View 或 Contribution 需要标准工具栏时，按 action 来源选择
 `WorkbenchToolBar` 或 `MenuWorkbenchToolBar`。后者通过菜单贡献和 Context Key 更新内容，
 由它自己管理 action 列表。

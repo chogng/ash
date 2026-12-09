@@ -146,6 +146,7 @@ export class ContextMenuHandler extends Disposable {
 			layer: delegate.layer ?? 10,
 			className: delegate.getMenuClassName?.(),
 			submenuClassName: delegate.submenuClassName,
+			width: delegate.menuWidth,
 			iconPlacement: delegate.iconPlacement ?? this.contextViewService.menuIconPlacement,
 			actionViewItemProvider: delegate.getActionViewItem,
 			getCheckedActionsRepresentation: delegate.getCheckedActionsRepresentation,

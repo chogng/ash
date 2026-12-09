@@ -192,7 +192,7 @@ for (const locale of ['en', 'zh-CN'])
 		await input.fill('Search project fixture');
 		await expect(picker.getByRole('option')).toHaveCount(1);
 		await input.press('Enter');
-		await expect(page.locator('.ash-sessions-titlebar .ash-project-titlebar-name')).toHaveText('Search project fixture');
+		await expect(page.locator('.ash-projects')).toHaveAccessibleName('Search project fixture');
 		if (!(await search.isVisible())) {
 			await page
 				.getByRole('button', { name: locale === 'en' ? 'Show sidebar' : '显示侧栏', exact: true })
@@ -1586,7 +1586,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(recentRows.getByRole('button', { name: 'Task from Host B', exact: true })).toBeVisible();
 		await chatMode.click();
 		await chatProject.click();
-		await expect(page.locator('.ash-sessions-titlebar .ash-project-titlebar-name')).toHaveText('Search project fixture');
+		await expect(page.locator('.ash-projects')).toHaveAccessibleName('Search project fixture');
 	});
 
 test('Accounts menu focuses the first item only on keyboard open', async ({ page }) => {

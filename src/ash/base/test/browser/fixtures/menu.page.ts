@@ -1,7 +1,7 @@
 import { Action, ActionRunner, Separator, SubmenuAction, type IAction } from '../../../common/actions.js';
 import { DeferredPromise } from '../../../common/async.js';
 import { DisposableStore, MutableDisposable } from '../../../common/lifecycle.js';
-import { Menu, HorizontalDirection, VerticalDirection } from '../../../browser/ui/menu/menu.js';
+import { Menu, HorizontalDirection, VerticalDirection, type IMenuOptions } from '../../../browser/ui/menu/menu.js';
 import { MenuBar } from '../../../browser/ui/menu/menubar.js';
 import { getActiveElement } from '../../../browser/dom.js';
 import { ContextView, ContextViewFocusRestore } from '../../../browser/ui/contextview/contextview.js';
@@ -35,7 +35,8 @@ const overlay = Object.assign(new EventTarget(), {
 let overlayRect = new DOMRect();
 Object.defineProperty(navigator, 'windowControlsOverlay', { configurable: true, value: overlay });
 
-function mount(kind: 'basic' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check'): void {
+function mount(kind: 'basic' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check',
+	width?: IMenuOptions['width']): void {
 	scene.clear();
 	host.replaceChildren();
 	host.style.transform = '';
@@ -95,6 +96,7 @@ function mount(kind: 'basic' | 'nested' | 'long' | 'shadow' | 'left' | 'async' |
 		: [primary, action('after', '&After'), first, second];
 	menu = lifetime.add(new Menu(container, actions, {
 		enableMnemonics: true,
+		width,
 		iconPlacement,
 		expandDirection: kind === 'left' ? { horizontal: HorizontalDirection.Left, vertical: VerticalDirection.Above } : undefined,
 		context: { version: 1 },

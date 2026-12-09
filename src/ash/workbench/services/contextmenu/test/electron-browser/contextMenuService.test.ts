@@ -282,6 +282,13 @@ test('macOS switches context menu implementation when the menu style changes', a
 	});
 	finishPopup({});
 	await new Promise<void>(resolve => setTimeout(resolve, 0));
+	service.showContextMenu({
+		getAnchor: () => environment.window.document.querySelector('button')!,
+		getActions: () => [action],
+		menuWidth: 'content',
+	});
+	assert.ok(activeView?.content.classList.contains('ash-menu-content-width'));
+	service.hideContextMenu();
 	await configurationService.updateValue('window.menuStyle', 'custom');
 	assert.equal(service.contextMenuStyle, 'custom');
 	service.showContextMenu({
@@ -290,9 +297,9 @@ test('macOS switches context menu implementation when the menu style changes', a
 		anchorAlignment: AnchorAlignment.Left,
 		anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
 	});
-	assert.deepEqual(events, ['show', 'hide', 'show']);
+	assert.deepEqual(events, ['show', 'hide', 'show', 'hide', 'show']);
 	service.hideContextMenu();
-	assert.deepEqual(events, ['show', 'hide', 'show', 'hide']);
+	assert.deepEqual(events, ['show', 'hide', 'show', 'hide', 'show', 'hide']);
 	environment.window.close();
 	Reflect.deleteProperty(globalThis, 'window');
 	Reflect.deleteProperty(globalThis, 'Node');

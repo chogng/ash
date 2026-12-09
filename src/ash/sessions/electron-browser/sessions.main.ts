@@ -363,7 +363,6 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',
 					'sessions.contrib.codeReview.replies',
-					'sessions.contrib.projectTitleBar',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',
 					SessionsApplicationBadge.ID,

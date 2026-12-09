@@ -2389,6 +2389,7 @@ test.describe('Ash project file copies', () => {
 				expanded: button.getAttribute('aria-expanded'),
 				icon: getComputedStyle(button.querySelector('[data-ash-icon-id="projects"]')!).visibility,
 			}))).toEqual({ expanded: null, icon: 'visible' });
+			await page.getByRole('tab', { name: '来源', exact: true }).click();
 			await expect(page.getByRole('button', { name: '添加项目资料' })).toHaveCount(0);
 		} finally {
 			await application.evaluate(() => ashNativeFixture.holdProjectDetails(false));
@@ -2459,6 +2460,7 @@ test.describe('Ash project file copies', () => {
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: '项目', exact: true }).click();
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'File project fixture', exact: true }).click();
+		await page.getByRole('tab', { name: '来源', exact: true }).click();
 		const materials = page.getByRole('region', { name: '上下文', exact: true });
 		const add = materials.getByRole('button', { name: '添加项目资料', exact: true });
 		const placeholders = materials.locator('.ash-projects-material-placeholder');
@@ -2542,6 +2544,7 @@ test.describe('Ash project file copies', () => {
 		const project = sidebar.getByRole('button', { name: 'File project fixture', exact: true });
 		const conversation = sidebar.getByRole('button', { name: 'First native history', exact: true });
 		const details = page.locator('.ash-projects');
+		const sources = details.getByRole('tab', { name: '来源', exact: true });
 		const context = details.getByRole('region', { name: '上下文', exact: true });
 		const file = context.getByRole('button', { name, exact: true });
 
@@ -2550,14 +2553,13 @@ test.describe('Ash project file copies', () => {
 		await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(true));
 		try {
 			await project.press('Enter');
+			await sources.click();
 			await expect(file).toBeVisible();
 			await expect(context.getByRole('button', { name: 'other-fixture.txt', exact: true })).toBeVisible();
 			await expect(conversation).toBeVisible();
 			await expect(sidebar.getByRole('button', { name: /^(project-fixture\.pdf|other-fixture\.txt)$/u })).toHaveCount(0);
 			await expect(details.getByRole('button', { name: 'First native history', exact: true })).toHaveCount(0);
-			const instructions = details.getByRole('region', { name: '指令', exact: true });
-			const filesTop = (await context.boundingBox())!.y;
-			expect(filesTop).toBeLessThan((await instructions.boundingBox())!.y);
+			await expect(details.getByRole('tabpanel')).toHaveAccessibleName('来源');
 			await page.screenshot({ path: testInfo.outputPath('project-files-and-sidebar.png') });
 		} finally {
 			await application.evaluate(() => ashNativeFixture.holdProjectFileDownload(false));
@@ -2579,6 +2581,7 @@ test.describe('Ash project file copies', () => {
 		await expect(sidebar).toBeVisible();
 		await expect(details).toBeHidden();
 		await project.press('Enter');
+		await sources.click();
 		await expect(file).toBeVisible();
 		expect(await application.evaluate(() => ashNativeFixture.sends)).toBe(0);
 	});
@@ -2604,13 +2607,14 @@ test.describe('Ash project file copies', () => {
 		await expect(project).toBeVisible();
 		expect(await saved(originalRoot, 'project-fixture.txt')).toBeUndefined();
 		await project.click();
+		await page.getByRole('tab', { name: '来源', exact: true }).click();
 		const materials = page.getByRole('region', { name: '上下文', exact: true });
 		const file = materials.getByRole('button', { name: 'project-fixture.txt', exact: true });
 		await expect(file).toBeVisible();
 		await expect.poll(() => saved(originalRoot, 'project-fixture.txt')).toBe('Saved project material fixture');
 		await expect.poll(() => saved(originalRoot, 'other-fixture.txt')).toBe('Second project file');
 
-		await page.locator('.ash-projects-breadcrumb').getByRole('button', { name: '项目', exact: true }).click();
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await application.evaluate(() => ashNativeFixture.setOffline(true));
 		await new QuickAccess(page).runCommand('workbench.action.openSettings');
 		const settings = page.locator('[data-custom-view-id="settings"]');
@@ -2637,6 +2641,7 @@ test.describe('Ash project file copies', () => {
 		await expect.poll(() => saved(destination, 'other-fixture.txt')).toBe('Second project file');
 
 		await application.evaluate(() => ashNativeFixture.setOffline(true));
+		await page.getByRole('tab', { name: '来源', exact: true }).click();
 		await file.press('Enter');
 		const editor = page.getByRole('tabpanel', { name: 'project-fixture.txt', exact: true });
 		await new Editor(editor).waitForEditorContents(text => text === 'Saved project material fixture');
@@ -2647,6 +2652,7 @@ test.describe('Ash project file copies', () => {
 		if (await showSidebar.isVisible()) await showSidebar.click();
 		await restored.locator('.ash-sessions-activity-content').getByRole('button', { name: '项目', exact: true }).click({ timeout: 5000 });
 		await restored.locator('.ash-projects-view').getByRole('button', { name: 'File project fixture', exact: true }).click();
+		await restored.getByRole('tab', { name: '来源', exact: true }).click();
 		await restored.getByRole('region', { name: '上下文', exact: true }).getByRole('button', { name: 'project-fixture.txt', exact: true }).press('Enter');
 		const restoredEditor = restored.getByRole('tabpanel', { name: 'project-fixture.txt', exact: true });
 		await new Editor(restoredEditor).waitForEditorContents(text => text === 'Saved project material fixture');

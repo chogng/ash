@@ -490,15 +490,6 @@ function getCatalogProjectPreview(group: ChatListGroup, reader: IReader): ChatPr
 	};
 }
 
-export function getCatalogProjectRename(editDetails: ChatListProject['editDetails']): ((name: string, signal: AbortSignal) => Promise<void>) | undefined {
-	if (!editDetails) return undefined;
-	return async (name, signal) => {
-		const editor = await editDetails(signal);
-		signal.throwIfAborted();
-		await editor.save({ ...editor.details, name });
-	};
-}
-
 export function getProjectSessionRows(entries: readonly ChatListEntry[], sessionIds: readonly string[], externalConversationIds?: readonly string[]): ChatListEntry[] {
 	const members = new Set(sessionIds);
 	const external = new Set(externalConversationIds);
@@ -693,6 +684,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			loading,
 			preview,
 			localProject,
+			memory: project.project?.details,
 			appearance: project.project?.preferenceKey ? this.projects.getCatalogProjectAppearance(project.project.preferenceKey) : undefined,
 			operations: {
 				editDetails: project.project?.editDetails,

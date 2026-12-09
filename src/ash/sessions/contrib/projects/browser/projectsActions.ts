@@ -25,6 +25,7 @@ const sidebarProjectActions = [
 	{ key: 'pin', group: '1_edit', order: 0, icon: Lxicon.pin, title: localize('sessions.list.pinProject', 'Pin') },
 	{ key: 'unpin', group: '1_edit', order: 0, icon: Lxicon.pinFilled, title: localize('sessions.list.unpinProject', 'Unpin') },
 	{ key: 'edit', group: '2_appearance', order: 1, icon: Lxicon.gear, title: localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit') },
+	{ key: 'memory', group: '2_appearance', order: 2, icon: Lxicon.brain, title: localize('projects.projectMemories', 'Project memory') },
 	{ key: 'manageBots', group: '2_bots', order: 1, icon: Lxicon.bot, title: localize('sessions.projectBots.manage', 'Manage Bots') },
 	{ key: 'archive', group: '3_remove', order: 1, icon: Lxicon.archive, title: localize('projects.archive', 'Archive') },
 	{ key: 'remove', group: '3_remove', order: 2, icon: Lxicon.trash, title: localize('projects.delete', 'Delete'), destructive: true },
@@ -46,13 +47,14 @@ CommandsRegistry.registerMany(sidebarProjectActions.map(({ key }) => ({
 })));
 
 function registerSidebarProjectActions(menuId: MenuId, editTitle: string): void {
-	MenusRegistry.appendMenuItems(sidebarProjectActions.filter(({ key }) => key !== 'manageBots' || menuId === Menus.SidebarCodeProjectContext).map(({ key, group, order, title, ...appearance }) => ({
+	const isChat = menuId === Menus.SidebarChatProjectContext;
+	MenusRegistry.appendMenuItems(sidebarProjectActions.filter(({ key }) => (isChat || key !== 'memory') && (!isChat || key !== 'manageBots')).map(({ key, group, order, title, ...appearance }) => ({
 		id: menuId,
 		item: { command: { id: `sessions.sidebarProject.${key}`, title: key === 'edit' ? editTitle : title, ...appearance }, group, order, when: ContextKeyExpr.has(`sidebarProject.${key}`) },
 	})));
 }
 
-registerSidebarProjectActions(Menus.SidebarChatProjectContext, localize('projects.edit', 'Edit details'));
+registerSidebarProjectActions(Menus.SidebarChatProjectContext, localize('projects.settings', 'Project settings'));
 registerSidebarProjectActions(Menus.SidebarCodeProjectContext, localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit'));
 
 export function showSidebarProjectMenu(contextMenus: IContextMenuService, context: IContextKeyService,
@@ -65,6 +67,7 @@ export function showSidebarProjectMenu(contextMenus: IContextMenuService, contex
 		contextKeyService: context,
 		menuActionOptions: { arg: target },
 		...presentation,
+		menuWidth: 'content',
 		autoSelectFirstItem: true,
 	});
 }
@@ -160,7 +163,7 @@ async function finishProjectArchive(title: string, archive: () => Promise<boolea
 }
 
 interface ProjectsActionOptions {
-	readonly showDialog: (edit?: ChatProjectEdit) => void;
+	readonly showDialog: (edit?: ChatProjectEdit, restoreFocus?: () => boolean) => void;
 	readonly isVisible: () => boolean;
 }
 
@@ -211,12 +214,12 @@ export class ProjectsActions extends Disposable {
 		return this.editProject(async signal => ({ conversation: await read(signal), instructionsOnly }));
 	}
 
-	async editProject(read: (signal: AbortSignal) => Promise<ChatProjectEdit>): Promise<void> {
+	async editProject(read: (signal: AbortSignal) => Promise<ChatProjectEdit>, restoreFocus?: () => boolean): Promise<void> {
 		const controller = new AbortController();
 		this.readConversationProject.value = toDisposable(() => controller.abort());
 		try {
 			const edit = await read(controller.signal);
-			if (!controller.signal.aborted && this.options.isVisible()) this.options.showDialog(edit);
+			if (!controller.signal.aborted && this.options.isVisible()) this.options.showDialog(edit, restoreFocus);
 		} catch (error) {
 			if (!controller.signal.aborted && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
 		}

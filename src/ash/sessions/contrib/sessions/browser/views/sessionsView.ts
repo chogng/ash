@@ -59,6 +59,9 @@ export class SessionsView extends ViewPane {
 				catalog: chatCatalog,
 				accessibility: presentation.chatAccessibility,
 				createChatProject,
+				openProjectMemory: (target, isCurrent, restoreFocus) => {
+					if (this.isBodyVisible()) this.projectDialogs.showProjectMemories(this.element, target, isCurrent, restoreFocus);
+				},
 				createProjectForConversation: (creator, restoreFocus) => {
 					if (!this.isBodyVisible()) return;
 					restoreFocus();

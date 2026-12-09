@@ -15,6 +15,7 @@ suite('Projects toolbar', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true }).click();
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'PDF project', exact: true }).click();
+		await page.getByRole('tab', { name: 'Sources', exact: true }).click();
 		const context = page.locator('.ash-projects').getByRole('region', { name: 'Context', exact: true });
 		const card = context.getByRole('button', { name: 'report.pdf', exact: true });
 		await expect(page.locator('.ash-projects-view').getByRole('button', { name: 'report.pdf', exact: true })).toHaveCount(0);
@@ -36,6 +37,7 @@ suite('Projects toolbar', () => {
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const projects = page.locator('.ash-projects');
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'PDF project', exact: true }).click();
+		await projects.getByRole('tab', { name: '来源', exact: true }).click();
 		await projects.getByRole('button', { name: 'report.pdf', exact: true }).click();
 		const message = '无法打开此资料。请检查源文件是否仍然可用。';
 		await expect(page.locator('.ash-notification-host').getByText(message, { exact: true })).toBeVisible();
@@ -49,6 +51,7 @@ suite('Projects toolbar', () => {
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const projects = page.locator('.ash-projects');
 		await page.locator('.ash-projects-view').getByRole('button', { name: 'PDF project', exact: true }).click();
+		await projects.getByRole('tab', { name: '来源', exact: true }).click();
 		const context = projects.getByRole('region', { name: '上下文', exact: true });
 		const card = context.getByRole('button', { name: 'report.pdf', exact: true });
 		const remove = context.getByRole('button', { name: '从项目中移除 report.pdf', exact: true });
@@ -76,9 +79,8 @@ suite('Projects toolbar', () => {
 			const sidebar = page.locator('[data-part="sidebar"]');
 			const remote = sidebar.getByRole('button', { name: 'Remote research', exact: true });
 			await remote.click();
-			const breadcrumb = page.locator('.ash-projects-breadcrumb');
-			const remoteTitle = breadcrumb.getByRole('button', { name: 'Remote research', exact: true });
-			await expect(remoteTitle).toBeDisabled();
+			await expect(projects).toHaveAccessibleName('Remote research');
+			const sources = projects.getByRole('tab', { name: chinese ? '来源' : 'Sources', exact: true });
 
 			const createLabel = chinese ? '创建项目' : 'Create project';
 			const create = sidebar.getByRole('button', { name: createLabel, exact: true });
@@ -97,7 +99,6 @@ suite('Projects toolbar', () => {
 			await page.getByRole('button', { name: chinese ? '放弃更改' : 'Discard', exact: true }).click();
 			await expect(dialog).toHaveCount(0);
 			await expect(create).toBeFocused();
-			await expect(remoteTitle).toBeDisabled();
 			await expect(projects).toHaveAttribute('aria-label', 'Remote research');
 
 			await create.press('Enter');
@@ -124,13 +125,14 @@ suite('Projects toolbar', () => {
 			await expect(dialog).toHaveCount(0);
 			await expect(projects).toHaveAttribute('aria-label', 'Local research');
 			await expect(projects.locator('.ash-projects-composer')).toBeVisible();
-			await expect(projects.getByRole('tablist')).toHaveCount(0);
+			await expect(projects.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
 			await expect(projects.getByRole('heading', { name: chinese ? '项目对话' : 'Project conversations', exact: true })).toHaveCount(0);
-			for (const name of chinese ? ['指令', '记忆', '上下文'] : ['Instructions', 'Memory', 'Context']) {
+			for (const name of chinese ? ['指令', '记忆'] : ['Instructions', 'Memory']) {
 				const heading = projects.getByRole('heading', { name, exact: true });
 				await expect(heading).toBeVisible();
 				await expect(heading).toHaveCSS('font-weight', '400');
 			}
+			await sources.click();
 			const context = projects.getByRole('region', { name: chinese ? '上下文' : 'Context', exact: true });
 			await expect(context.getByText(chinese
 				? '添加 PDF、文档或其他文件，供此项目参考。'
@@ -207,19 +209,23 @@ suite('Projects toolbar', () => {
 			await expect(textDialog).toHaveCount(0);
 			await expect(addMaterials).toBeFocused();
 			await expect(context.getByRole('button', { name: 'Reading notes', exact: true })).toBeVisible();
-			const renameLabel = chinese ? '重命名项目' : 'Rename project';
-			await breadcrumb.getByRole('button', { name: `${renameLabel} Local research`, exact: true }).press('Enter');
-			const input = breadcrumb.getByRole('textbox');
-			await expect(input).toHaveValue('Local research');
-			await input.fill('Renamed research');
-			await input.press('Enter');
-			await expect(breadcrumb.getByRole('button', { name: `${renameLabel} Renamed research`, exact: true })).toBeFocused();
+			const more = projects.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
+			const settings = chinese ? '项目设置' : 'Project settings';
+			await more.click();
+			await page.getByRole('menuitem', { name: settings, exact: true }).click();
+			const settingsDialog = page.getByRole('dialog', { name: settings, exact: true });
+			await expect(settingsDialog.getByRole('textbox').first()).toHaveValue('Local research');
+			await settingsDialog.getByRole('textbox').first().fill('Renamed research');
+			await settingsDialog.getByRole('button', { name: chinese ? '保存更改' : 'Save changes', exact: true }).click();
+			await expect(settingsDialog).toHaveCount(0);
+			await expect(more).toBeFocused();
 			await expect(projects).toHaveAttribute('aria-label', 'Renamed research');
 
-			await breadcrumb.getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true }).click();
+			await projectsAction.click();
 			const card = sidebar.getByRole('button', { name: 'Renamed research', exact: true });
 			await expect(card.locator('.ash-sessions-list-project-icon [data-ash-icon-id="clockface"]')).toHaveCSS('color', previewColor);
 			await card.click();
+			await sources.click();
 			const note = context.getByRole('button', { name: 'Reading notes', exact: true });
 			await expect(note).toBeVisible();
 			await expect(note).toHaveAttribute('aria-haspopup', 'dialog');
@@ -242,9 +248,9 @@ suite('Projects toolbar', () => {
 			await confirm.getByRole('button', { name: chinese ? '移除' : 'Remove', exact: true }).click();
 			await expect(note).toHaveCount(0);
 			await expect(addMaterials).toBeFocused();
-			await breadcrumb.getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true }).click();
+			await projectsAction.click();
 			await remote.click();
-			await expect(remoteTitle).toBeDisabled();
+			await expect(projects).toHaveAccessibleName('Remote research');
 		});
 
 		test(`returns to the project catalog and retains the draft when a project is reopened (${locale})`, async () => {
@@ -269,6 +275,9 @@ suite('Projects toolbar', () => {
 			await input.focus();
 			await editor.waitForEditorFocus();
 			await expect(composer.getByRole('button', { name: chinese ? '项目或文件夹' : 'Project or folder', exact: true })).toHaveCount(0);
+			const sources = page.getByRole('tab', { name: chinese ? '来源' : 'Sources', exact: true });
+			const overview = page.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true });
+			await sources.click();
 			const materials = page.locator('.ash-projects-materials');
 			await expect(materials.getByRole('button', { name: chinese ? '使用文件夹' : 'Use a folder' })).toHaveCount(0);
 			const addMaterials = materials.getByRole('button', { name: chinese ? '添加项目资料' : 'Add project materials', exact: true });
@@ -283,6 +292,7 @@ suite('Projects toolbar', () => {
 			await expect(useFolder).toBeFocused();
 			await useFolder.press('Escape');
 			await expect(addMaterials).toBeFocused();
+			await overview.click();
 
 			const editorHost = form.locator('.ash-chat-input-editor-host');
 			const attach = form.getByRole('button', { name: chinese ? '添加上下文' : 'Add context', exact: true });
@@ -358,10 +368,10 @@ suite('Projects toolbar', () => {
 			const search = searchDialog.getByRole('combobox');
 			await search.fill('Search project fixture');
 			await searchDialog.getByRole('option', { name: /Search project fixture/ }).click();
-			await expect(page.locator('.ash-project-titlebar-name')).toHaveText('Search project fixture');
+			await expect(page.locator('.ash-projects')).toHaveAccessibleName('Search project fixture');
 			await editor.waitForEditorContents(text => text === 'Draft for this projec!t');
 			expect(await originalEditor!.evaluate(element => element.isConnected)).toBe(true);
-			await page.locator('.ash-projects-breadcrumb').getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true }).click();
+			await projectsEntry.click();
 			await card.click();
 			await editor.waitForEditorContents(text => text === 'Draft for this projec!t');
 			expect(await originalEditor!.evaluate(element => element.isConnected)).toBe(true);
@@ -380,7 +390,7 @@ suite('Projects toolbar', () => {
 					expect(bounds.height).toBeGreaterThan(30);
 					expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
 					const detail = (await page.locator('.ash-projects-detail').boundingBox())!;
-					const content = (await page.locator('.ash-projects-detail-content').boundingBox())!;
+					const content = (await page.getByRole('tabpanel').locator('.ash-projects-detail-content').boundingBox())!;
 					expect(bounds.y).toBeGreaterThanOrEqual(content.y + content.height);
 					expect(bounds.y + bounds.height).toBeCloseTo(detail.y + detail.height);
 					expect(bounds.x + bounds.width / 2).toBeCloseTo(detail.x + detail.width / 2);
@@ -390,10 +400,13 @@ suite('Projects toolbar', () => {
 					const instructions = card.getByRole('region', { name: chinese ? '指令' : 'Instructions', exact: true });
 					const files = card.getByRole('region', { name: chinese ? '上下文' : 'Context', exact: true });
 					await expect(instructions).toBeVisible();
+					await expect(files).toHaveCount(0);
+					const instructionBounds = (await instructions.boundingBox())!;
+					await sources.click();
+					await expect(composer).toBeHidden();
 					await expect(files).toBeVisible();
-					const [fileBounds, instructionBounds] = await Promise.all([files.boundingBox(), instructions.boundingBox()]);
-					expect(instructionBounds!.y).toBeGreaterThanOrEqual(fileBounds!.y + fileBounds!.height);
-					expect(fileBounds!.width).toBeCloseTo(instructionBounds!.width);
+					expect((await files.boundingBox())!.width).toBeCloseTo(instructionBounds.width);
+					await overview.click();
 					await expect(composer.locator('.ash-chat-input-part')).toHaveCSS('padding', '0px');
 					await page.screenshot({ path: info.outputPath(`project-composer-${locale}-${theme}-${width}.png`) });
 				}
@@ -459,67 +472,63 @@ suite('Projects toolbar', () => {
 			await expect(page.locator('.ash-projects')).toBeFocused();
 		});
 
-		test(`renames from the breadcrumb with selection, cancellation and failure recovery (${locale})`, async () => {
-			const { page, info } = browser;
+		test(`navigates project pages and opens project actions from the keyboard (${locale})`, async () => {
+			const { page } = browser;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-			await page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle').click();
-			const breadcrumb = page.locator('.ash-projects-breadcrumb');
-			const rename = breadcrumb.getByRole('button', {
-				name: chinese ? '重命名项目 Search project fixture' : 'Rename project Search project fixture',
-				exact: true,
-			});
-			const input = breadcrumb.getByRole('textbox', { name: chinese ? '项目名称' : 'Project name', exact: true });
-			await expect(rename).toHaveAttribute('aria-current', 'page');
-			await rename.click();
-			await expect(input).toBeFocused();
-			expect(
-				await input.evaluate(element => ({
-					start: (element as HTMLInputElement).selectionStart,
-					end: (element as HTMLInputElement).selectionEnd,
-				})),
-			).toEqual({ start: 0, end: 'Search project fixture'.length });
-			await input.fill('Discard this draft');
-			await input.press('Escape');
-			await expect(input).toHaveCount(0);
-			await expect(rename).toBeFocused();
-			await rename.press('Space');
-			await input.fill('   ');
-			await input.press('Enter');
-			await expect(rename).toBeFocused();
-			await expect(rename).toHaveText('Search project fixture');
-			await expect(page.locator('.ash-projects').getByRole('heading', { level: 1 })).toHaveCount(0);
-			await rename.press('Enter');
-			await input.fill('Retain this draft');
-			await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
-			await expect(input).toHaveValue('Retain this draft');
-			await expect(page.locator('.ash-projects-feedback')).toBeHidden();
-			await input.press('Enter');
-			await expect(page.locator('.ash-projects-feedback')).toBeVisible();
-			await expect(input).toHaveValue('Retain this draft');
-			await expect(input).toBeEditable();
-			await expect(input).toBeFocused();
-			await input.press('Escape');
-			await expect(rename).toBeFocused();
-			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
-				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-				await rename.press('Enter');
-				await expect(input).toHaveCSS('border-radius', '6px');
-				await expect(input).toHaveCSS('-webkit-app-region', 'no-drag');
-				await expect(input).toHaveCSS('outline-style', 'solid');
-				await page.screenshot({ path: info.outputPath(`projects-rename-${locale}-${theme}.png`) });
-				await input.press('Escape');
-			}
-			await rename.press('Alt+F1');
-			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
-				chinese
-					? /激活面包屑中的项目名称可原地重命名/
-					: /Activate the project name in the breadcrumb to rename it in place/,
-			);
+			const row = page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle');
+			await row.click();
+			const project = page.locator('.ash-projects');
+			const overview = project.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true });
+			const sources = project.getByRole('tab', { name: chinese ? '来源' : 'Sources', exact: true });
+			await expect(overview).toHaveAttribute('aria-selected', 'true');
+			await overview.press('ArrowRight');
+			await expect(sources).toBeFocused();
+			await expect(overview).toHaveAttribute('aria-selected', 'true');
+			await sources.press('Enter');
+			await expect(sources).toHaveAttribute('aria-selected', 'true');
+			await expect(project.getByRole('tabpanel')).toHaveAccessibleName(chinese ? '来源' : 'Sources');
+			await expect(page.locator('.ash-sessions-titlebar').getByRole('navigation', { name: chinese ? '项目导航' : 'Project navigation' })).toHaveCount(0);
+
+			const pin = project.getByRole('button', { name: chinese ? '置顶项目' : 'Pin project', exact: true });
+			await pin.press('Enter');
+			const unpin = project.getByRole('button', { name: chinese ? '取消置顶项目' : 'Unpin project', exact: true });
+			await expect(unpin).toHaveAttribute('aria-pressed', 'true');
+			await row.press('Shift+F10');
+			await expect(page.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
-			await expect(rename).toBeFocused();
+			await unpin.press('Enter');
+			await expect(pin).toHaveAttribute('aria-pressed', 'false');
+
+			const more = project.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
+			await more.press('Enter');
+			const settings = page.getByRole('menuitem', { name: chinese ? '项目设置' : 'Project settings', exact: true });
+			const menu = page.getByRole('menu').filter({ has: settings });
+			await expect(settings).toBeFocused();
+			const trailingGap = await menu.evaluate(element => {
+				const labelRightEdges = [...element.querySelectorAll('.ash-button-label')].map(label => {
+					const text = label.ownerDocument.createRange();
+					text.selectNodeContents(label);
+					return text.getBoundingClientRect().right;
+				});
+				return element.getBoundingClientRect().right - Math.max(...labelRightEdges);
+			});
+			expect(trailingGap).toBeGreaterThanOrEqual(0);
+			expect(trailingGap).toBeLessThanOrEqual(24);
+			await settings.press('ArrowDown');
+			const memoryLabel = chinese ? '项目记忆' : 'Project memory';
+			await page.getByRole('menuitem', { name: memoryLabel, exact: true }).press('Enter');
+			const memories = page.getByRole('dialog', { name: memoryLabel, exact: true });
+			await expect(memories).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(memories).toHaveCount(0);
+			await expect(more).toBeFocused();
+			await more.press('Alt+F1');
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /在「概览」和「来源」之间移动/ : /move between Overview and Sources/);
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
 		});
 
 		test(`shows project metadata only in the localized hover preview (${locale})`, async () => {
@@ -581,12 +590,13 @@ suite('Projects toolbar', () => {
 			await expect(toolbar).toHaveCSS('opacity', '0');
 			await card.press('Shift+F10');
 			await expect(pin).toBeFocused();
+			await expect(menu).toHaveCSS('min-width', '0px');
 			await expect(more).toHaveAttribute('aria-expanded', 'false');
 			await page.keyboard.press('Escape');
 			await expect(card).toBeFocused();
 			await card.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
-				chinese ? /按右方向键展开项目/ : /Press Right Arrow to expand a project/,
+				chinese ? /查看「项目记忆」/ : /view Project memory/,
 			);
 			await page.keyboard.press('Escape');
 			await expect(card).toBeFocused();
@@ -594,6 +604,7 @@ suite('Projects toolbar', () => {
 			await expect(more).toBeFocused();
 			await page.keyboard.press('Enter');
 			await expect(more).toHaveAttribute('aria-expanded', 'true');
+			await expect(menu).toHaveCSS('min-width', '0px');
 			await pin.press('Enter');
 			await expect(menu).toHaveCount(0);
 			await expect(more).toBeFocused();
@@ -602,6 +613,17 @@ suite('Projects toolbar', () => {
 			await unpin.press('Enter');
 			await more.press('Enter');
 			await expect(pin).toBeVisible();
+			const settings = menu.getByRole('menuitem', { name: chinese ? '项目设置' : 'Project settings', exact: true });
+			const memoryLabel = chinese ? '项目记忆' : 'Project memory';
+			const memory = menu.getByRole('menuitem', { name: memoryLabel, exact: true });
+			await settings.press('ArrowDown');
+			await expect(memory).toBeFocused();
+			await memory.press('Enter');
+			const dialog = page.getByRole('dialog', { name: memoryLabel, exact: true });
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(dialog).toHaveCount(0);
+			await expect(more).toBeFocused();
 		});
 
 		test(`uses the Sessions menu geometry without changing shared menu defaults (${locale})`, async () => {
@@ -1060,11 +1082,7 @@ suite('Projects loading states', () => {
 				await expect(skeleton).toHaveClass(/ash-projects-detail/);
 				await expect(projects.getByRole('heading', { level: 1 })).toHaveCount(0);
 				await expect(projects.getByRole('status')).toHaveText(chinese ? '正在加载项目…' : 'Loading projects…');
-				const projectName = page.locator('.ash-sessions-titlebar .ash-project-titlebar-name');
-				await expect(projectName).toHaveClass(/ash-projects-placeholder/);
-				await expect(projectName).toHaveAttribute('aria-hidden', 'true');
-				await expect(projectName).toHaveCSS('opacity', '1');
-				await expect(projectName).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(projects.getByRole('tablist')).toHaveCount(0);
 				for (const width of [1280, 720]) {
 					await page.setViewportSize({ width, height: 720 });
 					await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1077,9 +1095,9 @@ suite('Projects loading states', () => {
 					await page.screenshot({ path: info.outputPath(`projects-detail-loading-${locale}-${width}.png`) });
 				}
 				await detailLoad.evaluate(gate => gate.release());
-				await expect(projectName).toHaveText('Search project fixture');
+				await expect(projects).toHaveAccessibleName('Search project fixture');
 				await expect(skeleton).toHaveCount(0);
-				await expect(projectName).not.toHaveClass(/ash-projects-placeholder/);
+				await expect(projects.getByRole('tablist')).toBeVisible();
 			} finally {
 				await detailLoad.evaluate(gate => gate.release());
 				await detailLoad.dispose();
@@ -1089,15 +1107,12 @@ suite('Projects loading states', () => {
 			try {
 				await page.evaluate(() => window.ashSessionsIntegration.refreshProject());
 				await expect(body).toHaveAttribute('aria-busy', 'true');
-				await expect(page.locator('.ash-sessions-titlebar .ash-project-titlebar-name')).toHaveText('Search project fixture');
+				await expect(projects).toHaveAccessibleName('Search project fixture');
 				await expect(projects.locator('.ash-projects-description')).toHaveText(
 					'Synthetic project for Search navigation',
 				);
 				await expect(skeleton).toHaveCount(0);
-				await page
-					.locator('.ash-projects-breadcrumb')
-					.getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true })
-					.click();
+				await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 				await expect(body).toHaveAttribute('aria-busy', 'true');
 				await expect(sidebar.locator('[data-project-id] .ash-sessions-list-section-toggle .ash-sessions-list-section-label')).toHaveText('Search project fixture');
 				await expect(skeleton).toHaveCount(0);

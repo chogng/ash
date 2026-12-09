@@ -274,7 +274,7 @@
 		var(--ash-menu-submenu-inset) + var(--ash-menu-trailing-icon-size) +
 			var(--ash-spacing-size20)
 	);
-	min-width: 160px;
+	--ash-menu-min-width: 160px;
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])

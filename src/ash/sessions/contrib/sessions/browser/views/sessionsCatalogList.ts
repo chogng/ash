@@ -6,6 +6,7 @@ import type { AccessibilityVerbositySettingId } from '../../../../../platform/ac
 import type { ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import type { ISessionStatusIcon } from '../../../../browser/sessionStatusIcon.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { CatalogProjectDetails } from '../../../chat/browser/chatListModel.js';
 import type { CatalogProjectAppearance } from '../../../projects/browser/projectsService.js';
 import type { SessionListOrganization } from './sessionsListActions.js';
 
@@ -60,6 +61,7 @@ export interface SessionsCatalogProject {
 		readonly createdAt?: number;
 	};
 	readonly localProject?: ProjectSummary;
+	readonly memory?: Pick<CatalogProjectDetails, 'key' | 'editMemory'>;
 	readonly appearance?: CatalogProjectAppearance;
 	readonly operations?: SessionsCatalogProjectOperations;
 	readonly history?: { readonly label: string; readonly action: () => void; };

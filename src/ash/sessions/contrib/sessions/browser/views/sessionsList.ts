@@ -37,7 +37,7 @@ import { sessionExecutionWorkspace, type IChat, type ISession, type SessionManag
 import { getSessionWorkspaceDisplayInfo } from '../../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
-import { autorun, derived, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
+import { autorun, derived, observableFromEvent, type IObservable, type IReader } from '../../../../../base/common/observable.js';
 import { IMenuService, MenuItemAction, SubmenuItemAction, type MenuId } from '../../../../../platform/actions/common/actions.js';
 import { WebAppServerUnavailableError } from '../../../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
@@ -49,7 +49,7 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { ARCHIVE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
-import { readCatalogProjectEdit, type ChatProjectEdit } from '../../../projects/browser/projectDialogService.js';
+import { readCatalogProjectEdit, type ChatProjectEdit, type ProjectMemoryTarget } from '../../../projects/browser/projectDialogService.js';
 import { IProjectsService, type CatalogProjectAppearance } from '../../../projects/browser/projectsService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
@@ -122,6 +122,7 @@ export type SessionsListPresentation = 'chat' | 'code'
 		readonly createChatProject?: () => Promise<void>;
 		readonly createProjectForConversation?: (creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void;
 		readonly editProject?: (read: (signal: AbortSignal) => Promise<ChatProjectEdit>, restoreFocus: () => void) => Promise<void>;
+		readonly openProjectMemory?: (target: ProjectMemoryTarget, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void) => void;
 	} & ({ readonly accessibility: SessionsCatalogAccessibility; readonly projectsOnly?: never; }
 		| {
 			readonly projectsOnly: true;
@@ -234,6 +235,7 @@ export class SessionsList extends DomWidget {
 	private readonly mode: 'chat' | 'code';
 	private readonly entry: Extract<SessionsListPresentation, { openCommand: string; }> | undefined;
 	private readonly editCatalogProject: Extract<SessionsListPresentation, { catalog: SessionsCatalogListInput; }>['editProject'];
+	private readonly openCatalogProjectMemory: Extract<SessionsListPresentation, { catalog: SessionsCatalogListInput; }>['openProjectMemory'];
 	private readonly editCodeProject: Extract<SessionsListPresentation, { createProject: unknown; }>['editProject'] | undefined;
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
 	private readonly projectsView: Extract<SessionsListPresentation, { projectsOnly: true; }> | undefined;
@@ -324,6 +326,7 @@ export class SessionsList extends DomWidget {
 		this.catalog = contributed?.catalog;
 		this.createProjectForConversation = contributed?.createProjectForConversation;
 		this.editCatalogProject = contributed?.editProject;
+		this.openCatalogProjectMemory = contributed?.openProjectMemory;
 		const code = typeof presentation !== 'string' && 'createProject' in presentation ? presentation : undefined;
 		this.editCodeProject = code?.editProject;
 		this.manageProjectBots = code?.manageProjectBots;
@@ -934,6 +937,7 @@ export class SessionsList extends DomWidget {
 				pin: busy || pinned ? undefined : () => setPinned(true),
 				unpin: !busy && pinned ? () => setPinned(false) : undefined,
 				edit: !busy && edit ? () => edit(restoreFocus) : undefined,
+				memory: this.openCatalogProjectMemory ? () => this.showProjectMemory(projectId, row, restoreFocus) : undefined,
 				manageBots: manageBots && (() => manageBots(restoreFocus)),
 				archive: !busy && archive ? () => runRemoval(archive) : undefined,
 				remove: !busy && remove ? async () => {
@@ -948,6 +952,19 @@ export class SessionsList extends DomWidget {
 			getAnchor: () => anchor,
 			menuTarget: { element: row.domNode, getExpandedTrigger: trigger === row.moreButton ? () => row.moreButton : undefined },
 		});
+	}
+
+	private showProjectMemory(projectId: string, row: ProjectMenuRow, restoreFocus: () => void): void {
+		const readCatalogProject = (reader?: IReader) => this.catalog?.snapshot.read(reader).sections
+			.flatMap(section => section.projects).find(project => project.key === projectId);
+		const project = readCatalogProject();
+		if (!project) return;
+		const target = project.localProject ? { localProjectId: project.localProject.id } : { editMemory: project.memory?.editMemory };
+		this.openCatalogProjectMemory?.(target, reader => {
+			if (this.isDisposed || !row.domNode.isConnected) return false;
+			const current = readCatalogProject(reader);
+			return !!current && current.localProject?.id === project.localProject?.id && current.memory?.key === project.memory?.key;
+		}, restoreFocus);
 	}
 
 	private renameConversation(

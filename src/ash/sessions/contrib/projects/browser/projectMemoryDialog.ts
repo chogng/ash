@@ -175,9 +175,9 @@ export class ProjectMemoryDialog extends Disposable {
 	show(): Promise<unknown> {
 		if (this.source && 'memories' in this.source) void this.loadPage();
 		const result = this.dialog.show();
+		// The read-only editor's scrollbar can lose focus once its initial layout settles.
+		if (!this.source || 'open' in this.source) this.cancel.focus();
 		if (this.source && 'open' in this.source) {
-			// Keep keyboard focus on a stable control while the remote editor loads.
-			this.cancel.focus();
 			const { open } = this.source;
 			const controller = new AbortController();
 			this._register(toDisposable(() => controller.abort()));

@@ -5,8 +5,11 @@ import type { IResourceEditorInput, IEditorPane } from '../../../../workbench/co
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
 import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/button.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { isCancellationError } from '../../../../base/common/errors.js';
+import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { Action, type IAction } from '../../../../base/common/actions.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -15,24 +18,26 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import type { Project } from '../../../../platform/projects/common/projectService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { getCatalogProjectRename, groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { IProjectsService, projectsViewId, type ProjectsState } from './projectsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ProjectChatInput } from './projectChatInput.js';
-import { IProjectDialogService, type ChatProjectEdit } from './projectDialogService.js';
+import { IProjectDialogService, readCatalogProjectEdit, type ChatProjectEdit } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
-import type { ProjectTitleBarContent } from './projectTitleBarWidget.js';
 import { ProjectsActions } from './projectsActions.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { renderProjectsEmptyState } from './projectsWelcomePage.js';
 import './projects.css';
 
+type ProjectTab = 'overview' | 'sources';
+
 interface ProjectDetail extends IDisposable {
 	readonly element: HTMLElement;
-	readonly content: HTMLElement;
-	readonly card: HTMLElement;
+	readonly panels: Record<ProjectTab, HTMLElement>;
 	readonly instructions: HTMLElement;
 	readonly memory: HTMLElement;
 	readonly files: HTMLElement;
@@ -50,6 +55,15 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private body!: HTMLElement;
 	private message!: HTMLElement;
 	private retry!: Button;
+	private pageHeader!: HTMLElement;
+	private tabs!: TabList<ProjectTab>;
+	private readonly tabPrefix = generateUuid();
+	private activeTab: ProjectTab = 'overview';
+	private tabItems!: readonly TabListItem<ProjectTab>[];
+	private pinAction!: Action;
+	private moreAction!: Action;
+	private more!: DropdownMenuActionViewItem;
+	private projectMenu: readonly IAction[] = [];
 	private readonly projectInputs = this._register(new DisposableMap<string, ProjectChatInput>());
 	private readonly catalogDetailsRequest = this._register(new MutableDisposable());
 	private readonly catalogDetailsLoad = observableValue<{ readonly key: string; readonly phase: 'loading' | 'loaded' | 'error'; } | undefined>(this, undefined);
@@ -60,44 +74,6 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.chatCatalog.sources.map(source => source.snapshot.read(reader)));
 	private readonly projectGroups = derived(reader => groupChatList(this.conversationProjects.read(reader), 'projects'));
 	private readonly shown = observableValue(this, false);
-	readonly projectTitleBarContent = derived<ProjectTitleBarContent | undefined>(reader => {
-		if (!this.shown.read(reader)) return undefined;
-		const state = this.projects.state.read(reader);
-		if (state.selectedId === undefined && state.conversationProjectId === undefined) return undefined;
-		const selected = this.projectGroups.read(reader).find(group => group.key === state.conversationProjectId);
-		const project = state.selected;
-		const loading = !!state.selectedId && !project && state.loading;
-		const details = selected?.project?.details;
-		const renameCatalogProject = !details || details.data.read(reader)?.canEdit
-			? getCatalogProjectRename(selected?.project?.editDetails)
-			: undefined;
-		return {
-			name: selected?.title ?? project?.name ?? '',
-			editor: this.domNode,
-			loading,
-			busy: state.busy,
-			showSeparator: !!(selected || project || loading),
-			catalogCurrent: !state.selectedId && !selected,
-			rename: project
-				? { id: project.id, save: name => this.projects.update(project, name, project.description, project.materials) }
-				: selected && renameCatalogProject ? {
-					id: details?.key ?? selected.key,
-					save: async (name, signal) => {
-						try {
-							await renameCatalogProject(name, signal);
-							return true;
-						} catch (error) {
-							if (!signal.aborted && !isCancellationError(error)) this.showError(toErrorMessage(error));
-							return false;
-						}
-					},
-				} : undefined,
-			open: () => {
-				this.projects.showProjects();
-				this.focusNavigation();
-			},
-		};
-	});
 
 	constructor(
 		@IProjectsService private readonly projects: IProjectsService,
@@ -109,6 +85,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@IViewsService private readonly views: IViewsService,
+		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
 		super('sessions.editor.projects', themeService, storageService);
 	}
@@ -129,9 +106,10 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this._register(this.chatCatalog.attach(getWindow(this.domNode), () => this.isVisible()));
 		this._register(toDisposable(() => this.projectDialogs.close(this.domNode)));
 		this._register(this.contextKeys.createScoped(this.domNode)).createKey('sessionsProjectsFocused', true);
+		this.createPageHeader();
 		const main = h(document, 'div', { className: 'ash-projects-main' });
 		this.projectActions = this._register(this.instantiationService.createInstance(ProjectsActions, {
-			showDialog: (edit?: ChatProjectEdit) => this.showProjectDialog(edit),
+			showDialog: (edit?: ChatProjectEdit, restoreFocus?: () => boolean) => this.showProjectDialog(edit, restoreFocus),
 			isVisible: () => this.isVisible(),
 		}));
 		const feedback = h(document, 'div', { className: 'ash-projects-feedback' });
@@ -151,7 +129,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.domNode.append(main);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
-			if (isHTMLElement(from) && (this.domNode.contains(from) || from.closest('.ash-projects-breadcrumb'))) return;
+			if (isHTMLElement(from) && this.domNode.contains(from)) return;
 			if (this.configuration.getValue<boolean>(AccessibilityVerbositySettingId.Projects)) {
 				status(localize('projects.helpHint', 'Press Alt+F1 for Projects accessibility help.'));
 			}
@@ -211,6 +189,53 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		}));
 	}
 
+	private createPageHeader(): void {
+		const document = this.domNode.ownerDocument;
+		this.pageHeader = h(document, 'header', { className: 'ash-projects-page-header', properties: { hidden: true } });
+		this.domNode.append(this.pageHeader);
+		const navigation = h(document, 'div', { className: 'ash-projects-page-tabs' });
+		const actions = h(document, 'div', { className: 'ash-projects-page-actions' });
+		this.pageHeader.append(navigation, actions);
+		this.tabs = this._register(new TabList<ProjectTab>(navigation, {
+			ariaLabel: localize('projects.tabs', 'Project pages'),
+			presentation: 'navigation',
+			onActivate: tab => this.selectTab(tab),
+		}));
+		this.tabItems = ([
+			{ value: 'overview', label: localize('projects.overview', 'Overview') },
+			{ value: 'sources', label: localize('projects.sources', 'Sources') },
+		] as const).map(({ value, label }) => ({
+			id: value, value, label, tabId: `${this.tabPrefix}-${value}`, panelId: `${this.tabPrefix}-${value}-panel`,
+		}));
+		this.pinAction = this._register(new Action('projects.toggleCurrentPin', '', '', false, () => {
+			const { selected, conversationProjectId, busy } = this.projects.state.get();
+			const id = selected?.id ?? conversationProjectId;
+			if (id && !busy) this.projects.togglePinned(id);
+		}));
+		this.pinAction.icon = Lxicon.pin;
+		const moreLabel = localize('projects.more', 'More project actions');
+		this.moreAction = this._register(new Action('projects.more', moreLabel));
+		this.moreAction.icon = Lxicon.toolBarMore;
+		this.moreAction.tooltip = moreLabel;
+		const toolbar = this._register(new WorkbenchToolBar(actions, this.contextMenus, {
+			ariaLabel: localize('projects.toolbar', 'Project actions'),
+			actionViewItemProvider: (action, options) => action === this.moreAction
+				? this.more = new DropdownMenuActionViewItem(action, () => this.projectMenu, this.contextMenus,
+					{ ...options, menuWidth: 'content' }, () => ({ anchorAlignment: AnchorAlignment.Right }))
+				: undefined,
+		}));
+		toolbar.setActions([this.pinAction, this.moreAction]);
+	}
+
+	private selectTab(tab: ProjectTab): void {
+		const detail = this.projectDetail.value;
+		if (!detail) return;
+		this.activeTab = tab;
+		this.tabs.setTabs(this.tabItems, tab);
+		for (const item of this.tabItems) detail.panels[item.value].hidden = item.value !== tab;
+		this.activeProjectInput?.setVisible(this.isVisible() && tab === 'overview');
+	}
+
 	public createProject(): void {
 		this.projectActions.createProject();
 	}
@@ -243,13 +268,14 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	public override clearInput(): void { }
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
-		this.activeProjectInput?.setVisible(visible);
+		this.activeProjectInput?.setVisible(visible && this.activeTab === 'overview');
 		if (!visible && this.activeProjectInput?.submitted) this.activeProjectInput = undefined;
 		this.shown.set(visible, undefined);
 		if (visible) {
 			const state = this.projects.state.get();
 			if (!state.loading) void this.projects.reload();
 		} else {
+			this.more.hide();
 			this.catalogDetailsRequest.clear();
 			this.catalogDetailsLoad.set(undefined);
 			this.projectActions.cancelPendingEdit();
@@ -263,7 +289,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		const state = this.projects.state.get();
 		if (!state.selectedId && !state.conversationProjectId) {
 			this.focusNavigation();
-		} else if (this.activeProjectInput) {
+		} else if (this.activeTab === 'overview' && this.activeProjectInput) {
 			this.activeProjectInput.focus();
 		} else {
 			this.focusPage();
@@ -312,10 +338,13 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		const detail = this.projectDetail.value;
 		const sameProject = detail !== undefined && detail.element.dataset.projectDetail === projectId;
 		if (!sameProject) {
+			this.more.hide();
+			this.projectActions.cancelPendingEdit();
 			this.projectMaterials.clearSelection();
 			this.projectDetail.clear();
 		}
-		const scrollTop = sameProject ? detail.content.scrollTop : 0;
+		const scrollport = sameProject ? detail.panels[this.activeTab].querySelector('.ash-projects-detail-content') : undefined;
+		const scrollTop = scrollport?.scrollTop;
 		this.content.clear();
 		const catalogInputs = new Set(groups.flatMap(group => group.project?.composer ? [group.project.composer.key] : []));
 		for (const [key, input] of this.projectInputs) {
@@ -325,6 +354,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			}
 		}
 		if (!sameProject) this.body.replaceChildren();
+		this.pageHeader.hidden = projectId === undefined;
 		this.domNode.classList.toggle('project-detail-open', projectId !== undefined);
 		this.domNode.setAttribute('aria-label', projectName ?? localize('projects.title', 'Projects'));
 		const hasSelection = state.selectedId !== undefined || state.conversationProjectId !== undefined;
@@ -338,13 +368,14 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
 		if (projectId !== undefined) {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
-			this.renderProject(projectId, project?.project, state.selected, data, detailsPhase);
+			this.renderProject(projectId, project, state, data, detailsPhase);
 		} else if (loadingProject) {
 			this.renderDetailLoading();
 		} else if (!state.selectedId) {
 			renderProjectsEmptyState(this.body);
 		}
 		if (projectId === undefined) {
+			this.projectMenu = [];
 			this.activeProjectInput?.setVisible(false);
 			this.activeProjectInput = undefined;
 		}
@@ -356,7 +387,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			else if (sameProject) this.domNode.focus({ preventScroll: true });
 			else this.focusPage();
 		}
-		if (scrollTop && detail) detail.content.scrollTop = scrollTop;
+		if (scrollport && scrollTop) scrollport.scrollTop = scrollTop;
 	}
 
 	private button(parent: HTMLElement, options: IButtonOptions, key?: string): Button {
@@ -367,16 +398,17 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		return button;
 	}
 
-	private renderProject(id: string, conversationProject: ChatListGroup['project'], localProject: Project | undefined,
+	private renderProject(id: string, group: ChatListGroup | undefined, state: ProjectsState,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
 		const detail = this.projectDetail.value ?? this.createProjectDetail(id);
-		const { element: layout, card, instructions, memory, files } = detail;
+		const { panels, instructions, memory, files } = detail;
+		const localProject = state.selected;
+		const conversationProject = group?.project;
 		const details = conversationProject?.details;
 		files.replaceChildren();
 		memory.replaceChildren();
 		memory.hidden = true;
-		card.hidden = !localProject && !conversationProject;
-		this.renderProjectComposer(layout, id, localProject ? undefined : conversationProject?.composer, !!localProject);
+		this.renderProjectComposer(panels.overview, id, localProject ? undefined : conversationProject?.composer, !!localProject);
 		const isCurrent = (reader?: IReader) => {
 			if (!this.shown.read(reader)) return false;
 			const state = this.projects.state.read(reader);
@@ -385,11 +417,14 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 				group.key === id && group.project?.preferenceKey === conversationProject?.preferenceKey
 				&& group.project?.details?.key === details?.key);
 		};
-		if (localProject || conversationProject) {
-			const target = localProject && !localProject.archived ? { localProjectId: localProject.id } : { editMemory: details?.editMemory };
-			this.renderProjectMemory(memory, () => this.projectDialogs.showProjectMemories(this.domNode, target, isCurrent,
-				() => memory.querySelector<HTMLButtonElement>('[data-project-control="memory"]')?.focus()), data?.memoryMode);
-		}
+		const memoryTarget = localProject && !localProject.archived ? { localProjectId: localProject.id } : { editMemory: details?.editMemory };
+		const openMemory = (restoreFocus: () => void) => {
+			this.projectDialogs.showProjectMemories(this.domNode, memoryTarget, isCurrent, restoreFocus);
+		};
+		if (localProject || conversationProject) this.renderProjectMemory(memory, () => {
+			openMemory(() => memory.querySelector<HTMLButtonElement>('[data-project-control="memory"]')?.focus());
+		}, data?.memoryMode);
+		this.updateProjectActions(id, group, localProject, state.busy, isCurrent, openMemory);
 		if (localProject) {
 			instructions.replaceChildren(this.renderProjectInstructions(localProject.description,
 				() => this.showProjectDialog({ project: localProject, instructionsOnly: true })));
@@ -416,6 +451,44 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		}
 	}
 
+	private updateProjectActions(id: string, group: ChatListGroup | undefined, localProject: Project | undefined,
+		busy: boolean, isCurrent: () => boolean, openMemory: (restoreFocus: () => void) => void): void {
+		const pinned = this.projects.isPinned(id);
+		this.pinAction.label = pinned ? localize('projects.unpin', 'Unpin project') : localize('projects.pin', 'Pin project');
+		this.pinAction.tooltip = this.pinAction.label;
+		this.pinAction.icon = pinned ? Lxicon.pinFilled : Lxicon.pin;
+		this.pinAction.checked = pinned;
+		this.pinAction.enabled = !busy;
+		const catalog = group?.project;
+		const preferenceKey = catalog?.preferenceKey;
+		const restoreFocus = () => {
+			if (!isCurrent()) return false;
+			this.more.focus();
+			return true;
+		};
+		const edit = localProject
+			? () => this.showProjectDialog({ project: localProject }, restoreFocus)
+			: group && (catalog?.editDetails || preferenceKey)
+				? () => this.projectActions.editProject(signal => readCatalogProjectEdit(group.title,
+					preferenceKey ? this.projects.getCatalogProjectAppearance(preferenceKey) : undefined,
+					catalog?.editDetails, signal), restoreFocus)
+				: undefined;
+		const actions: IAction[] = [];
+		if (edit) actions.push({
+			id: 'projects.settings', label: localize('projects.settings', 'Project settings'), icon: Lxicon.gear,
+			tooltip: '', enabled: !busy, run: () => {
+				if (!isCurrent() || this.projects.state.get().busy) return;
+				return edit();
+			},
+		});
+		if (localProject || catalog) actions.push({
+			id: 'projects.memory', label: localize('projects.projectMemories', 'Project memory'), icon: Lxicon.brain,
+			tooltip: '', enabled: true, run: () => openMemory(restoreFocus),
+		});
+		this.projectMenu = actions;
+		this.moreAction.enabled = actions.length > 0;
+	}
+
 	private renderProjectMemory(section: HTMLElement, openMemory: () => void, mode?: CatalogProjectMemoryMode): void {
 		const document = section.ownerDocument;
 		section.hidden = false;
@@ -435,12 +508,18 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		const instructions = h(document, 'div', { className: 'ash-projects-instructions-content' });
 		const memory = h(document, 'section', { className: 'ash-projects-memory-content', properties: { hidden: true } });
 		const files = h(document, 'div', { className: 'ash-projects-file-content' });
-		const card = h(document, 'div', { className: 'ash-projects-detail-card' }, files, instructions, memory);
-		const content = h(document, 'div', { className: 'ash-projects-detail-content' }, card);
-		element.append(content);
+		const createPanel = (tab: ProjectTab, ...sections: HTMLElement[]) => h(document, 'div', {
+			className: 'ash-projects-tab-panel',
+			properties: { id: `${this.tabPrefix}-${tab}-panel`, tabIndex: 0 },
+			attributes: { role: 'tabpanel', 'aria-labelledby': `${this.tabPrefix}-${tab}` },
+		}, h(document, 'div', { className: 'ash-projects-detail-content' },
+			h(document, 'div', { className: 'ash-projects-detail-card' }, ...sections)));
+		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };
+		element.append(panels.overview, panels.sources);
 		this.body.append(element);
-		const detail: ProjectDetail = Object.assign(toDisposable(() => element.remove()), { element, content, card, instructions, memory, files });
+		const detail: ProjectDetail = Object.assign(toDisposable(() => element.remove()), { element, panels, instructions, memory, files });
 		this.projectDetail.value = detail;
+		this.selectTab('overview');
 		return detail;
 	}
 
@@ -472,7 +551,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 			layout.querySelector('.ash-projects-composer')?.remove();
 			layout.append(input.element);
 		}
-		input.setVisible(this.isVisible());
+		input.setVisible(this.isVisible() && this.activeTab === 'overview');
 	}
 
 	private renderProjectInstructions(

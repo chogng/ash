@@ -520,6 +520,7 @@
 		"--ash-menu-divider-margin",
 		"--ash-menu-item-padding-end",
 		"--ash-menu-item-padding-inline",
+		"--ash-menu-min-width",
 		"--ash-menu-padding",
 		"--ash-menu-style-background-color",
 		"--ash-menu-style-border-color",

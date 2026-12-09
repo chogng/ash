@@ -19,6 +19,7 @@ export type DropdownMenuActions =
 export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions {
 	/** Toolbars normally hide the indicator on icon-only actions. */
 	readonly indicator?: 'automatic' | 'visible';
+	readonly menuWidth?: IContextMenuDelegate['menuWidth'];
 }
 
 /**
@@ -35,6 +36,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	private button: Button | undefined;
 	private visible = false;
 	private readonly indicator: 'automatic' | 'visible';
+	private readonly menuWidth: IContextMenuDelegate['menuWidth'];
 	private readonly menuCancellation = this._register(new MutableDisposable<CancellationTokenSource>());
 
 	constructor(
@@ -48,6 +50,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		this.actions = actions;
 		this.contextMenuProvider = contextMenuProvider;
 		this.indicator = options.indicator ?? 'automatic';
+		this.menuWidth = options.menuWidth;
 	}
 
 	override render(container: HTMLElement): void {
@@ -127,6 +130,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			getActionsContext: () => context,
 			actionRunner,
 			autoSelectFirstItem,
+			menuWidth: this.menuWidth,
 			...this.getAnchorOptions?.(button.element),
 			cancellationToken: cancellation.token,
 			onHide: () => {

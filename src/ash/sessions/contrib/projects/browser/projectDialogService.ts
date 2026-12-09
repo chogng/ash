@@ -100,7 +100,7 @@ interface CodeProjectEdit {
 	readonly restoreFocus: () => void;
 }
 
-type ProjectMemoryTarget =
+export type ProjectMemoryTarget =
 	| { readonly localProjectId: string; }
 	| { readonly editMemory: CatalogProjectDetails['editMemory']; };
 
@@ -520,7 +520,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 			createProjectFormDialog(
 				container,
 				instructionsOnly ? localize('projects.setInstructions', 'Set project instructions')
-					: edit ? localize('projects.edit', 'Edit details')
+					: edit ? localize('projects.settings', 'Project settings')
 						: localize('projects.createTitle', 'Create a project'),
 				form,
 				footer,

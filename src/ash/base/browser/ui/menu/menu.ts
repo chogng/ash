@@ -615,6 +615,8 @@ export interface IMenuOptions {
 	readonly actionRunner?: IActionRunner;
 	readonly context?: unknown;
 	readonly className?: string;
+	/** Content width omits the host's standard minimum, including for submenus. */
+	readonly width?: 'content' | 'default';
 	/** Position of action icons and selection marks in this menu and its submenus. */
 	readonly iconPlacement?: 'leading' | 'trailing' | 'leading-with-trailing-check';
 	readonly actionViewItemProvider?: (
@@ -649,6 +651,7 @@ export class Menu extends ActionBar {
 		const ownerDocument = container.ownerDocument;
 		const element = this.domNode;
 		element.classList.add('ash-menu');
+		element.classList.toggle('ash-menu-content-width', options.width === 'content');
 		element.classList.toggle('ash-menu-icons-trailing', options.iconPlacement === 'trailing');
 		element.classList.toggle('ash-menu-indicators-trailing', options.iconPlacement === 'leading-with-trailing-check');
 		if (options.className) element.classList.add(...options.className.split(/\s+/).filter(Boolean));

@@ -1,5 +1,6 @@
 .ash-projects {
 	display: flex;
+	flex-direction: column;
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
@@ -118,43 +119,48 @@
 	line-height: 1.5;
 }
 
-.ash-projects-breadcrumb {
+.ash-projects-page-header {
 	display: flex;
+	flex: 0 0 auto;
 	align-items: center;
+	justify-content: space-between;
 	gap: var(--ash-spacing-size80);
-	min-width: 0;
-	user-select: none;
+	padding: var(--ash-spacing-size80);
 }
 
-.ash-projects-breadcrumb > .ash-button:first-child {
-	flex-shrink: 0;
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
-	-webkit-app-region: no-drag;
+.ash-projects-page-tabs {
+	flex: 1 1 auto;
+	min-inline-size: 0;
 }
 
-.ash-projects-breadcrumb-separator {
-	color: var(--ash-description-foreground);
+.ash-projects-page-actions {
+	flex: 0 0 auto;
 }
 
 .ash-projects-detail {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ash-spacing-size240);
 	min-inline-size: 0;
 }
 
 .ash-projects.project-detail-open .ash-projects-main {
 	display: flex;
+	flex: 1 1 auto;
 	flex-direction: column;
-	height: 100%;
+	min-block-size: 0;
 	padding-block-end: var(--ash-spacing-size120);
 }
 
 .ash-projects.project-detail-open .ash-projects-body,
-.ash-projects.project-detail-open .ash-projects-detail {
+.ash-projects.project-detail-open .ash-projects-detail,
+.ash-projects-tab-panel:not([hidden]) {
 	display: flex;
 	flex: 1 1 auto;
 	min-block-size: 0;
+}
+
+.ash-projects-tab-panel {
+	flex-direction: column;
+	gap: var(--ash-spacing-size240);
+	min-inline-size: 0;
 }
 
 .ash-projects-detail-content {
@@ -198,8 +204,7 @@
 	padding: var(--ash-spacing-size160) var(--ash-spacing-size200);
 }
 
-.ash-projects-detail-card
-	> :is(.ash-projects-instructions-content, .ash-projects-memory-content) {
+.ash-projects-detail-card > .ash-projects-memory-content {
 	border-block-start: var(--ash-strokeThickness) solid
 		var(
 			--ash-contrastBorder,
@@ -211,7 +216,7 @@
 	min-block-size: var(--ash-spacing-size280);
 }
 
-.ash-projects-detail > .ash-projects-composer {
+.ash-projects-tab-panel > .ash-projects-composer {
 	min-width: 0;
 	margin-inline: var(--ash-chat-content-inset);
 	--ash-chat-content-padding: var(--ash-spacing-size240);
@@ -226,13 +231,6 @@
 
 .ash-projects-composer > .ash-chat > .ash-chat-input-part {
 	padding: 0;
-}
-
-.ash-projects-detail:has(.ash-projects-drop-overlay:not([hidden]))
-	.ash-projects-composer
-	.ash-chat-input-container {
-	outline: var(--ash-strokeThickness) dashed var(--ash-focusBorder);
-	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
 
 .ash-projects-section-heading {
@@ -258,8 +256,7 @@
 	user-select: text;
 }
 
-.ash-projects-placeholder,
-.ash-projects-breadcrumb .ash-projects-placeholder {
+.ash-projects-placeholder {
 	display: block;
 	height: var(--ash-spacing-size120);
 	border-radius: var(--ash-cornerRadius-small);
@@ -268,16 +265,6 @@
 		var(--ash-foreground) 8%,
 		var(--ash-editor-background)
 	);
-}
-
-.ash-projects-breadcrumb
-	.ash-projects-breadcrumb-name.ash-projects-placeholder {
-	width: 120px;
-	height: var(--ash-spacing-size160);
-	min-height: 0;
-	padding: 0;
-	border: 0;
-	opacity: 1;
 }
 
 .ash-projects-skeleton-lines {
@@ -295,7 +282,7 @@
 .ash-projects.narrow .ash-projects-main {
 	padding: var(--ash-spacing-size200);
 }
-.ash-projects.narrow .ash-projects-detail {
+.ash-projects.narrow .ash-projects-tab-panel {
 	gap: var(--ash-spacing-size200);
 }
 .ash-projects.narrow .ash-projects-empty {

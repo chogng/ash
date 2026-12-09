@@ -125,7 +125,6 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',
 					'sessions.contrib.codeReview.replies',
-					'sessions.contrib.projectTitleBar',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',
 					'chat.edits.editorOverlay',

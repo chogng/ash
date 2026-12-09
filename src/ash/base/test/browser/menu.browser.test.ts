@@ -10,6 +10,28 @@ suite('Menu browser behavior', () => {
 		await browser.page.evaluate(kind => window.ashMenuTest.mount(kind), kind);
 	};
 
+	for (const width of ['default', 'content'] as const) {
+		test(`uses ${width} width for a popup menu and its submenus`, async () => {
+			const page = browser.page;
+			await page.goto('/src/ash/base/test/browser/fixtures/menu.html');
+			await page.evaluate(width => {
+				window.ashMenuTest.mount('nested', width);
+				window.ashMenuTest.popup(12, 12);
+			}, width);
+			const menu = page.getByRole('menu').first();
+			const minimumWidth = width === 'content' ? '0px' : '180px';
+			await expect(menu).toHaveCSS('min-width', minimumWidth);
+			await menu.getByRole('menuitem', { name: 'First', exact: true }).press('ArrowRight');
+			const submenu = page.getByRole('menu', { name: 'First', exact: true });
+			await expect(submenu.getByRole('menuitemradio', { name: 'Choice', exact: true })).toBeFocused();
+			await expect(submenu).toHaveCSS('min-width', minimumWidth);
+			if (width === 'content') {
+				expect((await menu.boundingBox())!.width).toBeLessThan(180);
+				expect((await submenu.boundingBox())!.width).toBeLessThan(180);
+			}
+		});
+	}
+
 	for (const side of ['left', 'right'] as const) {
 		test(`floating menus avoid ${side} window controls and follow visible overlay geometry`, async () => {
 			await open('basic');

@@ -380,10 +380,9 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		const openProject = async () => {
 			await projectsActivity().click();
 			const card = page.locator('.ash-projects-view').getByRole('button', { name: project.name, exact: true });
-			const projectTitle = page.locator('.ash-sessions-titlebar .ash-project-titlebar-name').getByText(project.name, { exact: true });
 			await expect(card).toBeVisible();
 			await card.click();
-			await expect(projectTitle).toBeVisible();
+			await expect(page.locator('.ash-projects')).toHaveAccessibleName(project.name);
 		};
 		const projectChats = () => page.getByRole('list', { name: 'Project conversations', exact: true }).locator('button.ash-projects-conversation');
 		const sidebar = () => page.locator('.ash-projects-view');
@@ -482,7 +481,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await page.screenshot({ path: testInfo.outputPath('sidebar-project-chats-restored.png') });
 
 		await openProject();
-		await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: 'Projects', exact: true }).click();
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const card = page.locator('.ash-projects-view [data-project-id]').filter({ has: page.getByRole('button', { name: project.name, exact: true }) });
 		await card.hover();
 		await card.getByRole('button', { name: 'More project actions', exact: true }).click();
@@ -709,7 +708,7 @@ test.describe('Projects sorting persistence', () => {
 			await dialog.getByRole('button', { name: '创建', exact: true }).click();
 			await expect(dialog).toHaveCount(0);
 			await expect(page.getByText('此项目中没有聊天', { exact: true })).toBeVisible();
-			await page.locator('.ash-projects-breadcrumb').getByRole('button', { name: '项目', exact: true }).click();
+			await openProjects();
 			await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle time')).toHaveCount(0);
 		}
 		for (const { label, order } of [
@@ -738,7 +737,7 @@ test.describe('Projects sorting persistence', () => {
 });
 
 test(
-	'Sessions Projects renames in the title bar and persists through a reopened window',
+	'Sessions Projects renames through Project settings and persists across reopened windows',
 	{ tag: ['@browser-app-server', '@electron-app-server'] },
 	async ({ application, target, workbench }, testInfo) => {
 		let page = await workbench.openAgentsWindow(target.kind);
@@ -747,48 +746,66 @@ test(
 		const dialog = page.getByRole('dialog', { name: 'Create a project' });
 		await dialog
 			.getByRole('textbox', { name: 'What are you working on?', exact: true })
-			.fill('Inline rename fixture');
+			.fill('Project settings fixture');
 		await new Editor(dialog).waitForEditorFocus();
 		await page.keyboard.insertText('Keep the project goals when renaming.');
 		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
-		const breadcrumb = page.locator('.ash-sessions-titlebar .ash-projects-breadcrumb');
-		const input = breadcrumb.getByRole('textbox', { name: 'Project name', exact: true });
-		await breadcrumb.getByRole('button', { name: 'Rename project Inline rename fixture', exact: true }).click();
-		await expect(input).toBeFocused();
-		expect(
-			await input.evaluate(element => ({
-				start: (element as HTMLInputElement).selectionStart,
-				end: (element as HTMLInputElement).selectionEnd,
-			})),
-		).toEqual({ start: 0, end: 'Inline rename fixture'.length });
+		const projects = () => page.locator('.ash-projects');
+		const header = () => projects().locator('.ash-projects-page-header');
+		const more = header().getByRole('button', { name: 'More project actions', exact: true });
+		const overview = header().getByRole('tab', { name: 'Overview', exact: true });
+		await expect(overview).toHaveAttribute('aria-selected', 'true');
+		await expect(page.locator('.ash-sessions-titlebar .ash-projects-page-header')).toHaveCount(0);
+		const [tabBounds, moreBounds, headerBounds] = await Promise.all([
+			overview.boundingBox(), more.boundingBox(), header().boundingBox(),
+		]);
+		const centerY = (bounds: NonNullable<typeof tabBounds>) => bounds.y + bounds.height / 2;
+		expect(Math.abs(centerY(tabBounds!) - centerY(moreBounds!))).toBeLessThanOrEqual(1);
+		expect(tabBounds!.y - headerBounds!.y).toBeGreaterThanOrEqual(8);
+		expect(tabBounds!.x - headerBounds!.x).toBeCloseTo(8);
+		expect(headerBounds!.x + headerBounds!.width - moreBounds!.x - moreBounds!.width).toBeCloseTo(8);
+		await header().getByRole('tab', { name: 'Sources', exact: true }).click();
+		await expect(projects().getByRole('region', { name: 'Context', exact: true })).toBeVisible();
+		const sidebarRow = page.locator('.ash-projects-view [data-project-id]').filter({
+			has: page.getByRole('button', { name: 'Project settings fixture', exact: true }),
+		});
+		const sidebarMore = sidebarRow.getByRole('button', { name: 'More project actions', exact: true });
+		const projectSettings = page.getByRole('menuitem', { name: 'Project settings', exact: true });
+		const projectMenu = page.getByRole('menu').filter({ has: projectSettings });
+		await sidebarMore.press('Enter');
+		await expect(projectMenu).toHaveCSS('min-width', '0px');
+		await page.screenshot({ path: testInfo.outputPath('project-sidebar-menu.png') });
+		await page.keyboard.press('Escape');
+		await expect(sidebarMore).toBeFocused();
+		await more.press('Enter');
+		await expect(projectMenu).toHaveCSS('min-width', '0px');
+		await projectSettings.press('Enter');
+		const settings = page.getByRole('dialog', { name: 'Project settings', exact: true });
+		const input = settings.getByRole('textbox', { name: 'What are you working on?', exact: true });
+		await expect(input).toHaveValue('Project settings fixture');
 		await input.fill('  Renamed project  ');
-		await input.press('Enter');
-		const renamed = breadcrumb.getByRole('button', { name: 'Rename project Renamed project', exact: true });
-		await expect(renamed).toBeFocused();
-		await expect(renamed).toHaveText('Renamed project');
-		await renamed.press('Enter');
-		await input.fill('Cancelled project');
-		await input.press('Escape');
-		await expect(renamed).toBeFocused();
-		await renamed.press('Space');
-		await input.fill('Saved on blur');
-		const projects = page.locator('.ash-projects');
-		await projects.focus();
-		await expect(projects).toHaveAccessibleName('Saved on blur');
-		await expect(projects).toBeFocused();
-		await expect(
-			breadcrumb.getByRole('button', { name: 'Rename project Saved on blur', exact: true }),
-		).toBeVisible();
-		await expect(page.locator('.ash-projects-description')).toHaveText('Keep the project goals when renaming.');
-		await page.screenshot({ path: testInfo.outputPath('projects-inline-renamed.png') });
-		await breadcrumb.getByRole('button', { name: 'Projects', exact: true }).click();
-		await expect(page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle').filter({ hasText: 'Saved on blur' })).toBeVisible();
+		await settings.getByRole('button', { name: 'Save changes', exact: true }).click();
+		await expect(settings).toHaveCount(0);
+		await expect(more).toBeFocused();
+		await expect(projects()).toHaveAccessibleName('Renamed project');
+		await expect(header().getByRole('tab', { name: 'Sources', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Project memory', exact: true }).click();
+		const memory = page.getByRole('dialog', { name: 'Project memory', exact: true });
+		await expect(memory).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(memory).toHaveCount(0);
+		await expect(more).toBeFocused();
+		await header().getByRole('button', { name: 'Pin project', exact: true }).click();
+		await expect(header().getByRole('button', { name: 'Unpin project', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await page.screenshot({ path: testInfo.outputPath('project-sources-pinned.png') });
 		page = await workbench.reopenAgentsWindow(application, page);
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
-		await page.locator('.ash-projects-view [data-project-id] .ash-sessions-list-section-toggle').filter({ hasText: 'Saved on blur' }).click();
-		await expect(page.locator('.ash-sessions-titlebar .ash-project-titlebar-name')).toHaveText('Saved on blur');
-		await expect(page.locator('.ash-projects-description')).toHaveText('Keep the project goals when renaming.');
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Renamed project', exact: true }).click();
+		await expect(projects()).toHaveAccessibleName('Renamed project');
+		await expect(header().getByRole('button', { name: 'Unpin project', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await expect(projects().locator('.ash-projects-description')).toHaveText('Keep the project goals when renaming.');
 	},
 );
 
@@ -877,7 +894,7 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Projects', exact: true }).click();
 	let projects = page.locator('.ash-projects');
 	await expect(projects.getByText('No project selected', { exact: true })).toBeVisible();
-	await expect(page.locator('.ash-projects-breadcrumb')).toHaveCount(0);
+	await expect(projects.getByRole('tablist')).toHaveCount(0);
 	await page.screenshot({ path: testInfo.outputPath('projects-empty.png') });
 	await page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'Create project', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Create a project' });
@@ -894,16 +911,13 @@ test('Sessions Projects persists instructions through a real backend and reopene
 		icon: getComputedStyle(button.querySelector('[data-ash-icon-id="projects"]')!).visibility,
 	}))).toEqual({ expanded: null, icon: 'visible' });
 	await expect(projects.getByRole('heading', { level: 1 })).toHaveCount(0);
-	const projectTitle = page.locator('.ash-sessions-titlebar .ash-project-titlebar-name');
-	await expect(projectTitle).toHaveText('Research workspace');
-	await expect(projectTitle).toHaveAttribute('aria-current', 'page');
-	await expect(projects.getByRole('tablist')).toHaveCount(0);
+	await expect(projects).toHaveAccessibleName('Research workspace');
+	await expect(projects.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await page.screenshot({ path: testInfo.outputPath('projects-detail.png') });
 	await expect(projects.getByText('Collect images, papers and working documents.', { exact: true })).toBeVisible();
-	await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: 'Projects', exact: true }).click();
-	await expect(page.locator('.ash-projects-breadcrumb')).toHaveCount(0);
+	await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+	await expect(projects.getByRole('tablist')).toHaveCount(0);
 	await expect(projects.getByRole('heading', { name: 'No project selected', exact: true })).toBeVisible();
-	await expect(projectCard).toBeFocused();
 	await expect(projectCard.locator('time')).toHaveCount(0);
 	await projectCard.hover();
 	await expect(projectCard.locator('[data-ash-icon-id="projects"]')).toHaveCSS('visibility', 'visible');
@@ -942,8 +956,9 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	}
 	await expect(projects).toHaveClass(/narrow/);
 	await expect.poll(() => projects.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-	await expect(projects.getByRole('region', { name: 'Context', exact: true })).toBeVisible();
 	await expect(projects.locator('.ash-projects-composer')).toBeInViewport();
+	await projects.getByRole('tab', { name: 'Sources', exact: true }).click();
+	await expect(projects.getByRole('region', { name: 'Context', exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-narrow.png') });
 });
 
@@ -983,9 +998,9 @@ test('Sessions Projects card actions persist pins, merge gallery edits, archive 
 		page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		const menu = await openMenu(first.name);
-		await expect(menu.getByRole('menuitem')).toHaveText(['Unpin', 'Edit details', 'Archive', 'Delete']);
-		await menu.getByRole('menuitem', { name: 'Edit details', exact: true }).click();
-		const edit = page.getByRole('dialog', { name: 'Edit details', exact: true });
+		await expect(menu.getByRole('menuitem')).toHaveText(['Unpin', 'Project settings', 'Archive', 'Delete']);
+		await menu.getByRole('menuitem', { name: 'Project settings', exact: true }).click();
+		const edit = page.getByRole('dialog', { name: 'Project settings', exact: true });
 		await edit.getByRole('textbox', { name: 'What are you working on?' }).fill('Revised review plan');
 		await client.request(APP_SERVER_METHODS['project/details/update'], {
 			commandId: randomUUID(), projectId: first.projectId, expectedRevision: first.revision,
@@ -1039,6 +1054,7 @@ test('Sessions Projects persists imported file sizes across window reopen', { ta
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			const projects = page.locator('.ash-projects');
 			await page.locator('.ash-projects-view').getByRole('button', { name: project.name, exact: true }).click();
+			await projects.getByRole('tab', { name: 'Sources', exact: true }).click();
 			return projects.getByRole('region', { name: 'Context', exact: true });
 		};
 		let materials = await openContext();
@@ -1209,8 +1225,8 @@ for (const locale of ['en', 'zh-CN']) {
 		}
 		if (!('windows' in application)) { throw new Error('Expected Electron application'); }
 		const copy = locale === 'zh-CN'
-			? { projects: '项目', edit: '编辑详情', name: '你正在做什么？', save: '保存更改', reload: '重载并合并', folder: '使用文件夹', saved: '使用已保存的值', draft: '保留草稿' }
-			: { projects: 'Projects', edit: 'Edit details', name: 'What are you working on?', save: 'Save changes', reload: 'Reload and merge', folder: 'Use a folder', saved: 'Use saved value', draft: 'Keep draft' };
+			? { projects: '项目', edit: '项目设置', name: '你正在做什么？', save: '保存更改', reload: '重载并合并', folder: '使用文件夹', saved: '使用已保存的值', draft: '保留草稿' }
+			: { projects: 'Projects', edit: 'Project settings', name: 'What are you working on?', save: 'Save changes', reload: 'Reload and merge', folder: 'Use a folder', saved: 'Use saved value', draft: 'Keep draft' };
 		const connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
 		const original = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
 		try {

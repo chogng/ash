@@ -1,7 +1,7 @@
 import { getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun, derived, observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -14,7 +14,7 @@ import { groupChatList, IChatListCatalog, IChatWorkspaceListModel } from '../../
 import type { CatalogProjectCreator, SessionsCatalogProject } from '../../../sessions/browser/views/sessionsCatalogList.js';
 import { SessionsList, type SessionsListPresentation } from '../../../sessions/browser/views/sessionsList.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
-import type { ChatProjectEdit } from '../projectDialogService.js';
+import { IProjectDialogService, type ChatProjectEdit } from '../projectDialogService.js';
 import { ProjectsActions } from '../projectsActions.js';
 import { ProjectsEditorPane } from '../projectsEditor.js';
 import { ProjectsList } from '../projectsList.js';
@@ -44,6 +44,7 @@ export class ProjectsView extends ViewPane {
 		@IEditorPart editors: IEditorPart,
 		@ICommandService commands: ICommandService,
 		@IInstantiationService instantiation: IInstantiationService,
+		@IProjectDialogService projectDialogs: IProjectDialogService,
 	) {
 		super(parent, options);
 		const document = parent.ownerDocument;
@@ -117,7 +118,10 @@ export class ProjectsView extends ViewPane {
 				showDialog(undefined, creator);
 			},
 			editProject: (read: (signal: AbortSignal) => Promise<ChatProjectEdit>) => actions.editProject(read),
+			openProjectMemory: (target, isCurrent, restoreFocus) => projectDialogs.showProjectMemories(this.element, target,
+				reader => this.bodyVisible.read(reader) && isCurrent(reader), restoreFocus),
 		} satisfies SessionsListPresentation));
+		this._register(toDisposable(() => projectDialogs.close(this.element)));
 		this._register(this.onDidChangeBodyVisibility(visible => {
 			this.bodyVisible.set(visible, undefined);
 			if (!visible) {
@@ -181,7 +185,7 @@ export class ProjectsView extends ViewPane {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a conversation to open it. Press Shift+F10 for conversation actions. Select a project to show its files and details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a conversation to open it. Press Shift+F10 for conversation actions. Select a project to show its files and details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project, open Project settings, or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
 						() => {
 							const searchField = focused.closest<HTMLElement>('.ash-toolbar-search-field');
 							if (searchField?.inert) searchField.parentElement?.querySelector<HTMLButtonElement>(':scope > button')?.focus();

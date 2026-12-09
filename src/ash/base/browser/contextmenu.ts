@@ -56,6 +56,8 @@ export interface IContextMenuDelegate {
 	getMenuClassName?(): string;
 	/** Caller-owned styling applied to every submenu of this popup. */
 	readonly submenuClassName?: string;
+	/** Width policy for the browser-rendered menu and its submenus. */
+	readonly menuWidth?: IMenuOptions['width'];
 	/** Use the browser menu's trailing icon column for this menu and its submenus. */
 	readonly iconPlacement?: IMenuOptions['iconPlacement'];
 	/** Browser menus also report how the popup closed. */
