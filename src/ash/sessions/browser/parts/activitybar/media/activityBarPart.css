@@ -33,7 +33,7 @@
 	overflow: hidden;
 }
 
-.ash-sessions-external-activity-bar:is(
+.ash-sessions-external-activity-bar:not([data-os="mac"]):is(
 		[data-color-scheme="light"],
 		[data-color-scheme="dark"]
 	)

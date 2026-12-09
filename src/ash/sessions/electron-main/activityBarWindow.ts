@@ -163,9 +163,9 @@ function getPlacement(owner: Rectangle, workArea: Rectangle, zoom: number): { bo
 	const height = Math.min(owner.y + owner.height, workAreaBottom) - y;
 	if (x < workArea.x || x + width > workArea.x + workArea.width || height < 120 * zoom) return undefined;
 
-	// Expand the native window around the visible rail, keeping its original position and size.
-	// Keep shadow pixels inside the work area and leave a gap before the owner window.
-	const padding = Math.round(shadowPadding * zoom);
+	// On macOS the native window fits the CSS surface so there is no outer frame to composite.
+	// Elsewhere, keep shadow pixels inside the work area and leave a gap before the owner window.
+	const padding = process.platform === 'darwin' ? 0 : Math.round(shadowPadding * zoom);
 	const top = Math.min(padding, y - workArea.y);
 	const right = Math.min(padding, activityBarGap - 2, workArea.x + workArea.width - x - width);
 	const bottom = Math.min(padding, workAreaBottom - y - height);

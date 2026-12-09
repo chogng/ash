@@ -304,8 +304,16 @@ test.describe('Automatic Activity Bar', () => {
 		const projects = rail.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
 		await expect(projects).toBeVisible();
 		await expect(inside).toBeHidden();
-		await expect(surface).not.toHaveCSS('box-shadow', 'none');
-		expect((await surface.boundingBox())!.x).toBeGreaterThan(0);
+		if (process.platform === 'darwin') {
+			await expect(surface).toHaveCSS('box-shadow', 'none');
+			await expect.poll(() => surface.evaluate(element => {
+				const { x, y, right, bottom } = element.getBoundingClientRect();
+				return Math.max(Math.abs(x), Math.abs(y), Math.abs(innerWidth - right), Math.abs(innerHeight - bottom));
+			})).toBeLessThanOrEqual(1);
+		} else {
+			await expect(surface).not.toHaveCSS('box-shadow', 'none');
+			expect((await surface.boundingBox())!.x).toBeGreaterThan(0);
+		}
 		const railBounds = await nativeRail.evaluate(window => ({ bounds: window.getBounds(), owner: window.getParentWindow()?.id, focusable: window.isFocusable() }));
 		expect(railBounds.owner).toBe(ownerId);
 		expect(railBounds.focusable).toBe(false);
