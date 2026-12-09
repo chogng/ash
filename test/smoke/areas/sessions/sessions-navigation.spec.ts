@@ -372,17 +372,25 @@ test.describe('Outside Window Activity Bar', () => {
 		expect(divider.color).not.toBe('rgba(0, 0, 0, 0)');
 		const menus = new Menus(page);
 		const initialHeight = (await surface.boundingBox())!.height;
-		await rail.getByRole('button', { name: '更多', exact: true }).click();
+		const navigation = rail.locator('.ash-sessions-navigation');
+		const more = navigation.getByRole('button', { name: '更多', exact: true });
+		const unpinnedMore = navigation.locator('[role="separator"] + [data-action-id="sessions.activity.more"]').getByRole('button');
+		await expect(unpinnedMore).toBeVisible();
+		await more.click();
 		await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitem', { name: '将 Collab 固定到侧栏', exact: true }).press('Enter');
 		await page.keyboard.press('Escape');
-		const pinned = rail.locator('[data-action-id="sessions.open.collaboration"]').getByRole('button');
+		const pinned = navigation.locator('[data-action-id="sessions.open.collaboration"]').getByRole('button');
 		await expect(pinned).toBeVisible();
+		await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.open.collaboration"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
+		const pinnedBox = (await pinned.boundingBox())!;
+		expect((await more.boundingBox())!.y - (pinnedBox.y + pinnedBox.height)).toBe(8);
 		await expect.poll(async () => (await surface.boundingBox())!.height).toBeGreaterThan(initialHeight);
 		await expectCenteredFit();
 		await testInfo.attach('activity-bar-with-pinned-item', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
 		await menus.select(application, () => pinned.click({ button: 'right' }), ['从侧栏取消固定']);
 		await expect(pinned).toHaveCount(0);
+		await expect(unpinnedMore).toBeVisible();
 		await expect.poll(async () => (await surface.boundingBox())!.height).toBe(initialHeight);
 		await expectCenteredFit();
 		await accounts.click();
@@ -961,7 +969,7 @@ test('Sessions pages keep Code tabs separate and retain dirty files and Design s
 test('Sessions registered pages coordinate Parts and retain drafts through drag and keyboard ordering', async ({ application, target, workbench }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const items = navigation.locator('.ash-sessions-navigation > .ash-action-view-item');
+	const items = navigation.locator('.ash-sessions-navigation > .ash-action-view-item:not([role="separator"])');
 	const readOrder = () => items.evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.actionId)
 		.filter(id => id !== 'sessions.activity.more' && id !== 'sessions.open.collaboration'));
 	const trace = navigation.getByRole('button', { name: 'Trace', exact: true });
@@ -1027,12 +1035,14 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await page.keyboard.press('Escape');
 	await expect(more).toBeFocused();
 	const pinnedSymphony = navigation.getByRole('button', { name: 'Symphony', exact: true });
-	await expect(navigation.locator('[data-action-id="sessions.activity.more"] + [role="separator"] + [data-action-id="sessions.open.symphony"]')).toBeVisible();
+	await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.open.symphony"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
+	await pinnedSymphony.press('End');
+	await expect(more).toBeFocused();
 	await pinnedSymphony.click();
 	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 	await expect(pinnedSymphony).toHaveCount(0);
-	await expect(navigation.getByRole('separator')).toHaveCount(0);
+	await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(pinnedSymphony).toBeVisible();
 	await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');

@@ -97,7 +97,7 @@ export class ActivityBar extends Disposable {
 		run() { },
 	};
 	private readonly actions = new Map<string, ActivityAction>();
-	private readonly pinnedSeparator = new Separator();
+	private readonly shortcutSeparator = new Separator();
 	private order: string[];
 	private readonly pinnedActions = observableValue<ReadonlySet<string>>(this, new Set());
 	private moreActionIds = new Set<string>();
@@ -129,7 +129,7 @@ export class ActivityBar extends Disposable {
 			ariaLabel: localize('sessions.activity.navigation', 'Navigation'),
 			orientation: 'vertical',
 			actionViewItemProvider: action => {
-				if (action === this.pinnedSeparator) return undefined;
+				if (action === this.shortcutSeparator) return undefined;
 				if (action === this.moreAction) {
 					return new MoreActionViewItem(action, contextMenuService, () => this.menuActions, this.labeled, {
 						canPin: id => this.moreActionIds.has(id),
@@ -385,7 +385,6 @@ export class ActivityBar extends Disposable {
 		const primary = this.orderedActions.filter(action => this.isPrimary(action.id));
 		const pinned = this.orderedActions.filter(action => this.isPinned(action.id));
 		const optional = this.orderedActions.filter(action => this.moreActionIds.has(action.id));
-		const separator = pinned.length > 0 && (primary.length > 0 || optional.length > 0) ? [this.pinnedSeparator] : [];
 		let visiblePrimary = primary;
 		let visiblePins = pinned;
 		if (this.horizontal) {
@@ -396,24 +395,35 @@ export class ActivityBar extends Disposable {
 			const separatorWidth = Number.parseFloat(styles.getPropertyValue('--ash-strokeThickness')) || 1;
 			// A hidden sidebar is measured again when it becomes visible.
 			if (availableWidth > 0 && actionWidth > 0) {
+				const gap = Number.parseFloat(styles.columnGap) || 0;
+				const separator = primary.length > 0 && pinned.length > 0 ? [this.shortcutSeparator] : [];
 				const count = getFittingActionCount([...primary, ...separator, ...pinned], this.moreAction, {
 					availableWidth,
-					gap: Number.parseFloat(styles.columnGap) || 0,
-					getWidth: action => action === this.pinnedSeparator ? separatorWidth : actionWidth,
+					gap,
+					getWidth: action => action === this.shortcutSeparator ? separatorWidth : actionWidth,
 					hasMenuActions: optional.length > 0,
 				});
-				visiblePrimary = primary.slice(0, count);
 				visiblePins = pinned.slice(0, Math.max(0, count - primary.length - separator.length));
+				if (visiblePins.length === 0) {
+					// The overflow helper drops trailing separators. Reserve the divider with More when it is the only shortcut.
+					const primaryCount = getFittingActionCount(primary, this.moreAction, {
+						availableWidth,
+						gap,
+						getWidth: action => action === this.moreAction ? actionWidth + separatorWidth + gap : actionWidth,
+						hasMenuActions: optional.length > 0 || pinned.length > 0,
+					});
+					visiblePrimary = primary.slice(0, primaryCount);
+				}
 			}
 		}
 		this.menuActions = [...new Set([...primary.slice(visiblePrimary.length), ...optional, ...pinned.slice(visiblePins.length)])];
+		const shortcuts = this.menuActions.length > 0 ? [...visiblePins, this.moreAction] : visiblePins;
 		const activeElement = this.domNode.ownerDocument.activeElement;
 		const focusedAction = isHTMLElement(activeElement) ? this.navigation.getAction(activeElement) : undefined;
 		this.navigation.setActions([
 			...visiblePrimary,
-			...(this.menuActions.length ? [this.moreAction] : []),
-			...(visiblePins.length ? separator : []),
-			...visiblePins,
+			...(visiblePrimary.length > 0 && shortcuts.length > 0 ? [this.shortcutSeparator] : []),
+			...shortcuts,
 		], options);
 		if (focusedAction && this.menuActions.some(action => action === focusedAction) && !this.navigation.hasAction(focusedAction)) {
 			this.restoreNavigationTabStop(focusedAction.id);
