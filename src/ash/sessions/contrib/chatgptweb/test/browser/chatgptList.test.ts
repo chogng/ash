@@ -13,135 +13,51 @@ const rateLimitNotice = 'ChatGPT 暂时限制了历史请求，请稍后重试�
 suite('ChatGPT catalog in the Ash chat list', () => {
 	const browserTests = useBrowserTests();
 
-	test('Startup displays cached project rows while checking summaries and reads details for the changed project', async () => {
+	test('Startup keeps expanded project conversations visible while refreshing the Chat catalog', async () => {
 		const { page } = browserTests;
 		const id = 'g-p-restart';
 		const name = 'Restart project';
-		const otherId = 'g-p-unchanged';
-		const otherName = 'Unchanged project';
 		const time = new Date('2026-11-08T12:00:00Z');
-		let updatedAt = time.toISOString();
 		let catalogReads = 0;
-		let recentReads = 0;
-		let recentTitle = 'Recent chat 0';
 		let heldSummary: Promise<void> | undefined;
 		await page.clock.install({ time });
 		await mockChatGPTRequests(page);
-		await page.route('**/service/backend-api/conversations?*', route => {
-			recentReads++;
-			const items = Array.from({ length: 20 }, (_, index) => ({ id: `recent-${index}`, title: index ? `Recent chat ${index}` : recentTitle }));
-			return route.fulfill({ json: { items, total: items.length } });
-		});
 		await page.route('**/service/backend-api/gizmos/snorlax/sidebar?*', async route => {
 			catalogReads++;
 			await heldSummary;
 			return route.fulfill({
 				json: {
-					items: [
-						{ gizmo: { id, display: { name }, updated_at: updatedAt } },
-						{ gizmo: { id: otherId, display: { name: otherName }, updated_at: time.toISOString() } },
-					], cursor: null
+					items: [{ gizmo: { id, display: { name }, updated_at: time.toISOString() } }], cursor: null,
 				}
 			});
-		});
-		const initialFile = { file_id: 'file-review', name: 'Review.pdf' };
-		let files = [initialFile];
-		let held: Promise<void> | undefined;
-		let detailsReads = 0;
-		let otherDetailsReads = 0;
-		await page.route(`**/service/backend-api/gizmos/${id}?include_file_limits=true`, async route => {
-			detailsReads++;
-			await held;
-			await route.fulfill({ json: { gizmo: { id, display: { name } }, files } });
-		});
-		await page.route(`**/service/backend-api/gizmos/${otherId}?include_file_limits=true`, route => {
-			otherDetailsReads++;
-			return route.fulfill({ json: { gizmo: { id: otherId, display: { name: otherName } }, files: [{ file_id: 'file-unchanged', name: 'Unchanged.pdf' }] } });
 		});
 		await page.route(`**/service/backend-api/gizmos/${id}/conversations?*`, route => route.fulfill({
 			json: { items: [{ id: 'restart-chat', title: 'Project chat' }], cursor: null },
 		}));
-		await page.route(`**/service/backend-api/gizmos/${otherId}/conversations?*`, route => route.fulfill({ json: { items: [], cursor: null } }));
-		await page.goto('/chatgptNavigation.html?projectMaterials&locale=zh-CN');
+		await page.goto('/chatgptNavigation.html?locale=zh-CN');
 		const list = page.locator('.ash-chat-navigation-list');
-		const viewport = page.locator('.ash-chat-navigation-scrollable > .ash-scrollbar-viewport');
 		const project = list.getByRole('button', { name, exact: true });
-		const file = list.getByRole('button', { name: initialFile.name, exact: true });
 		const chat = list.getByRole('button', { name: 'Project chat', exact: true });
-		const recentChat = list.locator('[data-item="chatgpt:recent-0"] .ash-chat-navigation-item');
-		const recentMore = list.locator('[data-item="chatgpt:recent-0"] [data-action-id="sessions.list.more"] button');
-		const otherFile = list.getByRole('button', { name: 'Unchanged.pdf', exact: true });
-		await project.click();
-		await expect(file).toBeVisible();
+		await project.press('ArrowRight');
 		await expect(chat).toBeVisible();
 		await expect(project).toHaveAttribute('aria-busy', 'false');
-		await list.getByRole('button', { name: otherName, exact: true }).click();
-		await expect(otherFile).toBeVisible();
 
-		const next = new Date(time.getTime() + 6 * 60_000);
-		await page.clock.setFixedTime(next);
+		await page.clock.setFixedTime(new Date(time.getTime() + 6 * 60_000));
 		let releaseSummary!: () => void;
 		heldSummary = new Promise(resolve => { releaseSummary = resolve; });
-		let cachedRow;
-		let scrollTop: number;
 		try {
 			await page.reload();
-			await expect.poll(() => [catalogReads, recentReads]).toEqual([2, 2]);
+			await expect.poll(() => catalogReads).toBe(2);
 			await expect(list).toHaveAttribute('aria-busy', 'false');
 			await expect(project).toHaveAttribute('aria-expanded', 'true');
 			await expect(project).toHaveAttribute('aria-busy', 'false');
 			await expect(chat).toBeVisible();
-			await expect(recentChat).toHaveAccessibleName(recentTitle);
-			await expect(file).toBeVisible();
-			await expect(otherFile).toBeVisible();
-			cachedRow = (await file.elementHandle())!;
-			await file.focus();
-			await viewport.evaluate(element => { element.scrollTop = 64; });
-			await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(64);
-			scrollTop = await viewport.evaluate(element => element.scrollTop);
+			await chat.focus();
 		} finally {
 			releaseSummary();
 		}
-		await expect(recentMore).toBeEnabled();
-		await expect(list).toHaveAttribute('aria-busy', 'false');
-		await expect(file).toBeFocused();
-		await expect(project).toHaveAttribute('aria-expanded', 'true');
-		expect(await viewport.evaluate(element => element.scrollTop)).toBe(scrollTop);
-		expect(await file.evaluate((element, original) => element === original, cachedRow)).toBe(true);
-		await cachedRow.dispose();
-		expect([catalogReads, detailsReads, otherDetailsReads]).toEqual([2, 1, 1]);
-		await file.press('Shift+F10');
-		await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toBeVisible();
-		expect(detailsReads).toBe(2);
-		await page.keyboard.press('Escape');
-
-		updatedAt = next.toISOString();
-		recentTitle = 'Renamed recent chat';
-		await page.clock.setFixedTime(new Date(next.getTime() + 6 * 60_000));
-		let release!: () => void;
-		held = new Promise(resolve => { release = resolve; });
-		let originalRow;
-		try {
-			await page.reload();
-			await expect.poll(() => [catalogReads, detailsReads]).toEqual([3, 3]);
-			await expect(project).toHaveAttribute('aria-expanded', 'true');
-			await expect(project).toHaveAttribute('aria-busy', 'false');
-			await expect(chat).toBeVisible();
-			await expect(file).toBeVisible();
-			originalRow = (await file.elementHandle())!;
-			await file.focus();
-			files = [...files, { file_id: 'file-new', name: 'New.pdf' }];
-		} finally {
-			release();
-		}
-		await expect(list.getByRole('button', { name: 'New.pdf', exact: true })).toBeVisible();
-		await expect(recentChat).toHaveAccessibleName(recentTitle);
-		await expect(recentChat.locator('xpath=ancestor::*[@role="treeitem"]')).toHaveAttribute('aria-label', recentTitle);
-		await expect(otherFile).toBeVisible();
-		expect(otherDetailsReads).toBe(1);
-		await expect(file).toBeFocused();
-		expect(await file.evaluate((element, original) => element === original, originalRow)).toBe(true);
-		await originalRow.dispose();
+		await expect(chat).toBeVisible();
+		await expect(chat).toBeFocused();
 	});
 
 	test('A collapsed ChatGPT project preview reads its description without loading conversation pages', async () => {
@@ -218,8 +134,17 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		expect(historyReads).toEqual(['old-pin']);
 	});
 
-	test('Project content filter keeps projects visible and shows their own chats and files', async () => {
-		const { page, info } = browserTests;
+	test('Chat omits project files and the retired type filter while Projects still opens files', async () => {
+		const { page } = browserTests;
+		await page.addInitScript(() => {
+			const key = 'ash.storage.profile.chatgpt-navigation-fixture';
+			if (!localStorage.getItem(key)) {
+				localStorage.setItem(key, JSON.stringify({
+					version: 1,
+					entries: { 'sessions.list.chat.projectTypeFilter': { value: 'file', target: 'user' } },
+				}));
+			}
+		});
 		await mockChatGPTRequests(page);
 		const id = 'g-p-research';
 		let detailsReads = 0;
@@ -229,69 +154,49 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await page.route(`**/service/backend-api/gizmos/${id}/conversations?*`, route => route.fulfill({
 			json: { items: [{ id: 'fixture-chat', title: 'Research chat' }], cursor: null },
 		}));
-		await page.route(`**/service/backend-api/gizmos/${id}*`, route => {
-			if (!new URL(route.request().url()).pathname.endsWith(id)) return route.fallback();
-			if (++detailsReads === 1) return route.fulfill({ status: 500 });
+		await page.route(`**/service/backend-api/gizmos/${id}?*`, route => {
+			detailsReads++;
 			return route.fulfill({
 				json: {
-					gizmo: { id, display: { name: 'Research' } }, files: [
-						{ file_id: 'file-report', name: 'report.txt' }, { file_id: 'file-paper', name: 'paper.PDF' },
-					]
+					gizmo: { id, display: { name: 'Research' } },
+					files: [{ file_id: 'file-report', name: 'report.txt' }, { file_id: 'file-paper', name: 'paper.PDF' }],
 				}
 			});
 		});
 		await page.route('**/service/.resource?*', route => route.fulfill({ contentType: 'text/plain', body: 'Research report' }));
-		await page.goto('/chatgptNavigation.html?sidebarProjectFiles&projectMaterials&locale=zh-CN&theme=light');
-		const list = page.locator('.ash-chat-navigation-list');
-		const local = list.getByRole('button', { name: 'Local Ash project', exact: true });
+		await page.goto('/chatgptNavigation.html?sidebarProjectFiles&projectMaterials&locale=zh-CN');
+		const list = page.locator('#navigation .ash-chat-navigation-list');
 		const remote = list.getByRole('button', { name: 'Research', exact: true });
-		const files = list.locator('[data-parent-project-id="g-p-research"]').getByRole('button', { name: 'report.txt', exact: true });
-		const chat = list.locator('[data-parent-project-id="g-p-research"]').getByRole('button', { name: 'Research chat', exact: true });
-		const notes = list.locator('[data-parent-project-id="ash-project-fixture"]').getByRole('button', { name: 'notes.txt', exact: true });
+		const chat = list.getByRole('button', { name: 'Research chat', exact: true });
 		const more = page.locator('#navigation .ash-sessions-list-more').getByRole('button', { name: '更多会话操作', exact: true });
-		const select = async (current: string, next: string): Promise<void> => {
-			await more.press('Enter');
-			await page.getByRole('menuitem', { name: `类型 ${current}`, exact: true }).press('ArrowRight');
-			await expect(page.getByRole('menuitemradio', { name: current, exact: true, checked: true })).toBeVisible();
-			await page.getByRole('menuitemradio', { name: next, exact: true }).press('Enter');
-			await expect(more).toBeFocused();
-			await expect(local).toBeVisible();
-			await expect(remote).toBeVisible();
-		};
-		await expect(remote).toBeVisible();
-		expect(detailsReads).toBe(0);
 		await remote.press('ArrowRight');
-		await list.getByRole('button', { name: '无法加载项目文件。重试', exact: true }).press('Enter');
-		await expect(files).toBeVisible();
-		await expect(files.locator('..').locator('.ash-icon-file-text')).toBeVisible();
-		const paper = list.getByRole('button', { name: 'paper.PDF', exact: true });
-		const pdfIcon = paper.locator('..').locator('.ash-icon-pdf-red');
-		await expect(pdfIcon).toBeVisible();
-		await expect(pdfIcon).toHaveAttribute('aria-hidden', 'true');
+		// A previously saved Files-only filter must not hide the project's conversations.
 		await expect(chat).toBeVisible();
-		await local.press('ArrowRight');
-		await expect(notes).toBeVisible();
-		await select('全部', '聊天');
-		await expect(chat).toBeVisible();
-		await expect(files).toHaveCount(0);
-		await expect(notes).toHaveCount(0);
-		await select('聊天', '文件');
-		await expect(chat).toHaveCount(0);
-		await expect(notes).toBeVisible();
-		await files.press('Enter');
+		await expect(list.getByRole('button', { name: 'Local Ash project', exact: true })).toBeVisible();
+		expect(detailsReads).toBe(0);
+		await more.press('Enter');
+		await expect(page.getByRole('menuitem', { name: /^分组方式/u })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: /^排序方式/u })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: /^类型/u })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+
+		await page.evaluate(() => window.ashChatGPTIntegration.openProjects());
+		const projects = projectsSidebar(page);
+		const report = projects.getByRole('button', { name: 'report.txt', exact: true });
+		await expect(report).toBeVisible();
+		await expect(projects.getByRole('button', { name: 'paper.PDF', exact: true })).toBeVisible();
+		await report.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.openedMaterial())).toBe('Research report');
-		await notes.press('Enter');
+		const local = projects.getByRole('button', { name: 'Local Ash project', exact: true });
+		await local.press('ArrowRight');
+		await projects.getByRole('button', { name: 'notes.txt', exact: true }).press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.openedMaterial())).toBe('fixture notes');
-		await page.reload();
-		await expect(files).toBeVisible();
-		await expect(chat).toHaveCount(0);
-		await select('文件', '全部');
-		await expect(files).toBeVisible();
+
+		// Loaded materials also stay out of the Chat tree.
+		await page.evaluate(() => window.ashChatGPTIntegration.showChatSidebar());
 		await expect(chat).toBeVisible();
-		const fileTitle = (await files.locator('.ash-sessions-list-label').boundingBox())!;
-		const chatTitle = (await chat.locator('.ash-sessions-list-label').boundingBox())!;
-		expect(fileTitle.x).toBeCloseTo(chatTitle.x);
-		await page.screenshot({ path: info.outputPath('sidebar-project-contents-zh-CN.png') });
+		await expect(list.getByRole('button', { name: /^(notes\.txt|report\.txt|paper\.PDF)$/u })).toHaveCount(0);
 	});
 
 	test('local project archive includes native and older ChatGPT members and retries partial failure', async () => {
@@ -2243,8 +2148,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await expect.poll(() => page.evaluate(() => window.ashChatGPTIntegration.readSavedMaterial('Original.pdf'))).toBe('%PDF-1.4');
 			const annotated = '%PDF-1.4\n% Local annotations';
 			await page.evaluate(annotated => window.ashChatGPTIntegration.writeSavedMaterial('Original.pdf', annotated), annotated);
-			await page.evaluate(() => window.ashChatGPTIntegration.showChatSidebar());
-			const sidebar = page.locator('.ash-chat-navigation-list');
+			const sidebar = projectsSidebar(page);
 			await sidebar.getByRole('button', { name: 'File review', exact: true }).press('ArrowRight');
 			const original = sidebar.getByRole('button', { name: 'Original.pdf', exact: true });
 			await original.click({ button: 'right' });

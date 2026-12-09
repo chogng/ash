@@ -547,6 +547,7 @@ interface ProjectMembership {
 }
 
 export interface IChatWorkspaceListModel extends SessionsCatalogListInput {
+	readonly activeFile: ISessionsEntryService['activeSidebarFile'];
 	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
 }
 

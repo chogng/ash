@@ -1,7 +1,8 @@
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
-import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping, type SidebarProjectTypeFilter } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import type { ISessionsSidebarFile } from '../../../../services/layout/common/sessionsEntryService.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
@@ -130,6 +131,7 @@ export type SessionsListPresentation = 'chat' | 'code'
 		| {
 			readonly projectsOnly: true;
 			readonly containerId: string;
+			readonly activeFile: IObservable<ISessionsSidebarFile | undefined>;
 			readonly revealProjectPage: () => Promise<unknown>;
 			readonly accessibility?: never;
 		});
@@ -518,7 +520,7 @@ export class SessionsList extends DomWidget {
 			this._register(observeResize(this.domNode, () => this.catalogPaging.schedule()));
 			this._register(autorun(reader => {
 				catalog.snapshot.read(reader);
-				catalog.activeFile?.read(reader);
+				this.projectsView?.activeFile.read(reader);
 				this.render();
 			}));
 		}
@@ -561,21 +563,12 @@ export class SessionsList extends DomWidget {
 			group('status', localize('sessions.list.groupStatus', 'Status')),
 			group('environment', localize('sessions.list.groupEnvironment', 'Environment')),
 		];
-		const projectType = model.getProjectTypeFilter();
-		const type = (value: SidebarProjectTypeFilter, label: string): IAction =>
-			choice(`sessions.list.projectType.${value}`, label, projectType === value, () => model.setProjectTypeFilter(value));
-		const types = this.catalog && selectedGrouping !== 'none' ? [
-			type('all', localize('sessions.list.projectTypeAll', 'All')),
-			type('chat', localize('sessions.list.projectTypeChat', 'Chat')),
-			type('file', localize('sessions.list.projectTypeFile', 'File')),
-		] : [];
 		const sort = sessionSortActions(model, this.mode);
 		const submenu = (id: string, label: string, actions: readonly IAction[]): SubmenuAction =>
 			Object.assign(new SubmenuAction(id, label, actions), { labelDescription: actions.find(action => action.checked)?.label });
 		const automation = model.automationSessionsMode;
 		return Separator.join([
 			submenu('sessions.list.groupBy', localize('sessions.list.groupBy', 'Group By'), groups),
-			...(types.length ? [submenu('sessions.list.projectType', localize('sessions.list.projectType', 'Type'), types)] : []),
 			submenu('sessions.list.sortBy', localize('sessions.list.sortBy', 'Sort By'), sort),
 			new SubmenuAction('sessions.list.show', localize('sessions.list.show', 'Show'), [
 				...(!this.entry ? [choice('sessions.list.showAttentionGroup', localize('sessions.list.needsAttention', 'Needs Attention'),
@@ -1398,7 +1391,6 @@ export class SessionsList extends DomWidget {
 		const sort = this.listModel.getSort(this.mode);
 		const grouping = this.projectsOnly ? 'projects' : this.listModel.getGrouping(this.mode);
 		const flat = grouping === 'none';
-		const projectType = this.listModel.getProjectTypeFilter();
 		const groupRecents = grouping !== 'projects' && grouping !== 'none';
 		const sortKeys = new Map<HTMLElement, string | number>();
 		const sortRows = (rows: readonly HTMLElement[]): readonly HTMLElement[] => {
@@ -1486,7 +1478,7 @@ export class SessionsList extends DomWidget {
 		const contributedGroups = new Map<string, readonly HTMLElement[]>();
 		const contributedRecent: [HTMLElement, SessionGroupingContext | undefined][] = [];
 		const external = this.catalog?.snapshot.get();
-		const activeFile = this.catalog?.activeFile?.get();
+		const activeFile = this.projectsView?.activeFile.get();
 		const activeFileId = activeFile?.sidebarContainerId === this.projectsView?.containerId ? activeFile?.rowId : undefined;
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
 		const conversations = new Map<string, SessionsCatalogRow>();
@@ -1557,7 +1549,6 @@ export class SessionsList extends DomWidget {
 					flatRecentIds.add(row.id);
 				}
 				if (!alert) {
-					if (project && !flat && projectType === 'file') continue;
 					const node = externalRow(row, flat ? undefined : project);
 					if (!project && sectionKey === 'recent' && groupRecents) contributedRecent.push([node, row.groupingContext]);
 					children.push(node);
@@ -1584,27 +1575,26 @@ export class SessionsList extends DomWidget {
 				}
 				const children = catalogRowsFor(project.rows, section.key, project);
 				const key = `catalog-project:${project.key}`;
-				const showChats = projectType !== 'file';
-				const files = projectType !== 'chat' ? project.files : undefined;
+				const files = this.projectsView ? project.files : undefined;
 				const chatAnchor = children.at(-1);
 				for (const file of files?.rows ?? []) {
 					if (this.search?.matches(file.name, project.title) === false) continue;
 					const fileKey = JSON.stringify(['file', project.key, file.id]);
 					const item = itemFor(fileKey, 'file', getBuiltinFileIcon(file.name));
 					item.update(file.name, activeFileId === fileKey, () => this.openProjectFile(fileKey, file.open));
-					item.setContextMenu(this.mode === 'chat' && (file.resolveActions || file.rename || file.remove || file.reveal || file.destinations?.length)
+					item.setContextMenu(file.resolveActions || file.rename || file.remove || file.reveal || file.destinations?.length
 						? anchor => void this.showProjectFileMenu(file, item, anchor) : undefined);
 					children.push(item.domNode);
 				}
 				if (!children.length && this.search?.matches(project.title) === false) continue;
 				if (files) this.catalogFileSources.set(key, files);
-				if (showChats && project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
-				else if (showChats && project.loadMore) this.catalogProjects.set(key, { load: project.loadMore, anchor: chatAnchor });
+				if (project.onExpand) this.catalogProjects.set(key, { load: project.onExpand });
+				else if (project.loadMore) this.catalogProjects.set(key, { load: project.loadMore, anchor: chatAnchor });
 				// Keep the project expandable while its first page is in flight.
-				else if (showChats && project.loading) this.catalogProjects.set(key, {});
-				const action = showChats && (project.history ?? (project.loadMore && {
+				else if (project.loading) this.catalogProjects.set(key, {});
+				const action = project.history ?? (project.loadMore && {
 					label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreProjectConversations' }, 'Load more conversations'), action: project.loadMore,
-				}));
+				});
 				if (action) {
 					const item = itemFor(`${key}:history`, 'project');
 					item.update(action.label, false, action.action);
@@ -1646,7 +1636,7 @@ export class SessionsList extends DomWidget {
 				const loadingFiles = files?.load && files.rows === undefined && !this.storage.getBoolean(this.collapseKey(key), StorageScope.PROFILE, true)
 					&& (fileLoad?.source !== files.key || fileLoad.pending);
 				const sectionRow = this.sections.get(key)!;
-				sectionRow.setLoading(showChats && project.loading || !!loadingFiles);
+				sectionRow.setLoading(project.loading || !!loadingFiles);
 				if (this.projectsOnly) {
 					const { selectedId, conversationProjectId } = this.projectPreferences.state.get();
 					const selected = !activeFileId && (selectedId ?? conversationProjectId) === project.key;
@@ -1970,8 +1960,7 @@ function createSessionsListToolbar(container: HTMLElement, disposables: Disposab
 						getMenuClassName: () => 'ash-sessions-list-menu',
 						submenuClassName: 'ash-sessions-list-menu',
 						iconPlacement: 'trailing',
-						getCheckedActionsRepresentation: item => item.id.startsWith('sessions.list.groupBy.') || item.id.startsWith('sessions.list.projectType.')
-							|| item.id.startsWith('sessions.list.sort') ? 'radio' : 'checkbox',
+						getCheckedActionsRepresentation: item => item.id.startsWith('sessions.list.groupBy.') || item.id.startsWith('sessions.list.sort') ? 'radio' : 'checkbox',
 					}),
 				},
 				{ ...options, iconOnly: true },

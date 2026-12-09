@@ -108,8 +108,9 @@ export class ProjectsView extends ViewPane {
 			};
 		});
 		this.tree = this._register(instantiation.createInstance(SessionsList, this.treeHost, title, {
-			catalog: { snapshot, activeFile: chatList.activeFile },
+			catalog: { snapshot },
 			projectsOnly: true,
+			activeFile: chatList.activeFile,
 			containerId: projectsViewContainerId,
 			revealProjectPage,
 			createProjectForConversation: (creator, restoreFocus) => {
@@ -181,7 +182,7 @@ export class ProjectsView extends ViewPane {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a file or conversation to open it beside the project tree. Select a project to return to its details. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.sidebarHelp', 'Use Tab to reach the project actions toolbar. Use Left and Right Arrow to move between Search projects, Sort projects and Create project. The selected sort order is saved for this profile. An empty search collapses when focus leaves it. Press Escape to clear search and return to its button. In the project tree, use Up and Down Arrow, Home or End to move between rows. Press Right Arrow to expand a project or move to its first item. Press Left Arrow to move back to the project or collapse it. Press Enter on a project to open its details and toggle expansion. Press Enter on a file or conversation to open it beside the project tree. Select a project to return to its details. On a file, press Shift+F10 to open its available actions. Press Tab on a project to reach More project actions, or press Shift+F10 to open the menu. Use the menu to pin or unpin a project. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
 						() => {
 							const searchField = focused.closest<HTMLElement>('.ash-toolbar-search-field');
 							if (searchField?.inert) searchField.parentElement?.querySelector<HTMLButtonElement>(':scope > button')?.focus();
