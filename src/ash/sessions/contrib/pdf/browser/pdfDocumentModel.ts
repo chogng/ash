@@ -10,7 +10,7 @@ import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileRevisionConflictError, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
-import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterRegion, type PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
+import { IPdfService, type IPdfDocument, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterImage, type PdfRasterRegion, type PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
 import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/common/editor.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { localize } from '../../../../nls.js';
@@ -62,7 +62,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public readonly onDidChangeExternalChange = this.onDidChangeContent;
 	private readonly lifetime = new AbortController();
 	private document: IPdfDocument | undefined;
-	private regionPrefetch: AbortController | undefined;
+	private rasterPrefetch: AbortController | undefined;
 	private pendingEdits = 0;
 	private source: Uint8Array | undefined;
 	private fileRevision: string | undefined;
@@ -238,28 +238,36 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	}
 
 	public get supportsRegionPrefetch(): boolean { return this.pendingEdits === 0 && !!this.document?.supportsRegionPrefetch; }
+	public get supportsPagePrefetch(): boolean { return this.pendingEdits === 0 && !!this.document?.supportsPagePrefetch; }
 
 	/** Reads the current snapshot without joining the editing queue or replacing a stale document. */
-	public async prefetchRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal, version: number): Promise<PdfRegionRaster | undefined> {
+	public async prefetchRaster(page: number, dimension: number, signal: AbortSignal, region?: PdfRasterRegion): Promise<PdfRasterImage | undefined> {
 		const document = this.document;
-		if (!this.supportsRegionPrefetch || !document || document.isStale || this.regionPrefetch || this.annotationVersion(page) !== version) { return; }
-		const request = this.regionPrefetch = new AbortController();
+		if (!(region ? this.supportsRegionPrefetch : this.supportsPagePrefetch) || !document || document.isStale || this.rasterPrefetch) { return; }
+		const version = this.annotationVersion(page);
+		const request = this.rasterPrefetch = new AbortController();
 		const operation = AbortSignal.any([this.lifetime.signal, request.signal, signal]);
 		try {
-			const pixels = await document.prefetchRegion?.(page, dimension, region, operation);
+			const pixels = await document.prefetchRaster?.(page, dimension, operation, region);
 			operation.throwIfAborted();
 			if (this.document === document && this.annotationVersion(page) === version) { return pixels; }
 		} finally {
-			this.regionPrefetch = undefined;
+			this.rasterPrefetch = undefined;
 		}
 	}
 
 	/** Renders the working snapshot without changing the page used by editing and saving. */
-	public renderThumbnail(number: number, signal: AbortSignal): Promise<Pick<PdfPage, 'width' | 'height' | 'widthPoints' | 'heightPoints'> & { bytes: Uint8Array; }> {
+	public renderThumbnail(number: number, signal: AbortSignal): Promise<PdfRasterImage & { bytes: Uint8Array; }>;
+	public renderThumbnail(number: number, signal: AbortSignal, dimension: number | undefined): Promise<PdfRasterImage>;
+	public renderThumbnail(number: number, signal: AbortSignal, dimension = 256): Promise<PdfRasterImage> {
 		return this.serialize(async () => {
 			const operation = AbortSignal.any([this.lifetime.signal, signal]);
 			return this.withDocument(operation, async document => {
-				const page = await (document.pageImage?.(number, 256, operation) ?? document.page(number, 256, operation));
+				// The larger moving preview can use the primary worker's local raster
+				// without competing with sharp page prefetches on the second worker.
+				const local = dimension > 256 ? await document.localPagePreview?.(number, dimension, operation) : undefined;
+				if (local) { return local; }
+				const page = await (document.pageImage?.(number, dimension, operation) ?? document.page(number, dimension, operation));
 				const { width, height, widthPoints, heightPoints } = page;
 				return { width, height, widthPoints, heightPoints, bytes: await document.image(page, operation) };
 			});
@@ -581,7 +589,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	private serialize<T>(run: () => Promise<T>, operation: 'read' | 'edit' = 'read'): Promise<T> {
 		if (operation === 'edit') {
 			this.pendingEdits++;
-			this.regionPrefetch?.abort();
+			this.rasterPrefetch?.abort();
 		}
 		const result = this.pending.then(() => { this.lifetime.signal.throwIfAborted(); return run(); });
 		this.pending = result.catch(() => undefined);

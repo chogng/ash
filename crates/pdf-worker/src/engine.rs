@@ -13,6 +13,8 @@ use ash_pdf::PdfRect;
 use ash_pdf::worker_protocol::EngineOperation;
 use ash_pdf::worker_protocol::EngineRequest;
 use ash_pdf::worker_protocol::EngineResult;
+use ash_pdf::worker_protocol::MAX_RGBA_PAGE_EDGE;
+use ash_pdf::worker_protocol::MAX_RGBA_PAGE_PIXELS;
 use ash_pdf::worker_protocol::PageRequest;
 use ash_pdf::worker_protocol::RasterArea;
 use image::ExtendedColorType;
@@ -261,10 +263,10 @@ pub(super) fn execute<'a>(
     file_size: usize,
 ) -> Result<PdfPage, String> {
     let tiled = matches!(request.area, RasterArea::Tile(_) | RasterArea::RgbaTile(_));
-    let maximum = if tiled {
-        MAX_PDF_REGION_DIMENSION
-    } else {
-        2048
+    let maximum = match request.area {
+        RasterArea::Tile(_) | RasterArea::RgbaTile(_) => MAX_PDF_REGION_DIMENSION,
+        RasterArea::RgbaPageImage => MAX_RGBA_PAGE_EDGE,
+        _ => 2048,
     };
     let edit_bounds = matches!(
         request.area,
@@ -274,8 +276,10 @@ pub(super) fn execute<'a>(
         || !(256..=maximum).contains(&request.dimension)
         || request.edit.is_some() != request.modified.is_some()
         || request.area == RasterArea::PreviousAnnotation
-        || (request.area == RasterArea::PageImage
-            && (request.edit.is_some() || !matches!(request.output, PdfOutput::Image)))
+        || (matches!(
+            request.area,
+            RasterArea::PageImage | RasterArea::RgbaPageImage
+        ) && (request.edit.is_some() || !matches!(request.output, PdfOutput::Image)))
         || (edit_bounds && (request.edit.is_none() || !matches!(request.output, PdfOutput::Image)))
     {
         return Err("Invalid PDF operation".into());
@@ -297,9 +301,26 @@ pub(super) fn execute<'a>(
     };
     let width_points = page.width().value;
     let height_points = page.height().value;
-    let scale = f64::from(request.dimension) / f64::from(width_points.max(height_points));
-    let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
-    let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
+    let raster_size = |dimension| {
+        let scale = f64::from(dimension) / f64::from(width_points.max(height_points));
+        let width = (f64::from(width_points) * scale).round().max(1.0) as u32;
+        let height = (f64::from(height_points) * scale).round().max(1.0) as u32;
+        (width, height)
+    };
+    let (mut width, mut height) = raster_size(request.dimension);
+    let initial_pixels = u64::from(width) * u64::from(height);
+    if request.area == RasterArea::RgbaPageImage && initial_pixels > u64::from(MAX_RGBA_PAGE_PIXELS)
+    {
+        // Constrain area rather than the long edge of a portrait or landscape scan.
+        let ratio = f64::from(MAX_RGBA_PAGE_PIXELS) / initial_pixels as f64;
+        let mut dimension = (f64::from(request.dimension) * ratio.sqrt()) as u32;
+        (width, height) = raster_size(dimension);
+        // Rounding either edge up can still exceed the artifact budget.
+        while u64::from(width) * u64::from(height) > u64::from(MAX_RGBA_PAGE_PIXELS) {
+            dimension -= 1;
+            (width, height) = raster_size(dimension);
+        }
+    }
     if let RasterArea::Tile(region)
     | RasterArea::RgbaTile(region)
     | RasterArea::AnnotationRegion(region) = request.area
@@ -314,7 +335,7 @@ pub(super) fn execute<'a>(
     }
     let raster_region = match request.area {
         RasterArea::Tile(region) | RasterArea::RgbaTile(region) => Some(region),
-        RasterArea::PageImage => Some(PdfRasterRegion {
+        RasterArea::PageImage | RasterArea::RgbaPageImage => Some(PdfRasterRegion {
             x: 0,
             y: 0,
             width,
@@ -330,7 +351,10 @@ pub(super) fn execute<'a>(
             .set_origin(-(region.x as i32), -(region.y as i32))
             .limit_render_image_cache_size(true)
             .render_annotations(true);
-        let encoding = if matches!(request.area, RasterArea::RgbaTile(_)) {
+        let encoding = if matches!(
+            request.area,
+            RasterArea::RgbaTile(_) | RasterArea::RgbaPageImage
+        ) {
             RasterEncoding::Rgba
         } else {
             RasterEncoding::Png

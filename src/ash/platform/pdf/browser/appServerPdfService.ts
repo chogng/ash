@@ -7,7 +7,7 @@ import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
-import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterRegion, PdfRegionRaster } from '../common/pdfService.js';
+import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterImage, PdfRasterRegion, PdfRegionRaster } from '../common/pdfService.js';
 import type { PdfLocalRasterReader } from '../common/pdfLocalRaster.js';
 
 const pdfChunkBytes = 192 * 1024;
@@ -125,6 +125,14 @@ class AppServerPdfDocument implements IPdfDocument {
 		return this.requestPage(page, dimension, signal, { rasterOnly: rasterOnly || undefined });
 	}
 
+	public async localPagePreview(page: number, dimension: number, signal: AbortSignal): Promise<PdfRasterImage | undefined> {
+		if (!this.supportsPagePrefetch) { return; }
+		const raster = await this.requestPage(page, dimension, signal, { rasterOnly: true, localRaster: true });
+		const { width, height, widthPoints, heightPoints } = raster;
+		const bytes = await this.readRegionPixels(raster.localRaster, raster, signal);
+		return bytes ? { bytes, width, height, widthPoints, heightPoints } : undefined;
+	}
+
 	public async renderRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster> {
 		const version = this.connection.capabilities?.contracts.pdfLocalRaster?.version;
 		if (this.readLocalRaster && (version === 1 || version === 2)) {
@@ -142,9 +150,13 @@ class AppServerPdfDocument implements IPdfDocument {
 		return !!this.readLocalRaster && this.connection.capabilities?.contracts.pdfLocalRaster?.version === 2;
 	}
 
-	public async prefetchRegion(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster | undefined> {
+	public get supportsPagePrefetch(): boolean {
+		return !!this.readLocalRaster && this.connection.capabilities?.contracts.pdfLocalPagePrefetch?.version === 1;
+	}
+
+	public async prefetchRaster(page: number, dimension: number, signal: AbortSignal, region?: PdfRasterRegion): Promise<PdfRasterImage | undefined> {
 		this.check(signal);
-		if (!this.supportsRegionPrefetch) { return; }
+		if (!(region ? this.supportsRegionPrefetch : this.supportsPagePrefetch)) { return; }
 		const revision = this.revision;
 		const operationId = createUuid();
 		const abort = () => {
@@ -157,16 +169,17 @@ class AppServerPdfDocument implements IPdfDocument {
 			const raster = await appServerRequest(this.connection, 'pdf/prefetchRegion', { documentId: this.id, revision, page, dimension, region, operationId });
 			this.check(signal);
 			if (raster.revision !== this.revision) { return; }
-			const pixels = await this.readRegionPixels(raster.localRaster, region, signal);
-			return this.revision === revision ? pixels : undefined;
+			const { width, height, widthPoints, heightPoints } = raster;
+			const bytes = await this.readRegionPixels(raster.localRaster, region ?? raster, signal);
+			return bytes && this.revision === revision ? { bytes, width, height, widthPoints, heightPoints } : undefined;
 		} finally { signal.removeEventListener('abort', abort); }
 	}
 
-	private async readRegionPixels(reference: string | undefined, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster | undefined> {
+	private async readRegionPixels(reference: string | undefined, { width, height }: Pick<PdfRasterRegion, 'width' | 'height'>, signal: AbortSignal): Promise<PdfRegionRaster | undefined> {
 		if (!reference || !this.readLocalRaster) { return; }
 		const bytes = await raceCancellationError(this.readLocalRaster(reference).catch(() => undefined), signal);
 		this.check(signal);
-		if (bytes instanceof Uint8Array && bytes.byteLength === region.width * region.height * 4) {
+		if (bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength === width * height * 4) {
 			return { rgba: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
 		}
 	}

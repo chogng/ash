@@ -665,8 +665,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 				this.pageScroll.element.hidden = true;
 				const continuous = this.continuous = store.add(new PdfContinuousView(this.readingArea, page, {
 					createPage: () => this.createPageView(),
-					loadPage: (number, signal) => this.model!.render(number, undefined, { dimension: initialRasterDimension, signal }),
-					loadThumbnail: (number, signal) => this.model!.renderThumbnail(number, signal),
+					loadPage: (number, dimension, signal) => this.model!.render(number, undefined, { dimension, signal }),
+					loadThumbnail: (number, signal, dimension) => this.model!.renderThumbnail(number, signal, dimension),
 					maximumRegionDimension: () => this.model?.maximumRegionDimension,
 					loadLandingDetail: async (number, detail, signal) => {
 						const model = this.model!;
@@ -678,8 +678,15 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					prefetchLandingDetail: async (number, detail, signal) => {
 						const model = this.model!;
 						const version = model.annotationVersion(number);
-						const bytes = await model.prefetchRegion(number, detail.dimension, detail.region, signal, version);
-						return bytes ? { bytes, version } : undefined;
+						const raster = await model.prefetchRaster(number, detail.dimension, signal, detail.region);
+						return raster ? { bytes: raster.bytes, version } : undefined;
+					},
+					canPrefetchPageImage: () => !!this.model?.supportsPagePrefetch,
+					prefetchPageImage: async (number, dimension, signal) => {
+						const model = this.model!;
+						const version = model.annotationVersion(number);
+						const image = await model.prefetchRaster(number, dimension, signal);
+						return image ? { image, version } : undefined;
 					},
 					isActive: view => this.activeView === view,
 					// A speculative full page uses the same document queue as every visible tile.
@@ -1337,6 +1344,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			const physicalDimension = Math.max(bounds.width, bounds.height) * pixelRatio;
 			const dimension = getPdfRasterDimension(bounds, pixelRatio, view.dimension, maximumRegionDimension);
 			const visible = getPdfVisibleBounds(bounds, viewport);
+			if (!zoomAnchor && (view.wholePageDetailDimension >= Math.ceil(physicalDimension) - 1
+				|| (!visible && view.wholePageDetailDimension > view.dimension))) { continue; }
 			// On HiDPI the fitted page can already be close to exhausting its
 			// opening raster. Warm one visible text page ahead of the first zoom.
 			const warmFit = this.zoom === 'page' && dimension === view.dimension && page.page === this.pageNumber && pixelRatio > 1

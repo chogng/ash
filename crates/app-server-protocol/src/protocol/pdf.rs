@@ -101,7 +101,7 @@ pub struct PdfRenderPageParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub region: Option<PdfRasterRegion>,
-    /// Request a local RGBA artifact for a clipped render.
+    /// Request a local RGBA artifact for a clipped render or a raster-only preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub local_raster: Option<bool>,
@@ -109,7 +109,7 @@ pub struct PdfRenderPageParams {
     pub operation_id: String,
 }
 
-/// Prepares a local RGBA crop concurrently with ordinary page reads.
+/// Prepares a local RGBA raster concurrently with ordinary page reads.
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PdfPrefetchRegionParams {
@@ -119,7 +119,10 @@ pub struct PdfPrefetchRegionParams {
     pub page: u32,
     #[schemars(range(min = 256, max = ash_pdf::MAX_PDF_REGION_DIMENSION))]
     pub dimension: u32,
-    pub region: PdfRasterRegion,
+    /// Omit for a whole-page preview. Its raster is capped at 4096 per edge and 5 Mi pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub region: Option<PdfRasterRegion>,
     #[schemars(length(min = 1, max = 128))]
     pub operation_id: String,
 }

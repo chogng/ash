@@ -7,6 +7,7 @@ export interface PdfRect { readonly x: number; readonly y: number; readonly widt
 /** Coordinates in the full raster's pixel grid at the requested dimension. */
 export interface PdfRasterRegion { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
 export type PdfRegionRaster = Uint8Array | { readonly rgba: Uint8ClampedArray<ArrayBuffer>; };
+export type PdfRasterImage = Pick<PdfPage, 'width' | 'height' | 'widthPoints' | 'heightPoints'> & { readonly bytes: PdfRegionRaster; };
 export type PdfHistoryRaster = { readonly kind: 'undo' | 'replay'; } | { readonly kind: 'region'; readonly region: PdfRasterRegion; };
 export interface PdfPoint { readonly x: number; readonly y: number; }
 export interface PdfCharacter { readonly text: string; readonly bounds: PdfRect; }
@@ -61,9 +62,11 @@ export interface IPdfDocument extends IDisposable {
 	readonly maximumRegionDimension?: number;
 	/** Render a whole-page image for a preview. Consumers only use its raster and dimensions. */
 	pageImage?(page: number, dimension: number, signal: AbortSignal): Promise<PdfPage>;
+	localPagePreview?(page: number, dimension: number, signal: AbortSignal): Promise<PdfRasterImage | undefined>;
 	renderRegion?(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster>;
 	readonly supportsRegionPrefetch?: boolean;
-	prefetchRegion?(page: number, dimension: number, region: PdfRasterRegion, signal: AbortSignal): Promise<PdfRegionRaster | undefined>;
+	readonly supportsPagePrefetch?: boolean;
+	prefetchRaster?(page: number, dimension: number, signal: AbortSignal, region?: PdfRasterRegion): Promise<PdfRasterImage | undefined>;
 	readonly supportsHistoryRaster?: boolean;
 	/** The last native mutation still has its exact predecessor available. */
 	readonly canRestorePrevious?: boolean;

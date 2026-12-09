@@ -105,22 +105,27 @@ fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
             .map_err(fail)?;
             serde_json::to_value(page).map_err(|error| error.to_string())
         }
-        "pdf/renderPage" => {
-            let region = serde_json::from_value(params["region"].clone())
-                .map_err(|error| error.to_string())?;
+        method @ ("pdf/renderPage" | "pdf/prefetchRegion") => {
+            let region: Option<ash_pdf::PdfRasterRegion> =
+                serde_json::from_value(params["region"].clone())
+                    .map_err(|error| error.to_string())?;
+            let target = if method == "pdf/prefetchRegion" {
+                region.map_or(PdfRenderTarget::RgbaPageImage, PdfRenderTarget::RgbaTile)
+            } else if params["localRaster"].as_bool() == Some(true) {
+                region.map_or(PdfRenderTarget::LocalPagePreview, PdfRenderTarget::RgbaTile)
+            } else {
+                PdfRenderTarget::from_request(
+                    region,
+                    params["rasterOnly"].as_bool().unwrap_or(false),
+                )
+            };
             let page = service
                 .render_page(
                     1,
                     id,
                     number("revision")? as u32,
                     number("page")? as u32,
-                    (
-                        number("dimension")? as u32,
-                        PdfRenderTarget::from_request(
-                            region,
-                            params["rasterOnly"].as_bool().unwrap_or(false),
-                        ),
-                    ),
+                    (number("dimension")? as u32, target),
                     &|| false,
                 )
                 .map_err(fail)?;
@@ -350,6 +355,45 @@ fn real_document_acceptance(service: &PdfService) {
     assert!(
         !local_path.exists(),
         "an evicted raster must release its artifact"
+    );
+    let whole = service
+        .render_page(
+            2,
+            "first",
+            0,
+            1,
+            (512, PdfRenderTarget::RgbaPageImage),
+            &|| false,
+        )
+        .unwrap();
+    let (whole_directory, whole_sequence) = whole
+        .local_raster
+        .as_deref()
+        .unwrap()
+        .split_once('.')
+        .unwrap();
+    assert_eq!(whole_directory, directory);
+    assert!(whole.characters.is_empty() && whole.annotations.is_empty());
+    assert_eq!((whole.width, whole.height), full.dimensions());
+    assert_eq!(
+        std::fs::read(local_path.with_file_name(format!("page-{whole_sequence}.rgba"))).unwrap(),
+        full.as_raw().as_slice(),
+    );
+    let bounded = service
+        .render_page(
+            2,
+            "first",
+            0,
+            1,
+            (4096, PdfRenderTarget::RgbaPageImage),
+            &|| false,
+        )
+        .unwrap();
+    assert!(bounded.width.max(bounded.height) > 2048);
+    assert!(bounded.image_size <= (ash_pdf::worker_protocol::MAX_RGBA_PAGE_PIXELS * 4) as usize);
+    assert_eq!(
+        bounded.image_size,
+        (bounded.width * bounded.height * 4) as usize
     );
     // A pixel-only hit at the same dimension must never replace a selectable page.
     let page = service.page(2, "first", 0, 1, 512, None).unwrap();

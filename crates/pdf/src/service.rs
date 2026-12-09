@@ -11,6 +11,8 @@ use crate::worker;
 use crate::worker_protocol::EngineOperation;
 use crate::worker_protocol::EngineRequest;
 use crate::worker_protocol::EngineResult;
+use crate::worker_protocol::MAX_RGBA_PAGE_EDGE;
+use crate::worker_protocol::MAX_RGBA_PAGE_PIXELS;
 use crate::worker_protocol::PageRequest;
 use crate::worker_protocol::RasterArea;
 use ash_install_context::InstallContext;
@@ -57,6 +59,8 @@ impl std::error::Error for PdfError {}
 pub enum PdfRenderTarget {
     Page,
     PageImage,
+    RgbaPageImage,
+    LocalPagePreview,
     Tile(PdfRasterRegion),
     RgbaTile(PdfRasterRegion),
 }
@@ -158,10 +162,10 @@ impl DocumentState {
         if self.revision != revision {
             return Err(PdfError::Conflict);
         }
-        let maximum = if matches!(area, RasterArea::Tile(_) | RasterArea::RgbaTile(_)) {
-            MAX_PDF_REGION_DIMENSION
-        } else {
-            2048
+        let maximum = match area {
+            RasterArea::Tile(_) | RasterArea::RgbaTile(_) => MAX_PDF_REGION_DIMENSION,
+            RasterArea::RgbaPageImage => MAX_RGBA_PAGE_EDGE,
+            _ => 2048,
         };
         if page == 0 || !(256..=maximum).contains(&dimension) || self.uploaded != expected {
             return Err(PdfError::Invalid);
@@ -191,7 +195,7 @@ impl DocumentState {
 
     fn next_image(&mut self, area: RasterArea) -> Result<PathBuf, PdfError> {
         self.sequence = self.sequence.checked_add(1).ok_or(PdfError::Capacity)?;
-        let extension = if matches!(area, RasterArea::RgbaTile(_)) {
+        let extension = if matches!(area, RasterArea::RgbaTile(_) | RasterArea::RgbaPageImage) {
             "rgba"
         } else {
             "png"
@@ -210,12 +214,25 @@ impl DocumentState {
         sequence: u64,
     ) -> Result<(), PdfError> {
         let size = std::fs::metadata(image).map_err(failed)?.len() as usize;
-        if size != metadata.image_size || size > 16 * 1024 * 1024 {
+        let maximum = if area == RasterArea::RgbaPageImage {
+            (MAX_RGBA_PAGE_PIXELS * 4) as usize
+        } else {
+            16 * 1024 * 1024
+        };
+        if size != metadata.image_size || size > maximum {
             return Err(PdfError::Failed("Invalid PDF worker image".into()));
         }
         metadata.local_raster = None;
-        if let RasterArea::RgbaTile(region) = area {
-            if size != (region.width * region.height * 4) as usize {
+        if matches!(area, RasterArea::RgbaTile(_) | RasterArea::RgbaPageImage) {
+            let (width, height, edge) = match area {
+                RasterArea::RgbaTile(region) => (region.width, region.height, MAX_PDF_REGION_EDGE),
+                _ => (metadata.width, metadata.height, MAX_RGBA_PAGE_EDGE),
+            };
+            if !(1..=edge).contains(&width)
+                || !(1..=edge).contains(&height)
+                || width * height > MAX_RGBA_PAGE_PIXELS
+                || size != (width * height * 4) as usize
+            {
                 return Err(PdfError::Failed(
                     "Invalid PDF worker raster dimensions".into(),
                 ));
@@ -500,15 +517,31 @@ impl PdfService {
         (dimension, target): (u32, PdfRenderTarget),
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
+        let background = matches!(
+            target,
+            PdfRenderTarget::RgbaPageImage | PdfRenderTarget::RgbaTile(_)
+        );
         let area = match target {
             PdfRenderTarget::Page => RasterArea::Page,
             PdfRenderTarget::PageImage => RasterArea::PageImage,
+            PdfRenderTarget::RgbaPageImage | PdfRenderTarget::LocalPagePreview => {
+                RasterArea::RgbaPageImage
+            }
             PdfRenderTarget::Tile(region) => RasterArea::Tile(region),
             PdfRenderTarget::RgbaTile(region) => RasterArea::RgbaTile(region),
         };
-        if matches!(area, RasterArea::PageImage | RasterArea::RgbaTile(_)) {
+        if matches!(
+            area,
+            RasterArea::PageImage | RasterArea::RgbaPageImage | RasterArea::RgbaTile(_)
+        ) {
             let document = self.document(owner, id)?;
-            return self.render_snapshot(&document, revision, (page, dimension, area), cancelled);
+            return self.render_snapshot(
+                &document,
+                revision,
+                (page, dimension, area),
+                background,
+                cancelled,
+            );
         }
         self.page_with_cancellation(
             owner,
@@ -525,6 +558,7 @@ impl PdfService {
         document: &Document,
         revision: u32,
         (page, dimension, area): (u32, u32, RasterArea),
+        background: bool,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfPage, PdfError> {
         let _source = document.source_lease.read().map_err(failed)?;
@@ -552,8 +586,7 @@ impl PdfService {
                     edit: None,
                 }),
             };
-            let secondary =
-                matches!(area, RasterArea::RgbaTile(_)).then(|| state.raster_worker.clone());
+            let secondary = background.then(|| state.raster_worker.clone());
             (
                 request,
                 image,

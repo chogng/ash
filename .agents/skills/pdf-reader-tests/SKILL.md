@@ -31,7 +31,9 @@ node .agents/skills/pdf-reader-tests/scripts/scroll.mjs --pdf "/path/to/article.
 | 指标 | 含义 |
 | --- | --- |
 | `longestBlankMs` | 视口中心连续缺少页面图像的最长采样时长。正常页间距单列为 `gap`。 |
-| `previewSamples` | 中心位置显示低清预览的采样数。与空白时长一起看，可发现长时间模糊的情况。 |
+| `previewSamples` | 中心位置显示预览或图块、整页图仍未就绪的采样数。 |
+| `nearCssDensitySamples` | 中心位置的图像达到每 CSS 像素至少 0.8 个图像像素的采样数，包含预览和图块。该指标不等同于 HiDPI 清晰度。 |
+| `displayDensitySamples` / `movingContentSamples` | 从首次到最后一次位移之间，中心位置达到屏幕像素密度的采样占比。排除页间距，包含白页。允许 0.5% 的像素取整差异。 |
 | `p95Ms` | 手势期间渲染线程动画帧回调的第 95 百分位间隔。屏幕实际呈现帧率需要另外测量。 |
 | `fullAfterStopMs`、`textAfterStopMs` | 从最后一次滚动位置变化到中心页整页图像、文字层就绪的时间。高倍率的细节清晰度要另查可见图块。 |
 

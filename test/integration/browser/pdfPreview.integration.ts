@@ -56,6 +56,8 @@ import '../../../src/ash/sessions/contrib/pdf/browser/pdf.contribution.js';
 import '../../../src/ash/sessions/browser/ui/filterTabs.css';
 import '../../../src/ash/base/browser/ui/button/button.css';
 
+const localRasters = new URLSearchParams(location.search).has('localRasters');
+
 class Transport implements AppServerTransport {
 	private readonly listeners = new Map<string, Set<(value: unknown) => void>>();
 	public on(event: string, listener: (value: unknown) => void): void {
@@ -77,6 +79,10 @@ class Transport implements AppServerTransport {
 				result.capabilities.contracts.pdfPageRaster = { version: 1 };
 				result.capabilities.contracts.pdfEditRegion = { version: 3 };
 				result.capabilities.contracts.pdfRenderRegion = { version: Number(regions) };
+			}
+			if (localRasters) {
+				result.capabilities.contracts.pdfLocalRaster = { version: 2 };
+				result.capabilities.contracts.pdfLocalPagePrefetch = { version: 1 };
 			}
 			this.emit(WEB_APP_SERVER_FRAME_EVENT, { frame: JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) });
 			return;
@@ -129,7 +135,10 @@ services.registerSingleton(IPdfWorkingCopyService, () => services.createInstance
 const theme = bindTestColorTheme(services.get(IThemeService), document.body);
 const client = new AppServerProtocolClient(new Transport());
 await client.connect();
-services.registerInstance(IPdfService, new AppServerPdfService(client));
+services.registerInstance(IPdfService, new AppServerPdfService(client, undefined, localRasters ? async reference => {
+	const response = await fetch(`/__aspdf_local_raster?reference=${encodeURIComponent(reference)}`);
+	return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
+} : undefined));
 const resource = URI.file('/fixture/review.pdf');
 const reviewCopy = URI.file('/fixture/review-copy.pdf');
 const unexpectedDialog = async (): Promise<never> => { throw new Error('Unexpected file dialog'); };

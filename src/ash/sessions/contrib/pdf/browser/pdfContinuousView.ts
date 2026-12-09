@@ -5,9 +5,10 @@ import { raceCancellationError } from '../../../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { clamp } from '../../../../base/common/numbers.js';
-import type { PdfPage, PdfPoint, PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
+import { maxPdfLocalRasterPixels } from '../../../../platform/pdf/common/pdfLocalRaster.js';
+import type { PdfPage, PdfPoint, PdfRasterImage, PdfRegionRaster } from '../../../../platform/pdf/common/pdfService.js';
 import { localize } from '../../../../nls.js';
-import type { PdfAnnotationPatch, PdfDocumentModel } from './pdfDocumentModel.js';
+import type { PdfAnnotationPatch } from './pdfDocumentModel.js';
 import { PdfPageView, type PdfPagePreview, type PdfThumbnail } from './pdfPageView.js';
 import { getPdfRasterDimension, getPdfUncoveredStrip, getPdfViewportDetail, getPdfVisibleBounds, pdfRasterEncloses, type PdfRasterDetail } from './pdfRasterDetail.js';
 import '../../../../base/browser/ui/list/list.css';
@@ -18,18 +19,22 @@ interface PageEntry {
 	readonly controller: AbortController;
 	ready?: Promise<PdfPageView>;
 	previewFailed?: boolean;
+	motionPreviewFailed?: boolean;
+	pagePrefetchFailed?: boolean;
 	wasVisible?: boolean;
 	mounted: boolean;
 }
 
 interface ContinuousOptions {
 	createPage(): PdfPageView;
-	loadPage(number: number, signal: AbortSignal): Promise<{ page: PdfPage; bytes: Uint8Array; }>;
-	loadThumbnail: PdfDocumentModel['renderThumbnail'];
+	loadPage(number: number, dimension: number, signal: AbortSignal): Promise<{ page: PdfPage; bytes: Uint8Array; }>;
+	loadThumbnail(number: number, signal: AbortSignal, dimension?: number): Promise<PdfRasterImage>;
 	maximumRegionDimension(): number | undefined;
 	loadLandingDetail(number: number, detail: PdfRasterDetail, signal: AbortSignal): Promise<{ bytes: PdfRegionRaster; version: number; } | undefined>;
 	canPrefetchLandingDetail(): boolean;
 	prefetchLandingDetail(number: number, detail: PdfRasterDetail, signal: AbortSignal): Promise<{ bytes: PdfRegionRaster; version: number; } | undefined>;
+	canPrefetchPageImage(): boolean;
+	prefetchPageImage(number: number, dimension: number, signal: AbortSignal): Promise<{ image: PdfRasterImage; version: number; } | undefined>;
 	isActive(view: PdfPageView): boolean;
 	canPrefetchPage(): boolean;
 	/** Signed vertical scroll speed in CSS pixels per millisecond. */
@@ -68,6 +73,10 @@ const maxRetainedPages = 6;
 // Detached rows share a 64 MiB pixel budget, including room for edit overlays.
 const maxRetainedDetailPixels = 16 * 1024 * 1024;
 const overscanRows = 2;
+const maxMotionPreviewDimension = 1024;
+const maxLocalMotionPreviewDimension = 1280;
+const maxPagePrefetchDimension = 4096;
+const maxFastPagePrefetchDimension = 1440;
 
 /** PDF geometry and raster loading over the shared virtual list and its scroll owner. */
 export class PdfContinuousView extends Disposable {
@@ -83,8 +92,8 @@ export class PdfContinuousView extends Disposable {
 	private readonly numbers: readonly number[];
 	private readonly notify: AnimationFrameScheduler;
 	private loading: { readonly entry: PageEntry; readonly controller: AbortController; } | undefined;
-	private previewRequest: { readonly entry: PageEntry; readonly controller: AbortController; readonly detail?: PdfRasterDetail; } | undefined;
-	private warmRequest: { readonly entry: PageEntry; readonly controller: AbortController; } | undefined;
+	private previewRequest: { readonly entry: PageEntry; readonly controller: AbortController; readonly speculative?: boolean; } | undefined;
+	private warmRequest: { readonly entry: PageEntry; readonly controller: AbortController; readonly ahead: boolean; } | undefined;
 	private decodingPreview: PageEntry | undefined;
 	private zoom: PdfZoom = 'page';
 	private width = 0;
@@ -100,7 +109,9 @@ export class PdfContinuousView extends Disposable {
 	private landingPending = false;
 	private lastPageLoadMs = 0;
 	private lastPreviewLoadMs = 0;
+	private lastMotionPreviewLoadMs = 0;
 	private lastLandingLoadMs = 0;
+	private lastPagePrefetchMs = 0;
 	private prefetchDeferred = false;
 	private hiddenScrollTop: number | undefined;
 	private revealing: RevealTarget | undefined;
@@ -267,7 +278,7 @@ export class PdfContinuousView extends Disposable {
 		const warming = this.warmRequest;
 		if (warming && (fast
 			? (this.scrollingDown ? warming.entry.number < first : warming.entry.number > last)
-			: (warming.entry.number < first || warming.entry.number > last))) {
+			: (Math.max(first - warming.entry.number, warming.entry.number - last) > (warming.ahead ? overscanRows : 0)))) {
 			this.warmRequest = undefined;
 			warming.controller.abort();
 		}
@@ -315,9 +326,13 @@ export class PdfContinuousView extends Disposable {
 		if (activity === 'idle' && (!next || next.number < first || next.number > last)) { this.landingPending = false; }
 		const visible = !!next && next.number >= first && next.number <= last;
 		const parallel = this.options.canPrefetchLandingDetail();
-		if (fast && !preview && !visiblePixelsMissing && !this.warmRequest && (parallel || (!this.loading && !this.previewRequest))) {
-			const warming = this.tryWarmLanding(first, last, top, parallel);
+		if (fast && !preview && !this.warmRequest && (parallel || (!visiblePixelsMissing && !this.loading && !this.previewRequest))) {
+			const warming = (parallel && this.tryWarmPage(first, last, top)) || this.tryWarmLanding(first, last, top, parallel);
 			if (warming && !parallel) { return; }
+		}
+		if (activity === 'idle' && parallel && !preview && !this.revealing && !this.warmRequest && this.options.canPrefetchPageImage()) {
+			if (this.options.canPrefetchPage()) { this.tryWarmPage(first, last, top, true); }
+			else { this.prefetchDeferred = true; }
 		}
 		if (!next) { return; }
 		if (this.warmRequest?.entry === next && !nextIsPreview) { return; }
@@ -327,7 +342,7 @@ export class PdfContinuousView extends Disposable {
 		const landing = this.landingPending && !fast && !preview && visible && !nextIsPreview;
 		if (this.previewRequest) {
 			const pending = this.previewRequest.entry.number;
-			const visibleGap = !!this.previewRequest.detail && visible && nextIsPreview && pending !== next.number;
+			const visibleGap = this.previewRequest.speculative && visible && nextIsPreview && pending !== next.number;
 			if (!visibleGap && (!landing || (pending >= first && pending <= last))) { return; }
 			const { controller } = this.previewRequest;
 			this.previewRequest = undefined;
@@ -352,7 +367,9 @@ export class PdfContinuousView extends Disposable {
 			this.cancelLoad();
 		}
 		if (nextIsPreview) {
-			void this.loadPreview(next);
+			const dimension = fast && !visible && !visiblePixelsMissing && !next.motionPreviewFailed
+				? this.motionPreviewDimension(next.number, top, bottom) : undefined;
+			void this.loadPreview(next, undefined, dimension);
 		} else {
 			const entry = next;
 			if (landing) { this.landingPending = false; }
@@ -362,6 +379,72 @@ export class PdfContinuousView extends Disposable {
 			void ready.catch(error => {
 				if (entry.ready === ready && !entry.controller.signal.aborted) { this.options.onError(error); }
 			});
+		}
+	}
+
+	private motionPreviewDimension(number: number, top: number, bottom: number): number | undefined {
+		const velocity = this.options.verticalVelocity();
+		if (!velocity) { return; }
+		const distance = velocity > 0 ? this.list.getElementTop(number - 1) - bottom : top - this.list.getElementTop(number);
+		// Spend spare lead time on a better raster, but keep the small placeholder
+		// for a cold jump or a page the viewport is about to overtake.
+		const local = this.options.canPrefetchPageImage();
+		const latency = this.lastMotionPreviewLoadMs || this.lastPreviewLoadMs * 2;
+		const budget = Math.max(32, local ? Math.min(105, latency) : latency) + 12;
+		if (distance / Math.abs(velocity) < budget) { return; }
+		const { width, height } = this.size(number);
+		const dimension = Math.min(local ? maxLocalMotionPreviewDimension : maxMotionPreviewDimension, Math.ceil(Math.max(width, height)));
+		return dimension >= 512 ? dimension : undefined;
+	}
+
+	private tryWarmPage(first: number, last: number, top: number, idle = false): boolean {
+		if (!this.options.canPrefetchPageImage()) { return false; }
+		const velocity = this.options.verticalVelocity();
+		const direction = idle ? (this.scrollingDown ? 1 : -1) : Math.sign(velocity);
+		if (!direction) { return false; }
+		const leading = direction > 0 ? last : first;
+		const center = top + this.list.renderHeight / 2;
+		const horizon = clamp(this.lastPagePrefetchMs || 145, 80, 220);
+		const projected = idle ? leading + direction : this.list.indexAt(Math.max(0, center + velocity * horizon)) + 1;
+		const furthest = leading + direction * overscanRows;
+		const start = (projected - furthest) * direction > 0 ? furthest : projected;
+		for (let number = start; (number - furthest) * direction <= 0; number += direction) {
+			const entry = this.entries.get(number);
+			if (!entry?.mounted || (entry.ready && !entry.view.page) || entry.pagePrefetchFailed) { continue; }
+			const { width, height } = this.size(number);
+			const edge = Math.max(width, height);
+			const scale = getWindow(entry.view.domNode).devicePixelRatio;
+			if (idle && scale <= 1) { continue; }
+			const physicalEdge = Math.ceil(edge * scale);
+			const pixelBudgetEdge = Math.floor(edge * Math.sqrt(maxPdfLocalRasterPixels / (width * height)));
+			const passEnd = this.list.getElementTop(direction > 0 ? number : number - 1);
+			// When the sharp raster would only arrive after this page passes, use
+			// the smaller grid and leave the sharp work for a page farther ahead.
+			const missesPass = !idle && (passEnd - center) / velocity < horizon + 24;
+			// In fit width, an unmeasured page may be taller than the list estimate.
+			// Give the first raster some headroom within the native pixel budget.
+			const targetEdge = this.zoom === 'width' && !entry.view.geometry ? Math.ceil(physicalEdge * 1.15) : physicalEdge;
+			const dimension = Math.min(targetEdge, pixelBudgetEdge, missesPass ? maxFastPagePrefetchDimension : maxPagePrefetchDimension);
+			const existing = Math.max(entry.view.previewDimension, entry.view.wholePageDetailDimension, entry.view.page ? entry.view.dimension : 0);
+			// The whole raster should cover most of the display density. At high zoom, paint only a crop.
+			if (dimension < 768 || pixelBudgetEdge < physicalEdge * 0.8 || existing >= dimension - 1) { continue; }
+			this.runWarmRaster(entry, true, signal => this.loadWarmPage(entry, dimension, signal), idle);
+			return true;
+		}
+		return false;
+	}
+
+	private async loadWarmPage(entry: PageEntry, dimension: number, signal: AbortSignal): Promise<void> {
+		const started = this.notify.targetWindow.performance.now();
+		try {
+			const result = await this.options.prefetchPageImage(entry.number, dimension, signal);
+			if (!result) { entry.pagePrefetchFailed = true; return; }
+			await entry.view.renderPrefetchedPage(result.image, result.version, signal);
+			signal.throwIfAborted();
+			if (dimension > maxFastPagePrefetchDimension) { this.lastPagePrefetchMs = this.notify.targetWindow.performance.now() - started; }
+			this.measurePage(entry.number, result.image);
+		} catch {
+			if (!signal.aborted) { entry.pagePrefetchFailed = true; }
 		}
 	}
 
@@ -385,9 +468,14 @@ export class PdfContinuousView extends Disposable {
 		const front = this.entries.get(leading);
 		const target = !parallel && front?.view.geometry && !front.ready && !front.view.preparedLanding ? leading : projected;
 		const entry = this.entries.get(target);
-		const geometry = entry?.view.geometry;
+		if (!entry?.mounted) { return false; }
+		const { view } = entry;
+		const bounds = this.rasterBounds(view);
+		const pixelRatio = getWindow(view.domNode).devicePixelRatio;
+		const edge = Math.max(bounds.width, bounds.height);
+		const geometry = view.geometry;
 		const maximum = this.options.maximumRegionDimension();
-		if (!entry || !entry.mounted || !geometry || entry.view.preparedLanding || !maximum) { return false; }
+		if (!geometry || view.preparedLanding || !maximum) { return false; }
 		const returning = !!entry.view.page;
 		if (entry.ready && (!returning || !entry.wasVisible || !parallel || ahead === 0)) { return false; }
 		const following = target + direction;
@@ -401,12 +489,9 @@ export class PdfContinuousView extends Disposable {
 			const budget = Math.max(100, this.lastLandingLoadMs || 145) + Math.max(16, this.lastPreviewLoadMs);
 			if (readyTravel / Math.abs(velocity) < budget) { return false; }
 		}
-		const { view } = entry;
-		const bounds = this.rasterBounds(view);
 		const viewport = this.rasterViewport();
-		const edge = Math.max(bounds.width, bounds.height);
-		const dimension = getPdfRasterDimension(bounds, getWindow(view.domNode).devicePixelRatio, view.dimension, maximum);
-		if (dimension <= view.dimension || (returning && view.hasDetailAtDensity(dimension))) { return false; }
+		const dimension = getPdfRasterDimension(bounds, pixelRatio, view.dimension, maximum);
+		if (dimension <= Math.max(view.dimension, view.previewDimension) || (returning && view.hasDetailAtDensity(dimension))) { return false; }
 		// Warm one leading strip without scheduling a whole-page load behind it.
 		const height = Math.min(viewport.height * 1.4, 2044 * edge / dimension);
 		let cropTop = velocity > 0 ? bounds.top : bounds.bottom - height;
@@ -416,16 +501,20 @@ export class PdfContinuousView extends Disposable {
 		const visible = getPdfVisibleBounds(bounds, new DOMRect(viewport.left, cropTop, viewport.width, height));
 		const detail = visible && getPdfViewportDetail(geometry, visible, dimension);
 		if (!detail) { return false; }
-		const request = { entry, detail, controller: new AbortController() };
+		this.runWarmRaster(entry, parallel, signal => this.loadLandingDetail(entry, detail, signal, parallel));
+		return true;
+	}
+
+	private runWarmRaster(entry: PageEntry, parallel: boolean, render: (signal: AbortSignal) => Promise<unknown>, ahead = false): void {
+		const request = { entry, speculative: true, ahead, controller: new AbortController() };
 		if (parallel) { this.warmRequest = request; }
 		else { this.previewRequest = request; }
 		const signal = AbortSignal.any([entry.controller.signal, request.controller.signal]);
-		void this.loadLandingDetail(entry, detail, signal, parallel).catch(() => undefined).finally(() => {
+		void render(signal).catch(() => undefined).finally(() => {
 			if (this.warmRequest === request) { this.warmRequest = undefined; }
 			if (this.previewRequest === request) { this.previewRequest = undefined; }
 			if (!this.isDisposed) { this.notify.schedule(); }
 		});
-		return true;
 	}
 
 	/** Can the viewport cross the mounted preview rows before a full raster is decoded? */
@@ -436,13 +525,13 @@ export class PdfContinuousView extends Disposable {
 		return Math.abs(this.list.indexAt(Math.max(0, edge + travel)) - this.list.indexAt(edge)) > overscanRows;
 	}
 
-	private async loadPreview(entry: PageEntry, foreground?: AbortSignal): Promise<void> {
+	private async loadPreview(entry: PageEntry, foreground?: AbortSignal, dimension?: number): Promise<void> {
 		const clock = this.notify.targetWindow.performance;
 		const started = clock.now();
-		const request = this.previewRequest = { entry, controller: new AbortController() };
+		const request = this.previewRequest = { entry, speculative: dimension !== undefined, controller: new AbortController() };
 		const signal = AbortSignal.any([foreground ?? entry.controller.signal, request.controller.signal]);
 		try {
-			const thumbnail = await this.options.loadThumbnail(entry.number, signal);
+			const thumbnail = await this.options.loadThumbnail(entry.number, signal, dimension);
 			signal.throwIfAborted();
 			const painted = entry.view.renderPreview(thumbnail, signal);
 			// The document revision is free once all bytes are copied. Keep at most
@@ -455,11 +544,14 @@ export class PdfContinuousView extends Disposable {
 			await painted;
 			signal.throwIfAborted();
 			entry.previewFailed = !entry.view.geometry;
-			this.lastPreviewLoadMs = clock.now() - started;
+			if (dimension === undefined) { this.lastPreviewLoadMs = clock.now() - started; }
+			else { this.lastMotionPreviewLoadMs = clock.now() - started; }
 			this.measurePage(entry.number, thumbnail);
 		} catch {
-			// A preview is optional. Let the full-page request handle errors and recovery.
-			if (!signal.aborted) { entry.previewFailed = true; }
+			// A larger preview may fail even when the small one fits the native budget.
+			if (!signal.aborted && dimension !== undefined) {
+				entry.motionPreviewFailed = true;
+			} else if (!signal.aborted) { entry.previewFailed = true; }
 		} finally {
 			if (this.previewRequest === request) { this.previewRequest = undefined; }
 			if (this.decodingPreview === entry) { this.decodingPreview = undefined; }
@@ -519,9 +611,10 @@ export class PdfContinuousView extends Disposable {
 				}
 			}
 			signal.throwIfAborted();
-			const { page, bytes } = await this.options.loadPage(number, signal);
+			const dimension = view.dimension;
+			const { page, bytes } = await this.options.loadPage(number, dimension, signal);
 			signal.throwIfAborted();
-			await view.render(page, bytes, 1600, signal, true);
+			await view.render(page, bytes, dimension, signal, true);
 			signal.throwIfAborted();
 			this.lastPageLoadMs = clock.now() - started;
 			this.measurePage(number, page);
@@ -545,6 +638,7 @@ export class PdfContinuousView extends Disposable {
 		const bounds = this.rasterBounds(view);
 		const viewport = this.rasterViewport();
 		const pixelRatio = getWindow(view.domNode).devicePixelRatio;
+		if (view.previewDimension >= Math.ceil(Math.max(bounds.width, bounds.height) * pixelRatio)) { return; }
 		const dimension = getPdfRasterDimension(bounds, pixelRatio, view.dimension, maximum);
 		// Use the spare height in one tile to tolerate a short change of pace.
 		const projection = clamp(travel, -viewport.height * 0.65, viewport.height * 0.65);

@@ -79,6 +79,17 @@ export function getPdfDetailEditRegion(page: PdfPage, edit: PdfRasterRegion, det
 	if (x < right && y < bottom) { return { x, y, width: right - x, height: bottom - y }; }
 }
 
+/** Whole-page rasters can be taller or wider than a single editable tile. */
+export function* splitPdfRasterRegion({ x, y, width, height }: PdfRasterRegion): Iterable<PdfRasterRegion> {
+	const right = x + width;
+	const bottom = y + height;
+	for (let top = y; top < bottom; top += tileEdge) {
+		for (let left = x; left < right; left += tileEdge) {
+			yield { x: left, y: top, width: Math.min(tileEdge, right - left), height: Math.min(tileEdge, bottom - top) };
+		}
+	}
+}
+
 function rasterDetail(dimension: number, region: PdfRasterRegion, pageWidth: number, pageHeight: number): PdfRasterDetail {
 	return {
 		key: `${dimension}:${region.x}:${region.y}:${region.width}:${region.height}`, dimension, region,

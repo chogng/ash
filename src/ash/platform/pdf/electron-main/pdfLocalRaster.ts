@@ -3,9 +3,9 @@ import { open, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IpcRoute } from '../../ipc/electron-main/trustedIpcRouter.js';
-import { pdfLocalRasterChannel } from '../common/pdfLocalRaster.js';
+import { maxPdfLocalRasterPixels, pdfLocalRasterChannel } from '../common/pdfLocalRaster.js';
 
-const maximumBytes = 2048 * 2048 * 4;
+const maximumBytes = maxPdfLocalRasterPixels * 4;
 
 /** The native document cache issues unguessable references. Only its raster files can be read here. */
 export function pdfLocalRasterRoute(isLocalWindow: () => boolean): IpcRoute<unknown, Uint8Array<ArrayBuffer> | undefined> {

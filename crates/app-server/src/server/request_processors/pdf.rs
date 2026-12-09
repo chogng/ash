@@ -117,9 +117,13 @@ impl super::AppServer {
     ) -> Result<Value, RpcError> {
         let params: PdfRenderPageParams = decode(value)?;
         let target = if params.local_raster == Some(true) {
+            if !connection.allows_local_media() {
+                return Err(error(PdfError::Invalid));
+            }
             match params.region {
-                Some(region) if connection.allows_local_media() => {
-                    ash_pdf::PdfRenderTarget::RgbaTile(region)
+                Some(region) => ash_pdf::PdfRenderTarget::RgbaTile(region),
+                None if params.raster_only == Some(true) => {
+                    ash_pdf::PdfRenderTarget::LocalPagePreview
                 }
                 _ => return Err(error(PdfError::Invalid)),
             }
@@ -178,7 +182,10 @@ impl super::AppServer {
                 params.page,
                 (
                     params.dimension,
-                    ash_pdf::PdfRenderTarget::RgbaTile(params.region),
+                    params.region.map_or(
+                        ash_pdf::PdfRenderTarget::RgbaPageImage,
+                        ash_pdf::PdfRenderTarget::RgbaTile,
+                    ),
                 ),
                 &|| cancellation.is_cancelled(),
             )

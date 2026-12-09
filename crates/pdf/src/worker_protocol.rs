@@ -8,6 +8,9 @@ use crate::PdfRasterRegion;
 use serde::Deserialize;
 use serde::Serialize;
 
+pub const MAX_RGBA_PAGE_EDGE: u32 = 4096;
+pub const MAX_RGBA_PAGE_PIXELS: u32 = 5 * 1024 * 1024;
+
 pub const EXECUTABLE: &str = if cfg!(windows) {
     "ash-pdf-worker.exe"
 } else {
@@ -47,6 +50,7 @@ impl EngineOperation {
 pub enum RasterArea {
     Page,
     PageImage,
+    RgbaPageImage,
     Tile(PdfRasterRegion),
     RgbaTile(PdfRasterRegion),
     EditedAnnotation,

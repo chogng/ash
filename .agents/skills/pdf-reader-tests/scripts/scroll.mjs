@@ -51,21 +51,32 @@ function startSampling(viewport) {
 	function sample(time) {
 		const hit = document.elementFromPoint(x, y);
 		const stage = hit?.closest('.ash-sessions-pdf-stage');
-		const image = stage?.querySelector('.ash-sessions-pdf-rasters > img');
+		const image = stage?.querySelector('.ash-sessions-pdf-rasters > img:not(.ash-sessions-pdf-page-detail)');
+		const preview = stage?.querySelector('.ash-sessions-pdf-page-thumbnail');
 		let state = 'empty';
 		if (!viewport.contains(hit)) { state = 'covered'; }
 		else if (image?.naturalWidth) { state = 'full'; }
-		else if (stage?.querySelector('.ash-sessions-pdf-page-thumbnail')?.width) { state = 'preview'; }
+		else if (preview?.width) { state = 'preview'; }
 		else if (!stage && hit?.closest('.ash-sessions-pdf-page-row')?.querySelector('.ash-sessions-pdf-stage')) { state = 'gap'; }
+		let pixelScale = 0;
+		for (const raster of [image, preview, ...(stage?.querySelectorAll('.ash-sessions-pdf-page-detail') ?? [])]) {
+			if (!raster) { continue; }
+			const bounds = raster.getBoundingClientRect();
+			if (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom) { continue; }
+			const width = raster instanceof HTMLImageElement ? raster.naturalWidth : raster.width;
+			const height = raster instanceof HTMLImageElement ? raster.naturalHeight : raster.height;
+			pixelScale = Math.max(pixelScale, Math.min(width / bounds.width, height / bounds.height));
+		}
+		if (state === 'empty' && pixelScale > 0) { state = 'preview'; }
 		frames.push({ time, top: viewport.scrollTop, page: Number(stage?.dataset.pageNumber) || null, state,
-			text: !!stage?.querySelector('.ash-sessions-pdf-text-content span') });
+			pixelScale, text: !!stage?.querySelector('.ash-sessions-pdf-text-content span') });
 		handle = requestAnimationFrame(sample);
 	}
 	sample(performance.now());
 	window.finishPdfSampling = () => { cancelAnimationFrame(handle); return frames; };
 }
 
-function summarize(frames) {
+function summarize(frames, pixelRatio) {
 	const intervals = [];
 	let blank = 0;
 	let longest = 0;
@@ -78,11 +89,17 @@ function summarize(frames) {
 	}
 	assert(intervals.length > 1 && frames.every(frame => frame.state !== 'covered'), 'The PDF viewport must stay visible and unobstructed');
 	intervals.sort((a, b) => a - b);
+	const firstMove = frames.findIndex(frame => frame.top !== frames[0].top);
+	const finalMove = frames.findLastIndex(frame => frame.top !== frames.at(-1).top) + 1;
+	const movingContent = firstMove < 0 ? [] : frames.slice(firstMove, finalMove + 1).filter(frame => frame.state !== 'gap');
 	return {
 		p95Ms: Math.round(intervals[Math.ceil(intervals.length * .95) - 1] * 10) / 10,
 		longestBlankMs: Math.round(longest),
 		emptySamples: frames.filter(frame => frame.state === 'empty').length,
 		previewSamples: frames.filter(frame => frame.state === 'preview').length,
+		nearCssDensitySamples: frames.filter(frame => frame.pixelScale >= 0.8).length,
+		movingContentSamples: movingContent.length,
+		displayDensitySamples: movingContent.filter(frame => frame.pixelScale >= pixelRatio * .995).length,
 		pagesObserved: [...new Set(frames.map(frame => frame.page).filter(Boolean))],
 	};
 }
@@ -140,13 +157,13 @@ async function measure({ page, viewport, stage }, batch) {
 			const hit = document.elementFromPoint(box.left + view.clientWidth / 2, box.top + view.clientHeight / 2);
 			const stage = hit?.closest('.ash-sessions-pdf-stage');
 			if (!stage) { return !text && !!hit?.closest('.ash-sessions-pdf-page-row')?.querySelector('.ash-sessions-pdf-stage'); }
-			return !!stage.querySelector('.ash-sessions-pdf-rasters > img')?.naturalWidth &&
+			return !!stage.querySelector('.ash-sessions-pdf-rasters > img:not(.ash-sessions-pdf-page-detail)')?.naturalWidth &&
 				(!text || !!stage.querySelector('.ash-sessions-pdf-text-content span'));
 		}, !!values.text), { timeout: 15000, intervals: [16, 32, 64] }).toBe(true);
 		await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 		const frames = await page.evaluate(() => window.finishPdfSampling());
 		const sweep = frames.filter(frame => frame.time <= endOfGesture);
-		const metrics = summarize(sweep);
+		const metrics = summarize(sweep, await page.evaluate(() => devicePixelRatio));
 		const start = frames[0].top;
 		const excursion = Math.max(...sweep.map(frame => frame.top)) - start;
 		assert(excursion >= distance * .9, 'Insufficient scroll travel. Choose fewer pages or an earlier starting page.');
