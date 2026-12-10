@@ -15,7 +15,7 @@ import { UpdateMainService } from '../../../update/electron-main/updateMainServi
 import { Registry } from '../../../registry/common/platform.js';
 import { ConfigurationRegistry, ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../configuration/common/configurationRegistry.js';
 import { setNlsMessages, resetNlsResolver } from '../../../../nls.js';
-import { DefaultSettings } from '../../../../workbench/services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import { createSettingsLayout } from '../../../../workbench/contrib/preferences/browser/settingsLayout.js';
 
 function createConfiguration() {

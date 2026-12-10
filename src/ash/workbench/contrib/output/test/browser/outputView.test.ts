@@ -16,7 +16,7 @@ import { OutputViewPane } from '../../browser/outputView.js';
 import { IConfigurationService, ConfigurationTarget } from '../../../../../platform/configuration/common/configuration.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
 import '../../browser/output.contribution.js';
-import { DefaultSettings } from '../../../../services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../../services/preferences/common/preferencesModels.js';
 import { createSettingsLayout } from '../../../preferences/browser/settingsLayout.js';
 import { openLogOutput } from '../../../../services/output/browser/systemOutputService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';

@@ -51,7 +51,7 @@ import { ILocaleService, LocalizationConfiguration } from '../../../services/loc
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import type { IOpenSettingsOptions, ISetting } from '../../../services/preferences/common/preferences.js';
 import { isSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
-import { configurationSettingBinding, DefaultSettings, SettingsEditorModel } from '../../../services/preferences/common/settingsModels.js';
+import { configurationSettingBinding, DefaultSettings, SettingsEditorModel } from '../../../services/preferences/common/preferencesModels.js';
 import type { SettingWidgetOptions } from './settingsWidgets.js';
 import { SettingsRenderer, type SettingsPageRenderer } from './settingsRenderers.js';
 import { AICustomizationManagementEditorInput } from '../../chat/browser/aiCustomization/aiCustomizationManagementEditorInput.js';
@@ -64,7 +64,7 @@ import { AgentCapabilitiesSettings } from './agentCapabilitiesSettings.js';
 import { SandboxSettingsModel } from './sandboxSettingsModel.js';
 import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { SettingsSearchQuery } from './settingsSearch.js';
-import { SettingsSearchWidget } from './settingsWidgets.js';
+import { SearchWidget } from './preferencesWidgets.js';
 import { createSettingsLayout, settingsRootNodes, SettingsCategories, SettingsNavigation, type SettingsLayoutCategory, type SettingsNavigationDescriptor, type SettingsCategoryDescriptor, type SettingsCategoryGroupDescriptor } from './settingsLayout.js';
 import type { SettingsTree } from './settingsTree.js';
 import { SettingsTreeModel, type SettingsSectionReference, type SettingsTreeNode } from './settingsTreeModels.js';
@@ -102,7 +102,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 	private treeModel!: SettingsTreeModel<ISetting | SettingsSectionReference>;
 	private activeCategory!: SettingsCategoryDescriptor;
 	private rootDomNode: HTMLDivElement | undefined;
-	private searchWidget: SettingsSearchWidget | undefined;
+	private searchWidget: SearchWidget | undefined;
 	private visible = false;
 	private sectionToReveal: string | undefined;
 	private sectionSearch: SettingsPageRenderer['sectionSearch'];
@@ -186,7 +186,7 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 		this.targetLanguage.className = 'ash-settings-target-language';
 		this.targetControls.append(this.targetLanguage);
 		this._register(toDisposable(() => this.targetControls.remove()));
-		this.searchWidget = this._register(new SettingsSearchWidget(rootDomNode, {
+		this.searchWidget = this._register(new SearchWidget(rootDomNode, {
 			ariaControls: bodyId,
 			contextMenuProvider: this.contextMenuProvider,
 			localizationService: this.localizationService,

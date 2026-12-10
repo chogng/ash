@@ -118,25 +118,6 @@
 	font-size: var(--ash-fontSize-body1);
 }
 
-.ash-keybindings-recorder .ash-keybindings-record-input {
-	width: 100%;
-}
-
-.ash-keybindings-record-input input {
-	text-align: center;
-}
-
-.ash-keybindings-recorder-preview {
-	display: flex;
-	min-height: 20px;
-	justify-content: center;
-	margin-top: var(--ash-spacing-size100);
-}
-
-.ash-keybindings-recorder-preview > .ash-keybinding-label {
-	justify-content: center;
-}
-
 .ash-keybindings-recorder-help {
 	position: absolute;
 	width: 1px;

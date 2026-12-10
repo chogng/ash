@@ -5,8 +5,8 @@ import {
 	defaultToggleStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/settingsWidgets.css';
-import { localize, localize2 } from '../../../../nls.js';
-import type { ContextMenuAnchor, IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
+import { localize } from '../../../../nls.js';
+import type { ContextMenuAnchor } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, getWindow, h, isElement, isHTMLElement, stopEvent } from '../../../../base/browser/dom.js';
 import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
@@ -17,7 +17,6 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -32,12 +31,10 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { HoverConfiguration } from '../../../../platform/hover/common/hoverService.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
-import type { ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import { parseJsonc } from '../../../../base/common/jsonc.js';
 import type { JsonSchema } from '../../../../base/common/jsonSchema.js';
 import type { IBooleanSetting, IBoundStringArraySetting, IComplexSetting, IConfiguredSetting, IConfiguredStringArraySetting, INumberSetting, INumberWithOptionsSetting, ISelectSetting, ISetting, IStringMapSetting, ITextSetting, SettingReference, SettingValueBinding, SettingsPresentation, StringArraySettingEdit } from '../../../services/preferences/common/preferences.js';
-import { configurationSettingBinding, SettingModel, type SettingState } from '../../../services/preferences/common/settingsModels.js';
-import { SettingsSearchMenu } from './settingsSearchMenu.js';
+import { configurationSettingBinding, SettingModel, type SettingState } from '../../../services/preferences/common/preferencesModels.js';
 import { SettingsTreeIndicatorsLabel } from './settingsEditorSettingIndicators.js';
 import { MINIMUM_LINE_HEIGHT } from '../../../../editor/common/config/fontInfo.js';
 import { createBareFontInfoFromRawSettings } from '../../../../editor/common/config/fontInfoFromSettings.js';
@@ -46,100 +43,6 @@ import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, typ
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { isWindows } from '../../../../base/common/platform.js';
 import { Link } from '../../../../platform/opener/browser/link.js';
-
-interface SettingsSearchWidgetOptions {
-	readonly ariaControls: string;
-	readonly contextMenuProvider: IContextMenuProvider;
-	readonly localizationService: ILocalizationService;
-}
-
-/** Owns Settings search input, localization, and search-specific keyboard behavior. */
-export class SettingsSearchWidget extends Disposable {
-	public readonly domNode: HTMLDivElement;
-	public readonly onDidChange: Event<string>;
-	public readonly onDidRequestFocusResults: Event<void>;
-
-	private readonly focusResultsEmitter = this._register(new Emitter<void>());
-	private readonly inputBox: InputBox;
-	private readonly searchMenu: SettingsSearchMenu;
-
-	constructor(container: HTMLElement, private readonly options: SettingsSearchWidgetOptions) {
-		super();
-		this.domNode = h(container.ownerDocument, 'div');
-		this.domNode.className = 'ash-settings-search';
-		this.domNode.setAttribute('role', 'search');
-		const searchLabel = this.searchLabel();
-		this.inputBox = this._register(new InputBox(this.domNode, {
-			inputBoxStyles: defaultInputBoxStyles,
-			presentation: 'field',
-			type: 'search',
-			placeholder: searchLabel,
-			ariaLabel: searchLabel,
-			ariaControls: options.ariaControls,
-		}));
-		this.inputBox.element.classList.add('ash-settings-search-input');
-		const clearSearchLabel = localize({ bundle: 'ash.settings', key: 'search.clearSearch' }, 'Clear Search');
-		const clearSearchButton = this._register(new Button(this.inputBox.element, {
-			...defaultButtonStyles,
-			label: clearSearchLabel,
-			title: clearSearchLabel,
-			icon: Lxicon.clearAll,
-			iconOnly: true,
-			size: 'small',
-			enabled: false,
-			onClick: () => {
-				this.inputBox.value = '';
-				this.inputBox.focus();
-			},
-		}));
-		clearSearchButton.toggleClassName('ash-settings-search-clear', true);
-		this._register(this.inputBox.onDidChange(value => { clearSearchButton.enabled = !!value; }));
-		this.searchMenu = this._register(new SettingsSearchMenu(this.inputBox.element, {
-			getValue: () => this.inputBox.value,
-			setValue: value => { this.inputBox.value = value; },
-			focus: () => this.inputBox.focus(),
-			contextMenuProvider: options.contextMenuProvider,
-		}));
-		container.append(this.domNode);
-		this.onDidChange = this.inputBox.onDidChange;
-		this.onDidRequestFocusResults = this.focusResultsEmitter.event;
-		this._register(this.inputBox.onKeyDown(event => this.handleKeydown(event)));
-		this._register(toDisposable(() => this.domNode.remove()));
-	}
-
-	public get value(): string {
-		return this.inputBox.value;
-	}
-
-	public set value(value: string) {
-		this.inputBox.value = value;
-	}
-
-	public focus(): void {
-		this.inputBox.focus();
-	}
-
-	private handleKeydown(event: KeyboardEvent): void {
-		if (event.key === 'Escape' && this.inputBox.value) {
-			stopEvent(event);
-			this.inputBox.value = '';
-			return;
-		}
-		if (event.key !== 'ArrowDown') return;
-		stopEvent(event);
-		this.focusResultsEmitter.fire();
-	}
-
-	private updateLocalizedChrome(): void {
-		const searchLabel = this.searchLabel();
-		this.inputBox.placeholder = searchLabel;
-		this.inputBox.inputElement.setAttribute('aria-label', searchLabel);
-	}
-
-	private searchLabel(): string {
-		return this.options.localizationService.translate('ash.settings', 'chrome.search', localize2({ bundle: 'ash.settings', key: 'chrome.search' }, 'Search settings').original);
-	}
-}
 
 export interface SettingWidgetOptions {
 	readonly configurationOverrides?: IConfigurationOverrides;

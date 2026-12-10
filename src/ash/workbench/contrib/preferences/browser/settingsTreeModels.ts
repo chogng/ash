@@ -1,17 +1,13 @@
 import type { ISetting } from '../../../services/preferences/common/preferences.js';
 import { ObjectTreeModel, type ObjectTreeElement, type ObjectTreeNode } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import { TreeVisibility } from '../../../../base/browser/ui/tree/tree.js';
-import { SettingsSearchQuery } from './settingsSearch.js';
+import { SettingsSearchQuery, type SettingsSearchTarget } from './settingsSearch.js';
 
-export interface SettingsTreeItem<T> {
-	readonly tags?: readonly string[];
+export interface SettingsTreeItem<T> extends SettingsSearchTarget {
 	readonly kind: 'item';
 	/** A complete section supplies its own layout and sits beside the row cards. */
 	readonly layout?: 'section';
 	readonly id: string;
-	readonly title: string;
-	readonly description: string;
-	readonly keywords?: readonly string[];
 	readonly value: T;
 }
 

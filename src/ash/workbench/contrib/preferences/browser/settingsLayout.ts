@@ -973,6 +973,7 @@ export function settingsLayoutItem(setting: ISetting): SettingsTreeNode<ISetting
 		element: {
 			kind: 'item',
 			id: setting.id,
+			extensionId: setting.configuration?.source?.id,
 			title: setting.title,
 			description: setting.description,
 			keywords: [setting.id, ...(setting.keywords ?? [])],

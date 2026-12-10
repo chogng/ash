@@ -10,7 +10,7 @@ import { IContextMenuService } from '../../../../../../platform/contextview/brow
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../../../services/configuration/test/common/testServices.js';
 import { ConfigurationRegistry } from '../../../../../../platform/configuration/common/configurationRegistry.js';
 import { parseExtensionManifest } from '../../../../../services/extensions/common/extensionManifest.js';
-import { DefaultSettings } from '../../../../../services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../../../services/preferences/common/preferencesModels.js';
 import { createSettingsLayout, settingsRootNodes } from '../../../../preferences/browser/settingsLayout.js';
 import { SettingsRenderer } from '../../../../preferences/browser/settingsRenderers.js';
 import { SettingsTreeModel, type SettingsSectionReference } from '../../../../preferences/browser/settingsTreeModels.js';

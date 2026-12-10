@@ -233,7 +233,7 @@ const { PreferencesService } = await import('../../../../services/preferences/br
 const { BrowserEditorService } = await import('../../../../services/editor/browser/browserEditorService.js');
 const { ILocalizationService: LocalizationServiceId } = await import('../../../../services/localization/common/localizationService.js');
 const { createSettingWidget: instantiateSettingWidget } = await import('../../browser/settingsWidgets.js');
-const { DefaultSettings, SettingsEditorModel } = await import('../../../../services/preferences/common/settingsModels.js');
+const { DefaultSettings, SettingsEditorModel } = await import('../../../../services/preferences/common/preferencesModels.js');
 const { TestConfigurationService: WorkspaceService } = await import('../../../../services/configuration/test/common/testServices.js');
 const { productLanguagePackCatalogs } = await import('../../../../services/localization/common/localizationCatalogs.js');
 const { ILanguagePackService: LanguagePackServiceId } = await import('../../../../../platform/languagePacks/common/languagePacks.js');
@@ -1426,7 +1426,7 @@ for (const locale of ['en', 'zh-CN']) {
 		using resources = new DisposableStore();
 		const { AbstractPolicyService } = await import('../../../../../platform/policy/common/policy.js');
 		const { BrowserClipboardService } = await import('../../../../../platform/clipboard/browser/clipboardService.js');
-		const { configurationSettingBinding } = await import('../../../../services/preferences/common/settingsModels.js');
+		const { configurationSettingBinding } = await import('../../../../services/preferences/common/preferencesModels.js');
 		const registry = new ConfigurationRegistry();
 		registry.registerConfiguration({ key: 'policy.flag', defaultValue: false, parse: value => value as boolean, policy: { name: 'ManagedFlag' }, setting: { valueType: 'boolean', title: 'Flag', description: '' } });
 		registry.registerConfiguration({ key: 'policy.count', defaultValue: 0, parse: value => value as number, policy: { name: 'ManagedCount' }, setting: { valueType: 'number', title: 'Count', description: '', minimum: 0, maximum: 10 } });
@@ -1679,7 +1679,7 @@ test('Copy Setting as JSON uses the current window default and reports clipboard
 
 test('Chinese setting actions, search filters and pending saves expose translated labels', async () => {
 	using resources = new DisposableStore();
-	const { SettingsSearchWidget } = await import('../../browser/settingsWidgets.js');
+	const { SearchWidget } = await import('../../browser/preferencesWidgets.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	resources.add(toDisposable(resetNlsResolver));
@@ -1778,7 +1778,7 @@ test('Chinese setting actions, search filters and pending saves expose translate
 	input.dispatchEvent(new browserEnvironment.window.Event('change', { bubbles: true }));
 	assert.equal(status, '字号 必须介于 1 和 10 之间。');
 
-	const search = resources.add(new SettingsSearchWidget(root, { ariaControls: 'settings-results', contextMenuProvider, localizationService }));
+	const search = resources.add(new SearchWidget(root, { ariaControls: 'settings-results', contextMenuProvider, localizationService }));
 	const clearSearch = search.domNode.querySelector<HTMLButtonElement>('.ash-settings-search-clear')!;
 	assert.equal(clearSearch.getAttribute('aria-label'), '清空搜索');
 	assert.equal(clearSearch.disabled, true);

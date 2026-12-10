@@ -22,7 +22,7 @@ import type { ITableColumn, ITableRenderer } from '../../../../base/browser/ui/t
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
-import { Keybinding, KeybindingChordKind, logicalKey, MAX_KEYBINDING_CHORDS } from '../../../../base/common/keybindings.js';
+import { MAX_KEYBINDING_CHORDS } from '../../../../base/common/keybindings.js';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { isNative } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
@@ -44,6 +44,8 @@ import {
 	CONTEXT_KEYBINDINGS_EDITOR, CONTEXT_KEYBINDINGS_SEARCH_FOCUS, CONTEXT_KEYBINDINGS_SEARCH_HAS_VALUE,
 	KEYBINDINGS_EDITOR_COMMAND_RECORD_SEARCH_KEYS, KEYBINDINGS_EDITOR_COMMAND_SORTBY_PRECEDENCE, KEYBINDINGS_EDITOR_COMMAND_CLEAR_SEARCH_RESULTS,
 } from '../common/preferences.js';
+
+import { DefineKeybindingWidget } from './keybindingWidgets.js';
 
 let nextRecorderHelpId = 1;
 
@@ -74,17 +76,14 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 	private status: HTMLParagraphElement | undefined;
 	private recorder: HTMLDivElement | undefined;
 	private recorderTitle: HTMLParagraphElement | undefined;
-	private recorderPreview: HTMLDivElement | undefined;
 	private recorderError: HTMLParagraphElement | undefined;
-	private readonly recorderLabel = this._register(new MutableDisposable<KeybindingLabel>());
-	private keyInput: InputBox | undefined;
+	private keyInput: DefineKeybindingWidget | undefined;
 	private systemWideCheckbox: Checkbox | undefined;
 	private systemWideHelp: HTMLParagraphElement | undefined;
 	private scopedContext: IScopedContextKeyService | undefined;
 	private recordingContext: IContextKey<boolean> | undefined;
 	private editingItem: KeyboardShortcutItem | undefined;
 	private recorderReturnFocus: HTMLElement | undefined;
-	private readonly recordedChords: string[] = [];
 	private saving = false;
 
 	constructor(
@@ -564,22 +563,26 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		help.id = `ash-keybindings-recorder-help-${nextRecorderHelpId++}`;
 		help.textContent = localize('keybindings.recordingHelp', 'Press up to {0} chords in order. Enter saves; Escape clears the binding, then cancels when empty. Tab and Shift+Tab keep focus in the recorder. Modified Enter and Escape are recorded. Use Keyboard Shortcuts (JSON) for bare Enter, Escape, Tab or Shift+Tab. After {0} chords, the next chord starts a new sequence.', MAX_KEYBINDING_CHORDS);
 		dialog.setAttribute('aria-describedby', help.id);
-		this.keyInput = this._register(new InputBox(dialog, {
-			inputBoxStyles: defaultInputBoxStyles,
-			ariaLabel: localize('keybindings.record', 'Record keybinding'),
-			presentation: 'field',
+		this.keyInput = this._register(this.instantiationService.createInstance(DefineKeybindingWidget, dialog, {
+			onAccept: () => { void this.saveEditingItem(); },
+			onCancel: () => this.closeRecorder(),
+			onTab: () => {
+				// Restore focus inside the nested recorder after the outer host's capture handler.
+				const checkbox = this.visibleSystemWideCheckbox();
+				if (checkbox?.enabled) {
+					checkbox.focus();
+				} else {
+					this.keyInput?.focus();
+				}
+			},
 		}));
-		this.keyInput.inputElement.readOnly = true;
-		this.keyInput.element.classList.add('ash-keybindings-record-input');
-		this.keyInput.inputElement.setAttribute('aria-describedby', help.id);
-		this.recorderPreview = h(ownerDocument, 'div');
-		this.recorderPreview.className = 'ash-keybindings-recorder-preview';
-		this.recorderPreview.setAttribute('aria-hidden', 'true');
+		this.keyInput.setAriaDescribedBy(help.id);
+		this._register(this.keyInput.onDidChange(message => this.setStatus(message, false)));
 		this.recorderError = h(ownerDocument, 'p');
 		this.recorderError.className = 'ash-keybindings-recorder-error';
 		this.recorderError.setAttribute('role', 'alert');
 		this.recorderError.hidden = true;
-		dialog.append(this.recorderTitle, this.keyInput.element, this.recorderPreview, this.recorderError, help);
+		dialog.append(this.recorderTitle, this.keyInput.domNode, this.recorderError, help);
 		if (isNative) {
 			const systemWideCheckbox = this.systemWideCheckbox = this._register(new Checkbox(dialog, {
 				...defaultCheckboxStyles,
@@ -613,7 +616,6 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		this._register(addDisposableListener(recorder, 'mousedown', event => {
 			if (event.target === recorder && !this.saving) this.closeRecorder();
 		}));
-		this._register(this.keyInput.onKeyDown(event => this.recordKeybinding(event)));
 		return recorder;
 	}
 
@@ -625,21 +627,19 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		}
 		this.editingItem = item;
 		// Record a replacement without changing the selected rule's context or arguments.
-		this.recordedChords.length = 0;
 		const dialog = this.recorder.querySelector('[role="dialog"]');
 		dialog?.setAttribute('aria-label', item.key
 			? localize('keybindings.editTitle', 'Edit keybinding for {0}', item.commandLabel)
 			: localize('keybindings.addTitle', 'Add keybinding for {0}', item.commandLabel));
-		this.keyInput.value = '';
+		this.keyInput.clear();
 		const supportsSystemWide = item.command === OPEN_AGENTS_WINDOW_COMMAND_ID;
 		if (this.systemWideCheckbox && this.systemWideHelp) {
 			this.systemWideCheckbox.element.hidden = !supportsSystemWide;
 			this.systemWideHelp.hidden = !supportsSystemWide;
 			this.systemWideCheckbox.checked = item.keybindingItem.userBinding?.entry.systemWide === true;
 			const help = dialog?.getAttribute('aria-describedby');
-			if (help) this.keyInput.inputElement.setAttribute('aria-describedby', supportsSystemWide ? `${help} ${this.systemWideHelp.id}` : help);
+			if (help) this.keyInput.setAriaDescribedBy(supportsSystemWide ? `${help} ${this.systemWideHelp.id}` : help);
 		}
-		this.recorderLabel.clear();
 		if (this.recorderError) this.recorderError.hidden = true;
 		this.recorder.hidden = false;
 		this.setRecorderBackgroundInert(true);
@@ -649,9 +649,8 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 
 	private closeRecorder(restoreFocus = true): void {
 		this.editingItem = undefined;
-		this.recordedChords.length = 0;
 		if (this.recorder) this.recorder.hidden = true;
-		this.recorderLabel.clear();
+		this.keyInput?.clear();
 		this.setRecorderBackgroundInert(false);
 		this.recordingContext?.reset();
 		if (restoreFocus) {
@@ -668,86 +667,6 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		}
 	}
 
-	private recordKeybinding(event: KeyboardEvent): void {
-		// An outer modal host can move focus during capture; keep this nested
-		// dialog's only focus target active after that handler has run.
-		if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-			stopEvent(event);
-			const checkbox = this.visibleSystemWideCheckbox();
-			if (checkbox?.enabled) checkbox.focus();
-			else this.keyInput?.focus();
-			return;
-		}
-		stopEvent(event);
-		if (this.saving || event.repeat || event.isComposing || event.key === 'Process' || !this.keyInput) return;
-		const unmodified = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
-		if (unmodified && event.key === 'Enter') {
-			void this.saveEditingItem();
-			return;
-		}
-		if (unmodified && event.key === 'Escape') {
-			if (this.keyInput.value) {
-				this.recordedChords.length = 0;
-				this.keyInput.value = '';
-				this.recorderLabel.clear();
-				this.setStatus(localize('keybindings.recordingCleared', 'Keybinding cleared. Record a new sequence, or press Escape again to cancel.'), false);
-			} else this.closeRecorder();
-			return;
-		}
-		const keyboardEvent = new StandardKeyboardEvent(event);
-		const resolved = this.keyboardLayoutService.getKeyboardMapper().resolveKeyboardEvent({
-			key: keyboardEvent.key,
-			code: keyboardEvent.code,
-			keyCode: keyboardEvent.keyCode,
-			scanCode: keyboardEvent.scanCode,
-			location: keyboardEvent.location,
-			ctrlKey: keyboardEvent.ctrlKey,
-			shiftKey: keyboardEvent.shiftKey,
-			altKey: keyboardEvent.altKey,
-			metaKey: keyboardEvent.metaKey,
-			altGraphKey: keyboardEvent.altGraphKey,
-			isComposing: keyboardEvent.isComposing,
-		});
-		if (isModifierKey(event)) {
-			if (!this.recordedChords.length) {
-				const keys = [
-					event.ctrlKey ? 'ctrl' : '',
-					event.shiftKey ? 'shift' : '',
-					event.altKey ? 'alt' : '',
-					event.metaKey ? 'meta' : '',
-				].filter(Boolean);
-				if (keys.length && this.recorderPreview) {
-					const modifiers = this.keybindingService.resolveKeybinding(new Keybinding(keys.map(key => logicalKey(key))));
-					this.keyInput.value = modifiers.chords.map(chord => getKeybindingLabel(
-						{ chords: [chord], operatingSystem: modifiers.operatingSystem }, KeybindingLabelStyle.UserSettings,
-					)).join('+');
-					this.recorderLabel.value = new KeybindingLabel(this.recorderPreview, { ...defaultKeybindingLabelStyles, keybinding: modifiers, presentation: 'keycap' });
-				}
-			}
-			return;
-		}
-		const chord = getKeybindingLabel(resolved, KeybindingLabelStyle.UserSettings);
-		if (!chord) return;
-		const restarting = this.recordedChords.length === MAX_KEYBINDING_CHORDS;
-		if (restarting) this.recordedChords.length = 0;
-		this.recordedChords.push(chord);
-		this.keyInput.value = this.recordedChords.join(' ');
-		const binding = this.keybindingService.resolveUserBinding(this.recordedChords.join(' '));
-		if (binding && this.recorderPreview) {
-			// Show layout labels in the field while retaining physical keys for persistence.
-			this.keyInput.value = getKeybindingLabel({
-				chords: binding.chords.map(chord => ({ ...chord, kind: KeybindingChordKind.Logical, key: (chord.label ?? chord.key).toLocaleLowerCase() })),
-				operatingSystem: binding.operatingSystem,
-			}, KeybindingLabelStyle.UserSettings);
-			this.recorderLabel.value = new KeybindingLabel(this.recorderPreview, {
-				...defaultKeybindingLabelStyles, keybinding: binding, presentation: 'keycap',
-			});
-		}
-		this.setStatus(restarting
-			? localize('keybindings.recordingRestarted', 'Started a new sequence after {0} chords: {1}.', MAX_KEYBINDING_CHORDS, chord)
-			: localize('keybindings.recordingChords', 'Recorded {0} of {1} chords: {2}.', this.recordedChords.length, MAX_KEYBINDING_CHORDS, this.keyInput.value), false);
-	}
-
 	private async saveEditingItem(): Promise<void> {
 		const item = this.editingItem;
 		if (!item || !this.keyInput || this.saving) return;
@@ -755,7 +674,7 @@ export class KeybindingsEditor extends EditorPane implements IKeybindingsEditorP
 		const systemWide = checkbox && (checkbox.checked || item.keybindingItem.userBinding?.entry.systemWide === true)
 			? checkbox.checked
 			: undefined;
-		const key = this.recordedChords.join(' ') || undefined;
+		const key = this.keyInput.value;
 		if (!key && (systemWide === undefined || !item.keybindingItem.userBinding)) {
 			if (checkbox?.checked) this.setStatus(localize('keybindings.systemWideInvalid', 'Record a single key combination supported by system-wide shortcuts.'), true);
 			return;

@@ -35,7 +35,7 @@ import {
 } from '../../../../../platform/jsonschemas/common/jsonContributionRegistry.js';
 import { colorThemeSchemaId, registerColorThemeSchemas } from '../../../themes/common/colorThemeSchema.js';
 import '../../../../common/theme.js';
-import { DefaultSettings } from '../../../preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../preferences/common/preferencesModels.js';
 import { ListConfiguration } from '../../../../../platform/list/browser/listService.js';
 import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 

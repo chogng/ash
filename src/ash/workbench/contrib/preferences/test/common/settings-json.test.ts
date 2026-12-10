@@ -40,7 +40,7 @@ import { BrowserTextResourceStore } from '../../../../../workbench/contrib/codeE
 import type { EditorOpenOptions, EditorOpenTarget, IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { PreferencesService } from '../../../../../workbench/services/preferences/browser/preferencesService.js';
 import type { IOpenSettingsOptions } from '../../../../../workbench/services/preferences/common/preferences.js';
-import { configurationSettingBinding, SettingModel } from '../../../../../workbench/services/preferences/common/settingsModels.js';
+import { configurationSettingBinding, SettingModel } from '../../../../../workbench/services/preferences/common/preferencesModels.js';
 import { createSettingsEditorInput, SettingsEditorInput, UserSettingsResource } from '../../../../../workbench/services/preferences/common/settingsEditorInput.js';
 import { createJsonCompletionProvider } from '../../../../../../../test/fixtures/jsonLanguageFeatures.js';
 import { SmartSnippetInserter } from '../../../../../workbench/contrib/preferences/common/smartSnippetInserter.js';

@@ -17,5 +17,7 @@ export const CONTEXT_KEYBINDINGS_EDITOR = new RawContextKey<boolean>('inKeybindi
 export const CONTEXT_KEYBINDINGS_SEARCH_FOCUS = new RawContextKey<boolean>('inKeybindingsSearch', false);
 export const CONTEXT_KEYBINDINGS_SEARCH_HAS_VALUE = new RawContextKey<boolean>('keybindingsSearchHasValue', false);
 
+export const EXTENSION_SETTING_TAG = 'ext:';
+
 /** Stable navigation target used by language-server commands and Preferences. */
 export const LanguageServerSettingsTarget = 'editor-language.group.language-servers';

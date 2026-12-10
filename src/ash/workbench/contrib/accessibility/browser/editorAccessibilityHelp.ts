@@ -1,4 +1,5 @@
 import { Disposable, DisposableMap, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Schemas } from '../../../../base/common/network.js';
 import type { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
@@ -8,6 +9,7 @@ import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import type { IWorkbenchContribution } from '../../../common/contributions.js';
+import { IUserDataProfileService } from '../../../services/userDataProfile/common/userDataProfile.js';
 import { getPromptFileType } from '../../chat/common/promptSyntax/promptTypes.js';
 
 let nextEditorHelpRegistration = 1;
@@ -37,6 +39,9 @@ export class EditorAccessibilityHelpContribution extends Disposable implements I
 				if (!editor || editor.isSimpleWidget) {
 					return undefined;
 				}
+				const resource = editor.getModel()?.uri;
+				const isKeybindingsEditor = resource?.scheme === Schemas.vscodeUserData && !editor.getOption(EditorOption.readOnly)
+					&& resource.toString() === accessor.get(IUserDataProfileService).currentProfile.keybindingsResource.toString();
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.Editor,
 					{ type: AccessibleViewType.Help },
@@ -53,6 +58,7 @@ export class EditorAccessibilityHelpContribution extends Disposable implements I
 						localize('inlayHints.help', 'Read Line with Inlay Hints in the Command Palette, or <keybinding:editor.action.accessibleView>, opens the current line with its type and parameter hints in a read-only accessible view. Escape closes it and returns focus to the editor. Reading hints does not change the document.'),
 						localize('limitIndicator.help', 'Language Status in the status bar explains when color decorations, folding regions or problems are capped for performance. Focus that entry and press Enter to review each feature and its Configure action. Escape returns to the status bar. Folder links inside the workspace reveal the folder in Explorer.'),
 						localize('accessibility.editorContextMenu', 'Shift+F10 opens the editor context menu. Use arrow keys to choose an action or open the Peek and Copy As submenus, Enter to run it, and Escape to return to the editor. Navigation, rename and formatting actions appear when the current language supports them. Change All Occurrences selects matching text for editing.'),
+						...(isKeybindingsEditor ? [localize('keybindings.recordingEditorHelp', 'Use {0} or choose Record keybinding in the Command Palette or context menu. Press the shortcut, then Enter to insert it. Type the command ID and press Tab to edit the When condition. Save the file to apply the shortcut.', '<keybinding:editor.action.defineKeybinding>')] : []),
 						localize('accessibility.editorBreakpoints', '<keybinding:editor.debug.action.toggleBreakpoint> toggles a breakpoint on the current line. The glyph margin before the line numbers shows breakpoints and the paused debug position. Click an empty cell to add a breakpoint; Shift+click a breakpoint to enable or disable it. Use the Breakpoints view checkboxes for the same operation with the keyboard. Debug: Add Conditional Breakpoint, Debug: Add Logpoint, and Debug: Edit Breakpoint open an editor; Enter saves and Escape cancels. Alt+click opens the same editor from the glyph margin. Drag a breakpoint to another gutter line, or use Debug: Move Breakpoint to enter a line number. The gutter context menu offers the same actions.'),
 						localize('accessibility.editorFormatting', 'When formatting a document, select a formatter or configure the default for the current language. Escape cancels selection and returns to the editor. Format on Type runs only after a declared trigger character when enabled.'),
 						localize('accessibility.editorMinimap', 'The minimap is a visual overview of this document. Use Toggle Minimap in the Command Palette to show or hide it. Minimap settings control its size, automatic visibility and section headers. Use Go to Line or Go to Symbol for keyboard navigation to the same document content.'),

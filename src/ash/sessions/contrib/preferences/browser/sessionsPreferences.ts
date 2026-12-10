@@ -62,7 +62,7 @@ import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import '../../../../workbench/contrib/preferences/common/settingsEditorColorRegistry.js';
-import { DefaultSettings } from '../../../../workbench/services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../../workbench/services/preferences/common/preferencesModels.js';
 import { SettingsRenderer, type SettingsPageRenderer } from '../../../../workbench/contrib/preferences/browser/settingsRenderers.js';
 import type { SettingsSectionField } from '../../../../workbench/services/preferences/common/preferences.js';
 import { ModelSettingsRenderer } from '../../../../workbench/contrib/preferences/browser/modelSettingsRenderer.js';

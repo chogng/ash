@@ -14,7 +14,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { DictationConfiguration, dictationBackend } from '../../chat/common/constants.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
-import { DefaultSettings } from '../../../services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../services/preferences/common/preferencesModels.js';
 import type { ISetting } from '../../../services/preferences/common/preferences.js';
 import type { SettingsSectionReference, SettingsTreeNode } from './settingsTreeModels.js';
 import { LocalTranscriptionModelControls } from './localTranscriptionModelControls.js';

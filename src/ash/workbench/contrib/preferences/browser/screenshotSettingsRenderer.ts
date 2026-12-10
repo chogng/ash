@@ -5,7 +5,7 @@ import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../..
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IPreferencesService, type ISetting } from '../../../services/preferences/common/preferences.js';
-import { DefaultSettings } from '../../../services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../services/preferences/common/preferencesModels.js';
 import { ScreenshotCommandId } from '../../chat/common/constants.js';
 import { SettingsLayout } from './settingsLayout.js';
 import { SettingsPageRenderer } from './settingsRenderers.js';

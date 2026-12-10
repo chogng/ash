@@ -93,7 +93,7 @@ import { SettingsTreeModel, type SettingsSectionReference } from '../../../src/a
 import { SettingsTree } from '../../../src/ash/workbench/contrib/preferences/browser/settingsTree.js';
 import { ConfigurationRegistry } from '../../../src/ash/platform/configuration/common/configurationRegistry.js';
 import { AbstractPolicyService } from '../../../src/ash/platform/policy/common/policy.js';
-import { DefaultSettings } from '../../../src/ash/workbench/services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../src/ash/workbench/services/preferences/common/preferencesModels.js';
 import { createSettingWidget } from '../../../src/ash/workbench/contrib/preferences/browser/settingsWidgets.js';
 
 declare global {

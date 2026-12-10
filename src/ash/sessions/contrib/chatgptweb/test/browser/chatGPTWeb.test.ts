@@ -48,7 +48,7 @@ import { ChatWorkspaceContribution, registerChatWorkspace } from '../../../chat/
 import { chatGPTWorkspaceSource } from '../../electron-browser/chatGPTWeb.contribution.js';
 import { localize, setNlsMessages } from '../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
-import { DefaultSettings } from '../../../../../workbench/services/preferences/common/settingsModels.js';
+import { DefaultSettings } from '../../../../../workbench/services/preferences/common/preferencesModels.js';
 import { IChatViewFactory } from '../../../chat/browser/chatViewFactory.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { ViewContainerLocation } from '../../../../../workbench/common/views.js';

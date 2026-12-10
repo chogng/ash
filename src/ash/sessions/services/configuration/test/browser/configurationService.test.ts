@@ -10,7 +10,7 @@ import { test } from 'mocha';
 import { ConfigurationScope, ConfigurationRegistry, type IConfigurationNode } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { ConfigurationTarget } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService as WorkspaceService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
-import { configurationSettingBinding, SettingModel } from '../../../../../workbench/services/preferences/common/settingsModels.js';
+import { configurationSettingBinding, SettingModel } from '../../../../../workbench/services/preferences/common/preferencesModels.js';
 import { ActivityBarPosition, WorkbenchConfiguration } from '../../../../../workbench/common/configuration.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
