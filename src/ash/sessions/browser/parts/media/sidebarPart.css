@@ -41,10 +41,7 @@
 	.ash-workbench-sidebar[data-side-activitybar]:not([hidden]) {
 	display: grid;
 	grid-template-areas: "activity title" "activity content";
-	grid-template-columns: var(--ash-sessions-activity-rail-width) minmax(
-			0,
-			1fr
-		);
+	grid-template-columns: var(--ash-activity-bar-rail-width) minmax(0, 1fr);
 	grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -61,6 +58,7 @@
 }
 
 .ash-sessions-window .ash-workbench-sidebar > .ash-sessions-activity-host.side {
+	--ash-lxiconFontSize-large: var(--ash-activity-bar-icon-size);
 	grid-area: activity;
 	min-height: 0;
 	flex-direction: column;
@@ -86,6 +84,7 @@
 
 .ash-sessions-sidebar-footer > .ash-toolbar {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
+	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	justify-content: flex-end;
 }
 
@@ -95,7 +94,10 @@
 
 .ash-sessions-sidebar-footer > .ash-toolbar.vertical {
 	--ash-actionBar-gap: var(--ash-spacing-size80);
-	--ash-toolbar-actionSize: var(--ash-spacing-size360);
+	--ash-toolbar-actionSize: var(
+		--ash-activity-bar-target-size,
+		var(--ash-spacing-size360)
+	);
 }
 
 .ash-sessions-activity-host.bottom:not(.footer-only)

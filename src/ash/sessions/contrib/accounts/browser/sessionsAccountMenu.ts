@@ -5,7 +5,7 @@ import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../.
 import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
-import { combinedDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
@@ -15,7 +15,6 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
-import { getActivityHoverPosition } from '../../../../workbench/browser/parts/compositeBarActions.js';
 import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { activityBarPositionCommandPrefix, Menus } from '../../../browser/menus.js';
@@ -25,18 +24,13 @@ import { OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID
 import './media/sessionsAccountMenu.css';
 
 const accountsActionId = 'sessions.activity.accounts';
-const accountsInTitleBar = SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP);
-const accountsInSidebar = ContextKeyExpr.and(ContextKeyExpr.has(SessionsActivityBarLocationContext.key), ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, ActivityBarPosition.TOP));
 
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: accountsActionId,
 			title: localize2('workbench.accounts', 'Accounts'),
-			menu: [
-				{ id: Menus.SidebarFooter, group: 'navigation', order: 10, when: accountsInSidebar },
-				{ id: Menus.TitleBarAccounts, group: 'navigation', when: accountsInTitleBar },
-			],
+			menu: { id: Menus.SidebarFooter, group: 'navigation', order: 10, when: ContextKeyExpr.has(SessionsActivityBarLocationContext.key) },
 		});
 	}
 
@@ -83,20 +77,16 @@ MenusRegistry.appendMenuItems([
 	},
 ]);
 
-/** Sessions account actions shown beside the Activity Bar account button. */
+/** Sessions account menu opened from the sidebar footer. */
 export class SessionsAccountMenu {
 	constructor(
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) { }
 
-	registerActionViewItems(presentations: IActionViewItemService, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): IDisposable {
-		return combinedDisposable(
-			presentations.register(Menus.SidebarFooter, accountsActionId, (action, options, instantiation) =>
-				instantiation.createInstance(AccountsActionViewItem, action, options, false, this, showContextMenu)),
-			presentations.register(Menus.TitleBarAccounts, accountsActionId, (action, options, instantiation) =>
-				instantiation.createInstance(AccountsActionViewItem, action, options, true, this, undefined)),
-		);
+	registerActionViewItem(presentations: IActionViewItemService, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): IDisposable {
+		return presentations.register(Menus.SidebarFooter, accountsActionId, (action, options, instantiation) =>
+			instantiation.createInstance(AccountsActionViewItem, action, options, this, showContextMenu));
 	}
 
 	public show(anchor: HTMLElement, autoSelectFirstItem = false, cancellationToken?: CancellationToken): void {
@@ -131,9 +121,8 @@ class AccountsActionViewItem extends ActionViewItem {
 	constructor(
 		action: IAction,
 		private readonly options: ActionViewItemOptions,
-		private readonly inTitleBar: boolean,
 		private readonly menu: SessionsAccountMenu,
-		private readonly showContextMenu: ((event: MouseEvent | KeyboardEvent) => void) | undefined,
+		private readonly showContextMenu: (event: MouseEvent | KeyboardEvent) => void,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IHoverService private readonly hover: IHoverService,
 	) { super(action, options); }
@@ -145,35 +134,26 @@ class AccountsActionViewItem extends ActionViewItem {
 		const button = this.button = this.createButton(container, {
 			label: this.action.label,
 			icon: Lxicon.account,
-			iconOnly: this.inTitleBar || inRail,
+			iconOnly: inRail,
 			onClick: event => this.menu.show(button.element, event.detail === 0, anchorLifetime.token),
 		});
 		// The visible menu can be positioned relative to the footer, which outlives this button.
 		this._register(toDisposable(() => anchorLifetime.dispose(true)));
-		if (this.inTitleBar) {
-			container.classList.add('icon');
-		} else {
-			container.classList.add('ash-sessions-activity-bottom');
-			container.classList.toggle('labeled', !inRail);
-			button.element.classList.add('ash-sessions-activity-item');
-		}
+		container.classList.add('ash-sessions-activity-bottom');
+		container.classList.toggle('labeled', !inRail);
+		button.element.classList.add('ash-sessions-activity-item');
 		button.element.setAttribute('aria-haspopup', 'menu');
 		button.element.setAttribute('aria-expanded', 'false');
-		this._register(this.hover.setupDelayedHover(button.element, () => {
-			const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-			const hoverPosition = getActivityHoverPosition(location === 'auto' ? ActivityBarPosition.DEFAULT : location, 'left');
-			return {
-				content: this.action.label,
-				position: { hoverPosition: this.inTitleBar ? HoverPosition.BELOW : hoverPosition },
-			};
+		this._register(this.hover.setupDelayedHover(button.element, {
+			content: this.action.label,
+			position: { hoverPosition: inRail ? HoverPosition.RIGHT : HoverPosition.ABOVE },
 		}, { groupId: this.options.hoverGroupId }));
-		const showContextMenu = this.showContextMenu;
-		if (showContextMenu) {
-			this._register(addDisposableListener(button.element, 'contextmenu', showContextMenu));
-			this._register(addDisposableListener(button.element, 'keydown', event => {
-				if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) showContextMenu(event);
-			}));
-		}
+		this._register(addDisposableListener(button.element, 'contextmenu', this.showContextMenu));
+		this._register(addDisposableListener(button.element, 'keydown', event => {
+			if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+				this.showContextMenu(event);
+			}
+		}));
 	}
 
 	override focus(): void { this.button.focus(); }

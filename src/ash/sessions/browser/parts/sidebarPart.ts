@@ -64,7 +64,9 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this.topActivityBarHost.className = 'ash-sessions-activity-host top';
 		this.topActivityBarHost.hidden = true;
 		this.domNode.insertBefore(this.topActivityBarHost, this.titleDomNode);
-		this.sideActivityBarHost = h(container.ownerDocument, 'div', { className: 'ash-sessions-activity-host side' });
+		this.sideActivityBarHost = h(container.ownerDocument, 'div', {
+			className: 'ash-sessions-activity-host side ash-activity-bar-content ash-activity-bar-rail',
+		});
 		this.sideActivityBarHost.hidden = true;
 		this.domNode.insertBefore(this.sideActivityBarHost, this.titleDomNode);
 		this.bottomActivityBarHost = h(container.ownerDocument, 'div');

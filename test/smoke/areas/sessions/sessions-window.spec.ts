@@ -2015,14 +2015,8 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 		.page()
 		.locator('[data-part="titlebar"]')
 		.getByRole('button', { name: 'Accounts', exact: true });
-	const top = horizontal && await navigation.evaluate(element => !!element.closest('.ash-sessions-activity-host.top'));
-	await expect(titlebarAccounts).toHaveCount(top ? 1 : 0);
-	if (top) {
-		await expect(navigation.getByRole('button', { name: 'Accounts', exact: true })).toHaveCount(0);
-		await expect(titlebarAccounts.locator('.ash-icon')).toHaveCSS('width', '16px');
-		await expect(titlebarAccounts.locator('.ash-icon')).toHaveCSS('height', '16px');
-		await expect(titlebarAccounts).toHaveAttribute('aria-haspopup', 'menu');
-	}
+	await expect(titlebarAccounts).toHaveCount(0);
+	await expect(accounts).toHaveAttribute('aria-haspopup', 'menu');
 	for (const icon of await icons.all()) {
 		await expect(icon).toHaveCSS('width', `${size}px`);
 		await expect(icon).toHaveCSS('height', `${size}px`);
@@ -2078,7 +2072,7 @@ test('Code Sessions opens its environment picker and restores focus', async ({ t
 	await expect(environment).toBeFocused();
 });
 
-test('Sessions navigation retains its own selection and hover skin across navigation positions', async ({
+test('Sessions navigation applies selection and hover styles for each dock position', async ({
 	application,
 	target,
 	workbench,
@@ -2100,12 +2094,19 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 			probe.remove();
 		}
 	}, token);
-	const expectNavigationSkin = async (): Promise<void> => {
+	const railHighlight = (button: Locator): Promise<string> => button.evaluate(element => getComputedStyle(element, '::after').backgroundColor);
+	const expectNavigationSkin = async (position: 'Side' | 'Top' | 'Bottom'): Promise<void> => {
 		await page.mouse.move(600, 400);
 		await expect(chat).toHaveAttribute('aria-current', 'page');
+		if (position === 'Side') {
+			await expect.poll(() => railHighlight(chat)).toBe(await background('--ash-modernActivityBarItem-activeBackground'));
+			await expect.poll(() => railHighlight(search)).toBe('rgba(0, 0, 0, 0)');
+			await search.hover();
+			await expect.poll(() => railHighlight(search)).toBe(await background('--ash-modernActivityBarItem-hoverBackground'));
+			return;
+		}
 		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
-		const horizontal = await navigation.evaluate(element => element.classList.contains('horizontal'));
-		await expect(chat).toHaveCSS('border-radius', horizontal ? '6px' : '8px');
+		await expect(chat).toHaveCSS('border-radius', '6px');
 		await expect(search).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		const foreground = await chat.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
 		await expect(search.locator('.ash-icon')).toHaveCSS('color', foreground);
@@ -2121,7 +2122,7 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`).filter({ has: navigation })).toBeVisible();
 		await expect(navigation).toHaveCSS('flex-direction', position === 'Side' ? 'column' : 'row');
 	};
-	await setPosition('Side');
+	await setPosition('Top');
 	await chat.click();
 	await expectActivityIconSize(navigation, 16);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
@@ -2138,7 +2139,7 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		return previous;
 	}, hoverVariables);
 	try {
-		await expectNavigationSkin();
+		await expectNavigationSkin('Top');
 		await chat.hover();
 		await expect(chat).toHaveCSS('background-color', 'rgb(12, 34, 56)');
 	} finally {
@@ -2152,8 +2153,8 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 	}
 	for (const position of ['Top', 'Bottom', 'Side'] as const) {
 		await setPosition(position);
-		await expectActivityIconSize(navigation, 16);
-		await expectNavigationSkin();
+		await expectActivityIconSize(navigation, position === 'Side' ? 24 : 16);
+		await expectNavigationSkin(position);
 		await page.mouse.move(600, 400);
 		await chat.hover();
 		const tooltip = page.getByRole('tooltip');
@@ -2182,7 +2183,11 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 			await expect(pin).toBeFocused();
 			await pin.press('Enter');
 			await expect(collaboration).toHaveAttribute('aria-current', 'page');
-			await expect(collaboration).toHaveCSS('background-color', await background(selectionToken));
+			if (position === 'Side') {
+				await expect.poll(() => railHighlight(collaboration)).toBe(await background('--ash-modernActivityBarItem-activeBackground'));
+			} else {
+				await expect(collaboration).toHaveCSS('background-color', await background(selectionToken));
+			}
 			await expect(unpin.locator('[data-ash-icon-id="pin-filled"]')).toBeVisible();
 			await unpin.press('Enter');
 			await expect(collaboration).toHaveCount(0);
@@ -2199,7 +2204,7 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		}
 	}
 	await workbench.setAppearance(application, 'dark', page);
-	await expectNavigationSkin();
+	await expectNavigationSkin('Side');
 });
 
 test(
@@ -2364,14 +2369,14 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 		try {
 			await updateSettings('default');
 			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
-			await expect(page.locator('.ash-workbench-activitybar, .ash-activity-bar-content')).toHaveCount(0);
+			await expect(page.locator('.ash-workbench-activitybar')).toHaveCount(0);
 			let activityNavigation = page.locator('.ash-sessions-activity-content');
 			const sideNavigation = (window: Page) => window.locator('[data-part="sidebar"] > .ash-sessions-activity-host.side .ash-sessions-activity-content');
 			await expect(sideNavigation(page)).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 16);
+			await expectActivityIconSize(activityNavigation, 24);
 			const code = await new Workbench(page).switchAgentWindowMode('code');
 			const codeNavigation = sideNavigation(code);
-			await expectActivityIconSize(codeNavigation, 16);
+			await expectActivityIconSize(codeNavigation, 24);
 			await codeNavigation.getByRole('button', { name: 'More', exact: true }).click();
 			await expect(code.getByRole('menuitemradio', { name: 'Collab', exact: true })).toHaveCount(0);
 			await code.keyboard.press('Escape');
@@ -2406,22 +2411,25 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			activityNavigation = page.locator('.ash-sessions-activity-content');
 			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
 			await expectActivityIconSize(activityNavigation, 16);
-			const titlebarAccounts = page
-				.locator('[data-part="titlebar"]')
-				.getByRole('button', { name: 'Accounts', exact: true });
-			const accountItems = await new Menus(page).inspect(application, () => titlebarAccounts.press('Enter'));
+			const sidebarFooter = page.locator('[data-part="sidebar"] .ash-sessions-activity-host.bottom')
+				.getByRole('toolbar', { name: 'Sidebar actions', exact: true });
+			const footerAccounts = sidebarFooter.getByRole('button', { name: 'Accounts', exact: true });
+			await expect(footerAccounts).toBeVisible();
+			await expect(sidebarFooter.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
+			await testInfo.attach('chat-top-navigation', { body: await page.screenshot(), contentType: 'image/png' });
+			const accountItems = await new Menus(page).inspect(application, () => footerAccounts.press('Enter'));
 			expect(accountItems.map(item => item.label)).toEqual(
 				expect.arrayContaining(['Settings', 'Open IDE']),
 			);
-			await expect(titlebarAccounts).toHaveAttribute('aria-expanded', 'false');
+			await expect(footerAccounts).toHaveAttribute('aria-expanded', 'false');
+			await expect(footerAccounts).toBeFocused();
 			await updateSettings('bottom');
 			await expect(page.locator('.ash-sessions-activity-host.bottom .ash-sessions-activity-content.horizontal')).toBeVisible();
 			await expectActivityIconSize(activityNavigation, 16);
-			await expect(page.locator('.ash-sessions-activity-host.bottom').getByRole('button', { name: 'Accounts', exact: true })).toBeVisible();
-			await expect(titlebarAccounts).toHaveCount(0);
+			await expect(footerAccounts).toBeVisible();
 			await updateSettings('default');
 			await expect(sideNavigation(page)).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 16);
+			await expectActivityIconSize(activityNavigation, 24);
 		} finally {
 			const snapshot = await readUserSettings(workbench.page);
 			await writeUserSettings(workbench.page, original, snapshot.revision);
@@ -3560,6 +3568,22 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	workbench,
 }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
+	await page.bringToFront();
+	if ('windows' in application && process.platform === 'darwin') {
+		const window = await application.browserWindow(page);
+		try {
+			const windowId = await window.evaluate(window => window.id);
+			await application.evaluate(({ app, BrowserWindow }, id) => {
+				const window = BrowserWindow.fromId(id)!;
+				window.show();
+				app.focus({ steal: true });
+				window.focus();
+			}, windowId);
+		} finally {
+			await window.dispose();
+		}
+		await waitForElectronWindowState(application, page, { focused: true });
+	}
 	const settings = await readUserSettings(page);
 	await writeUserSettings(page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'default' }), settings.revision);
 	const navigation = page.locator('.ash-sessions-activity-content');
@@ -3573,11 +3597,13 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	): Promise<void> => {
 		await page.mouse.move(600, 400);
 		if (keyboard) {
-			await page
+			const sidebarToggle = page
 				.locator('[data-part="titlebar"]')
-				.getByRole('button', { name: /^(?:Hide|Show) sidebar$/u })
-				.focus();
+				.getByRole('button', { name: /^(?:Hide|Show) sidebar$/u });
+			await sidebarToggle.focus();
+			await expect(sidebarToggle).toBeFocused();
 			await trigger.focus();
+			await expect(trigger).toBeFocused();
 		} else {
 			await trigger.hover();
 		}
@@ -3612,26 +3638,25 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	await setPosition('Top');
 	await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
 	await checkTooltip(newSession, 'New Chat', 'below', true);
-	await checkTooltip(accounts, 'Accounts', 'below');
+	await checkTooltip(accounts, 'Accounts', 'above');
 	await workbench.setAppearance(application, 'dark', page);
 	await setPosition('Bottom');
 	await expect(page.locator('.ash-sessions-activity-host.bottom .ash-sessions-activity-content.horizontal')).toBeVisible();
 	await checkTooltip(newSession, 'New Chat', 'above');
 	await checkTooltip(accounts, 'Accounts', 'above', true);
 	await setPosition('Side');
-	await expect(navigation).toHaveClass(/\blabeled\b/u);
+	await expect(page.locator('.ash-sessions-activity-host.side .ash-sessions-activity-content')).toBeVisible();
+	await expect(accounts).toHaveClass(/\bicon-only\b/u);
 	const originalNewSession = await newSession.elementHandle();
 	const originalAccounts = await accounts.elementHandle();
 	await page.setViewportSize({ width: 900, height: 600 });
+	await new Workbench(page).waitForUiIdle();
 	await checkTooltip(newSession, 'New Chat', 'right');
 	await checkTooltip(accounts, 'Accounts', 'right', true);
 	expect(await newSession.evaluate((element, original) => element === original, originalNewSession)).toBe(true);
 	expect(await accounts.evaluate((element, original) => element === original, originalAccounts)).toBe(true);
 	await originalNewSession!.dispose();
 	await originalAccounts!.dispose();
-	const closed = target.kind === 'electron' ? page.waitForEvent('close') : undefined;
-	await returnFromSessions(page, application);
-	await closed;
 });
 
 test('Sessions replace a conversation in their own grid and restore its draft through history', async ({

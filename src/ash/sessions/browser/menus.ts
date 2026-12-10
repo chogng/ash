@@ -32,7 +32,6 @@ export const Menus = {
 	CommandCenter: new MenuId('SessionsCommandCenter'),
 	TitleBarPageContent: new MenuId('SessionsTitleBarPageContent'),
 	TitleBarRightLayout: new MenuId('SessionsTitleBarRightLayout'),
-	TitleBarAccounts: new MenuId('SessionsTitleBarAccounts'),
 	TitleBarSidePane: new MenuId('SessionsTitleBarSidePane'),
 	SessionTitleBar: new MenuId('SessionsSessionTitleBar'),
 	EditorPartLayout: new MenuId('SessionsEditorPartLayout'),

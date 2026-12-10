@@ -1067,7 +1067,9 @@ test('activity bar context menu changes size and position', async ({ application
 	expect(manageBounds).not.toBeNull();
 	expect(manageBounds!.y).toBeGreaterThanOrEqual(titlebarBounds!.y);
 	expect(manageBounds!.y + manageBounds!.height).toBeLessThanOrEqual(titlebarBounds!.y + titlebarBounds!.height);
-	expect(await workbench.menus.inspect(application, () => titlebarManage.click())).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Settings', enabled: true })]));
+	expect(await workbench.menus.inspect(application, () => titlebarManage.click())).toEqual(expect.arrayContaining([
+		expect.objectContaining({ label: expect.stringMatching(/^Settings(?: \[.+\])?$/u), enabled: true }),
+	]));
 	await titlebarManage.focus();
 	const systemMenu = await workbench.menus.isSystemMenu(application);
 	expect(await workbench.menus.inspect(application, async () => {

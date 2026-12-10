@@ -15,50 +15,9 @@
 
 .ash-workbench.modern-ui
 	.ash-workbench-activitybar
-	.ash-composite-bar-vertical.ash-composite-bar-icon
-	> .ash-action-bar
-	> .ash-composite-bar-item {
-	width: 36px;
-	min-width: 36px;
-	height: 36px;
-	min-height: 36px;
-}
-
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar
 	.ash-composite-bar-vertical
 	.ash-composite-bar-item.checked::before {
 	display: none;
-}
-
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar
-	.ash-composite-bar-vertical
-	.ash-composite-bar-item::after {
-	position: absolute;
-	top: var(--ash-spacing-size20);
-	left: 50%;
-	width: var(--ash-spacing-size320);
-	height: var(--ash-spacing-size320);
-	z-index: 0;
-	border-radius: var(--ash-cornerRadius-small);
-	content: "";
-	pointer-events: none;
-	transform: translateX(-50%);
-}
-
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar
-	.ash-composite-bar-vertical
-	.ash-composite-bar-item:hover::after {
-	background: var(--ash-modernActivityBarItem-hoverBackground);
-}
-
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar
-	.ash-composite-bar-vertical
-	.ash-composite-bar-item.checked::after {
-	background: var(--ash-modernActivityBarItem-activeBackground);
 }
 
 .ash-workbench.modern-ui
@@ -129,32 +88,10 @@
 
 .ash-workbench.modern-ui
 	.ash-workbench-activitybar.compact
-	.ash-composite-bar-vertical.ash-composite-bar-icon
-	> .ash-action-bar
-	> .ash-composite-bar-item,
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar.compact
 	.ash-global-composite-bar
 	.ash-action-view-item {
 	height: 28px;
 	min-height: 28px;
-}
-
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar.compact
-	.ash-composite-bar-vertical.ash-composite-bar-icon
-	> .ash-action-bar
-	> .ash-composite-bar-item {
-	width: 28px;
-	min-width: 28px;
-}
-
-.ash-workbench.modern-ui
-	.ash-workbench-activitybar.compact
-	.ash-composite-bar-vertical
-	.ash-composite-bar-item::after {
-	width: var(--ash-spacing-size240);
-	height: var(--ash-spacing-size240);
 }
 
 .ash-workbench.modern-ui
@@ -165,44 +102,4 @@
 	width: 24px;
 	height: 24px;
 	padding: var(--ash-spacing-size40);
-}
-
-.ash-workbench.modern-ui:is(
-		[data-color-scheme="hcDark"],
-		[data-color-scheme="hcLight"]
-	)
-	.ash-workbench-activitybar
-	.ash-composite-bar-vertical
-	.ash-composite-bar-item:hover::after {
-	background: transparent;
-	outline: var(--ash-strokeThickness) dashed var(--ash-focusBorder);
-}
-
-.ash-workbench.modern-ui:is(
-		[data-color-scheme="hcDark"],
-		[data-color-scheme="hcLight"]
-	)
-	.ash-workbench-activitybar
-	.ash-composite-bar-vertical
-	.ash-composite-bar-item.checked::after {
-	background: transparent;
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-}
-
-@media (forced-colors: active) {
-	.ash-workbench.modern-ui
-		.ash-workbench-activitybar
-		.ash-composite-bar-vertical
-		.ash-composite-bar-item:hover::after {
-		background: transparent;
-		outline: var(--ash-strokeThickness) dashed Highlight;
-	}
-
-	.ash-workbench.modern-ui
-		.ash-workbench-activitybar
-		.ash-composite-bar-vertical
-		.ash-composite-bar-item.checked::after {
-		background: transparent;
-		outline: var(--ash-strokeThickness) solid Highlight;
-	}
 }

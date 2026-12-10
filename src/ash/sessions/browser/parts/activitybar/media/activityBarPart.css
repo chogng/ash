@@ -16,8 +16,8 @@
 
 .ash-sessions-window:has(.ash-workbench-sidebar[data-side-activitybar]) {
 	--ash-sessions-activity-rail-popup-width: calc(
-		var(--ash-sessions-sidebar-width) -
-			var(--ash-sessions-activity-rail-width) - var(--ash-spacing-size120)
+		var(--ash-sessions-sidebar-width) - var(--ash-activity-bar-rail-width) -
+			var(--ash-spacing-size120)
 	);
 }
 
@@ -124,8 +124,8 @@
 
 .ash-sessions-activity-item {
 	display: grid;
-	width: var(--ash-spacing-size360);
-	height: var(--ash-spacing-size360);
+	width: var(--ash-activity-bar-target-size, var(--ash-spacing-size360));
+	height: var(--ash-activity-bar-target-size, var(--ash-spacing-size360));
 	place-items: center;
 	padding: 0;
 	border: 0;
@@ -156,12 +156,19 @@
 	padding: 0;
 }
 
-.ash-sessions-activity-item:not(:disabled):hover {
+.ash-sessions-activity-item:not(:disabled):hover:not(
+		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
+	) {
 	background: var(--ash-sessions-sidebar-hover-background);
 }
 
 .ash-sessions-activity-item:is(.selected, .active):not(:disabled) {
 	--ash-popup-trigger-background: var(--ash-sessions-selectionBackground);
+}
+
+.ash-sessions-activity-item:is(.selected, .active):not(:disabled):not(
+		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
+	) {
 	background: var(--ash-sessions-selectionBackground);
 }
 
@@ -178,7 +185,9 @@
 .ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
 	.ash-sessions-activity-item:is(.selected, :hover, .active):not(
 		:disabled
-	):not(:focus-visible) {
+	):not(:focus-visible):not(
+		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
+	) {
 	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 	outline-offset: -1px;
 }
@@ -260,13 +269,11 @@
 .ash-sessions-sidebar-footer
 	.ash-sessions-activity-bottom.labeled
 	> .ash-sessions-activity-item {
-	--ash-icon-label-icon-slot-size: var(--ash-toolbar-actionSize);
+	--ash-icon-label-icon-slot-size: var(--ash-spacing-size240);
 	display: flex;
 	width: 100%;
-	height: var(--ash-sessions-sidebar-row-height);
-	min-height: var(--ash-sessions-sidebar-row-height);
 	justify-content: flex-start;
-	padding: var(--ash-sessions-sidebar-item-inset);
+	padding-inline: var(--ash-sessions-sidebar-item-inset);
 	font-size: var(--ash-fontSize-body1);
 }
 

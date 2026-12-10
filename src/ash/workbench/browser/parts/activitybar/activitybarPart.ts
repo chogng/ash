@@ -14,6 +14,7 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ViewContainerLocation } from '../../../common/views.js';
 import type { GlobalCompositeBar } from '../globalCompositeBar.js';
 import { Part } from '../../part.js';
+import { activityBarRailWidth } from './activityBarRail.js';
 
 /** Fixed rail for the primary sidebar's View Container selector. */
 export class ActivitybarPart extends Part {
@@ -21,7 +22,7 @@ export class ActivitybarPart extends Part {
 	private compact: boolean;
 	private sideBarLocation: SideBarLocation;
 	public override get minimumWidth(): number {
-		if (this.layoutStyle === 'modern') return this.compact ? 36 : 44;
+		if (this.layoutStyle === 'modern') return this.compact ? 36 : activityBarRailWidth;
 		return this.compact ? 36 : 48;
 	}
 	public override get maximumWidth(): number { return this.minimumWidth; }
@@ -40,6 +41,7 @@ export class ActivitybarPart extends Part {
 		super(container, 'activitybar', themeService, storageService);
 		this.contentDomNode.classList.add('ash-activity-bar-content');
 		this.layoutStyle = this.configurationService.getValue<WorkbenchLayoutStyle>(WorkbenchConfiguration.layoutStyle);
+		this.contentDomNode.classList.toggle('ash-activity-bar-rail', this.layoutStyle === 'modern');
 		this.compact = this.configurationService.getValue<boolean>(WorkbenchConfiguration.activityBarCompact);
 		this.sideBarLocation = this.configurationService.getValue<SideBarLocation>(WorkbenchConfiguration.sideBarLocation);
 		this.contentDomNode.append(compositeBar.domNode, globalCompositeBar.domNode);
@@ -111,6 +113,7 @@ export class ActivitybarPart extends Part {
 	public setLayoutStyle(style: WorkbenchLayoutStyle): void {
 		if (this.layoutStyle === style) return;
 		this.layoutStyle = style;
+		this.contentDomNode.classList.toggle('ash-activity-bar-rail', style === 'modern');
 		this.notifyConstraintsChanged();
 	}
 

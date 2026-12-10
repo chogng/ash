@@ -160,7 +160,7 @@ export class ActivityBar extends Disposable {
 				onDragEnd: () => { this.draggedActionId = undefined; },
 			},
 		}));
-		this.navigation.domNode.classList.add('ash-sessions-navigation');
+		this.navigation.domNode.classList.add('ash-sessions-navigation', 'ash-activity-bar-navigation');
 		const layout = this._register(new AnimationFrameScheduler(getWindow(this.domNode), () => {
 			if (this.horizontal) this.renderNavigation();
 		}));

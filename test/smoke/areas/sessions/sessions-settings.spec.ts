@@ -25,7 +25,7 @@ test('Agent Window download history opens from Browser management and returns ke
 	await navigation.getByRole('button', { name: 'Browser', exact: true }).click();
 	await expect(configuration.locator('[data-configuration-key="workbench.browser.askBeforeDownload"]')).toBeVisible();
 	await expect(configuration.getByRole('group', { name: 'Browsing history', exact: true })).toHaveCount(0);
-	await new Workbench(page).quickaccess.runCommand('sessions.manage.browser');
+	await navigation.getByRole('button', { name: 'Management', exact: true }).click();
 	const settings = page.getByRole('region', { name: 'Management', exact: true });
 	const clear = settings.getByRole('group', { name: 'Clear data', exact: true });
 	await expect(clear).toContainText('Clear history, passwords, cookies and other data in the built-in browser.');
@@ -79,6 +79,28 @@ test('Agent Window download history opens from Browser management and returns ke
 
 test.describe('Settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+	test('Settings links to Git management and the language model catalog', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		await page.keyboard.press('ControlOrMeta+,');
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: 'Git', exact: true }).click();
+		await expect(settings.getByRole('combobox', { name: '审查结果呈现方式', exact: true })).toBeVisible();
+		await navigation.getByRole('button', { name: '管理', exact: true }).press('Enter');
+		const management = page.getByRole('region', { name: '管理', exact: true });
+		await expect(management.getByRole('heading', { name: 'Git', exact: true })).toBeFocused();
+		await expect(management.getByRole('textbox', { name: '提交指令', exact: true })).toBeVisible();
+		await expect(management.getByRole('textbox', { name: 'Pull Request 指令', exact: true })).toBeVisible();
+		await expect(navigation.getByRole('button', { name: '钩子', exact: true })).toBeVisible();
+		await navigation.getByRole('button', { name: '设置', exact: true }).press('Enter');
+		await expect(settings.getByRole('heading', { name: 'Git', exact: true })).toBeFocused();
+		await navigation.getByRole('button', { name: '语言模型', exact: true }).click();
+		const modelSearch = page.locator('.ash-models-management-editor').getByRole('combobox', { name: '搜索模型', exact: true });
+		await expect(modelSearch).toBeInViewport();
+		await modelSearch.fill('Sol');
+		await expect(modelSearch).toHaveValue('Sol');
+	});
+
 	test('Built-in Hooks start disabled on a fresh profile and save only their enablement', { tag: ['@electron-app-server'] }, async ({ application, target, workbench }) => {
 		if (!('evaluate' in application)) throw new Error('Expected Electron');
 		const profile = await application.evaluate(() => process.env.ASH_HOME);

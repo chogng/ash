@@ -36,8 +36,7 @@ export class ModelsManagementEditor extends EditorPane {
 		super.create(container);
 		const area = container.ownerDocument.createElement('div');
 		area.className = 'ash-models-management-editor';
-		this.scrollable = this._register(new ScrollableElement(area, { vertical: 'auto', horizontal: 'hidden' }));
-		container.append(this.scrollable.element);
+		this.scrollable = this._register(new ScrollableElement(container, { direction: 'vertical' }));
 		this.scrollable.append(area);
 		const views = this._register(new BrowserContextViewService(container));
 		const services = this._register(this.instantiation.createChild(new ServiceCollection([IContextViewService, views])));
@@ -65,6 +64,7 @@ export class ModelsManagementEditor extends EditorPane {
 	override clearInput(): void { this.models.setVisible(false); }
 	override setVisible(visible: boolean): void { super.setVisible(visible); this.models?.setVisible(visible); }
 	override layout(dimension: IDimension): void {
+		this.scrollable.element.style.width = `${dimension.width}px`;
 		this.scrollable.element.style.height = `${dimension.height}px`;
 		this.scrollable.layout();
 	}

@@ -37,7 +37,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	updateProperties(): void { }
 	registerVariables(): void { }
 
-	private readonly activityActions: MenuWorkbenchToolBar;
 	private readonly leftControls: HTMLElement;
 	private readonly rightControls: HTMLElement;
 	private readonly pageContent: HTMLElement;
@@ -191,9 +190,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 					observedElement: this.contentDomNode,
 					getAvailableWidth: () => {
 						const center = this.pageContent.hidden ? this.sessionContent : this.pageContent;
-						const accounts = this.activityActions?.element;
-						const accountsWidth = accounts?.getBoundingClientRect().width ?? 0;
-						const accountsGap = accounts && accountsWidth ? pixels(ownerWindow.getComputedStyle(accounts).marginLeft) : 0;
 						// With no conversation, tabs and layout actions share the remaining width.
 						const sharesEditorWidth = !this.editorRegion.hidden && this.domNode.classList.contains('conversation-hidden') && this.domNode.classList.contains('has-editor-region');
 						const editorRegionWidth = sharesEditorWidth ? this.hostedTabWidth : this.editorRegion.getBoundingClientRect().width;
@@ -201,19 +197,13 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 						// Use the remaining titlebar space so growing the window can restore overflowed actions.
 						const reservedWidth = horizontalPadding(this.contentDomNode) + left.getBoundingClientRect().width
 							+ centerWidth + horizontalPadding(right)
-							+ accountsWidth + accountsGap + editorRegionWidth + (this.sidePaneActions?.element.offsetWidth ?? 0);
+							+ editorRegionWidth + (this.sidePaneActions?.element.offsetWidth ?? 0);
 						return Math.max(0, this.contentDomNode.clientWidth - reservedWidth);
 					},
 				},
 			} satisfies IMenuWorkbenchToolBarOptions),
 		);
 		layoutActions.element.classList.add('ash-sessions-titlebar-actions');
-		const activityActions = this.activityActions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, right, Menus.TitleBarAccounts, {
-			ariaLabel: localize('workbench.accounts', 'Accounts'),
-			presentation: 'inherit-foreground',
-			contextKeyService: contextKeys,
-		} satisfies IMenuWorkbenchToolBarOptions));
-		this._register(activityActions.onDidChangeMenuItems(() => this.updateRightControlsVisibility()));
 		this.sidePaneActions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.contentDomNode, Menus.TitleBarSidePane, {
 			ariaLabel: localize({ bundle: 'ash', key: 'sessions.layout.sidePane' }, 'Side panel'),
 			presentation: 'inherit-foreground',
@@ -274,6 +264,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 	private updateRightControlsVisibility(): void {
 		// An empty controls area would still reserve its padding beside the editor region.
-		this.rightControls.hidden = this.layoutActions.element.hidden && this.activityActions.getItemsLength() === 0;
+		this.rightControls.hidden = this.layoutActions.element.hidden;
 	}
 }

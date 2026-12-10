@@ -14,7 +14,7 @@ import { createContributedManagementSections, ManagementFormRenderer } from '../
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { MemorySettingsRenderer } from '../../../../workbench/contrib/preferences/browser/memorySettingsRenderer.js';
 import { CodeConversationDefaultsEntry } from './codeConversationDefaultsEntry.js';
-import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration } from '../../../../workbench/contrib/chat/common/constants.js';
+import { ChatConfiguration, ChatEditorConfiguration, ChatInputConfiguration, MANAGE_CHAT_COMMAND_ID } from '../../../../workbench/contrib/chat/common/constants.js';
 import { PROMPT_TIMELINE_DISPLAY_SETTING } from '../../../../workbench/contrib/chat/common/promptTimeline.js';
 import './media/sessionsPreferences.css';
 import '../../../../workbench/services/extensions/browser/resourceEditorAccessibility.js';
@@ -141,6 +141,7 @@ const settingsResource = URI.from({ scheme: 'ash-sessions-settings', path: '/pag
 const settingsVisibleContext = 'sessionsSettingsVisible';
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
+const languageModelsTitle = () => localize('sessions.settings.languageModels', 'Language Models');
 export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>('sessionsPreferences');
 
 interface SettingsPage extends IDisposable {
@@ -313,7 +314,8 @@ export class SessionsPreferences extends Disposable {
 				if (this.customViews.activeCustomView.get()?.id === managementViewId) {
 					return new AccessibleContentProvider(
 						AccessibleViewProviderId.SessionsSettings, { type: AccessibleViewType.Help },
-						() => localize({ bundle: 'ash.settings', key: 'management.help' }, 'Search or browse management categories. Use Tab to reach controls and actions. Use Return to App or Escape to go back to your workspace.'),
+						() => localize({ bundle: 'ash.settings', key: 'management.help' }, 'Search or browse management categories. Use Tab to reach controls and actions. Use Return to App or Escape to go back to your workspace.') + ' '
+							+ localize('sessions.settings.settingsNavigationHelp', 'Choose {0} in the sidebar to return to configuration.', settingsTitle()),
 						() => focused.focus(), AccessibilityVerbositySettingId.SessionsSettings,
 					);
 				}
@@ -321,6 +323,7 @@ export class SessionsPreferences extends Disposable {
 					AccessibleViewProviderId.SessionsSettings,
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find configuration. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.') + ' ' + localize('sessions.settings.chatGPTBackendHelp', 'In the desktop General category, Default ChatGPT entry selects which entry opens when you start a new chat.') + (isNative ? ' ' + localize('sessions.settings.desktopAppHelp', 'In Desktop App, Open on startup chooses the initial window. Project files sets the local folder for saved project files.') : '') + ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
+						+ localize('sessions.settings.managementNavigationHelp', 'Choose {0} in the sidebar to find Hooks, Git instructions, archived chats and other management tools. Choose {1} to open the model catalog and connections.', managementTitle(), languageModelsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light conversation and editor area between Warm and Cool. Cool uses pure white.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
@@ -552,6 +555,7 @@ export class SessionsPreferences extends Disposable {
 			const preferences = this.instantiationService.invokeFunction(accessor => accessor.get(IPreferencesService));
 			return handoff(() => preferences.openUserSettings({ jsonEditor: true, ...(key ? { revealSetting: { key, edit: true } } : {}) }));
 		};
+		const runCommand = (id: string) => this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand<void>(id));
 		const managementContent = (id: string, title: string, description: string, fields: readonly ManagementFormField[], help = description): SettingsPageRenderer =>
 			resources.add(contentServices.createInstance(ManagementFormRenderer, list, {
 				categoryId: id, title, description, help, fields, hideInnerTitle: true,
@@ -608,7 +612,6 @@ export class SessionsPreferences extends Disposable {
 					rowPresentation: categoryId === 'agents' || categoryId === 'code-intelligence' || categoryId === 'worktrees' || categoryId === 'archived-chats' ? 'general' : undefined,
 				};
 			});
-			const runCommand = (id: string) => this.instantiationService.invokeFunction(accessor => accessor.get(ICommandService).executeCommand(id));
 			if (isNative) {
 				const clearData = localize({ bundle: 'ash', key: 'sessions.browser.clearData' }, 'Clear data');
 				const description = localize({ bundle: 'ash', key: 'sessions.browser.clearData.description' }, 'Clear history, passwords, cookies and other data in the built-in browser.');
@@ -704,6 +707,30 @@ export class SessionsPreferences extends Disposable {
 			itemsClassName: 'ash-configuration-settings-list ash-sessions-settings-list',
 			presentation: 'outlined',
 		}));
+		const destinations = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group' });
+		navigationContent.append(destinations);
+		const viewButton = resources.add(new Button(destinations, {
+			...defaultButtonStyles,
+			label: managed ? settingsTitle() : managementTitle(),
+			icon: managed ? Lxicon.gear : Lxicon.listUnordered,
+			presentation: 'quiet',
+			onClick: () => {
+				const section = categories[activeCategory].id;
+				if (managed) void this.open({ section });
+				else void this.openManagement(section);
+			},
+		}));
+		viewButton.element.classList.add('ash-sessions-settings-navigation-item');
+		if (!managed) {
+			const modelsButton = resources.add(new Button(destinations, {
+				...defaultButtonStyles,
+				label: languageModelsTitle(),
+				icon: Lxicon.sparkle,
+				presentation: 'quiet',
+				onClick: () => { void handoff(() => runCommand(MANAGE_CHAT_COMMAND_ID), false); },
+			}));
+			modelsButton.element.classList.add('ash-sessions-settings-navigation-item');
+		}
 		const buttons: Button[] = [];
 		for (const section of sections) {
 			const group = h(ownerDocument, 'div');

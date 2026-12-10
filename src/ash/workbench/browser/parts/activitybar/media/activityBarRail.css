@@ -1,0 +1,102 @@
+/* The content surface keeps its glyph size when the navigation is rehosted. */
+.ash-activity-bar-content {
+	--ash-activity-bar-icon-size: var(--ash-spacing-size240);
+}
+
+.ash-workbench-activitybar.compact > .ash-activity-bar-content,
+.ash-activity-bar-content.compact,
+.ash-activity-bar-content.horizontal {
+	--ash-activity-bar-icon-size: var(--ash-lxiconFontSize);
+}
+
+/* The modern rail can host view tabs or a toolbar of page buttons. */
+.ash-activity-bar-rail {
+	--ash-activity-bar-target-size: var(--ash-spacing-size360);
+	--ash-activity-bar-highlight-size: var(--ash-spacing-size320);
+}
+
+.ash-workbench-activitybar.compact > .ash-activity-bar-rail {
+	--ash-activity-bar-target-size: var(--ash-spacing-size280);
+	--ash-activity-bar-highlight-size: var(--ash-spacing-size240);
+}
+
+.ash-activity-bar-rail
+	:is(
+		.ash-composite-bar-vertical.ash-composite-bar-icon > .ash-action-bar,
+		.ash-activity-bar-navigation
+	)
+	> .ash-action-view-item:not(:where(.ash-action-view-item-separator)) {
+	width: var(--ash-activity-bar-target-size);
+	min-width: var(--ash-activity-bar-target-size);
+	height: var(--ash-activity-bar-target-size);
+	min-height: var(--ash-activity-bar-target-size);
+}
+
+.ash-activity-bar-rail .ash-activity-bar-navigation .ash-button {
+	position: relative;
+	isolation: isolate;
+}
+
+.ash-activity-bar-rail
+	:is(
+		.ash-composite-bar-vertical .ash-composite-bar-item,
+		.ash-activity-bar-navigation .ash-button
+	)::after {
+	position: absolute;
+	inset: 50% auto auto 50%;
+	width: var(--ash-activity-bar-highlight-size);
+	height: var(--ash-activity-bar-highlight-size);
+	border-radius: var(--ash-cornerRadius-small);
+	content: "";
+	pointer-events: none;
+	transform: translate(-50%, -50%);
+}
+
+.ash-activity-bar-rail .ash-activity-bar-navigation .ash-button::after {
+	z-index: -1;
+}
+
+.ash-activity-bar-rail
+	:is(
+		.ash-composite-bar-vertical .ash-composite-bar-item,
+		.ash-activity-bar-navigation .ash-button
+	):not(:disabled):hover::after {
+	background: var(
+		--ash-activity-bar-hover-highlight,
+		var(--ash-modernActivityBarItem-hoverBackground)
+	);
+	outline: var(--ash-activity-bar-hover-outline, none);
+}
+
+.ash-activity-bar-rail
+	:is(
+		.ash-composite-bar-vertical .ash-composite-bar-item.checked,
+		.ash-activity-bar-navigation .ash-button:is(.selected, .active)
+	)::after {
+	background: var(
+		--ash-activity-bar-active-highlight,
+		var(--ash-modernActivityBarItem-activeBackground)
+	);
+	outline: var(--ash-activity-bar-active-outline, none);
+}
+
+.ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-activity-bar-rail {
+	--ash-activity-bar-hover-highlight: transparent;
+	--ash-activity-bar-active-highlight: transparent;
+	--ash-activity-bar-hover-outline: var(--ash-strokeThickness) dashed
+		var(--ash-focusBorder);
+	--ash-activity-bar-active-outline: var(--ash-strokeThickness) solid
+		var(--ash-focusBorder);
+}
+
+@media (forced-colors: active) {
+	.ash-activity-bar-rail {
+		--ash-activity-bar-hover-highlight: transparent;
+		--ash-activity-bar-active-highlight: transparent;
+		--ash-activity-bar-hover-outline: var(--ash-strokeThickness) dashed
+			Highlight;
+		--ash-activity-bar-active-outline: var(--ash-strokeThickness) solid
+			Highlight;
+	}
+}
