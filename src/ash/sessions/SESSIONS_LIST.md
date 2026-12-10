@@ -10,17 +10,17 @@ This specification defines stable placement and state-ownership rules. Row styli
 
 ## Ownership
 
-| Concern                                          | Owner                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------ |
-| Session catalog and lifecycle                    | `ISessionsManagementService`                                 |
-| Pins, manual row order, and automation filter    | `ISessionsListModelService`                                  |
-| Attention classification and ignored occurrences | `IBlockedSessionsIndicatorService` shared with the title bar |
-| Sidebar collapse state                           | `WorkbenchObjectTree` and the sidebar's profile preferences  |
-| Custom groups and membership                     | `ISessionGroupsService`                                      |
-| Top-level group/workspace order                  | `ISessionSectionOrderService`                                |
-| Tree interaction and drop targets                | `SessionsListTree`                                           |
-| Desktop contributed projects and paging          | Conversation catalog sources and their projection            |
-| Row rendering, keyboard focus and scrolling      | Sidebar view and list controls                               |
+| Concern                                          | Owner                                                                                                      |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Session catalog and lifecycle                    | `ISessionsManagementService`                                                                               |
+| Pins, manual row order, and automation filter    | Workbench [`ISessionsListModelService`](../workbench/contrib/sessions/browser/sessionsListModelService.ts) |
+| Attention classification and ignored occurrences | `IBlockedSessionsIndicatorService` shared with the title bar                                               |
+| Sidebar collapse state                           | `WorkbenchObjectTree` and the sidebar's profile preferences                                                |
+| Custom groups and membership                     | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)         |
+| Top-level group/workspace order                  | `ISessionSectionOrderService`                                                                              |
+| Tree interaction and drop targets                | `SessionsListTree`                                                                                         |
+| Desktop contributed projects and paging          | Conversation catalog sources and their projection                                                          |
+| Row rendering, keyboard focus and scrolling      | Sidebar view and list controls                                                                             |
 
 Desktop Chat and Code each retain a Sessions tree with its own grouping, sorting, row order, and collapse state. Pins and custom-group membership remain attached to their conversation identities. Native Session rows retain their thread hierarchy. Workspace grouping uses the Agent's bound execution directory, which can be a worktree or container for the same Project.
 

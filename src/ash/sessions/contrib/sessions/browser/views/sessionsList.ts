@@ -2,13 +2,13 @@ import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
-import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { ISessionGroupsService, type SessionGroup } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, type ISessionGroup } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
 import { addDisposableListener, getWindow, h, isHTMLElement, isNode } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute, status } from '../../../../../base/browser/ui/aria/aria.js';
@@ -24,14 +24,14 @@ import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Event } from '../../../../../base/common/event.js';
 import { AbstractDisposable, Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
-import { getSessionsListEntries, sessionSortTime } from './sessionsListFilters.js';
-import { catalogConversationActions, conversationMenuActions, sessionListProjectActions, sessionProjectOrganization, sessionSortActions, startConversationRename, type ConversationMenuTarget, type SessionListOrganization, type SessionListProjectOrganization } from './sessionsListActions.js';
+import { getSessionsListEntries, sessionSortTime } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListFilters.js';
+import { catalogConversationActions, conversationMenuActions, sessionListProjectActions, sessionProjectOrganization, startConversationRename, type ConversationMenuTarget, type SessionListOrganization, type SessionListProjectOrganization } from './sessionsListActions.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionComparison.js';
-import { IGitHubService } from '../../../github/browser/githubService.js';
-import { getPullRequestLabel } from '../../../github/common/types.js';
+import { OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../../workbench/common/sessionComparisonConstants.js';
+import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import { getPullRequestLabel } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { getHighestPriorityPullRequestIcon } from '../../../../../workbench/common/chatPullRequest.js';
 import { sessionManagementLabel } from '../../../../browser/sessionManagementLabels.js';
 import { sessionExecutionWorkspace, type IChat, type ISession, type SessionManagementInfo, sessionWorkspaceUri } from '../../../../../workbench/services/sessions/common/session.js';
@@ -43,7 +43,7 @@ import { IMenuService } from '../../../../../platform/actions/common/actions.js'
 import { WebAppServerUnavailableError } from '../../../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
-import { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IProjectService, type ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -67,21 +67,21 @@ import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { createConversationCopyMenu, createSessionItemActions, getSessionWorkspaceMenuState, sessionCopyOperations } from '../../../../browser/agentSessionsModel.js';
-import type { SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { rowMoreAction, SessionListSection, SessionListTitle, type SessionListSectionKind } from '../sessionListSection.js';
 import { SessionLeadingIcon } from '../../../../browser/ui/sessionLeadingIcon.js';
-import { SessionListPreview, type SessionListPreviewContent } from '../sessionHoverContent.js';
+import { SessionListPreview, type SessionListPreviewContent } from '../../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { IAgentSessionActionsService } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { fillChatReferenceDragData } from '../../../../browser/dnd.js';
-import { DragAndDropDataKind } from '../../../../../base/browser/ui/dnd/dnd.js';
-import { ObjectTreeElementCollapseState, type TreeDragAndDrop, type TreeDragData } from '../../../../../base/browser/ui/tree/tree.js';
+import { sessionSortActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
+import { SessionsListDragAndDrop, type SessionsListDragOptions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListDragAndDrop.js';
+import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import type { URI } from '../../../../../base/common/uri.js';
-import { IBlockedSessionsIndicatorService, type IBlockedSession } from '../blockedSessionsIndicatorModel.js';
+import { IBlockedSessionsIndicatorService, type IBlockedSession } from '../../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 
 const attentionSection = 'attention';
 const codeFolderProjectMigrationKey = 'sessions.code.folderProjectsMigrated';
@@ -131,105 +131,6 @@ export type SessionsListPresentation = 'chat' | 'code'
 			readonly toolbarHost: HTMLElement;
 			readonly accessibility?: never;
 		});
-
-interface SessionsListDragOptions {
-	organization(element: HTMLElement): SessionListOrganization | undefined;
-	reference?(element: HTMLElement): URI | undefined;
-	canReorder?(element: HTMLElement): boolean;
-	reorder?(source: HTMLElement, target: HTMLElement): (() => void) | undefined;
-	didMove?(source: HTMLElement, target: HTMLElement, from: string | undefined): void;
-	onError(error: unknown): void;
-}
-
-class SessionsListDragAndDrop extends Disposable implements TreeDragAndDrop<HTMLElement> {
-	private readonly referenceDrag = this._register(new MutableDisposable());
-
-	constructor(document: Document, private readonly options: SessionsListDragOptions) {
-		super();
-		// A composer can consume the drag and cause the source row to be removed.
-		this._register(addDisposableListener(document, 'dragend', () => this.referenceDrag.clear(), true));
-	}
-
-	getDragURI(element: HTMLElement): string | undefined {
-		const reference = this.options.reference?.(element);
-		if (reference) return reference.toString();
-		const organization = this.options.organization(element);
-		if (organization?.setPinned || organization?.project || organization?.moveToGroup || this.options.canReorder?.(element)) {
-			return `ash-session-list:${encodeURIComponent(SessionsListTree.id(element))}`;
-		}
-	}
-
-	onDragStart(data: TreeDragData<HTMLElement>, event: DragEvent): void {
-		this.referenceDrag.clear();
-		if (data.kind !== DragAndDropDataKind.Internal || !event.dataTransfer) return;
-		const element = data.elements[0];
-		if (!element) return;
-		const reference = this.options.reference?.(element);
-		if (reference) {
-			this.referenceDrag.value = fillChatReferenceDragData(event.dataTransfer, reference);
-			event.dataTransfer.effectAllowed = this.options.organization(element) ? 'copyMove' : 'copy';
-		} else {
-			event.dataTransfer.clearData('text/uri-list');
-			event.dataTransfer.setData('application/x-ash-session-order', '');
-			event.dataTransfer.effectAllowed = 'move';
-		}
-	}
-
-	onDragOver(data: TreeDragData<HTMLElement>, target: HTMLElement | undefined): boolean {
-		return !!this.operation(data, target);
-	}
-
-	drop(data: TreeDragData<HTMLElement>, target: HTMLElement | undefined): void {
-		const run = this.operation(data, target);
-		if (!run || !target || data.kind !== DragAndDropDataKind.Internal) return;
-		const source = data.elements[0]!;
-		const from = source.dataset.parentSection;
-		try {
-			void Promise.resolve(run()).then(() => this.options.didMove?.(source, target, from), this.options.onError);
-		} catch (error) {
-			this.options.onError(error);
-		}
-	}
-
-	private operation(data: TreeDragData<HTMLElement>, target: HTMLElement | undefined): (() => void | Promise<void>) | undefined {
-		if (data.kind !== DragAndDropDataKind.Internal || !target) return;
-		const source = data.elements[0];
-		if (!source?.isConnected || source === target) return;
-		const reorder = this.options.reorder?.(source, target);
-		if (reorder) return reorder;
-		const item = this.options.organization(source);
-		if (!item) return;
-		const project = item.project;
-		const destination = target.dataset.projectId ?? target.dataset.parentProjectId;
-		const from = source.dataset.parentSection;
-		const leavingPinned = from === 'pinned' && !source.dataset.parentProjectId && item.pinned;
-		if (destination) {
-			if (!project?.destinations.some(({ id }) => id === destination)) return;
-			if (project.current === destination) {
-				if (leavingPinned && item.setPinned) return () => item.setPinned!(false);
-				return;
-			}
-			return async () => {
-				await project.move(destination);
-				if (leavingPinned) await item.setPinned?.(false);
-			};
-		}
-		const section = target.dataset.section ?? target.dataset.parentSection;
-		if (section === from) return;
-		if (section === 'pinned' && item.setPinned) return () => item.setPinned!(true);
-		if (section === 'recent') {
-			if (leavingPinned && item.setPinned) return () => item.setPinned!(false);
-			if (project?.current && source.dataset.parentProjectId) return () => project.move(undefined);
-			if (item.moveToGroup) return () => item.moveToGroup!(null);
-		}
-		if (section?.startsWith('group:') && target.dataset.groupDropTarget === 'true' && item.moveToGroup) {
-			return async () => {
-				await item.moveToGroup!(section.slice('group:'.length));
-				if (item.pinned) await item.setPinned?.(false);
-			};
-		}
-	}
-}
 
 /** Session picker owned by the dedicated Sessions Workbench sidebar. */
 export class SessionsList extends DomWidget {
@@ -352,6 +253,7 @@ export class SessionsList extends DomWidget {
 			highlightRows: mode === 'code' || !!contributed,
 			scrolling: this.entry ? 'external' : 'managed',
 		}, {
+			id: SessionsListTree.id,
 			organization: element => this.getOrganization(element),
 			reference: element => {
 				const target = this.items.get(element.dataset.item ?? '')?.target;
@@ -781,7 +683,7 @@ export class SessionsList extends DomWidget {
 	private async migrateCodeFolderProjects(): Promise<void> {
 		const projects = await readCodeProjects(this.projectService);
 		if (this.isDisposed || !this.shouldMigrateCodeFolderProjects()) return;
-		const organized = new Set([...projects.flatMap(project => project.sessionIds), ...this.groups.groups.flatMap(group => group.sessionIds)]);
+		const organized = new Set([...projects.flatMap(project => project.sessionIds), ...this.groups.getGroups().flatMap(group => group.sessionIds)]);
 		const folders = new Map<string, { readonly resource: URI; readonly sessionIds: string[]; }>();
 		for (const session of this.sessionService.sessions) {
 			const resource = unassignedCodeFolder(session, organized);
@@ -940,7 +842,7 @@ export class SessionsList extends DomWidget {
 		];
 	}
 
-	private showSectionMenu(section: SessionListSection, group: SessionGroup, anchor: ContextMenuAnchor): void {
+	private showSectionMenu(section: SessionListSection, group: ISessionGroup, anchor: ContextMenuAnchor): void {
 		const actions = this.orderActions(section.domNode, 'section');
 		if (group.kind !== 'comparison') {
 			actions.push(...this.appearanceActions(CHANGE_SESSION_GROUP_APPEARANCE,
@@ -950,7 +852,7 @@ export class SessionsList extends DomWidget {
 			actions.push({
 				id: 'sessions.list.deleteGroup', label: localize('sessions.list.deleteGroup', 'Delete Group'), tooltip: '', enabled: true,
 				run: async () => {
-					const restore = await this.groups.delete(group.sectionId);
+					const restore = await this.groups.deleteGroup(group.sectionId);
 					if (restore && !this.isDisposed) this.showUndo(localize('sessions.list.groupDeleted', 'Deleted group {0}.', group.name), restore);
 				},
 			});
@@ -1436,7 +1338,7 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const sectionFor = (key: string, title: string, children: readonly HTMLElement[], kind: SessionListSectionKind = 'section',
-			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly startChat?: SessionsCatalogProject['startChat']; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
+			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: ISessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly startChat?: SessionsCatalogProject['startChat']; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
 			activeSections.add(key);
 			const { open, group, project, projectAppearance, projectOperations, catalogProjectId } = options ?? {};
 			const projectId = project?.id ?? catalogProjectId;
@@ -1756,7 +1658,7 @@ export class SessionsList extends DomWidget {
 			}
 		}
 		const catalogIds = new Set(catalog.map(session => session.sessionId));
-		for (const group of this.groups.groups) {
+		for (const group of this.groups.getGroups()) {
 			const contributed = contributedGroups.get(`group:${group.sectionId}`);
 			if (this.catalog ? !contributed : group.sessionIds.length && !group.sessionIds.some(id => catalogIds.has(id))) continue;
 			if (group.kind === 'comparison' && !this.listModel.showComparisonGroups) {

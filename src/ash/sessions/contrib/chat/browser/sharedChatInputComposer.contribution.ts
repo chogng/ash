@@ -20,7 +20,7 @@ import { ISessionsConversationService } from '../../../services/sessions/common/
 import {
 	FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_KEYBINDING, FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_WHEN,
 	FOCUS_NEW_SESSION_WORKSPACE_PICKER_KEYBINDING, FOCUS_NEW_SESSION_WORKSPACE_PICKER_WHEN,
-} from './newChatPickerKeybinding.js';
+} from '../../../../workbench/contrib/sessions/browser/chat/newChatPickerKeybinding.js';
 import { SessionEnvironmentPicker } from './sessionEnvironmentPicker.js';
 import { SessionWorkspacePicker } from './sessionWorkspacePicker.js';
 

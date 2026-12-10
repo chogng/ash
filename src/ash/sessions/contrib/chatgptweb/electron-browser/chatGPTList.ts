@@ -18,7 +18,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import type { ISessionStatusIcon } from '../../../browser/sessionStatusIcon.js';
+import type { ISessionStatusIcon } from '../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_LAST_BACKEND_KEY } from '../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { showChatListConversation, type CatalogProjectDetails, type ChatListEntry, type ChatListForkReference, type ChatListProject, type ChatListSnapshot, type ChatListSource } from '../../chat/browser/chatListModel.js';

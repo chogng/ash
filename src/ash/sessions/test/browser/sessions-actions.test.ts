@@ -22,7 +22,7 @@ import { registerNewChatActions } from '../../../workbench/contrib/chat/browser/
 import { registerChatActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { ISessionsService } from '../../../sessions/services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
@@ -38,7 +38,7 @@ import { ContextKeyService, IContextKeyService } from '../../../platform/context
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
 import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
-import { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
 import '../../contrib/sessions/browser/views/sessionGroupAppearancePicker.js';
 
@@ -495,7 +495,7 @@ test('The group appearance picker localizes choices and saves or resets the sele
 		services.registerInstance(IQuickInputService, input);
 		const updates: unknown[][] = [];
 		services.registerInstance(ISessionGroupsService, {
-			groups: [{ sectionId: 'review', name: 'Review', sessionIds: [], color: 'charts.orange' }],
+			getGroups: () => [{ sectionId: 'review', name: 'Review', sessionIds: [], color: 'charts.orange' }],
 			setGroupAppearance: async (...args: unknown[]) => { updates.push(args); },
 		} as unknown as ISessionGroupsService);
 		await commands.executeCommand('sessions.list.changeGroupAppearance', 'review', 'icon');
@@ -509,7 +509,7 @@ test('The group appearance picker localizes choices and saves or resets the sele
 		]);
 		await commands.executeCommand('sessions.list.changeGroupAppearance', 'review', 'icon');
 		await commands.executeCommand('sessions.list.changeGroupAppearance', 'review', 'color');
-		assert.deepEqual(updates, [['review', 'icon', 'chat'], ['review', 'color', 'terminal.ansiRed'], ['review', 'icon', undefined]]);
+		assert.deepEqual(updates, [['review', { icon: 'chat' }], ['review', { color: 'terminal.ansiRed' }], ['review', { icon: undefined }]]);
 	} finally { resetNlsResolver(); }
 });
 

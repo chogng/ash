@@ -5,9 +5,9 @@ import { sessionWorkspaceFolderId, type IWorkspace, type IWorkspaceFolder } from
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { StringSHA1 } from '../../../../base/common/hash.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsWorkspaceContextService } from '../../../services/workspace/browser/workspaceContextService.js';
-import { IWorkspaceFolderLabelService } from '../../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
+import { IWorkspaceFolderLabelService } from '../../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 
 /** Projects the selected conversation's directory into the window's Explorer workspace. */
 export class WorkspaceFolderManagementContribution extends Disposable {

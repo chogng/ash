@@ -6,7 +6,7 @@ import { IChatService } from '../../../../workbench/services/chat/common/chatSer
 import { CONFIGURE_ADVISOR_COMMAND_ID } from '../../../../workbench/contrib/advisor/browser/advisor.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { registerBotItemAction } from '../../bot/browser/botActions.js';
 import { activeCodeThread } from '../../bot/browser/botsViewState.js';
 

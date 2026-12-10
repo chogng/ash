@@ -16,7 +16,7 @@ import { ICanvasContextService, ICanvasService, getCanvasDefinitionInstanceId, t
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import { NewCanvasSessionAction, OPEN_SESSION_CANVAS_COMMAND_ID, REOPEN_SESSION_CANVAS_COMMAND_ID, registerSessionCanvasActions } from '../../electron-browser/sessionCanvasActions.js';
 import { Menus } from '../../../../browser/menus.js';
-import { IPinnedCanvasService } from '../../browser/pinnedCanvases.js';
+import { IPinnedCanvasService } from '../../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAgentHostCanvasCollection } from '../../../../../workbench/contrib/canvases/common/agentHostCanvas.js';

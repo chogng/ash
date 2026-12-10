@@ -8,7 +8,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { projectForFolder, projectFolders, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
 
@@ -74,7 +74,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 		const load = async () => {
 			await sessions.refresh();
 			const existing = await readCodeProjects(projects);
-			const organized = new Set([...existing.flatMap(project => project.sessionIds), ...groups.groups.flatMap(group => group.sessionIds)]);
+			const organized = new Set([...existing.flatMap(project => project.sessionIds), ...groups.getGroups().flatMap(group => group.sessionIds)]);
 			const byFolder = new Map<string, Project[]>();
 			for (const project of existing) {
 				for (const folder of projectFolders(project)) {

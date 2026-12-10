@@ -7,7 +7,7 @@ import { localize } from '../../../../nls.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId, ThreadId } from '../../../../workbench/services/sessions/common/session.js';
-import { IGitHubService } from '../../github/browser/githubService.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 
 export type SearchCategory = 'all' | 'sessions' | 'projects' | 'scheduled' | 'bots';

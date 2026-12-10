@@ -18,7 +18,7 @@ import { createThreadChangeFileResource, IChatService, type ThreadUpdateEnvelope
 import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsConfiguration } from '../../../../common/configuration.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { GitSessionComparisonSnapshot } from '../../../../../platform/git/common/localGitService.js';

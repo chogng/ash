@@ -11,7 +11,7 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { Menus } from '../../../browser/menus.js';
 import { sessionResource } from '../../../browser/chatHistoryModel.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
 import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';

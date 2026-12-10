@@ -7,7 +7,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 

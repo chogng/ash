@@ -16,7 +16,8 @@ import { IChatDebugService } from '../../../../../workbench/contrib/chat/common/
 import type { AgentTraceDiagnosticEvent, AgentTraceEvent, AgentTracePage } from '../../../../../workbench/contrib/chat/common/chatDebugEvents.js';
 import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';
 import { workbenchInstantiationService } from '../../../../../workbench/test/browser/workbenchTestServices.js';
-import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { AgentTraceOutput } from '../../browser/agentTraceOutput.js';
 
 function selection(sessionId: string): SessionsViewSelection {

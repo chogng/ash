@@ -60,7 +60,7 @@ import { CommandService } from '../../../../../../workbench/services/commands/co
 import { productLanguagePackCatalogs } from '../../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { TestNotificationService } from '../../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ProviderAutomationService } from '../../../../automations/browser/providerAutomationService.js';
+import { ProviderAutomationService } from '../../../../../../workbench/contrib/sessions/browser/automations/providerAutomationService.js';
 import { SSHAgentHostContribution } from '../../browser/sshAgentHost.contribution.js';
 import { IArtifactCatalogService } from '../../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
@@ -406,6 +406,24 @@ test('remote provider scopes bind their own connection while borrowing window co
 	context.scopeOwner.dispose();
 	assert.equal(context.registry.getProviders().length, 0);
 	assert.deepEqual(context.closed, ['build-a']);
+});
+
+test('retiring the remote host contribution publishes one final provider inventory', async () => {
+	using context = fixture();
+	await context.connect('build-a');
+	await context.connect('build-b');
+	const changes: { removed: string[]; remaining: string[]; }[] = [];
+	using listener = context.registry.onDidChangeProviders(({ removed }) => {
+		changes.push({
+			removed: removed.map(provider => provider.label).sort(),
+			remaining: context.registry.getProviders().map(provider => provider.label),
+		});
+	});
+
+	context.scopeOwner.dispose();
+
+	assert.deepEqual(changes, [{ removed: ['build-a', 'build-b'], remaining: [] }]);
+	assert.deepEqual([...context.closed].sort(), ['build-a', 'build-b']);
 });
 
 test('Agents host command registers independent providers and routes equal backend IDs through their own domains', async () => {

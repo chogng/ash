@@ -7,8 +7,8 @@ import { IAccountService } from '../../../../platform/accounts/common/accountSer
 import { IGitHubService as IGitHubApi, GitHubError, GitHubErrorCode, type GitHubCheckRun, type GitHubCheckDetails, type GitHubRepository, type GitHubCheckTarget } from '../../../../platform/github/common/githubService.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { localize } from '../../../../nls.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { IGitHubService } from './githubService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IChecksOperationService } from '../common/checksOperationService.js';
 
 export interface ChecksEntry {

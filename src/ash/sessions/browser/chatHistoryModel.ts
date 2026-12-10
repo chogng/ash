@@ -1,4 +1,4 @@
-import { ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Event } from '../../base/common/event.js';
 import { URI } from '../../base/common/uri.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
@@ -6,7 +6,7 @@ import type { IAgentSessionsService } from '../../workbench/contrib/chat/browser
 import type { IAgentSession, IAgentSessionsModel } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsModel.js';
 import { getInProgressSessionDescription } from '../../workbench/contrib/chat/browser/chatSessions/chatSessionDescription.js';
 import { ChatEditorInput } from '../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
-import { ISessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { sessionManagementLabel } from './sessionManagementLabels.js';
 
@@ -71,7 +71,7 @@ export class ChatHistoryModel implements IAgentSessionsService, IAgentSessionsMo
 				description: [session.providerLabel, activity ?? session.workspace?.root].filter(Boolean).join(' · '),
 				providerLabel: session.providerLabel, kind: 'session',
 				target: { sessionId: session.sessionId, threadId: chat?.threadId }, active, inProgress: activity !== undefined,
-				group: this.groups.groups.find(group => group.sessionIds.includes(session.sessionId)),
+				group: this.groups.getGroups().find(group => group.sessionIds.includes(session.sessionId)),
 				isArchived: () => archived, isPinned: () => pinned,
 				getEditorInput: () => new ChatEditorInput(`session:${session.sessionId}`, session.title),
 				open: () => {

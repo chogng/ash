@@ -8,7 +8,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import type { IApplicationBadge } from '../../../../platform/native/common/native.js';
 import { badgeBackground, badgeForeground } from '../../../../platform/theme/common/colors/miscColors.js';
 import { IThemeService, type IColorTheme } from '../../../../platform/theme/common/themeService.js';
-import { IGitHubService } from '../../github/browser/githubService.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 export const SESSIONS_APPLICATION_BADGE_SETTING = 'sessions.showApplicationBadge';

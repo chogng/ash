@@ -12,7 +12,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IPinnedCanvasService } from '../browser/pinnedCanvases.js';
+import { IPinnedCanvasService } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 import { PinnedCanvasService } from '../browser/pinnedCanvasService.js';
 import { PinnedCanvasPageContribution } from './pinnedCanvasPage.js';
 import { RemoteCanvasHostContribution } from './remoteCanvasHost.js';

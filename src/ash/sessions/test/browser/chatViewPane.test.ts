@@ -11,7 +11,7 @@ import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type Cod
 import { AccessibilitySupport, IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { BrowserLayoutService, ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ILocalGitService } from '../../../platform/git/common/localGitService.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IChatEntitlementService } from '../../../workbench/services/chat/common/chatEntitlementService.js';
 import { IAgentConnection } from '../../../platform/agentHost/common/agentService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
@@ -30,7 +30,7 @@ import { registerTestWorkbenchHostServices } from '../../../workbench/test/commo
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import { IImageEditorService } from '../../../workbench/services/imageEditor/common/imageEditorService.js';
 import { ImageEditorService } from '../../../workbench/services/imageEditor/browser/imageEditorService.js';
-import { ISessionGroupsService, SessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, SessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { TestViewDescriptorService } from '../../../workbench/test/browser/workbenchTestServices.js';
 import { ChatEditor } from '../../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditor.js';
 import { ChatEditorInput } from '../../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
@@ -98,7 +98,7 @@ import { IVoiceInputModeService, VoiceInputModeService } from '../../../workbenc
 import { ISpeechService } from '../../../workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../workbench/contrib/speech/browser/speechService.js';
 import { createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
-import { IGitHubService as ISessionsGitHubService } from '../../contrib/github/browser/githubService.js';
+import { IGitHubService as ISessionsGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IApprovalEnvironmentService } from '../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { IFileTextModelService } from '../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import assert from 'node:assert/strict';
@@ -115,8 +115,10 @@ import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js'
 import { Emitter, Event } from '../../../base/common/event.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { ISessionsService, SessionsService } from '../../services/sessions/browser/sessionsService.js';
-import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
+import { CustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { Disposable, DisposableStore, DisposableTracker, installDisposableTracker, toDisposable } from '../../../base/common/lifecycle.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
@@ -398,7 +400,7 @@ const { SharedChatInputComposer } = await import('../../contrib/chat/browser/sha
 const { NewChatWidget } = await import('../../contrib/chat/browser/newChatWidget.js');
 const { SharedChatInputComposerContribution } = await import('../../contrib/chat/browser/sharedChatInputComposer.contribution.js');
 const { NewChatView } = await import('../../contrib/chat/browser/chatView.js');
-const { ISessionsChatViewStateService, SessionsChatViewStateService } = await import('../../contrib/chat/browser/chatViewStateService.js');
+const { ISessionsChatViewStateService, SessionsChatViewStateService } = await import('../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js');
 const { ReplyChatInputFactory } = await import('../../contrib/chat/browser/replyChatInput.js');
 
 function createSessionAshChatModel(services: InstantiationService, chat: IChatService, selection: ConstructorParameters<typeof AshChatModel>[0], sessions: ISessionsManagementService): AshChatModel {
@@ -6010,7 +6012,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	viewServices.registerInstance(IConfigurationService, configuration);
 	viewServices.registerInstance(IStorageService, storage);
 	viewServices.registerInstance(ILifecycleService, testLifecycle);
-	viewServices.registerInstance(ISessionGroupsService, { groups: [], onDidChange: Event.None } as unknown as ISessionGroupsService);
+	viewServices.registerInstance(ISessionGroupsService, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService);
 	registerTestChatWindowService(viewServices, dom.window.document.body, auxiliaryWindows);
 	viewServices.registerInstance(IContextKeyService, contextKeys);
 	if (editorGroups) viewServices.registerInstance(IEditorGroupsService, editorGroups);

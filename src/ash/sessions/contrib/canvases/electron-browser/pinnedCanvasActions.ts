@@ -17,7 +17,7 @@ import type { ICanvasReference } from '../../../../workbench/common/canvasRefere
 import { CanvasInput } from '../../../../workbench/contrib/canvases/common/canvas.js';
 import { ActivityBarItemContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
-import { IPinnedCanvasService, type PinnedCanvasTarget } from '../browser/pinnedCanvases.js';
+import { IPinnedCanvasService, type PinnedCanvasTarget } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 
 export const ADD_CANVAS_TO_SIDEBAR_COMMAND_ID = 'workbench.action.agentSessions.addCanvasToSidebar';
 export const REMOVE_CANVAS_FROM_SIDEBAR_COMMAND_ID = 'workbench.action.agentSessions.removeCanvasFromSidebar';

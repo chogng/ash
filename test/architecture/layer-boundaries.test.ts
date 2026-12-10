@@ -137,6 +137,8 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 	const contributionRoot = join(sourceRoot, 'workbench/contrib');
 	const sessionContribution = join(contributionRoot, 'sessions');
 	const publicSessionModules = new Set([
+		'browser/customView.ts',
+		'browser/sessionsService.ts',
 		'common/agentBot.ts',
 		'common/agentHostSessionsProvider.ts',
 		'common/newChatDraftState.ts',
@@ -145,14 +147,20 @@ test('Both window hosts use one Workbench Sessions management chain', () => {
 	].map(entry => join(sessionContribution, entry)));
 	const sessionsViewService = join(sessionsServicesRoot, 'sessions/browser/sessionsService.ts');
 	const sessionNavigation = join(sessionContribution, 'browser/sessionNavigation.ts');
+	const closedItemHistory = join(sessionContribution, 'browser/closedItemHistory.ts');
 	const appToolsContract = join(sessionsServicesRoot, 'appTools/browser/appTools.ts');
 	const taskModels = join(contributionRoot, 'tasks/common/tasks.ts');
+	const sessionGroups = join(sessionContribution, 'browser/sessionGroupsService.ts');
+	const sessionsListModel = join(sessionContribution, 'browser/sessionsListModelService.ts');
+	const workingSets = join(sessionsServicesRoot, 'editorWorkingSet/browser/sessionEditorWorkingSetService.ts');
+	const fileEditorContract = join(contributionRoot, 'files/common/files.ts');
 	const violations = productionTypeScriptFiles(sessionsServicesRoot).flatMap(file => localImportEdges(file)
 		.filter(({ target, typeOnly }) => target.startsWith(contributionRoot)
 			&& !publicSessionModules.has(target)
-			&& !(file === sessionsViewService && target === sessionNavigation)
-			// App Tools shares task descriptions and output types without loading the task runtime.
-			&& !(file === appToolsContract && target === taskModels && typeOnly))
+			&& !(file === sessionsViewService && (target === sessionNavigation || target === closedItemHistory))
+			&& !(file === workingSets && target === fileEditorContract)
+			// App Tools shares data types without loading either contribution.
+			&& !(file === appToolsContract && typeOnly && (target === taskModels || target === sessionGroups || target === sessionsListModel)))
 		.map(({ target }) => `${sourceName(file)} -> ${sourceName(target)}`));
 	const editorRegistration = join(sessionContribution, 'browser/editorWindow/editorWindowSessions.contribution.ts');
 	assert.ok(localImports(join(sourceRoot, 'workbench/workbench.common.main.ts')).includes(editorRegistration));

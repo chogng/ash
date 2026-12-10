@@ -1,12 +1,12 @@
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { AutomationsCustomViewContribution } from './views/automationsView.js';
 import { SessionsTitleBarWidget } from './sessionsTitleBarWidget.js';
-import { BlockedSessionsIndicatorModel, IBlockedSessionsIndicatorService } from './blockedSessionsIndicatorModel.js';
+import { BlockedSessions, IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import './sessionsActions.js';
 import './views/sessionsViewActions.js';
 import './sessionDetailsAction.js';
@@ -34,10 +34,10 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSelectedChatListEntry, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { NativeChatShare } from '../../chat/browser/nativeChatShare.js';
@@ -154,7 +154,7 @@ CommandsRegistry.register('sessions.copyWorkingDirectory', async (accessor, targ
 	accessor.get(IAccessibilityService).status(localize('sessions.copy.directoryCopied', 'Working directory copied.'));
 });
 
-registerSingleton(IBlockedSessionsIndicatorService, BlockedSessionsIndicatorModel, InstantiationType.Delayed);
+registerSingleton(IBlockedSessionsIndicatorService, BlockedSessions, InstantiationType.Delayed);
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: MOUSE_BACK_FORWARD_NAVIGATION_SETTING,

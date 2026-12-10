@@ -15,7 +15,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { SessionsRunCodeReviewCommandId, sessionsCodeReviewDelivery } from '../../../common/configuration.js';
 import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
 import { CodeReviewService, ICodeReviewService } from './codeReviewService.js';

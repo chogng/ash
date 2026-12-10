@@ -36,15 +36,15 @@ import { registerLayoutActions } from '../../browser/layoutActions.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { TitlebarPart } from '../../browser/parts/titlebarPart.js';
-import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
-import type { IGitHubService } from '../../contrib/github/browser/githubService.js';
-import type { IResolvedSessionPullRequest } from '../../contrib/github/common/types.js';
-import { BlockedSessionsIndicatorModel } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
+import type { IGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
+import type { IResolvedSessionPullRequest } from '../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
+import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import { showBlockedSessionsList } from '../../contrib/sessions/browser/blockedSessionsList.js';
 import { BlockedSessionsCIFixModel } from '../../contrib/sessions/browser/blockedSessionsCIFixModel.js';
-import type { IBlockedSession } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
+import type { IBlockedSession } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import { ChecksOperationService } from '../../contrib/github/browser/checksOperationService.js';
 import type { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import type { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -104,7 +104,7 @@ test('Sessions titlebar tracks CI status only for open PRs on the active host', 
 	const activeSelection = { kind: 'session', active: { session: active, threadId: 'active' } } as const;
 	let checkState: IResolvedSessionPullRequest['state'] = 'closed';
 	let headCommit = 'first';
-	const model = new BlockedSessionsIndicatorModel(
+	const model = new BlockedSessions(
 		{ sessions: [active, background, remote], onDidChange: Event.None } as unknown as ISessionsManagementService,
 		{ getSelection: () => ({ activeSelection, visibleSelections: [activeSelection] }) } as unknown as ISessionsService,
 		{
@@ -174,7 +174,7 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	let headCommit = 'first-head';
 	const legacyIgnore = JSON.stringify(['ci', [JSON.stringify([pullRequest.toString(), headCommit])]]);
 	storage.store('sessions.blockedIndicator.ignoredOccurrences', JSON.stringify([['first', legacyIgnore]]), StorageScope.PROFILE, StorageTarget.MACHINE);
-	const createIndicator = (): BlockedSessionsIndicatorModel => new BlockedSessionsIndicatorModel(
+	const createIndicator = (): BlockedSessions => new BlockedSessions(
 		{ get sessions() { return sessions; }, onDidChange: catalogChanged.event } as unknown as ISessionsManagementService,
 		{ getSelection: () => ({ visibleSelections: [] }) } as unknown as ISessionsService,
 		{

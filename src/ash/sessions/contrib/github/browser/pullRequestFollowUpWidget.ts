@@ -1,7 +1,7 @@
 import { agentMergeOptions, agentMergePrompt } from './agentMerge.js';
-import { ArtifactActivities } from '../../chat/browser/artifactActivities.js';
-import { ArtifactButtons } from '../../chat/browser/artifactButtons.js';
-import { ArtifactDetailsCard, type ArtifactDetailsCardState } from '../../chat/browser/artifactDetailsCard.js';
+import { ArtifactActivities } from '../../../../workbench/contrib/sessions/browser/chat/artifactActivities.js';
+import { ArtifactButtons } from '../../../../workbench/contrib/sessions/browser/chat/artifactButtons.js';
+import { ArtifactDetailsCard, type ArtifactDetailsCardState } from '../../../../workbench/contrib/sessions/browser/chat/artifactDetailsCard.js';
 import { h } from '../../../../base/browser/dom.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
@@ -14,10 +14,10 @@ import { localize } from '../../../../nls.js';
 import type { AgentMergePolicy, Automation, IAutomationBackendService } from '../../../../platform/automations/common/automation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
-import { IGitHubService } from './githubService.js';
-import { AUTOMATIONS_CUSTOM_VIEW_ID } from '../../sessions/browser/automationsConstants.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import { AUTOMATIONS_CUSTOM_VIEW_ID } from '../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 
 interface FollowUpRow {
 	readonly id: string;

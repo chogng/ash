@@ -10,10 +10,10 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { IAccountService, type AccountState } from '../../../../../platform/accounts/common/accountService.js';
 import { IGitHubService as IGitHubApi, GitHubError, GitHubErrorCode, type GitHubChecks, type GitHubCheckDetails } from '../../../../../platform/github/common/githubService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
-import { IGitHubService } from '../../browser/githubService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ChecksViewModel, type ChecksEntry } from '../../browser/checksViewModel.js';
-import { getCheckStateLabel } from '../../browser/checksActions.js';
+import { getCheckStateLabel } from '../../../../../workbench/contrib/sessions/browser/fixCIChecks.js';
 import { IChecksOperationService } from '../../common/checksOperationService.js';
 import { ChecksOperationService } from '../../browser/checksOperationService.js';
 

@@ -14,7 +14,7 @@ import { IProjectService, type Project } from '../../../../platform/projects/com
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import { createProjectFormDialog } from './projectFormDialog.js';

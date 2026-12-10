@@ -14,9 +14,12 @@ import { Emitter } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import type { ApprovalMode, IActiveSessionThread, ISession, IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService, SessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { WELCOME_COMPLETE_KEY } from '../../common/welcome.js';
-import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { NullLoggerService } from '../../../platform/log/common/log.js';
 import { SyncDescriptor } from '../../../platform/instantiation/common/descriptors.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
@@ -26,7 +29,7 @@ import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.j
 import '../../contrib/sessions/browser/sessionsActions.js';
 import { groupSessionsForPicker } from '../../contrib/sessions/browser/sessionsPicker.js';
 import '../../contrib/sessions/browser/views/sessionsViewActions.js';
-import { AbstractCustomView } from '../../services/customView/browser/customView.js';
+import { AbstractCustomView } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { loadSessionGridState, readUntitledSession, saveSessionGridState, storedReference } from '../../services/sessions/browser/sessionGridState.js';
 
 let storageResources: DisposableStore;
@@ -413,6 +416,35 @@ test('Sessions view navigation skips references that are no longer available', a
 	assert.equal(view.canNavigateBack, false);
 	await view.openPreviousSession();
 	assert.equal(selectionId(view.activeSelection), 'session:session-2:thread-2');
+});
+
+test('Back skips a Session removed while its history entry is opening', async () => {
+	using sessions = new FakeSessionService([session('first', 'root'), session('removed', 'root'), session('last', 'root')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	const first = view.activeSelection!;
+	const reveal = new DeferredPromise<void>();
+	let reveals = 0;
+	view.recordEntryNavigation('conversation', async () => {
+		reveals++;
+		await reveal.p;
+		view.activateSelection(first);
+	}, true);
+	await view.openSession('removed', 'root');
+	await view.openSession('last', 'root');
+
+	const back = view.openPreviousSession();
+	assert.equal(reveals, 1);
+	sessions.removeSession('removed');
+	await reveal.complete();
+	await back;
+
+	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(view.canNavigateBack, false);
+	assert.equal(view.canNavigateForward, true);
+	await view.openNextSession();
+	assert.equal(selectionId(view.activeSelection), 'session:last:root');
 });
 
 test('Sessions view records window-local untitled sessions without creating durable state', async () => {

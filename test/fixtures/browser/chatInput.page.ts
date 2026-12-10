@@ -167,7 +167,7 @@ import { IHostService } from '../../../src/ash/workbench/services/host/browser/h
 import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
 import { IChatService } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import { LocalChatSessionUri } from '../../../src/ash/workbench/contrib/chat/common/model/chatUri.js';
-import { fillChatReferenceDragData } from '../../../src/ash/sessions/browser/dnd.js';
+import { fillChatReferenceDragData } from '../../../src/ash/workbench/contrib/sessions/browser/dnd.js';
 import { IGitHubService } from '../../../src/ash/platform/github/common/githubService.js';
 import { AccessibleViewRegistry } from '../../../src/ash/platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleViewType } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';

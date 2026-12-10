@@ -28,7 +28,7 @@ import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 import { createGitComparisonEditorInput } from './gitComparisonEditorInput.js';
 import { getChangesViewMode, getCapturedTurnIds, type IChangesThreadFileItem } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { chatExecutionWorkspace, matchesSessionFileChange, type ISessionFileChange, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { URI } from '../../../../base/common/uri.js';
 import type { MultiDiffEditorViewState } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorViewModel.js';
 import type { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';

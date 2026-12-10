@@ -8,9 +8,9 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { CanvasView } from '../../../../workbench/contrib/canvases/electron-browser/canvasView.js';
 import { Menus } from '../../../browser/menus.js';
-import { AbstractCustomView } from '../../../services/customView/browser/customView.js';
-import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
-import { IPinnedCanvasService, PINNED_CANVAS_PAGE_ID, PinnedCanvasState } from '../browser/pinnedCanvases.js';
+import { AbstractCustomView } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
+import { IPinnedCanvasService, PINNED_CANVAS_PAGE_ID, PinnedCanvasState } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 
 /** Shares the live browser model with its editor; hiding the page only releases presentation. */
 export class PinnedCanvasPage extends AbstractCustomView {

@@ -22,7 +22,8 @@ import { IEditorService, type EditorOpenOptions } from '../../../../../workbench
 import type { EditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorState.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { AgentTreeNode, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';

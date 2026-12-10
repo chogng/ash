@@ -64,8 +64,8 @@ import { IChatListCatalog, IChatWorkspaceListModel, NativeChatCatalogSource, typ
 import { ChatListForks } from '../../../src/ash/sessions/contrib/chat/browser/chatListForks.js';
 import { SessionActionsService } from '../../../src/ash/sessions/browser/sessionActionsService.js';
 import { IAgentSessionActionsService } from '../../../src/ash/workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/sessions/services/sessions/browser/sessionsListModelService.js';
-import type { ChatView } from '../../../src/ash/sessions/contrib/chat/browser/chatView.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsListModelService.js';
+import type { ChatView } from '../../../src/ash/workbench/contrib/sessions/browser/chat/chatView.js';
 import { ChatViewFactory } from '../../../src/ash/sessions/contrib/chat/browser/chatViewFactory.js';
 import { ISessionsConversationService } from '../../../src/ash/sessions/services/sessions/common/sessionsConversation.js';
 import { IAgentWindowService } from '../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js';
@@ -115,12 +115,13 @@ import { IViewsService } from '../../../src/ash/workbench/services/views/common/
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { ISessionsSearchService } from '../../../src/ash/sessions/contrib/search/browser/searchService.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService, type SessionsSelection } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsSelection } from '../../../src/ash/workbench/services/sessions/browser/visibleSessions.js';
 import { ISessionSectionOrderService } from '../../../src/ash/workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { IGitHubService } from '../../../src/ash/sessions/contrib/github/browser/githubService.js';
-import { BlockedSessionsIndicatorModel, IBlockedSessionsIndicatorService } from '../../../src/ash/sessions/contrib/sessions/browser/blockedSessionsIndicatorModel.js';
+import { IGitHubService } from '../../../src/ash/workbench/contrib/sessions/browser/github/githubService.js';
+import { BlockedSessions, IBlockedSessionsIndicatorService } from '../../../src/ash/workbench/contrib/sessions/browser/blockedSessions.js';
 import { AgentWindowModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
-import { ISessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../src/ash/workbench/contrib/speech/browser/speechService.js';
@@ -530,7 +531,7 @@ services.registerInstance(IProjectService, {
 	},
 	onDidChange: projectChanged.event,
 } as unknown as IProjectService);
-const groups = { groups: [], onDidChange: Event.None } as unknown as ISessionGroupsService;
+const groups = { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService;
 services.registerInstance(ISessionGroupsService, groups);
 services.registerInstance(ISessionSectionOrderService, { onDidChange: Event.None, getOrder: (_mode, ids) => ids } as ISessionSectionOrderService);
 
@@ -555,7 +556,7 @@ services.registerInstance(ISessionsManagementService, {
 		chats: [{ threadId: 'fixture-code', status: 'active', origin: { type: 'root' } }],
 	}, localChat] : mixedProjectArchive ? [localChat] : [],
 } as unknown as ISessionsManagementService);
-const chatSelection = observableValue<import('../../../src/ash/sessions/services/sessions/browser/sessionGridState.js').StoredChatSelection | undefined>('fixture chat', undefined);
+const chatSelection = observableValue<import('../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js').StoredChatSelection | undefined>('fixture chat', undefined);
 services.registerInstance(ISessionsService, {
 	chatSelection,
 	selectChatThread(sessionId: string, threadId: string) {
@@ -566,7 +567,7 @@ services.registerInstance(ISessionsService, {
 	getSelection: (): SessionsSelection => ({ activeSelection: undefined, visibleSelections: [] }),
 	openSession: async (sessionId: string, threadId: string) => { document.body.dataset.openedCode = `${sessionId}/${threadId}`; },
 } as unknown as ISessionsService);
-services.registerInstance(IBlockedSessionsIndicatorService, services.createInstance(BlockedSessionsIndicatorModel));
+services.registerInstance(IBlockedSessionsIndicatorService, services.createInstance(BlockedSessions));
 const sources: ChatListSource[] = [resources.add(services.createInstance(ChatGPTList))];
 if (parameters.has('mixedCatalog')) {
 	const ashServices = resources.add(services.createChild(new ServiceCollection(

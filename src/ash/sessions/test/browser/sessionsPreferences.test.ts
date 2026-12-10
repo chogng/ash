@@ -79,10 +79,11 @@ import { TestUriIdentityServices } from '../../../platform/uriIdentity/test/comm
 import { BrowserWorkingCopyService } from '../../../workbench/services/workingCopy/browser/browserWorkingCopyService.js';
 import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { IWorkbenchHostService } from '../../../workbench/services/host/common/workbenchHostService.js';
-import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { NullLoggerService } from '../../../platform/log/common/log.js';
 import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
-import { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { IFileService } from '../../../platform/files/common/files.js';
@@ -90,7 +91,7 @@ import { IProfileStorageService, type ProfileStorageOverview, type WorktreePrefe
 import { Severity, type INotification, type INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestConfigurationService as SuggestionConfiguration } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
-import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
+import { SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { registerWorktreeStorageSuggestion } from '../../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { IWorkbenchEnvironmentService } from '../../../workbench/services/environment/common/environmentService.js';
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';

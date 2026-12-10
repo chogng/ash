@@ -6,7 +6,7 @@ import { CommandsRegistry } from '../../../../../platform/commands/common/comman
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../browser/menus.js';

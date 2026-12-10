@@ -28,7 +28,7 @@ import '../../../../../workbench/contrib/preferences/browser/preferences.contrib
 import { createContributedSettingsSection, ManagementFormRenderer, SettingsRenderer } from '../../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { getSettingsSections, SettingsTreeModel, type SettingsSectionReference } from '../../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import type { ISetting } from '../../../../../workbench/services/preferences/common/preferences.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { Team } from '../../../../../workbench/services/teams/common/team.js';
 import { ITeamsManagementService } from '../../../../../workbench/services/teams/common/teamsManagement.js';
 

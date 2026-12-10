@@ -20,7 +20,7 @@ import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actio
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
 
 interface FolderPick extends IQuickPickItem {

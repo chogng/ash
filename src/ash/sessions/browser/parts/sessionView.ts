@@ -4,27 +4,11 @@ import { Button } from '../../../base/browser/ui/button/button.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { IView } from '../../../base/browser/ui/grid/grid.js';
-import { Disposable, DisposableMap, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, toDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
-import type { IOpenAgentsWindowOptions } from '../../../platform/native/common/nativeHost.js';
-import type { IChatInputPart } from '../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
-import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
-import type { SessionId, IActiveSessionThread, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
+import type { ISessionChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
+import type { IActiveSessionThread, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
 import type { SessionsConversationKind } from '../../services/sessions/common/sessionsConversation.js';
-
-export interface ISessionChatView extends IDisposable {
-	readonly element: HTMLElement;
-	readonly sessionId: SessionId | undefined;
-	readonly input: Pick<IChatInputPart, 'moveDraftTo' | 'replaceDraft'>;
-	focus(): void;
-	startVoiceConversation(): Promise<void>;
-	acquireContext(prepare: (signal: AbortSignal) => Promise<readonly ChatContextAttachment[]>): Promise<readonly ChatContextAttachment[]>;
-	addContext(attachment: ChatContextAttachment): void;
-	appendToDraft(text: string): void;
-	captureDraft(): Promise<{ readonly draft: NonNullable<IOpenAgentsWindowOptions['draft']>; clear(): void; } | undefined>;
-	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
-	setVisible(visible: boolean): void;
-}
 
 export interface ISessionsConversationPane extends ISessionChatView {
 	readonly model: {

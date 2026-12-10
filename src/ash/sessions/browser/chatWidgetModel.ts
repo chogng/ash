@@ -1,7 +1,7 @@
 import { URI } from '../../base/common/uri.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
 import { SessionsRunCodeReviewCommandId } from '../common/configuration.js';
-import { SessionModelSelection } from './sessionModelSelection.js';
+import { SessionModelSelection } from '../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
 import { findLastIdx } from '../../base/common/arraysFind.js';
 import { ChatHistoryAnchorError, ChatRequestQueueKind, isTaskSlashCommand } from '../../workbench/services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../workbench/contrib/chat/common/slashCommands.js';

@@ -9,7 +9,7 @@ import { Lxicon } from '../../../base/common/lxicons.js';
 import { localize } from '../../../nls.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IconPicker } from '../../../workbench/services/userDataProfile/browser/iconPicker.js';
-import { SessionStatusIcon, type ISessionStatusIcon } from '../sessionStatusIcon.js';
+import { SessionStatusIcon, type ISessionStatusIcon } from '../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 
 /** Shared leading control. Hosts place it in their own row and supply the current icon and status. */
 export class SessionLeadingIcon extends Disposable {

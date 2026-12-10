@@ -1,23 +1,14 @@
+import type { StoredChatSelection } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import { isModelReasoningEffort, type ModelRef, type ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
+import { isModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
 import { type IUntitledChatSession, type SessionEnvironmentSelection, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
-import { visibilityKey, type SessionsViewReference } from './visibleSessions.js';
+import { visibilityKey, type SessionsViewReference } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { agentWindowStateKey, type AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
 
 const storageKey = 'sessions.viewState';
 const chatSelectionKey = 'sessions.chat.ashSelection';
-
-export interface SessionsChatModelPreference {
-	readonly model?: ModelRef;
-	readonly effort?: ModelReasoningEffort;
-}
-
-export type StoredChatSelection = (
-	| { readonly kind: 'draft'; readonly id: string; }
-	| { readonly kind: 'thread'; readonly sessionId: string; readonly threadId: string; }
-) & SessionsChatModelPreference;
 
 /** Preserve the compact editor's existing draft and thread identities across upgrades. */
 export function loadChatSelection(storage: IStorageService): StoredChatSelection | undefined {

@@ -14,7 +14,7 @@ import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../../
 import { TestQuickInputService } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { initializeTestLocalization } from '../../../../../workbench/services/localization/test/common/localizationTestUtils.js';
-import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import '../../browser/projectsRepairActions.js';
@@ -66,7 +66,7 @@ class Fixture extends Disposable {
 			archiveSession: async (id: string) => { this.archived.push(id); },
 		} as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionGroupsService, {
-			get groups() { return [{ sessionIds: fixture.grouped }]; },
+			getGroups() { return [{ sessionIds: fixture.grouped }]; },
 		} as unknown as ISessionGroupsService);
 		this.services.registerInstance(IProjectService, {
 			list: async () => this.projects,

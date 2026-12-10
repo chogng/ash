@@ -1,0 +1,59 @@
+import type { Event } from '../../../../base/common/event.js';
+import type { IObservable, IReader } from '../../../../base/common/observable.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { ModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
+import type { IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../services/sessions/common/session.js';
+import type { SessionRecencyEntry } from '../../../services/sessions/browser/sessionsRecencyHistory.js';
+import type { SessionsSelection, SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
+import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
+
+export interface SessionsChatModelPreference {
+	readonly model?: ModelRef;
+	readonly effort?: ModelReasoningEffort;
+}
+
+export type StoredChatSelection = (
+	| { readonly kind: 'draft'; readonly id: string; }
+	| { readonly kind: 'thread'; readonly sessionId: string; readonly threadId: string; }
+) & SessionsChatModelPreference;
+
+export interface IOpenSessionOptions {
+	readonly reveal?: 'code';
+}
+
+/** Owns window-local visibility, active selection, and navigation history. */
+export interface ISessionsService {
+	readonly onDidChange: Event<void>;
+	getSelection(reader?: IReader): SessionsSelection;
+	readonly visibleSelections: readonly SessionsViewSelection[];
+	readonly activeSelection: SessionsViewSelection | undefined;
+	/** Changes for explicit conversation and covering Custom View navigation. */
+	readonly navigationRevision: number;
+	/** Entry composition supplies replay operations; this service remains the sole history owner. */
+	recordEntryNavigation(id: string, open: () => Promise<void>, conversation: boolean): void;
+	readonly canNavigateBack: boolean;
+	readonly canNavigateForward: boolean;
+	readonly recentSessions: readonly SessionRecencyEntry[];
+	readonly chatSelection: IObservable<StoredChatSelection | undefined>;
+	getChatSelection(reader?: IReader): SessionsViewSelection | undefined;
+	restoreChatSelection(selection?: StoredChatSelection): Promise<void>;
+	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void;
+	selectChatThread(sessionId: SessionId, threadId: ThreadId): void;
+	setChatModelPreference(preference: SessionsChatModelPreference): void;
+	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined;
+	markVisibleThreadViewed(entry: SessionRecencyEntry): void;
+	initialize(): Promise<void>;
+	openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void>;
+	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void>;
+	openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void>;
+	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: IUntitledChatSession['forkSource']; }): IUntitledChatSession;
+	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
+	closeVisibleSelection(selection: SessionsViewSelection): void;
+	/** Release a placeholder after its composer and empty editor working set are gone. */
+	discardUnusedCloseDraft(draftId: string): void;
+	reopenLastClosedItem(): Promise<void>;
+	openPreviousSession(): Promise<void>;
+	openNextSession(): Promise<void>;
+}
+
+export const ISessionsService = createServiceIdentifier<ISessionsService>('sessionsService');

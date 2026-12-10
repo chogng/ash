@@ -122,8 +122,7 @@ suite('Sessions list toolbar', () => {
 					await page.keyboard.press('Tab');
 					await expect(start).toBeFocused();
 					await page.keyboard.press('Enter');
-					const composer = mode === 'code' ? page.locator('.ash-sessions-chat-slot.active .ash-chat-input-part')
-						: page.locator('[data-project-detail="search-project"] .ash-projects-composer');
+					const composer = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-part');
 					await expect(new Editor(composer).input).toBeFocused();
 				});
 

@@ -3,8 +3,8 @@ import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { createConversationCopyMenu, createSessionWorkspaceActions, sessionCopyOperations, type ConversationCopyOperations } from '../../../browser/agentSessionsModel.js';
-import { ISessionGroupsService, type SessionGroup } from '../../../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { canOpenThreadInCode, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
@@ -28,9 +28,9 @@ import { derived, observableFromEvent, observableSignalFromEvent, observableValu
 import type { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
-import type { ISessionStatusIcon } from '../../../browser/sessionStatusIcon.js';
+import type { ISessionStatusIcon } from '../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 
-import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 
 import { sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from '../../sessions/browser/views/sessionsListActions.js';
 import { ChatListForks } from './chatListForks.js';
@@ -218,7 +218,7 @@ export interface ChatListSnapshot {
 	/** Threads within an existing session appear as shortcuts in its fork tree. */
 	readonly forkEntries?: readonly ChatListEntry[];
 	readonly projects?: readonly ChatListProject[];
-	readonly groups?: readonly SessionGroup[];
+	readonly groups?: readonly ISessionGroup[];
 	readonly loading?: boolean;
 }
 
@@ -451,7 +451,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					},
 				});
 			}
-			return { entries: rows, forkEntries, groups: groups.groups.filter(group => group.kind !== 'comparison') };
+			return { entries: rows, forkEntries, groups: groups.getGroups().filter(group => group.kind !== 'comparison') };
 		});
 		this._register(search.registerSource(this.snapshot.map(snapshot => snapshot.entries.map(entry => ({
 			id: entry.id, category: 'sessions', title: entry.title, icon: entry.defaultIcon,

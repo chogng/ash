@@ -10,7 +10,6 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { IInboxNotificationsService } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
-import { SHOW_INBOX_NOTIFICATIONS_COMMAND_ID } from '../../../../workbench/contrib/sessions/browser/inboxNotificationsConstants.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
 import { InboxNotificationsService } from './inboxNotificationsService.js';
@@ -19,6 +18,7 @@ import { ISessionInbox, SessionInbox } from './sessionInbox.js';
 registerSingleton(IInboxNotificationsService, InboxNotificationsService, InstantiationType.Delayed);
 registerSingleton(ISessionInbox, SessionInbox, InstantiationType.Delayed);
 
+const SHOW_INBOX_NOTIFICATIONS_COMMAND_ID = 'sessions.inboxNotifications.show';
 const inboxInRail = ContextKeyExpr.or(SessionsActivityBarLocationContext.isEqualTo('auto'), SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.DEFAULT));
 const inboxInSidebar = ContextKeyExpr.or(SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP), SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.BOTTOM));
 

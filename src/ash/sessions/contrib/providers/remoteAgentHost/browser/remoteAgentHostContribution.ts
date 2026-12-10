@@ -11,7 +11,7 @@ import { IRemoteAgentHostService } from '../../../../../platform/agentHost/commo
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { RemoteAgentHostSessionsProvider } from './remoteAgentHostSessionsProvider.js';
+import { RemoteAgentHostSessionsProvider } from '../../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/remoteAgentHostSessionsProvider.js';
 import { remoteAgentHostProviderId } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { createAgentHostSessionScope } from '../../agentHost/browser/agentHostSessionScope.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -36,27 +36,33 @@ export class RemoteAgentHostContribution extends Disposable {
 
 	private synchronizeScopes(): void {
 		if (this.isDisposed) return;
-		const hosts = this.hosts.connections.filter(info => !info.isAmbient && info.connection && info.remoteConnection);
-		const desired = new Set(hosts.map(info => info.authority));
-		for (const [authority, resources] of this.scopes) {
-			if (desired.has(authority)) continue;
-			this.scopes.delete(authority);
-			this.scopeLifetimes.delete(resources);
-			resources.dispose();
-		}
-		for (const info of hosts) {
-			if (this.scopes.has(info.authority)) continue;
-			const resources = this.scopeLifetimes.add(new DisposableStore());
-			this.scopes.set(info.authority, resources);
-			try { this.registerScope(info, resources); }
-			catch (error) {
-				this.scopes.delete(info.authority);
+		this.providers.batchProviderChanges(() => {
+			const hosts = this.hosts.connections.filter(info => !info.isAmbient && info.connection && info.remoteConnection);
+			const desired = new Set(hosts.map(info => info.authority));
+			for (const [authority, resources] of this.scopes) {
+				if (desired.has(authority)) continue;
+				this.scopes.delete(authority);
 				this.scopeLifetimes.delete(resources);
 				resources.dispose();
-				this.remoteHosts.disconnect(info.id);
-				if (!isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error));
 			}
-		}
+			for (const info of hosts) {
+				if (this.scopes.has(info.authority)) continue;
+				const resources = this.scopeLifetimes.add(new DisposableStore());
+				this.scopes.set(info.authority, resources);
+				try { this.registerScope(info, resources); }
+				catch (error) {
+					this.scopes.delete(info.authority);
+					this.scopeLifetimes.delete(resources);
+					resources.dispose();
+					this.remoteHosts.disconnect(info.id);
+					if (!isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error));
+				}
+			}
+		});
+	}
+
+	protected override disposeCore(): void {
+		this.providers.batchProviderChanges(() => super.disposeCore());
 	}
 
 	private registerScope(info: IAgentHostConnectionInfo, resources: DisposableStore): void {

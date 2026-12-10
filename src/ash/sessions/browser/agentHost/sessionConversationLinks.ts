@@ -4,7 +4,7 @@ import { localize } from '../../../nls.js';
 import type { IChatSessionConnection, IPreparedChatConversation } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import type { OpenSessionLink } from '../../../platform/agentHost/common/openSessionLink.js';
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { sessionIdentity } from '../../../workbench/services/sessions/common/session.js';
 import { sessionProviderAuthority, parseSessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 

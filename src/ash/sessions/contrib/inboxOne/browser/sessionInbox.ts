@@ -22,7 +22,7 @@ import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import './media/sessionInbox.css';
 

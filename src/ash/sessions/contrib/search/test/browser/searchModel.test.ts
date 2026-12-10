@@ -11,8 +11,8 @@ import type { ISession } from '../../../../../workbench/services/sessions/common
 import type { IAutomationService, AutomationCatalogueState } from '../../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDescriptor } from '../../../../../workbench/services/automation/common/automation.js';
 import type { IProjectsViewService, ProjectsState } from '../../../projects/browser/projectsViewService.js';
-import type { IGitHubService } from '../../../github/browser/githubService.js';
-import type { IResolvedSessionPullRequest } from '../../../github/common/types.js';
+import type { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import type { IResolvedSessionPullRequest } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { SessionsSearchModel, type SearchResult } from '../../browser/searchModel.js';
 

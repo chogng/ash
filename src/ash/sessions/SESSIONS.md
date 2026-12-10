@@ -75,7 +75,7 @@ ISessionsProvidersService ----------- provider registry
         +--> ISessionsProvider (Remote Agent Host)
 ```
 
-The implementation follows [LAYERS.md](LAYERS.md). Shared Sessions code remains provider-neutral: provider implementations may consume shared contracts, but shared services and contributions must not depend on provider internals.
+The implementation follows [LAYERS.md](LAYERS.md). The [Workbench Sessions contract](../workbench/contrib/sessions/browser/sessionsService.ts) exposes window selection to shared consumers. The Agents Window implements it and owns selection and navigation.
 
 ## Service ownership
 
@@ -86,7 +86,7 @@ The registry:
 - registers and unregisters providers;
 - exposes providers in stable order;
 - resolves providers by identifier;
-- announces registration changes.
+- publishes the final inventory change after a synchronous remote host update, without exposing transient registrations.
 
 It does not aggregate sessions, choose a provider for an operation, or own UI state.
 
@@ -96,7 +96,7 @@ disposing it. Agent Window composition owns its own provider instance. Session
 management resolves providers through the registry, including the default
 provider for unqualified IDs. Registry registrations borrow providers. Optional
 `ISessionsProvider.automations` implements the shared Chat automation contract.
-`ProviderAutomationService` aggregates those observable catalogues and routes
+[Workbench's provider automation service](../workbench/contrib/sessions/browser/automations/providerAutomationService.ts) aggregates those observable catalogues and routes
 mutations by the owning provider. The shared contract lives in
 `workbench/services/automation/common/automationService.ts`. Disconnection
 never selects another execution authority.

@@ -1,4 +1,4 @@
-import { ISessionsListModelService, SessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { SavedSSHConversationHost } from './agentHost/savedSSHConversationHost.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
@@ -8,7 +8,7 @@ import { parseSessionIdentity, sessionIdentity } from '../../workbench/services/
 import { IAgentSessionActionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { SessionActionsService } from './sessionActionsService.js';
 import { ChatViewPane } from '../../workbench/contrib/chat/browser/widgetHosts/viewPane/chatViewPane.js';
-import { ISessionGroupsService, SessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, SessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { EditorInputSerializers } from '../../workbench/services/editor/common/editorInputSerializer.js';
 import { ChatEditor } from '../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditor.js';
 import { ChatEditorInput, ChatEditorInputSerializer } from '../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';

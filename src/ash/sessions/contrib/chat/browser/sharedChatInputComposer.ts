@@ -1,5 +1,5 @@
 import { FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
-import { IGitHubService } from '../../github/browser/githubService.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { attachSessionGitHubReference } from './sessionChatInputToolbar.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';

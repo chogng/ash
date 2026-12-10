@@ -5,7 +5,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDialogService, IShowAutomationDialogOptions, IAutomationDialogResult } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { AutomationDialog } from './automationDialog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 

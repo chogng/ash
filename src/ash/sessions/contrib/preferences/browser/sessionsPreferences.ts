@@ -68,7 +68,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING } from '../../../../workbench/contrib/comments/common/commentsConfiguration.js';
 import { TerminalSettingId } from '../../../../platform/terminal/common/terminal.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
-import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -100,7 +100,7 @@ import { HooksSettings } from '../../../../workbench/contrib/chat/browser/aiCust
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ArtifactCanvasConfiguration } from '../../artifact/common/config/artifactCanvasEditorConfiguration.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({

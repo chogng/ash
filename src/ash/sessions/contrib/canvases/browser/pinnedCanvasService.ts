@@ -4,7 +4,7 @@ import { Event } from '../../../../base/common/event.js';
 import { disposableTimeout, promiseWithResolvers, raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableFromEvent, observableValue, transaction, type IReader } from '../../../../base/common/observable.js';
@@ -19,9 +19,9 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { IAgentHostCanvasCollection } from '../../../../workbench/contrib/canvases/common/agentHostCanvas.js';
 import type { CanvasDefinitionSnapshot } from '../../../../workbench/contrib/canvases/common/canvas.js';
 import { getCanvasReferenceKey, type ICanvas, type ICanvasReference } from '../../../../workbench/common/canvasReference.js';
-import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IPinnedCanvasService, MAX_PINNED_CANVASES, PINNED_CANVAS_PAGE_ID, PinnedCanvasState, type IPinnedCanvas, type IPinnedCanvasIdentity, type PinnedCanvasTarget } from './pinnedCanvases.js';
+import { IPinnedCanvasService, MAX_PINNED_CANVASES, PINNED_CANVAS_PAGE_ID, PinnedCanvasState, type IPinnedCanvas, type IPinnedCanvasIdentity, type PinnedCanvasTarget } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 
 const storageKey = 'sessions.pinnedCanvases';
 

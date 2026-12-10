@@ -5,7 +5,7 @@ import type { GitHubRepository } from '../../../../platform/github/common/github
 import { ProgressLocation, type IProgressService } from '../../../../platform/progress/common/progress.js';
 import type { IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { IPullRequestContext } from '../../../../workbench/contrib/sessions/browser/github/fetchers/githubPullRequestContextFetcher.js';
-import type { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 

@@ -3,12 +3,12 @@ import type { IProjectsViewService } from '../../contrib/projects/browser/projec
 import { NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../contrib/projects/browser/projectsActions.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
+import { SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { contextMenuTargetClass, showContextMenuTarget, type IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
 import { NotificationService } from '../../../workbench/services/notification/common/notificationService.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
-import type { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
+import type { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
@@ -18,7 +18,7 @@ import { NullLoggerService, type LogEntry } from '../../../platform/log/common/l
 import { LogService } from '../../../platform/log/common/logServiceImpl.js';
 import { INotificationService, Severity } from '../../../platform/notification/common/notification.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
-import type { ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import type { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
@@ -30,7 +30,7 @@ import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { computePullRequestIcon } from '../../../workbench/common/chatPullRequest.js';
-import type { IResolvedSessionPullRequest } from '../../contrib/github/common/types.js';
+import type { IResolvedSessionPullRequest } from '../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import assert from 'node:assert/strict';
 import { suiteTeardown, test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -38,20 +38,21 @@ import { SubmenuAction, type IAction } from '../../../base/common/actions.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { Menus } from '../../browser/menus.js';
 import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { SessionsList } from '../../contrib/sessions/browser/views/sessionsList.js';
-import { BlockedSessionsIndicatorModel } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
+import { BlockedSessions } from '../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import type { SessionsCatalogRow, SessionsCatalogSnapshot } from '../../contrib/sessions/browser/views/sessionsCatalogList.js';
-import type { IGitHubService } from '../../contrib/github/browser/githubService.js';
+import type { IGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { AccessibilityVerbositySettingId } from '../../../platform/accessibility/browser/accessibleView.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import type { IHoverService, HoverSetupOptions } from '../../../platform/hover/browser/hoverService.js';
 import type { HoverContent } from '../../../base/browser/ui/hover/hover.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../base/browser/ui/contextview/contextview.js';
 import { CancellationToken } from '../../../base/common/cancellation.js';
-import { createSessionPreviewHover, getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../contrib/sessions/browser/sessionHoverContent.js';
+import { createSessionPreviewHover, getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import '../../contrib/sessions/browser/views/sessionsViewActions.js';
 import '../../contrib/sessions/browser/sessionsActions.js';
@@ -62,7 +63,7 @@ const listCustomViews = { activeCustomView: observableValue('testCustomView', un
 const projectPreferences = { state: constObservable(undefined), isPinned: () => false } as unknown as IProjectsViewService;
 const listLog = new NullLoggerService();
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
-const emptyGroups = { groups: [], onDidChange: Event.None } as unknown as ISessionGroupsService;
+const emptyGroups = { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService;
 const emptyProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
 const listCommands = { executeCommand: async () => undefined } as unknown as ICommandService;
 const menuContexts = new ContextKeyService();
@@ -316,10 +317,10 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 		headCommit: 'first', state: 'open', status: { hasFailingChecks: true }, icon: computePullRequestIcon('open', { hasFailingChecks: true }),
 	};
 	const github = { onDidChange: checksChanged.event, getSessionPullRequests: (id: string) => failing && id === ci.sessionId ? [request] : [] } as unknown as IGitHubService;
-	const indicator = new BlockedSessionsIndicatorModel(management, view, github, storage);
+	const indicator = new BlockedSessions(management, view, github, storage);
 	const model = new SessionsListModelService(storage);
 	model.pinSession(pinned);
-	const groups = { onDidChange: Event.None, groups: [{ sectionId: 'work', name: 'Work', sessionIds: ['waiting'] }] } as unknown as ISessionGroupsService;
+	const groups = { onDidChange: Event.None, getGroups: () => [{ sectionId: 'work', name: 'Work', sessionIds: ['waiting'] }] } as unknown as ISessionGroupsService;
 	const catalogRow = (session: ISession, title: string): SessionsCatalogRow => ({
 		id: `session:${session.sessionId}`, sessionId: session.sessionId, title, selected: false,
 		organization: () => undefined, getActions: () => [],
@@ -345,7 +346,7 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 	const attention = () => tree().find(section => section.id === 'attention');
 	const alertSessions = () => attention()?.children?.map(row => row.sessionId).sort();
 	const attentionAction = (): IAction => {
-		list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-more button')!.click();
+		list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-more button[aria-haspopup="menu"]')!.click();
 		const show = menu?.getActions().find(action => action.id === 'sessions.list.show');
 		assert.ok(show instanceof SubmenuAction);
 		menu?.onHide?.(true);
@@ -1127,7 +1128,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 		{ sectionId: 'release', name: 'Release', sessionIds: ['three'] },
 	];
 	const groups = {
-		get groups() { return groupEntries; },
+		getGroups() { return groupEntries; },
 		onDidChange: groupsChanged.event,
 		async move(id: string, sectionId: string) {
 			groupEntries = groupEntries.map(group => ({
@@ -1137,7 +1138,7 @@ test('Sidebar keyboard menus move sections and durable rows independently across
 			groupsChanged.fire();
 		},
 	} as unknown as ISessionGroupsService;
-	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../contrib/github/browser/githubService.js').IGitHubService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../../workbench/contrib/sessions/browser/github/githubService.js').IGitHubService;
 	let menu: IContextMenuDelegate | undefined;
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const appearanceCommands: unknown[][] = [];
@@ -1255,7 +1256,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 	} as unknown as ISessionsManagementService;
 	let activeSelection: ISessionsService['activeSelection'];
 	const view = { onDidChange: selectionChanged.event, get activeSelection() { return activeSelection; } } as unknown as ISessionsService;
-	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../contrib/github/browser/githubService.js').IGitHubService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as import('../../../workbench/contrib/sessions/browser/github/githubService.js').IGitHubService;
 	let menu: IContextMenuDelegate | undefined;
 	const context = { showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService;
 	const project: Project = {
@@ -1289,7 +1290,7 @@ test('The sidebar filters durable automation metadata and preserves the active s
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, undefined, undefined, scopes);
 	const rows = (list: SessionsList) => Array.from(list.domNode.querySelectorAll<HTMLElement>('[data-row-order-id]'), row => row.dataset.rowOrderId);
 	const submenuAction = (list: SessionsList, submenu: string, id: string): IAction => {
-		list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-more button')!.click();
+		list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-more button[aria-haspopup="menu"]')!.click();
 		const show = menu?.getActions().find(candidate => candidate.id === submenu);
 		assert.ok(show instanceof SubmenuAction);
 		menu?.onHide?.(true);

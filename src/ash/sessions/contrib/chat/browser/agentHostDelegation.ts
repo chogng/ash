@@ -27,11 +27,11 @@ import { resolveSessionThreadSelection } from '../../../browser/sessionActionsSe
 import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { AgentWindowModeContext, SessionsMenuActiveConversationContext } from '../../../common/contextkeys.js';
 import { parseSessionIdentity, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { comparisonAttemptTurn, comparisonTurn, parseComparisonVerdict } from '../../../services/sessions/browser/sessionComparisonService.js';
+import { comparisonAttemptTurn, comparisonTurn, parseComparisonVerdict } from '../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
 import { ISessionComparisonService, type ComparisonAttempt, type ComparisonParticipantSettings, type ComparisonThread, type ISessionComparison } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
-import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 const canCompareAgents = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.not(`config.${ChatAIDisabledSettingId}`));
@@ -272,7 +272,7 @@ export async function startSessionComparison(
 		return attempts.some(attempt => attempt.number === number) ? [] : [{ number, agent: agent.name, settings }];
 	});
 	try {
-		const group = await groups.create(localize('sessions.compare.groupTitle', 'Compare · {0}', title), undefined, 'comparison');
+		const group = await groups.createGroup(localize('sessions.compare.groupTitle', 'Compare · {0}', title), undefined, 'comparison');
 		await comparisons.save({
 			id: group.sectionId, providerId, source: { sessionId: session.sessionId, threadId },
 			sourceSequence: snapshot.thread.sequence, task, isolated, attempts, failedAttempts, folderless: options.folderless,
@@ -311,7 +311,7 @@ registerAction2(class EvaluateComparisonAction extends Action2 {
 		const comparisons = accessor.get(ISessionComparisonService);
 		const notifications = accessor.get(INotificationService);
 		const active = views.activeSelection;
-		const group = active?.kind === 'session' && groups.groups.find(candidate => candidate.kind === 'comparison' && candidate.sessionIds.includes(active.active.session.sessionId));
+		const group = active?.kind === 'session' && groups.getGroups().find(candidate => candidate.kind === 'comparison' && candidate.sessionIds.includes(active.active.session.sessionId));
 		if (!group || !comparisons.getComparison(group.sectionId)) {
 			notifications.warn(localize('sessions.compare.openAttempt', 'Open an attempt from a recorded comparison first.'));
 			return;
@@ -640,7 +640,7 @@ export class SessionComparisonControls extends Disposable {
 	private get current(): ISessionComparison | undefined {
 		const selected = this.views.activeSelection;
 		if (selected?.kind !== 'session') return undefined;
-		const group = this.groups.groups.find(group => group.kind === 'comparison' && group.sessionIds.includes(selected.active.session.sessionId));
+		const group = this.groups.getGroups().find(group => group.kind === 'comparison' && group.sessionIds.includes(selected.active.session.sessionId));
 		return group && this.comparisons.getComparison(group.sectionId);
 	}
 
@@ -651,7 +651,7 @@ export class SessionComparisonControls extends Disposable {
 		try {
 			if (!this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) {
 				const activeId = this.current?.id;
-				await Promise.all(this.groups.groups.filter(group => group.kind === 'comparison').map(async group => {
+				await Promise.all(this.groups.getGroups().filter(group => group.kind === 'comparison').map(async group => {
 					const saved = this.comparisons.getComparison(group.sectionId);
 					if (!saved || saved.verdict || saved.judgeFailed || (!saved.judgeAgent && !saved.judge && saved.id !== activeId)) return;
 					pending = true;

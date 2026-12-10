@@ -10,12 +10,12 @@ import { IStorageService, StorageScope } from '../../../../../platform/storage/c
 import { InboxNotificationKind, InboxNotificationPriority, InboxNotificationsSortMode, InboxTab } from '../../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { IAgentWorkbenchLayoutService, type SessionsPartVisibilityChangeEvent } from '../../../../browser/workbench.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatListCatalog } from '../../../chat/browser/chatListModel.js';
-import { IGitHubService } from '../../../github/browser/githubService.js';
-import type { IResolvedSessionPullRequest } from '../../../github/common/types.js';
+import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import type { IResolvedSessionPullRequest } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { InboxNotificationsService } from '../../browser/inboxNotificationsService.js';
 
 const attentionStartTimeKey = 'sessions.inboxNotifications.attentionStartTime';

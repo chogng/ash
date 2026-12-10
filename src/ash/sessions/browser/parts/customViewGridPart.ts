@@ -3,7 +3,7 @@ import { IInstantiationService } from '../../../platform/instantiation/common/in
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { Part } from '../../../workbench/browser/part.js';
-import type { ICustomViewPageDescriptor } from '../../services/customView/browser/customView.js';
+import type { ICustomViewPageDescriptor } from '../../../workbench/contrib/sessions/browser/customView.js';
 import type { ICustomViewGridPartService } from '../../services/customView/browser/customViewGridPartService.js';
 import { CustomViewNode } from './customViewNode.js';
 import './media/customViewGridPart.css';

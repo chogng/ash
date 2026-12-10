@@ -3,7 +3,8 @@ import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
 import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
 import { FileEditorInputSerializer } from '../../browser/editors/fileEditorHandler.js';
-import { FILE_EDITOR_INPUT_ID, FileEditorInput } from '../../browser/editors/fileEditorInput.js';
+import { FileEditorInput } from '../../browser/editors/fileEditorInput.js';
+import { FILE_EDITOR_INPUT_ID } from '../../common/files.js';
 
 test('File editor input restores its file identity and selected language after a working-set round trip', () => {
 	const resource = URI.parse('file:///C:/project/notes.txt');

@@ -21,14 +21,14 @@ import { BrowserStorageService } from '../../../../../workbench/services/storage
 import type { IAgentHostCanvasCollection } from '../../../../../workbench/contrib/canvases/common/agentHostCanvas.js';
 import type { CanvasDefinitionSnapshot, ICanvasDefinition } from '../../../../../workbench/contrib/canvases/common/canvas.js';
 import type { ICanvas, ICanvasOwner, ICanvasReference } from '../../../../../workbench/common/canvasReference.js';
-import type { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { AbstractCustomView } from '../../../../services/customView/browser/customView.js';
+import { AbstractCustomView } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { CustomViewService } from '../../../../services/customView/browser/customViewService.js';
 import { PinnedCanvasService } from '../../browser/pinnedCanvasService.js';
-import { MAX_PINNED_CANVASES, PINNED_CANVAS_PAGE_ID, PinnedCanvasState } from '../../browser/pinnedCanvases.js';
+import { MAX_PINNED_CANVASES, PINNED_CANVAS_PAGE_ID, PinnedCanvasState } from '../../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 
 const fixtureDefinition: ICanvasDefinition = {
 	extensionId: 'fixture', canvasId: 'board', displayName: 'Board', description: '',

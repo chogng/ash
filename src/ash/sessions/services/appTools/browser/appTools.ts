@@ -4,8 +4,8 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { UpdateCheckResult } from '../../../../platform/update/common/updateService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ModelReasoningEffort, ModelRef } from '../../../../platform/models/common/agentModels.js';
-import type { SessionGroup } from '../../sessions/browser/sessionGroupsService.js';
-import type { AutomationSessionsListMode, ISessionsListTreeNode, SessionSortMode, SessionsListMode } from '../../sessions/browser/sessionsListModelService.js';
+import type { ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
+import type { AutomationSessionsListMode, ISessionsListTreeNode, SessionSortMode, SessionsListMode } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 
 export interface TaskRunSummary {
 	readonly runId: string;
@@ -24,14 +24,14 @@ export interface TaskCatalog {
 }
 
 export interface ISessionsListTools {
-	listSections(): readonly SessionGroup[];
+	listSections(): readonly ISessionGroup[];
 	readTree(): {
 		readonly mode: SessionsListMode;
 		readonly sort: SessionSortMode;
 		readonly automationSessions: AutomationSessionsListMode;
 		readonly sections: readonly ISessionsListTreeNode[];
 	} | undefined;
-	createSection(name: string, signal: AbortSignal): Promise<SessionGroup>;
+	createSection(name: string, signal: AbortSignal): Promise<ISessionGroup>;
 	renameSection(sectionId: string, name: string, signal: AbortSignal): Promise<void>;
 	deleteSection(sectionId: string, signal: AbortSignal): Promise<void>;
 	moveSession(sessionId: string, sectionId: string | null, signal: AbortSignal): Promise<void>;

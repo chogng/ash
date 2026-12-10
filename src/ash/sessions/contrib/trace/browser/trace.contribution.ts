@@ -10,7 +10,7 @@ import { IAgentWindowService } from '../../../services/agentWindow/common/agentW
 import { createAgentTraceInput, readLastAgentTraceResource, rememberAgentTraceResource } from '../../../../workbench/contrib/chat/browser/chatDebug/chatDebugEditorInput.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { createAgentTraceResource, type AgentTraceLocation } from '../../../../workbench/contrib/chat/browser/chatDebug/chatDebugEditorInput.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { AgentTreeNode } from '../../../../workbench/services/sessions/common/session.js';
 
 registerAction2(class OpenAgentTrace extends Action2 {

@@ -1,5 +1,6 @@
 import { constObservable } from '../../../base/common/observable.js';
-import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from '../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
+import { SessionsWorkspaceFolderLabelService } from '../../../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
+import { IWorkspaceFolderLabelService } from '../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { IChangesViewService } from '../../../workbench/contrib/sessions/common/changesViewService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { ChangesViewService } from '../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
@@ -45,7 +46,8 @@ import { ChatService } from '../../../workbench/services/chat/browser/chatServic
 import { IChatService } from '../../../workbench/services/chat/common/chatService.js';
 import { IEditorService, type EditorOpenOptions } from '../../../workbench/services/editor/common/editorService.js';
 import { isDiffEditorInput } from '../../../workbench/common/editor/diffEditorInput.js';
-import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { ChangesViewPane } from '../../contrib/changes/browser/changesView.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../services/sessions/browser/sessionGitActionsService.js';
 import { localize, setNlsMessages, resetNlsResolver } from '../../../nls.js';
@@ -54,7 +56,7 @@ import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '..
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { CHANGES_VIEW_ID } from '../../../workbench/contrib/sessions/common/changes.js';
 import '../../contrib/changes/browser/changes.contribution.js';
-import { IGitHubService as ISessionGitHubService } from '../../contrib/github/browser/githubService.js';
+import { IGitHubService as ISessionGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IGitHubService as IGitHubApi } from '../../../platform/github/common/githubService.js';
 import { IAccountService } from '../../../platform/accounts/common/accountService.js';
 import { IOpenerService } from '../../../platform/opener/common/opener.js';
@@ -66,7 +68,8 @@ import { AccessibilityService } from '../../../platform/accessibility/browser/ac
 import { AnimatedCounterWidget } from '../../../workbench/browser/animatedCounterWidget.js';
 import { observableValue } from '../../../base/common/observable.js';
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { ILogService, NullLoggerService } from '../../../platform/log/common/log.js';
 
 test('Animated counters require the host accessibility service before creating DOM', () => {

@@ -2,8 +2,7 @@ import { Schemas } from '../../../../../base/common/network.js';
 import { type URI } from '../../../../../base/common/uri.js';
 import { isRemoteResource } from '../../../../../platform/remote/common/remote.js';
 import { AbstractResourceEditorInput } from '../../../../common/editor/resourceEditorInput.js';
-
-export const FILE_EDITOR_INPUT_ID = 'workbench.editorInput.file';
+import { FILE_EDITOR_INPUT_ID } from '../../common/files.js';
 
 export interface FileEditorInputOptions {
 	readonly label?: string;

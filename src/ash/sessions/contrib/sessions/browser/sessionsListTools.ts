@@ -1,8 +1,8 @@
 import type { ISessionsListTools } from '../../../services/appTools/browser/appTools.js';
-import { ISessionGroupsService, type SessionGroup } from '../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 
 /** App tools operate on the same section model as the Sessions sidebar. */
 export class SessionsListTools implements ISessionsListTools {
@@ -19,20 +19,20 @@ export class SessionsListTools implements ISessionsListTools {
 		return undefined;
 	}
 
-	listSections(): readonly SessionGroup[] {
-		return this.groups.groups;
+	listSections(): readonly ISessionGroup[] {
+		return this.groups.getGroups();
 	}
 
-	createSection(name: string, signal: AbortSignal): Promise<SessionGroup> {
-		return this.groups.create(name, signal);
+	createSection(name: string, signal: AbortSignal): Promise<ISessionGroup> {
+		return this.groups.createGroup(name, signal);
 	}
 
 	renameSection(sectionId: string, name: string, signal: AbortSignal): Promise<void> {
-		return this.groups.rename(sectionId, name, signal);
+		return this.groups.renameGroup(sectionId, name, signal);
 	}
 
 	async deleteSection(sectionId: string, signal: AbortSignal): Promise<void> {
-		await this.groups.delete(sectionId, signal);
+		await this.groups.deleteGroup(sectionId, signal);
 	}
 
 	moveSession(sessionId: string, sectionId: string | null, signal: AbortSignal): Promise<void> {

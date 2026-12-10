@@ -11,7 +11,7 @@ import './chatRunAnotherVersionActions.js';
 import './chatCompareResultsActions.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { ChatViewFactory, IChatViewFactory } from './chatViewFactory.js';
-import { ISessionsChatViewStateService, SessionsChatViewStateService } from './chatViewStateService.js';
+import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -26,7 +26,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sess
 import { parseSessionIdentity, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { IChatTipService } from '../../../../workbench/contrib/chat/browser/chatTipService.js';

@@ -1,75 +1,23 @@
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../../../services/sessions/browser/sessionOpenTelemetryService.js';
 import './media/chatView.css';
-import { h } from '../../../../base/browser/dom.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
-import { ISessionsChatViewStateService } from './chatViewStateService.js';
-import { Disposable, toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
+import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
+import { ISessionsChatViewStateService } from '../../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandler } from '../../../browser/chatWidgetModel.js';
 import { SessionInfoRail } from '../../../browser/parts/sessionInfoRail.js';
-import type { ISessionChatView, ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
+import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionContext } from '../../../services/sessions/browser/sessionContext.js';
 import { NewChatInSessionWidget } from './newChatInSessionWidget.js';
 import { NewChatWidget } from './newChatWidget.js';
 import type { ChatMessagePresentation } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { SessionEnvironmentActions } from './sessionEnvironmentActions.js';
-import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
-import type { ChatWidget } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import type { SessionChatInputOptions } from './sharedChatInputComposer.js';
-
-interface IChatViewOptions {
-	readonly className?: string;
-	readonly label?: string;
-}
-
-/** Hosts the shared transcript and composer for a SessionView. */
-export class ChatView<TWidget extends ChatWidget = ChatWidget> extends Disposable implements ISessionChatView {
-	readonly element: HTMLElement;
-	protected readonly widget: TWidget;
-	private readonly shown = observableValue(this, false);
-	protected get visible(): boolean { return this.shown.get(); }
-
-	constructor(
-		container: HTMLElement,
-		createWidget: (element: HTMLElement, owner: DisposableStore, visible: IObservable<boolean>) => TWidget,
-		options?: IChatViewOptions,
-	) {
-		super();
-		this.element = h(container.ownerDocument, 'section', {
-			className: options?.className ? `ash-sessions-chat-content ${options.className}` : 'ash-sessions-chat-content',
-			attributes: options?.label ? { 'aria-label': options.label } : {},
-		});
-		container.append(this.element);
-		this._register(toDisposable(() => this.element.remove()));
-		try {
-			this.widget = this._register(createWidget(this.element, this._store, this.shown));
-			this.widget.setVisible(false);
-		} catch (error) {
-			this.dispose();
-			throw error;
-		}
-	}
-
-	get model(): TWidget['model'] { return this.widget.model; }
-	get input(): ISessionChatView['input'] { return this.widget.input; }
-	get sessionId(): ISessionChatView['sessionId'] { return this.widget.sessionId; }
-	focus(): void { this.widget.focus(); }
-	startVoiceConversation(): Promise<void> { return this.widget.startVoiceConversation(); }
-	addContext(...args: Parameters<ISessionChatView['addContext']>): void { this.widget.addContext(...args); }
-	acquireContext(...args: Parameters<ISessionChatView['acquireContext']>): ReturnType<ISessionChatView['acquireContext']> { return this.widget.acquireContext(...args); }
-	appendToDraft(...args: Parameters<ISessionChatView['appendToDraft']>): void { this.widget.appendToDraft(...args); }
-	captureDraft(): ReturnType<ISessionChatView['captureDraft']> { return this.widget.captureDraft(); }
-	restoreDraft(...args: Parameters<ISessionChatView['restoreDraft']>): void { this.widget.restoreDraft(...args); }
-	setVisible(visible: boolean): void {
-		this.widget.setVisible(visible);
-		this.shown.set(visible, undefined);
-	}
-}
 
 export interface INewChatViewOptions {
 	readonly model?: typeof ChatWidgetModel;

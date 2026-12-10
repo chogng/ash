@@ -1,11 +1,11 @@
-import { Emitter, type Event } from '../../../../base/common/event.js';
+import type { IOpenSessionOptions, ISessionsService, SessionsChatModelPreference, StoredChatSelection } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { equals } from '../../../../base/common/objects.js';
 import { localize } from '../../../../nls.js';
 import { autorun, observableFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation } from '../../../../workbench/contrib/sessions/browser/sessionNavigation.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -13,59 +13,16 @@ import { canOpenThreadInCode, type IUntitledChatSession, type ModelRef, type Ses
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../common/welcome.js';
-import { ICustomViewService } from '../../customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import type { AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { ClosedItemHistory } from './closedItemHistory.js';
+import { ClosedItemHistory } from '../../../../workbench/contrib/sessions/browser/closedItemHistory.js';
 import { SessionsRecencyHistory, type SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
-import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState, type SessionsChatModelPreference, type StoredChatSelection } from './sessionGridState.js';
+import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState } from './sessionGridState.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { VisibleSessions, referenceForSelection, referenceKey, type SessionSlotPlacement, type SessionsSelection, type SessionsViewReference, type SessionsViewSelection } from './visibleSessions.js';
-
-export type { SessionsSelection, SessionsViewSelection } from './visibleSessions.js';
-
-interface ISessionOpenOptions {
-	readonly reveal?: 'code';
-}
-
-/** Owns window-local visibility, active selection, and navigation history. */
-export interface ISessionsService {
-	readonly onDidChange: Event<void>;
-	getSelection(reader?: IReader): SessionsSelection;
-	readonly visibleSelections: readonly SessionsViewSelection[];
-	readonly activeSelection: SessionsViewSelection | undefined;
-	/** Changes for explicit conversation and covering Custom View navigation. */
-	readonly navigationRevision: number;
-	/** Entry composition supplies replay operations; this service remains the sole history owner. */
-	recordEntryNavigation(id: string, open: () => Promise<void>, conversation: boolean): void;
-	readonly canNavigateBack: boolean;
-	readonly canNavigateForward: boolean;
-	readonly recentSessions: readonly SessionRecencyEntry[];
-	readonly chatSelection: IObservable<StoredChatSelection | undefined>;
-	getChatSelection(reader?: IReader): SessionsViewSelection | undefined;
-	restoreChatSelection(selection?: StoredChatSelection): Promise<void>;
-	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void;
-	selectChatThread(sessionId: SessionId, threadId: ThreadId): void;
-	setChatModelPreference(preference: SessionsChatModelPreference): void;
-	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined;
-	markVisibleThreadViewed(entry: SessionRecencyEntry): void;
-	initialize(): Promise<void>;
-	openThread(sessionId: SessionId, threadId: ThreadId, options?: ISessionOpenOptions & { readonly sideBySide?: boolean; }): Promise<void>;
-	openSession(sessionId: SessionId, threadId: ThreadId, options?: ISessionOpenOptions): Promise<void>;
-	openUntitledSession(untitledSessionId: string, options?: ISessionOpenOptions): Promise<void>;
-	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: IUntitledChatSession['forkSource']; }): IUntitledChatSession;
-	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
-	closeVisibleSelection(selection: SessionsViewSelection): void;
-	/** Release a placeholder after its composer and empty editor working set are gone. */
-	discardUnusedCloseDraft(draftId: string): void;
-	reopenLastClosedItem(): Promise<void>;
-	openPreviousSession(): Promise<void>;
-	openNextSession(): Promise<void>;
-}
+import { VisibleSessions, referenceForSelection, referenceKey, type SessionSlotPlacement, type SessionsSelection, type SessionsViewReference, type SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 type SessionPlacement = SessionSlotPlacement | 'focus';
-
-export const ISessionsService = createServiceIdentifier<ISessionsService>('sessionsService');
 
 type NavigationEntry = (SessionsViewReference | { readonly kind: 'customView'; readonly id: string; readonly state?: string; readonly coveredVisit?: string; } | { readonly kind: 'entry'; readonly id: string; readonly open: () => Promise<void>; }) & { readonly reveal?: () => Promise<void>; };
 
@@ -289,10 +246,10 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this.syncFromSessionService();
 	}
 
-	openSession(sessionId: SessionId, threadId: ThreadId, options?: ISessionOpenOptions): Promise<void> {
+	openSession(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions): Promise<void> {
 		return this.openReference({ kind: 'session', sessionId, threadId }, options);
 	}
-	async openThread(sessionId: SessionId, threadId: ThreadId, options?: ISessionOpenOptions & { readonly sideBySide?: boolean; }): Promise<void> {
+	async openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void> {
 		const revision = ++this._navigationRevision;
 		const started = performance.now();
 		const sideBySide = options?.sideBySide === true;
@@ -317,7 +274,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			this.threadOpenFinished.fire({ outcome, durationMs: Math.round(performance.now() - started), preparationMs: preparedAt === undefined ? undefined : Math.round(preparedAt - started), activationMs, sideBySide });
 		}
 	}
-	async openUntitledSession(untitledSessionId: string, options?: ISessionOpenOptions): Promise<void> {
+	async openUntitledSession(untitledSessionId: string, options?: IOpenSessionOptions): Promise<void> {
 		if (this.isDisposed) return;
 		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)
 			&& this.sessionService.untitledSessions.some(draft => draft.untitledSessionId === untitledSessionId && draft.kind === 'chat')) {
@@ -538,15 +495,14 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		await entry.reveal?.();
 		if (entry.kind !== 'customView') {
-			this.activate(entry, 'open', 'history');
-			return true;
+			return this.activate(entry, 'open', 'history');
 		}
 		this.customViews.showCustomView(entry.id, { source: 'history', state: entry.state });
 		return this.customViews.activeCustomView.get()?.id === entry.id
 			&& this.customViews.activeCustomViewOpen.get()?.state === entry.state;
 	}
 
-	private async openReference(reference: SessionsViewReference, options: ISessionOpenOptions | undefined): Promise<void> {
+	private async openReference(reference: SessionsViewReference, options: IOpenSessionOptions | undefined): Promise<void> {
 		if (!this.isDisposed && this.activate(reference) && options?.reveal === 'code') {
 			await this.commands.executeCommand('sessions.open.code', 'conversation');
 		}

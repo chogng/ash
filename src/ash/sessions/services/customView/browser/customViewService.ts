@@ -1,29 +1,11 @@
 import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { derived, observableValue, type IObservable, type ITransaction } from '../../../../base/common/observable.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { derived, observableValue, type ITransaction } from '../../../../base/common/observable.js';
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { agentWindowStateKey, type AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { ICustomViewDescriptor } from './customView.js';
-
-export interface ICustomViewOpenRequest {
-	readonly descriptor: ICustomViewDescriptor;
-	readonly source: 'explicit' | 'history' | 'restore';
-	readonly state?: string;
-	readonly restorable?: false;
-}
-
-export interface ICustomViewService {
-	readonly activeCustomView: IObservable<ICustomViewDescriptor | undefined>;
-	readonly activeCustomViewOpen: IObservable<ICustomViewOpenRequest | undefined>;
-	registerCustomView(descriptor: ICustomViewDescriptor, options?: { readonly restore?: boolean; }): IDisposable;
-	showCustomView(id: string, options?: { readonly source?: 'history'; readonly state?: string; }): void;
-	hideCustomView(tx?: ITransaction): void;
-}
-
-export const ICustomViewService = createServiceIdentifier<ICustomViewService>('customViewService');
+import { ICustomViewService, type ICustomViewDescriptor, type ICustomViewOpenRequest } from '../../../../workbench/contrib/sessions/browser/customView.js';
 
 const activeViewKey = 'sessions.activeCustomView';
 

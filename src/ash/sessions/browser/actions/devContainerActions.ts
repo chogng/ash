@@ -19,7 +19,7 @@ import { IViewsService } from '../../../workbench/services/views/common/viewsSer
 import { CHAT_VIEW_ID } from '../../../workbench/contrib/chat/common/chat.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
-import { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 
 registerAction2(class NewDevContainerSession extends Action2 {
 	constructor() {

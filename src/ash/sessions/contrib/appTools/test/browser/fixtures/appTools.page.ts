@@ -2,7 +2,7 @@ import { TestSessionsList } from '../../../../../test/browser/testSessionsList.j
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { TerminalLocationConfigValue, TerminalSettingId } from '../../../../../../platform/terminal/common/terminal.js';
 import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { createTestPathService } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -14,7 +14,7 @@ import { ITerminalEditorService, ITerminalGroupService, type ITerminalInstance, 
 import { TerminalEditorService } from '../../../../../../workbench/contrib/terminal/browser/terminalEditorService.js';
 import { TerminalGroupService } from '../../../../../../workbench/contrib/terminal/browser/terminalGroupService.js';
 import { constObservable, observableValue } from '../../../../../../base/common/observable.js';
-import type { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
+import type { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import type { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { IEnvironmentVariableService } from '../../../../../../workbench/contrib/terminal/common/environmentVariable.js';
 import { EnvironmentVariableService } from '../../../../../../workbench/contrib/terminal/common/environmentVariableService.js';
@@ -39,7 +39,7 @@ import type { AppHostOperation } from '../../../../../../../../.build/protocol/t
 import { AppToolsHost } from '../../../browser/appToolsHost.js';
 import { IModelEvaluationTools } from '../../../../../services/appTools/browser/appTools.js';
 import { AppServerAppToolsHost } from '../../../../../services/appTools/browser/appServerAppToolsHost.js';
-import { ISessionGroupsService, SessionGroupsService } from '../../../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, SessionGroupsService } from '../../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { SessionsList } from '../../../../sessions/browser/views/sessionsList.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
@@ -76,7 +76,7 @@ import { IViewsService } from '../../../../../../workbench/services/views/common
 import { IChatSessionNavigationService } from '../../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
 import type { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { ISessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { setNlsMessages } from '../../../../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import '../../../../../../platform/theme/common/sizes/baseSizes.js';

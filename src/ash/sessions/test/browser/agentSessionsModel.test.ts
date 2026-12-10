@@ -1,4 +1,4 @@
-import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter, Event } from '../../../base/common/event.js';
@@ -10,7 +10,7 @@ import { URI } from '../../../base/common/uri.js';
 import { ChatHistoryModel } from '../../browser/chatHistoryModel.js';
 import type { ISession } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionGroupsService, type SessionGroup } from '../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, type ISessionGroup } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 
 function fixture() {
 	const resources = new DisposableStore();
@@ -28,7 +28,7 @@ function fixture() {
 	}];
 	let selected = 'root';
 	let pinned = false;
-	let groups: readonly SessionGroup[] = [];
+	let groups: readonly ISessionGroup[] = [];
 	let refreshes = 0;
 	const opened: string[][] = [];
 	services.registerInstance(ISessionsManagementService, {
@@ -40,7 +40,7 @@ function fixture() {
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IStorageService, { get: () => undefined, getBoolean: () => pinned, onDidChangeValue: storageChanged.event } as unknown as IStorageService);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-	services.registerInstance(ISessionGroupsService, { get groups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
+	services.registerInstance(ISessionGroupsService, { getGroups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
 	services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });
 	const catalog = services.createInstance(ChatHistoryModel);
 	return Object.assign(resources, {

@@ -13,11 +13,11 @@ import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLinks.js';
 import type { SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
-import { IGitHubService } from '../../github/browser/githubService.js';
-import type { IResolvedSessionPullRequest } from '../../github/common/types.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import type { IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 
 const dismissedKey = 'sessions.inboxNotifications.dismissedIds';
 const dismissedLimit = 1000;

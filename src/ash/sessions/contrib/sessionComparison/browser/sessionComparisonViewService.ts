@@ -1,7 +1,7 @@
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionComparisonService, type ComparisonThread } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
@@ -21,7 +21,7 @@ export class SessionComparisonViewService implements ISessionComparisonViewServi
 	) { }
 
 	async open(comparisonId: string): Promise<void> {
-		const group = this.groups.groups.find(group => group.sectionId === comparisonId && group.kind === 'comparison');
+		const group = this.groups.getGroups().find(group => group.sectionId === comparisonId && group.kind === 'comparison');
 		if (!group) return;
 
 		// Groups from before comparison records stored the attempts as ordinary members.

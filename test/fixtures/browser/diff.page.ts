@@ -118,7 +118,7 @@ import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { constObservable } from '../../../src/ash/base/common/observable.js';
 import { ISessionChangesService } from '../../../src/ash/workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../../src/ash/sessions/contrib/changes/browser/sessionChangesService.js';
-import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js';
 import { IChangesViewService } from '../../../src/ash/workbench/contrib/sessions/common/changesViewService.js';
 import { ChangesViewService } from '../../../src/ash/workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { emptyEditorServiceState } from '../../../src/ash/workbench/test/common/testEditorService.js';

@@ -17,12 +17,12 @@ import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/se
 import { selectionFromResource, type SessionExecutionTarget, type SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { sessionWorkspaceUri, type SessionEnvironmentSelection, type IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { listSavedTunnelEndpoints, tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
+import { tunnelEnvironmentLabel } from '../../../../workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHostStorage.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionListItemKind, type IActionListItem } from '../../../../platform/actionWidget/browser/actionList.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { IRemoteAgentHostService, isSSHAgentHost, remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
+import { IRemoteAgentHostService, remoteAgentHostRoot, type RemoteAgentHostConnection } from '../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { IRemoteConnectionService, type RemoteConnectionDefinition } from '../../../../platform/remote/common/remoteConnectionService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
@@ -41,8 +41,10 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { DraftWorkspaceChanges } from './draftWorkspaceChanges.js';
+import { isWSLEnvironmentProvider, SessionEnvironmentCatalog } from '../../../../workbench/contrib/sessions/browser/chat/sessionEnvironmentPicker.js';
 
 export class SessionEnvironmentPicker extends Disposable {
+	private readonly catalog: SessionEnvironmentCatalog;
 	private readonly newEnvironment = this._register(new MutableDisposable<NewEnvironmentDialog>());
 	private dropdown: ActionWidgetDropdown | undefined;
 	private readonly connecting = this._register(new MutableDisposable());
@@ -72,6 +74,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
+		this.catalog = new SessionEnvironmentCatalog(remoteHosts, connections, storage);
 	}
 
 	render(container: HTMLElement, setupContainer?: HTMLElement): IDisposable & { readonly element: HTMLElement; } {
@@ -131,7 +134,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			const draft = this.draft;
 			if (!draft || !this.isCurrent(draft) || this.newEnvironment.value) return;
 			trigger.focus();
-			void this.showNewEnvironment(draft, this.loadCatalog()).catch(error => {
+			void this.showNewEnvironment(draft, this.catalog.load()).catch(error => {
 				if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(error instanceof Error ? error : String(error));
 			});
 		}));
@@ -170,8 +173,8 @@ export class SessionEnvironmentPicker extends Disposable {
 		const draft = this.draft;
 		const provider = draft?.providerId ? this.providers.getProvider(draft.providerId) : undefined;
 		const name = draft?.environment?.name ?? this.label(draft?.providerId, provider?.label);
-		const connection = provider && this.remoteConnection(provider);
-		const status = provider && this.connectionPresentation(provider);
+		const connection = provider && this.catalog.getRemoteConnection(provider);
+		const status = provider && this.catalog.getConnectionPresentation(provider);
 		const label = status && status.icon !== Lxicon.remote
 			? localize('sessions.environment.labelWithStatus', '{0} ({1})', name, status.label) : name;
 		host.hidden = !this.visible || !draft;
@@ -196,8 +199,8 @@ export class SessionEnvironmentPicker extends Disposable {
 		const draft = this.draft;
 		const dropdown = this.dropdown;
 		if (!draft || !dropdown || dropdown.element.disabled) { return; }
-		let catalog: ReturnType<SessionEnvironmentPicker['loadCatalog']> | undefined;
-		const loadCatalog = () => catalog ??= this.loadCatalog();
+		let catalog: ReturnType<SessionEnvironmentCatalog['load']> | undefined;
+		const loadCatalog = () => catalog ??= this.catalog.load();
 		const openNewEnvironment = () => this.showNewEnvironment(draft, loadCatalog());
 		dropdown.showItems({
 			requireIdle: true,
@@ -230,21 +233,13 @@ export class SessionEnvironmentPicker extends Disposable {
 		});
 	}
 
-	private loadCatalog() {
-		return {
-			saved: this.remoteHosts.isAvailable && this.connections.available ? this.connections.list() : Promise.resolve([]),
-			distros: this.remoteHosts.isAvailable ? this.remoteHosts.listWSLDistros().catch(() => []) : Promise.resolve([]),
-		};
-	}
-
 	private buildItems(
 		draft: IUntitledChatSession,
 		saved: readonly RemoteConnectionDefinition[],
 		distros: readonly string[],
 		openNewEnvironment: () => Promise<void>,
 	): readonly IActionListItem<() => Promise<unknown>>[] {
-		const providers = this.providers.getProviders();
-		const disconnected = saved.filter(target => !this.findSSHProvider(target, providers));
+		const { local, wslProviders, remote, disconnected, offlineTunnels } = this.catalog.getHostGroups(this.providers.getProviders(), saved);
 		const items: IActionListItem<() => Promise<unknown>>[] = [];
 		const providerItem = (provider: ISessionsProvider): IActionListItem<() => Promise<void>> => ({
 			kind: ActionListItemKind.Action,
@@ -255,14 +250,9 @@ export class SessionEnvironmentPicker extends Disposable {
 				: localize('sessions.environment.remoteHostHelp', 'Run on {0}.', provider.label),
 			group: { title: '', icon: provider.id === LOCAL_AGENT_HOST_PROVIDER_ID ? Lxicon.local : Lxicon.remote },
 			checked: provider.id === draft.providerId && !draft.environment,
-			badge: this.connectionPresentation(provider)?.label,
-			disabled: provider.connectionStatus?.get() === 'disconnected' && !this.remoteConnection(provider),
+			badge: this.catalog.getConnectionPresentation(provider)?.label,
+			disabled: provider.connectionStatus?.get() === 'disconnected' && !this.catalog.getRemoteConnection(provider),
 			item: () => this.select(draft, provider),
-		});
-		const local = providers.find(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID);
-		const wslProviders = providers.filter(provider => {
-			const workspace = provider.currentWorkspace();
-			return workspace.type === 'remote' && workspace.authority.startsWith('wsl+');
 		});
 		if (local) items.push(providerItem(local));
 		items.push(...wslProviders.map(providerItem));
@@ -276,28 +266,11 @@ export class SessionEnvironmentPicker extends Disposable {
 					const target = await this.commands.executeCommand<RemoteAgentHostConnection | undefined>('sessions.action.connectWSLAgentHost', distro);
 					if (!target || !this.isCurrent(draft)) return;
 					const authority = remoteAgentHostRoot(target).authority;
-					const provider = this.providers.getProviders().find(candidate => {
-						const workspace = candidate.currentWorkspace();
-						return workspace.type === 'remote' && workspace.authority === authority && workspace.root === target.workspace;
-					});
+					const provider = this.catalog.findRemoteProvider(this.providers.getProviders(), authority, target.workspace);
 					if (provider) await this.select(draft, provider);
 				},
 			});
 		}
-		const savedTunnels = this.remoteHosts.isAvailable ? listSavedTunnelEndpoints(this.storage) : [];
-		const tunnelByAuthority = new Map(this.remoteHosts.connections.flatMap(({ connection, host }) =>
-			!isSSHAgentHost(connection) && connection.type === 'tunnel' && host
-				? [[host.directory.uri.authority, connection.endpoint] as const] : []));
-		const tunnelForProvider = (provider: ISessionsProvider): string | undefined => {
-			const workspace = provider.currentWorkspace();
-			return workspace.type === 'remote' ? tunnelByAuthority.get(workspace.authority) : undefined;
-		};
-		const remote = providers.filter(provider => {
-			if (provider === local || wslProviders.includes(provider)) return false;
-			const endpoint = tunnelForProvider(provider);
-			return !endpoint || !savedTunnels.includes(endpoint) || this.remoteConnection(provider) !== undefined;
-		});
-		const offlineTunnels = savedTunnels.filter(endpoint => !remote.some(provider => tunnelForProvider(provider) === endpoint));
 		if (items.length > 0 && (this.remoteHosts.isAvailable || remote.length || disconnected.length || offlineTunnels.length)) {
 			items.push({ kind: ActionListItemKind.Separator, label: '' });
 		}
@@ -322,10 +295,7 @@ export class SessionEnvironmentPicker extends Disposable {
 				if (!this.isCurrent(draft)) return;
 				const authority = await this.commands.executeCommand<string | undefined>('sessions.action.connectTunnelAgentHost', endpoint);
 				if (!authority || !this.isCurrent(draft)) return;
-				const provider = this.providers.getProviders().find(candidate => {
-					const workspace = candidate.currentWorkspace();
-					return workspace.type === 'remote' && workspace.authority === authority;
-				});
+				const provider = this.catalog.findRemoteProvider(this.providers.getProviders(), authority);
 				if (!provider) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this conversation.'));
 				await this.select(draft, provider);
 			},
@@ -338,8 +308,8 @@ export class SessionEnvironmentPicker extends Disposable {
 			items.push({
 				kind: ActionListItemKind.Action, id: key, label: saved.environment.name,
 				detail: localize('sessions.environment.profileHelp', 'Use the saved environment settings.'),
-				badge: provider && this.connectionPresentation(provider)?.label,
-				disabled: !provider || provider.connectionStatus?.get() === 'disconnected' && !this.remoteConnection(provider),
+				badge: provider && this.catalog.getConnectionPresentation(provider)?.label,
+				disabled: !provider || provider.connectionStatus?.get() === 'disconnected' && !this.catalog.getRemoteConnection(provider),
 				checked: draft.environment?.id === saved.environment.id && draft.providerId === saved.providerId,
 				item: async () => { await this.applyEnvironment(draft, saved.providerId, saved.environment, { projectId: saved.projectId }); },
 			});
@@ -445,7 +415,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		}
 	}
 
-	private async showNewEnvironment(draft: IUntitledChatSession, catalog: ReturnType<SessionEnvironmentPicker['loadCatalog']>): Promise<void> {
+	private async showNewEnvironment(draft: IUntitledChatSession, catalog: ReturnType<SessionEnvironmentCatalog['load']>): Promise<void> {
 		if (this.newEnvironment.value || !this.isCurrent(draft)) return;
 		const sourceOf = (provider: ISessionsProvider) => {
 			const workspace = provider.currentWorkspace();
@@ -454,8 +424,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		const hosts: { id: string; label: string; group: 'local' | 'remote'; needsWorkspace?: boolean; resolve: (workspace: string) => Promise<ReturnType<typeof sourceOf> | undefined>; }[] = [];
 		for (const provider of this.providers.getProviders()) {
 			if (provider.connectionStatus?.get() === 'disconnected') continue;
-			const workspace = provider.currentWorkspace();
-			const isWSL = workspace.type === 'remote' && workspace.authority.startsWith('wsl+');
+			const isWSL = isWSLEnvironmentProvider(provider);
 			hosts.push({
 				id: provider.id,
 				label: isWSL ? localize('sessions.environment.wslDistro', 'WSL: {0}', provider.label) : this.label(provider.id, provider.label),
@@ -512,20 +481,14 @@ export class SessionEnvironmentPicker extends Disposable {
 			if (!canUpdate()) return;
 			for (const distro of distros) {
 				const label = localize('sessions.environment.wslDistro', 'WSL: {0}', distro);
-				if (this.providers.getProviders().some(provider => {
-					const workspace = provider.currentWorkspace();
-					return workspace.type === 'remote' && workspace.authority.startsWith('wsl+') && provider.label === distro;
-				})) continue;
+				if (this.providers.getProviders().some(provider => provider.label === distro && isWSLEnvironmentProvider(provider))) continue;
 				dialog.appendHost({
 					label, group: 'local', needsWorkspace: true,
 					resolve: async workspace => {
 						const { connection } = await this.remoteHosts.connect({ type: 'wsl', name: distro, distro, workspace }, controller.signal);
 						if (!connection) return;
 						const authority = remoteAgentHostRoot(connection).authority;
-						const provider = this.providers.getProviders().find(candidate => {
-							const workspace = candidate.currentWorkspace();
-							return workspace.type === 'remote' && workspace.authority === authority && workspace.root === connection.workspace;
-						});
+						const provider = this.catalog.findRemoteProvider(this.providers.getProviders(), authority, connection.workspace);
 						return provider && sourceOf(provider);
 					},
 				});
@@ -534,12 +497,12 @@ export class SessionEnvironmentPicker extends Disposable {
 		void catalog.saved.then(saved => {
 			if (!canUpdate()) return;
 			for (const target of saved) {
-				if (this.findSSHProvider(target)) continue;
+				if (this.catalog.findSSHProvider(target, this.providers.getProviders())) continue;
 				dialog.appendHost({
 					label: target.name, group: 'remote',
 					resolve: async () => {
 						await this.remoteHosts.connect(target, controller.signal);
-						const provider = this.findSSHProvider(target);
+						const provider = this.catalog.findSSHProvider(target, this.providers.getProviders());
 						return provider && sourceOf(provider);
 					},
 				});
@@ -564,43 +527,9 @@ export class SessionEnvironmentPicker extends Disposable {
 			&& current.devContainer === draft.devContainer && current.branchName === draft.branchName;
 	}
 
-	private findSSHProvider(target: RemoteConnectionDefinition, providers = this.providers.getProviders()): ISessionsProvider | undefined {
-		return providers.find(provider => {
-			const workspace = provider.currentWorkspace();
-			return workspace.type === 'ssh' && workspace.host === target.host && workspace.root === target.workspace;
-		});
-	}
-
-	private remoteConnection(provider: ISessionsProvider) {
-		const workspace = provider.currentWorkspace();
-		return this.remoteHosts.connections.find(({ connection, host }) => {
-			if (!host || (workspace.type !== 'ssh' && workspace.type !== 'remote') || workspace.root !== connection.workspace) return false;
-			return isSSHAgentHost(connection) ? workspace.type === 'ssh' && workspace.host === connection.host
-				: workspace.type === 'remote' && workspace.authority === host.directory.uri.authority;
-		});
-	}
-
-	private connectionPresentation(provider: ISessionsProvider) {
-		if (provider.id === LOCAL_AGENT_HOST_PROVIDER_ID) return;
-		const connection = this.remoteConnection(provider);
-		const state = connection?.state;
-		if (state === 'restarting' || connection?.host?.api.appServer.recovery?.status === 'recovering') {
-			return { label: localize({ bundle: 'ash.workbench', key: 'agentHosts.status.reconnecting' }, 'Reconnecting'), icon: Lxicon.progress };
-		}
-		if (state === 'crashed' || state === 'stopped' || provider.connectionStatus?.get() === 'disconnected') {
-			return { label: localize('sessions.environment.disconnectedStatus', 'Disconnected'), icon: Lxicon.circle };
-		}
-		if (state === 'starting' || state === 'initializing' || provider.connectionStatus?.get() === 'connecting') {
-			return { label: localize('sessions.environment.connectingStatus', 'Connecting'), icon: Lxicon.progress };
-		}
-		if (state === 'ready' || provider.connectionStatus?.get() === 'connected') {
-			return { label: localize('sessions.environment.connectedStatus', 'Connected'), icon: Lxicon.remote };
-		}
-	}
-
 	private async ensureConnected(draft: IUntitledChatSession, provider: ISessionsProvider): Promise<boolean> {
 		if (!this.isCurrent(draft) || this.providers.getProvider(provider.id) !== provider) return false;
-		const connection = this.remoteConnection(provider);
+		const connection = this.catalog.getRemoteConnection(provider);
 		if (connection && (connection.state === 'stopped' || connection.state === 'crashed' || connection.state === 'restarting'
 			|| connection.host?.api.appServer.recovery?.status === 'recovering')) {
 			await this.remoteHosts.reconnect(connection.id);
@@ -640,7 +569,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		try {
 			await this.remoteHosts.connect(target, controller.signal);
 			if (controller.signal.aborted || !this.isCurrent(draft)) return;
-			const provider = this.findSSHProvider(target);
+			const provider = this.catalog.findSSHProvider(target, this.providers.getProviders());
 			if (!provider) throw new Error(localize('sessions.environment.connectionUnavailable', 'The connected host is unavailable for this conversation.'));
 			await this.select(draft, provider);
 		} catch (error) {

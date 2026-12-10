@@ -131,7 +131,8 @@ import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
 import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext } from './common/contextkeys.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
-import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from './services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
+import { SessionsWorkspaceFolderLabelService } from '../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
+import { IWorkspaceFolderLabelService } from '../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { IWebWorkerService } from '../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerService } from '../platform/webWorker/browser/webWorkerServiceImpl.js';
 

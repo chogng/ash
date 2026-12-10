@@ -16,7 +16,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import type { IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import type { BrowserEditorInput } from '../../../../workbench/contrib/browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService, type IBrowserViewNetworkResolver, type IBrowserViewNetworkStatus } from '../../../../workbench/contrib/browserView/common/browserView.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';

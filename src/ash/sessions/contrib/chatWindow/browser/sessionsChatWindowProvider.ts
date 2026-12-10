@@ -3,7 +3,7 @@ import type { IChatWindowContent, IChatWindowProvider } from '../../../../workbe
 import { sessionResource } from '../../../browser/chatHistoryModel.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { canOpenThreadInCode } from '../../../../workbench/services/sessions/common/session.js';
-import type { SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 /** Resolves resources against the host's retained views as drafts become durable chats. */
 export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {

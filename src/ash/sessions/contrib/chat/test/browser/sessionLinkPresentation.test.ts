@@ -29,8 +29,8 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/s
 import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { sessionProviderAuthority } from '../../../../../workbench/contrib/sessions/common/sessionIdentity.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IGitHubService } from '../../../github/browser/githubService.js';
-import type { IResolvedSessionPullRequest } from '../../../github/common/types.js';
+import { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import type { IResolvedSessionPullRequest } from '../../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import '../../browser/chat.contribution.js';
 
 test('Conversation link previews follow the matching host catalog for the contribution lifetime', async () => {

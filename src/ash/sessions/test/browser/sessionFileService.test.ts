@@ -1,5 +1,6 @@
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from '../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
+import { SessionsWorkspaceFolderLabelService } from '../../../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
+import { IWorkspaceFolderLabelService } from '../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { QueryBuilder } from '../../../workbench/services/search/common/queryBuilder.js';
 import { SearchService } from '../../../workbench/services/search/common/searchService.js';
 import { BulkEditTestServices } from '../../../workbench/contrib/bulkEdit/test/browser/bulkEditTestServices.js';
@@ -21,7 +22,8 @@ import { IWorkspaceContextService } from '../../../platform/workspace/common/wor
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../workbench/browser/rendererApi.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
-import { ISessionsService, SessionsService } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { ISessionsProvider } from '../../../workbench/contrib/sessions/common/sessionsProvider.js';
@@ -29,7 +31,8 @@ import type { ISession, SessionId } from '../../../workbench/services/sessions/c
 import { ISessionsWorkspaceContextService } from '../../services/workspace/browser/workspaceContextService.js';
 import { WorkspaceFolderManagementContribution } from '../../contrib/workspace/browser/workspaceFolderManagement.js';
 import { SessionFileService } from '../../contrib/providers/agentHost/browser/sessionFileService.js';
-import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { NullLoggerService } from '../../../platform/log/common/log.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';

@@ -1,6 +1,6 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { PullRequestFollowUpWidget } from '../../github/browser/pullRequestFollowUpWidget.js';
-import { ArtifactDetailsContextView } from './artifactDetailsContextView.js';
+import { ArtifactDetailsContextView } from '../../../../workbench/contrib/sessions/browser/chat/artifactDetailsContextView.js';
 import { ChatPillsWidget, chatPillButtonClassName, chatPillsRowClassName, createChatPillButton, type IChatPill } from '../../../../workbench/browser/chatPills.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -22,8 +22,9 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { IGitHubService } from '../../github/browser/githubService.js';
-import { getIssueLabel, getPullRequestLabel, type IResolvedSessionIssue, type IResolvedSessionPullRequest } from '../../github/common/types.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import { getIssueLabel, type IResolvedSessionIssue } from '../../../../workbench/contrib/sessions/common/github/types.js';
+import { getPullRequestLabel, type IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { chatInputStackSlotClass, ChatInputStackSlot, setChatInputStackSlot } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputStack.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';

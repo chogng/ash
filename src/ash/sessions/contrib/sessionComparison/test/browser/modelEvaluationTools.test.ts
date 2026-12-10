@@ -9,8 +9,8 @@ import { IChatService, type StartTurnOptions } from '../../../../../workbench/se
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
-import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { SessionComparisonService } from '../../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
+import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionComparisonService, COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -33,7 +33,7 @@ suite('Model evaluation tools', () => {
 		const members: string[] = [];
 		const group = { sectionId: 'comparison-1', kind: 'comparison', sessionIds: members };
 		services.registerInstance(ISessionGroupsService, {
-			groups: [group], create: async () => group, move: async (id: string) => { members.push(id); },
+			getGroups: () => [group], createGroup: async () => group, move: async (id: string) => { members.push(id); },
 		} as unknown as ISessionGroupsService);
 		let next = 0;
 		services.registerInstance(ISessionsManagementService, {

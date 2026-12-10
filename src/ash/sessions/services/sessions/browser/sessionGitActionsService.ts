@@ -11,7 +11,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { sessionWorkspaceUri, chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { readLocalRepositories, type LocalRepository } from '../../../../workbench/services/github/common/localRepository.js';
-import { ISessionsService } from './sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 
 export interface ISessionGitActionsService {
 	readonly onDidChange: Event<void>;

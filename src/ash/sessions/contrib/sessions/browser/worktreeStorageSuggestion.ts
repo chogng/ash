@@ -6,7 +6,7 @@ import { Severity, type INotificationService } from '../../../../platform/notifi
 import type { IProfileStorageService } from '../../../../platform/storage/common/profileStorageService.js';
 import type { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionsConfiguration } from '../../../common/configuration.js';
-import type { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
+import type { ISessionsListModelService } from '../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 
 export function registerWorktreeStorageSuggestion(
 	sessions: ISessionsManagementService,

@@ -1,10 +1,10 @@
-import { ISessionsListModelService, SessionsListModelService } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
-import { ISessionGroupsService, SessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, SessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -292,7 +292,7 @@ test('Archive All continues after a provider failure and reports the localized r
 		services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
 		const archive = provider.archiveSession.bind(provider);
 		const groups = services.get(ISessionGroupsService);
-		const group = await groups.create('Review');
+		const group = await groups.createGroup('Review');
 		await groups.move('second', group.sectionId);
 		const failure = new Error('Provider refused to archive first');
 		provider.archiveSession = async value => {
@@ -312,7 +312,7 @@ test('Archive All continues after a provider failure and reports the localized r
 		assert.equal(current.notices.at(-1)?.message, '已归档 1 个会话');
 		await current.notices.at(-1)!.actions!.primary![0]!.run();
 		assert.deepEqual(provider.restored, ['second']);
-		assert.deepEqual(groups.groups[0]!.sessionIds, ['second']);
+		assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['second']);
 	} finally {
 		resetNlsResolver();
 	}
@@ -505,7 +505,7 @@ test('sidebar destination commands act on the captured chat and reread the proje
 		archive: async () => { throw new Error('Unexpected project archive'); }, restore: async () => { throw new Error('Unexpected project restore'); }, remove: async () => { throw new Error('Unexpected project deletion'); },
 	});
 	const groups = current.services.get(ISessionGroupsService);
-	await groups.create('Test group');
+	await groups.createGroup('Test group');
 	const projectAction = current.commands.executeCommand('agentSession.addToProject', 'second', 'chat');
 	const projectPicker = await pickerFor(current.quickInput);
 	projectPicker.activeItems = [projectPicker.items[0] as IQuickPickItem];
@@ -518,11 +518,11 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	groupPicker.activeItems = [groupPicker.items[2] as IQuickPickItem];
 	groupPicker.accept();
 	await groupAction;
-	assert.deepEqual(groups.groups[0]!.sessionIds, ['second']);
+	assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['second']);
 	const cancelled = current.commands.executeCommand('agentSession.moveToGroup', 'first');
 	(await pickerFor(current.quickInput)).hide();
 	await cancelled;
-	assert.deepEqual(groups.groups[0]!.sessionIds, ['second']);
+	assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['second']);
 });
 
 
@@ -548,7 +548,7 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 			archive: async () => { throw new Error('Unexpected project archive'); }, restore: async () => { throw new Error('Unexpected project restore'); }, remove: async () => { throw new Error('Unexpected project deletion'); },
 		});
 		const groups = services.get(ISessionGroupsService);
-		await groups.create('Group');
+		await groups.createGroup('Group');
 		const target = { untitledSessionId: draft.untitledSessionId };
 		const operation = commands.executeCommand(action, target);
 		if (action === 'agentSession.addToProject' || action === 'agentSession.moveToGroup') {
@@ -573,7 +573,7 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 			await commands.executeCommand('agentSession.restore', 'created-0');
 			assert.deepEqual(readNewChatDraftState(storage, 'created-0-root'), text);
 		} else if (action === 'agentSession.addToProject') assert.deepEqual(linked, ['created-0']);
-		else assert.deepEqual(groups.groups[0]!.sessionIds, ['created-0']);
+		else assert.deepEqual(groups.getGroups()[0]!.sessionIds, ['created-0']);
 	});
 }
 

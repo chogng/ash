@@ -8,9 +8,9 @@ import { UserDataProfileService } from '../../../src/ash/workbench/services/user
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import './chatFixtureLocalization.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/sessions/services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IChatEntitlementService } from '../../../src/ash/workbench/services/chat/common/chatEntitlementService.js';
-import { ISessionGroupsService, SessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, SessionGroupsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ServiceCollection } from '../../../src/ash/platform/instantiation/common/serviceCollection.js';
 import { IChatWindowService } from '../../../src/ash/workbench/contrib/chatWindow/browser/chatWindow.js';
 import { ChatWindowService } from '../../../src/ash/workbench/contrib/chatWindow/browser/chatWindowService.js';
@@ -140,7 +140,7 @@ import { IDialogService } from '../../../src/ash/platform/dialogs/common/dialogs
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
 import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
 import { IChatService, type RestoreChatCheckpointOptions } from '../../../src/ash/workbench/services/chat/common/chatService.js';
-import { IGitHubService } from '../../../src/ash/sessions/contrib/github/browser/githubService.js';
+import { IGitHubService } from '../../../src/ash/workbench/contrib/sessions/browser/github/githubService.js';
 import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
 import type { ChatContentPart, ThreadTranscriptEntry } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { ChatListWidget } from '../../../src/ash/workbench/contrib/chat/browser/widget/chatListWidget.js';

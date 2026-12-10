@@ -7,7 +7,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import type { IEditorGroupView } from '../../../../../workbench/browser/parts/editor/editor.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
-import type { SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { retargetSessionChangesEditors, SessionChangesEditorInput } from '../../browser/sessionChangesEditorInput.js';
 
 suite('Retained Changes tabs', () => {

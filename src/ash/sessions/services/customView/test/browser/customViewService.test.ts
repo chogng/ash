@@ -6,7 +6,7 @@ import { SyncDescriptor } from '../../../../../platform/instantiation/common/des
 import { NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { AbstractCustomView } from '../../browser/customView.js';
+import { AbstractCustomView } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { CustomViewService } from '../../browser/customViewService.js';
 
 class TestView extends AbstractCustomView {

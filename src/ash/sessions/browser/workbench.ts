@@ -13,7 +13,7 @@ import { IDiffEditorCommandsService } from '../../workbench/browser/parts/editor
 import { SessionsDiffEditorCommandsService } from '../contrib/editor/browser/diffEditor.sessions.contribution.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../contrib/editor/browser/editor.contribution.js';
 import { ISessionSectionOrderService, SessionSectionOrderService } from '../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { ISessionsListModelService, SessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
 import { bindSashFeedbackPresentation } from '../../base/browser/ui/sash/sash.js';
@@ -106,9 +106,7 @@ import { AppServerConnectorService } from '../../workbench/services/connectors/b
 import { IInstructionService } from '../../platform/instructions/common/instructionService.js';
 import { SessionComparisonControls } from '../contrib/chat/browser/agentHostDelegation.js';
 import { SessionsWindowUsageService } from '../services/sessions/browser/sessionsWindowUsageService.js';
-import { SessionComparisonService } from '../services/sessions/browser/sessionComparisonService.js';
-import { ISessionComparisonService } from '../../workbench/contrib/sessions/common/sessionComparison.js';
-import { ISessionGroupsService, SessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService, SessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { IFileSearchService } from '../../platform/search/common/fileSearch.js';
 import { BrowserFileSearchService } from '../../platform/search/browser/browserFileSearchService.js';
 import { Schemas } from '../../base/common/network.js';
@@ -160,7 +158,8 @@ import { IAppServerRemoteAgentService } from '../../workbench/services/remote/co
 import { AppServerRemoteAgentService } from '../../workbench/services/remote/browser/appServerRemoteAgentService.js';
 import { autorun, derived, observableFromEvent, observableSignalFromEvent, type IObservable } from '../../base/common/observable.js';
 import { CustomViewGridPart } from './parts/customViewGridPart.js';
-import { CustomViewService, ICustomViewService } from '../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../workbench/contrib/sessions/browser/customView.js';
 import { ICustomViewGridPartService } from '../services/customView/browser/customViewGridPartService.js';
 import { ISessionsProvidersService } from '../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import '../../workbench/contrib/sessions/browser/sessionsCoreServices.registration.js';
@@ -247,7 +246,7 @@ import { WorkbenchState, IWorkspaceContextService, type IWorkspace } from '../..
 import { ISessionsWorkspaceContextService } from '../services/workspace/browser/workspaceContextService.js';
 import { IMarkerService } from '../../platform/markers/common/markers.js';
 import { MarkerService } from '../../platform/markers/common/markerService.js';
-import { GitHubService as SessionsGitHubService, IGitHubService as ISessionsGitHubService } from '../contrib/github/browser/githubService.js';
+import { GitHubService as SessionsGitHubService, IGitHubService as ISessionsGitHubService } from '../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ArtifactIntegrationRegistry, IArtifactIntegrationRegistry } from '../../platform/artifactIntegrations/common/artifactIntegrationRegistry.js';
 import { ArtifactIntegrationService, IArtifactIntegrationService } from '../../platform/artifactIntegrations/common/artifactIntegrationService.js';
 import { SessionFileService } from '../contrib/providers/agentHost/browser/sessionFileService.js';
@@ -372,7 +371,8 @@ import { ActivityBarPosition } from '../../workbench/common/configuration.js';
 import { getSessionsWindowColorOverrides } from '../common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService, SessionsService } from '../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../services/sessions/browser/sessionsService.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
 import { SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
 import { isRecord } from '../../base/common/types.js';
@@ -811,7 +811,6 @@ export abstract class Workbench extends Disposable {
 		const chat = this._register(primaryHostServices.createInstance(ChatService));
 		services.registerInstance(ISessionsService, view);
 		services.registerInstance(ISessionGroupsService, this._register(services.createInstance(SessionGroupsService)));
-		services.registerInstance(ISessionComparisonService, services.createInstance(SessionComparisonService));
 		services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 		services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 		services.registerSingleton(IAgentSessionsService, () => services.createInstance(ChatHistoryModel));

@@ -1,10 +1,10 @@
 import type { IAction } from '../../../../../base/common/actions.js';
-import type { CancellationToken } from '../../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import type { IObservable } from '../../../../../base/common/observable.js';
 import type { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import type { ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
-import type { ISessionStatusIcon } from '../../../../browser/sessionStatusIcon.js';
+import type { SessionPreviewSource, SessionProjectPreview } from '../../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
+import type { ISessionStatusIcon } from '../../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { CatalogProjectDetails } from '../../../chat/browser/chatListModel.js';
 import type { CatalogProjectAppearance } from '../../../projects/browser/projectsViewService.js';
@@ -31,7 +31,7 @@ export interface SessionsCatalogRow {
 	readonly groupingContext?: SessionGroupingContext;
 	readonly createdAt?: number;
 	readonly updatedAt?: number;
-	readonly timestampSource?: { readonly key: string; load(token: CancellationToken): Promise<void>; };
+	readonly timestampSource?: SessionPreviewSource<void>;
 	readonly selected: boolean;
 	readonly status?: ISessionStatusIcon;
 	readonly disabled?: boolean;
@@ -53,13 +53,7 @@ export interface SessionsCatalogProject {
 	readonly title: string;
 	readonly rows: readonly SessionsCatalogRow[];
 	readonly loading: boolean;
-	readonly preview?: {
-		readonly description?: string;
-		readonly descriptionSource?: { readonly key: string; load(token: CancellationToken): Promise<string | undefined>; };
-		readonly conversationCount: number;
-		readonly updatedAt?: number;
-		readonly createdAt?: number;
-	};
+	readonly preview?: SessionProjectPreview;
 	readonly localProject?: ProjectSummary;
 	readonly startChat?: (signal: AbortSignal) => Promise<void>;
 	readonly memory?: Pick<CatalogProjectDetails, 'key' | 'editMemory'>;

@@ -9,8 +9,8 @@ import { ISessionProviderScopeService } from '../../../../workbench/contrib/sess
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import type { IModelEvaluationTools, ModelEvaluationCaller, ModelEvaluationOperation, ModelEvaluationSelection } from '../../../services/appTools/browser/appTools.js';
-import { comparisonAttemptTurn } from '../../../services/sessions/browser/sessionComparisonService.js';
-import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
+import { comparisonAttemptTurn } from '../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
+import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionComparisonService, COMPARE_AGENTS_TOOLS_ENABLED_SETTING, type ISessionComparison } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -102,7 +102,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 	): Promise<unknown> {
 		this.checkEnabled();
 		const turn = snapshot.thread.turns.find(turn => turn.turnId === caller.turnId);
-		if (!turn || this.groups.groups.some(group => group.kind === 'comparison' && group.sessionIds.includes(caller.sessionId))
+		if (!turn || this.groups.getGroups().some(group => group.kind === 'comparison' && group.sessionIds.includes(caller.sessionId))
 			|| turn.items.some(item => item.type === 'userContext' && isComparisonContext(item.content))) {
 			throw new Error(localize('sessions.compare.tools.participant', 'Only an initiating conversation can launch an evaluation.'));
 		}

@@ -21,7 +21,7 @@ import { ChangesCanPreviewCommitContext, ChangesHasWorkspaceContext, ChangesScop
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.js';
 import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';

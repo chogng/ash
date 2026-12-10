@@ -4,7 +4,7 @@ import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ChecksWidget } from '../../github/browser/checksWidget.js';
 import { CreatePullRequestRailAction } from '../../github/browser/createPullRequestContextView.js';
 import { ISessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';

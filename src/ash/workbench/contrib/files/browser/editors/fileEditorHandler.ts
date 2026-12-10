@@ -8,7 +8,8 @@ import {
 	type EditorInputSerializer,
 } from '../../../../services/editor/common/editorInputSerializer.js';
 
-import { FILE_EDITOR_INPUT_ID, FileEditorInput } from './fileEditorInput.js';
+import { FILE_EDITOR_INPUT_ID } from '../../common/files.js';
+import { FileEditorInput } from './fileEditorInput.js';
 
 /** Persists file-specific editor identity and caller-selected display details. */
 export class FileEditorInputSerializer implements EditorInputSerializer {

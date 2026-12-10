@@ -5,7 +5,7 @@ import { ConfigurationTarget, type IConfigurationChangeEvent, type IConfiguratio
 import type { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import type { IApplicationBadge } from '../../../../../platform/native/common/native.js';
 import type { IThemeService } from '../../../../../platform/theme/common/themeService.js';
-import type { IGitHubService } from '../../../github/browser/githubService.js';
+import type { IGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SESSIONS_APPLICATION_BADGE_SETTING, SessionsApplicationBadge } from '../../electron-browser/sessionsApplicationBadge.js';

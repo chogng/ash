@@ -10,7 +10,7 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
-import type { AbstractCustomView, ICustomViewPageDescriptor } from '../../services/customView/browser/customView.js';
+import type { AbstractCustomView, ICustomViewPageDescriptor } from '../../../workbench/contrib/sessions/browser/customView.js';
 
 /** Owns one contributed page and keeps its header visible while the body scrolls. */
 export class CustomViewNode extends Disposable {

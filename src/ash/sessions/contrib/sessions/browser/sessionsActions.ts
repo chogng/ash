@@ -14,11 +14,11 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import type { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { hasSelectedCodeWorkspace, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { groupSessionsForPicker, pickSessionDestination, type ISessionPickItem } from './sessionsPicker.js';
-import { runSessionsListMove } from './views/sessionsListChatMove.js';
+import { runSessionsListMove } from '../../../../workbench/contrib/sessions/browser/views/sessionsListChatMove.js';
 import { Menus } from '../../../browser/menus.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';

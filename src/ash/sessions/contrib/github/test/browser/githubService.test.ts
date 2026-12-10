@@ -27,10 +27,11 @@ interface RepositoryCommandsFixture {
 	onDidChangeRepositories: Event<readonly GitRepository[]>;
 	onDidChangeRepositoryStatus: Event<GitStatus>;
 }
-import type { ISessionsService, SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { parseSessionIdentity, sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
-import { GitHubService } from '../../browser/githubService.js';
+import { GitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../workbench/browser/rendererApi.js';
 import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';

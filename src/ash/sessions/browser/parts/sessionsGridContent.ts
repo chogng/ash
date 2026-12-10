@@ -6,7 +6,8 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { Menus } from '../menus.js';
 import { localize2 } from '../../../nls.js';
-import { type ChatView, NewChatView } from '../../contrib/chat/browser/chatView.js';
+import type { ChatView } from '../../../workbench/contrib/sessions/browser/chat/chatView.js';
+import { NewChatView } from '../../contrib/chat/browser/chatView.js';
 import { IStorageService, StorageScope } from '../../../platform/storage/common/storage.js';
 import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import './media/sessionsPart.css';
@@ -14,9 +15,9 @@ import { addDisposableListener, Dimension, h, type IDimension } from '../../../b
 import { observeResize } from '../../../base/browser/observer.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../workbench/browser/parts/sessions/sessionsPartContent.js';
-import type { SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { SessionRecencyEntry } from '../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
-import { sessionViewSelectionKey } from '../../services/sessions/browser/visibleSessions.js';
+import { sessionViewSelectionKey } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../../contrib/chatWindow/browser/sessionsChatWindowProvider.js';
 import { SessionView, type ISessionsConversationPane } from './sessionView.js';

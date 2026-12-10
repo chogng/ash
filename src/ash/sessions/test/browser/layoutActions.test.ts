@@ -37,7 +37,7 @@ import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '
 import { SessionsEditorPageHasConversationContext, AgentWindowModeContext } from '../../common/contextkeys.js';
 import { PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
-import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { EditorPaneRegistry } from '../../../workbench/browser/editor.js';
 import { EditorPane } from '../../../workbench/browser/parts/editor/editorPane.js';
 import { ITerminalService, ITerminalEditorService, type ITerminalInstance, type ICreateTerminalOptions, type TerminalEditorLocation } from '../../../workbench/contrib/terminal/browser/terminal.js';

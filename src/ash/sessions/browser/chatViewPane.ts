@@ -1,6 +1,6 @@
 import { ILogService } from '../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../services/sessions/browser/sessionOpenTelemetryService.js';
-import { ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionProviderScopeService } from '../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import type { ChatChangesStatistics } from '../../workbench/contrib/chat/browser/widget/input/chatInput.js';
@@ -9,7 +9,7 @@ import { DisposableMap, DisposableStore } from '../../base/common/lifecycle.js';
 import { Emitter } from '../../base/common/event.js';
 import { constObservable } from '../../base/common/observable.js';
 import type { IQuickChatSession, IChatWidgetViewOptions } from '../../workbench/contrib/chat/browser/chat.js';
-import type { SessionsViewSelection } from '../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { getSessionChatResource, getSessionChatWindowChoices, readSessionChatResource, SessionsChatWindowProvider } from '../contrib/chatWindow/browser/sessionsChatWindowProvider.js';
 import { Button } from '../../base/browser/ui/button/button.js';

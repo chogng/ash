@@ -19,7 +19,7 @@ import { ChatResponseActionContext } from '../../../../workbench/contrib/chat/br
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { codeReviewRequestPrefix, ICodeReviewService } from './codeReviewService.js';
 import { ReviewComparisonEditor, reviewComparisonFocusedContext } from './reviewComparisonEditor.js';
 import { reviewComparisonResource, reviewComparisonScheme } from './reviewComparisonInput.js';

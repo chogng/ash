@@ -17,7 +17,7 @@ import { buildAgentHostSessionWorkspace } from '../../../workbench/contrib/sessi
 import { LOCAL_AGENT_HOST_PROVIDER_ID, sshAgentHostProviderId } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID } from '../../common/sessionCommands.js';
 import { sessionWorkspaceUri } from '../../../workbench/services/sessions/common/session.js';
-import { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { sessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
 
 export class OpenAshWindowAction extends Action2 {

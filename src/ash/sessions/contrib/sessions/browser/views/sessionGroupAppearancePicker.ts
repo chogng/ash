@@ -11,7 +11,7 @@ import {
 	terminalAnsiBlack, terminalAnsiBlue, terminalAnsiCyan, terminalAnsiGreen, terminalAnsiMagenta,
 	terminalAnsiRed, terminalAnsiWhite, terminalAnsiYellow,
 } from '../../../../../workbench/contrib/terminal/common/terminalColorRegistry.js';
-import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
 
 export const CHANGE_SESSION_GROUP_APPEARANCE = 'sessions.list.changeGroupAppearance';
@@ -25,10 +25,10 @@ registerAction2(class ChangeSessionGroupAppearanceAction extends Action2 {
 	override async run(accessor: ServicesAccessor, sectionId?: unknown, property?: unknown): Promise<void> {
 		if (typeof sectionId !== 'string' || property !== 'icon' && property !== 'color') return;
 		const groups = accessor.get(ISessionGroupsService);
-		const group = groups.groups.find(group => group.sectionId === sectionId && group.kind !== 'comparison');
+		const group = groups.getGroups().find(group => group.sectionId === sectionId && group.kind !== 'comparison');
 		if (!group) return;
 		const input = accessor.get(IQuickInputService);
-		const apply = (value: string | undefined) => groups.setGroupAppearance(sectionId, property, value);
+		const apply = (value: string | undefined) => groups.setGroupAppearance(sectionId, { [property]: value });
 		if (property === 'icon') {
 			await pickIcon(input, group.icon, localize('sessions.list.changeGroupIcon', 'Change group icon'), apply);
 		} else {

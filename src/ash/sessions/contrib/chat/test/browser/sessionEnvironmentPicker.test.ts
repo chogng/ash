@@ -18,7 +18,7 @@ import { BrowserContextViewService } from '../../../../../platform/contextview/b
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectMaterial } from '../../../../../platform/projects/common/projectService.js';
-import { IRemoteConnectionService } from '../../../../../platform/remote/common/remoteConnectionService.js';
+import { IRemoteConnectionService, RemoteConnectionService, UnavailableRemoteConnectionApi } from '../../../../../platform/remote/common/remoteConnectionService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import type { IChatWidgetModel } from '../../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
@@ -362,7 +362,14 @@ test('Environment discovery yields to an existing or newer workspace menu and ca
 		connections: [],
 		listWSLDistros: () => { discoveries++; return discovery.p; },
 	} as unknown as IRemoteAgentHostService);
-	services.registerInstance(IRemoteConnectionService, { available: false } as IRemoteConnectionService);
+	services.registerInstance(IRemoteConnectionService, lifetime.add(new RemoteConnectionService({
+		...UnavailableRemoteConnectionApi,
+		available: true,
+		list: async () => [
+			{ name: 'devbox-current', host: 'devbox', workspace: '/workspace' },
+			{ name: 'devbox-other', host: 'devbox', workspace: '/other' },
+		],
+	})));
 	const commands: unknown[][] = [];
 	services.registerInstance(ICommandService, {
 		async executeCommand(...args: unknown[]) { commands.push(args); return false; },
@@ -430,12 +437,18 @@ test('Environment discovery yields to an existing or newer workspace menu and ca
 	assert.equal(host.getAttribute('title'), 'Run on devbox.');
 	assert.equal(host.closest('[role="menu"]'), remote.closest('[role="menu"]'));
 	assert.ok(host.compareDocumentPosition(remote) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+	assert.equal(document.querySelector('[aria-label="devbox-current"]'), null);
+	const otherWorkspace = document.querySelector('[aria-label="devbox-other"]');
+	assert.match(otherWorkspace?.getAttribute('aria-description') ?? '', /Disconnected/);
 	assert.equal(remote.getAttribute('aria-haspopup'), 'menu');
 	remote.focus();
 	remote.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
 	assert.equal(remote.getAttribute('aria-expanded'), 'true');
 	assert.ok(document.querySelector('[aria-label="Cloud"]'));
-	assert.ok(document.querySelector('[aria-label="SSH"]'));
+	const ssh = document.querySelector<HTMLButtonElement>('[aria-label="SSH"]');
+	assert.ok(ssh);
+	assert.equal(document.activeElement, ssh);
+	ssh.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
 	const tunnel = document.querySelector<HTMLButtonElement>('[aria-label="Ash Tunnel"]');
 	assert.ok(tunnel);
 	assert.equal(tunnel.getAttribute('aria-description'), 'Connect using an authenticated Ash Tunnel URL.');

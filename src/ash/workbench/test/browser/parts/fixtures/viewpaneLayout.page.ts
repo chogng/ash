@@ -1,6 +1,7 @@
 import { createTestEditorServices } from '../../../common/testEditorServices.js';
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
-import { CustomViewService, ICustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../contrib/sessions/browser/customView.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISCMService, ISCMViewService } from '../../../../contrib/scm/common/scm.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
@@ -48,8 +49,8 @@ import { BrowserStorageService } from '../../../../services/storage/browser/stor
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { ChangesViewPane } from '../../../../../sessions/contrib/changes/browser/changesView.js';
 import { SessionGitActionsService } from '../../../../../sessions/services/sessions/browser/sessionGitActionsService.js';
-import { SessionsWorkspaceFolderLabelService } from '../../../../../sessions/services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
-import { ISessionsService } from '../../../../../sessions/services/sessions/browser/sessionsService.js';
+import { SessionsWorkspaceFolderLabelService } from '../../../../contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
+import { ISessionsService } from '../../../../contrib/sessions/browser/sessionsService.js';
 import { IChatService } from '../../../../services/chat/common/chatService.js';
 import type { TurnChangeDetails } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -73,7 +74,7 @@ import { EmptyView } from '../../../../contrib/files/browser/views/emptyView.js'
 import { ScmAgentReviewViewPane } from '../../../../contrib/scm/browser/scmAgentReviewViewPane.js';
 import '../../../../contrib/files/browser/media/explorerviewlet.css';
 import '../../../../contrib/scm/browser/media/scm.css';
-import { IGitHubService as ISessionGitHubService } from '../../../../../sessions/contrib/github/browser/githubService.js';
+import { IGitHubService as ISessionGitHubService } from '../../../../contrib/sessions/browser/github/githubService.js';
 import { IGitHubService as IGitHubApi } from '../../../../../platform/github/common/githubService.js';
 import { IAccountService } from '../../../../../platform/accounts/common/accountService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';

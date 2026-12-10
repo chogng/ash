@@ -28,7 +28,7 @@ import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedC
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';
 import { SessionArtifacts } from '../../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
-import { NewSessionPickersAvailableContext } from './newChatPickerKeybinding.js';
+import { NewSessionPickersAvailableContext } from '../../../../workbench/contrib/sessions/browser/chat/newChatPickerKeybinding.js';
 import { SessionsChatResponseFileChangesProvider } from './sessionTurnChanges.js';
 import { refreshChatInputStack } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputStack.js';
 import { resolveChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';

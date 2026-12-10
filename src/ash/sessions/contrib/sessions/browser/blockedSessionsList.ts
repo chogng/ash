@@ -4,7 +4,7 @@ import { autorun } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import type { IQuickInputService, IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import type { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import type { IBlockedSessionsIndicatorService, IBlockedSession } from './blockedSessionsIndicatorModel.js';
+import type { IBlockedSessionsIndicatorService, IBlockedSession } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import type { BlockedSessionsCIFixModel } from './blockedSessionsCIFixModel.js';
 import { Severity, type INotificationService } from '../../../../platform/notification/common/notification.js';
 

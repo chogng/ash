@@ -36,7 +36,7 @@ import { productLanguagePackCatalogs } from '../../../../../workbench/services/l
 import { resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { registerHideEditorToolAction, showDocumentEditor } from '../../../../browser/parts/editorPartActions.js';
 import { registerFilesEditorActions } from '../../../files/browser/filesEditorActions.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { Menus, SessionsFlatLayoutContext } from '../../../../browser/menus.js';
 import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../common/contextkeys.js';

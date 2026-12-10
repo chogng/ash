@@ -21,7 +21,8 @@ import { ILayoutService } from '../../../../../platform/layout/browser/layoutSer
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { LogService } from '../../../../../platform/log/common/logServiceImpl.js';
-import { CustomViewService, ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../../customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { IFileService } from '../../../../../platform/files/common/files.js';
 import { IWorkspaceContextService, type IWorkspace } from '../../../../../platform/workspace/common/workspace.js';
@@ -32,8 +33,10 @@ import { IUserDataProfileService } from '../../../../../workbench/services/userD
 import { ILifecycleService, LifecyclePhase } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
 import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../workbench/services/editor/common/editorWorkingSet.js';
-import { ISessionsService, SessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../../../sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { FILE_EDITOR_INPUT_ID } from '../../../../../workbench/contrib/files/common/files.js';
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
@@ -178,13 +181,14 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.equal(fixture.editor.current, 'empty');
 	});
 
-	for (const { label, file, requested } of [
+	for (const { label, file, typeId, requested } of [
 		{ label: 'no files', file: undefined, requested: ['a'] },
-		{ label: 'workspace files', file: 'workspace/a/local.ts', requested: ['a'] },
+		{ label: 'workspace resource inputs', file: 'workspace/a/local.ts', requested: ['a'] },
+		{ label: 'workspace file editor inputs', file: 'workspace/a/local.ts', typeId: FILE_EDITOR_INPUT_ID, requested: ['a'] },
 		{ label: 'files outside the workspace', file: 'workspace/b/other.ts', requested: undefined },
 	]) {
 		test(`restoring a working set with ${label} prepares the required directories`, async () => {
-			const saved = workingSet('saved', file);
+			const saved = workingSet('saved', file, typeId);
 			using fixture = new LayoutFixture([{ sessionResource: 'session:a', editorWorkingSet: saved }]);
 			fixture.followWorkspace = false;
 			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a' ? {
@@ -643,6 +647,6 @@ async function createFixture(saved?: readonly unknown[]): Promise<LayoutFixture>
 
 class TestLifecycle extends AbstractLifecycleService { }
 
-function workingSet(id: string, file?: string): EditorWorkingSet {
-	return { id, activeGroupIndex: 0, groups: [{ editors: file ? [{ input: { typeId: 'workbench.editorInput.resource', value: { resource: `file:///${file}` } }, preview: false }] : [], activeEditorIndex: file ? 0 : -1, size: 1 }] };
+function workingSet(id: string, file?: string, typeId = 'workbench.editorInput.resource'): EditorWorkingSet {
+	return { id, activeGroupIndex: 0, groups: [{ editors: file ? [{ input: { typeId, value: { resource: `file:///${file}` } }, preview: false }] : [], activeEditorIndex: file ? 0 : -1, size: 1 }] };
 }

@@ -1,5 +1,6 @@
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from '../../../../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
+import { SessionsWorkspaceFolderLabelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
+import { IWorkspaceFolderLabelService } from '../../../../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { Range } from '../../../../../../editor/common/core/range.js';
 import { ILanguageFeaturesService } from '../../../../../../editor/common/services/languageFeatures.js';
 import { setIconResolver } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -59,12 +60,12 @@ import { registerTestComponentServices } from '../../../../../../workbench/test/
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
-import { ISessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ChangesViewPane } from '../../../browser/changesView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { setNlsMessages } from '../../../../../../nls.js';
-import { IGitHubService as ISessionGitHubService } from '../../../../github/browser/githubService.js';
+import { IGitHubService as ISessionGitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { IGitHubService as IGitHubApi } from '../../../../../../platform/github/common/githubService.js';
 import { IAccountService, type AccountState } from '../../../../../../platform/accounts/common/accountService.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
@@ -85,7 +86,8 @@ import { ChecksOperationService } from '../../../../github/browser/checksOperati
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { CustomViewService, ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import { SessionInfoRail } from '../../../../../browser/parts/sessionInfoRail.js';
 import type { ChatWidgetModel } from '../../../../../browser/chatWidgetModel.js';
 import { SessionEnvironmentActions } from '../../../../chat/browser/sessionEnvironmentActions.js';

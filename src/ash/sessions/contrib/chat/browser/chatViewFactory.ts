@@ -26,7 +26,8 @@ import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { ReplyChatInputFactory, type ReplyChatDraftPicker } from './replyChatInput.js';
 import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
-import { ChatView, NewChatView } from './chatView.js';
+import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
+import { NewChatView } from './chatView.js';
 import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';

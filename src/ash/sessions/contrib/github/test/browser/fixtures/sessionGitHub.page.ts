@@ -5,7 +5,7 @@ import { ProjectsViewService } from '../../../../projects/browser/projectsViewSe
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { ISessionContext } from '../../../../../services/sessions/browser/sessionContext.js';
 import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
+import { SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { AppServerAutomationService } from '../../../../../../platform/automations/browser/appServerAutomationService.js';
 import type { Automation } from '../../../../../../platform/automations/common/automation.js';
@@ -20,12 +20,12 @@ import { IStorageService } from '../../../../../../platform/storage/common/stora
 import { ILogService } from '../../../../../../platform/log/common/log.js';
 import { IChatService, type StartTurnOptions } from '../../../../../../workbench/services/chat/common/chatService.js';
 import { IGitHubService as IGitHubApi } from '../../../../../../platform/github/common/githubService.js';
-import { IGitHubService as ISessionGitHubService } from '../../../browser/githubService.js';
+import { IGitHubService as ISessionGitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { createDisconnectedRendererApi } from '../../../../../../workbench/browser/rendererApi.js';
 import type { IWorkbenchHost } from '../../../../../../workbench/browser/rendererApi.js';
 import { ISessionProviderScopeService, type ISessionProviderScope, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { constObservable, observableValue } from '../../../../../../base/common/observable.js';
-import { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import type { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, type ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import type { ISCMService } from '../../../../../../workbench/contrib/scm/common/scm.js';
@@ -47,14 +47,15 @@ import { darkColorTheme, highContrastDarkColorTheme, lightColorTheme } from '../
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
-import type { ISessionGroupsService } from '../../../../../services/sessions/browser/sessionGroupsService.js';
+import type { ISessionGroupsService } from '../../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
 import type { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 
-import { ISessionsService, type SessionsViewSelection } from '../../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISession } from '../../../../../../workbench/services/sessions/common/session.js';
-import { GitHubService } from '../../../browser/githubService.js';
+import { GitHubService } from '../../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { attachSessionGitHubReference, SessionChatInputToolbar } from '../../../../chat/browser/sessionChatInputToolbar.js';
 import { IBrowserViewWorkbenchService } from '../../../../../../workbench/contrib/browserView/common/browserView.js';
 import { SessionsList } from '../../../../sessions/browser/views/sessionsList.js';
@@ -314,7 +315,7 @@ if (inputStack) {
 }
 const listStorage = resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'github-list', flushInterval: 0 }));
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-const list = resources.add(new TestSessionsList(main, 'Sessions', 'chat', management, sessions, github, { groups: [], onDidChange: Event.None } as unknown as ISessionGroupsService, listStorage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(listStorage), new SessionSectionOrderService(listStorage), { blockedSessions: constObservable([]), ignore: () => undefined }, { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService, new NullLoggerService(), resources.add(new ProjectsViewService(listProjects, listStorage))));
+const list = resources.add(new TestSessionsList(main, 'Sessions', 'chat', management, sessions, github, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService, listStorage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(listStorage), new SessionSectionOrderService(listStorage), { blockedSessions: constObservable([]), ignore: () => undefined }, { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService, new NullLoggerService(), resources.add(new ProjectsViewService(listProjects, listStorage))));
 const submissions: Record<string, unknown>[] = [];
 if (new URL(location.href).searchParams.has('checks')) {
 	transport.failingChecks = true;

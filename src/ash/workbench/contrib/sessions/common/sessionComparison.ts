@@ -2,7 +2,6 @@ import type { Event } from '../../../../base/common/event.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { DirectoryChatAgent, StartTurnOptions } from '../../../services/chat/common/chatService.js';
 
-export const OPEN_SESSION_COMPARISON_COMMAND_ID = 'sessions.openComparison';
 export const COMPARE_AGENTS_TOOLS_ENABLED_SETTING = 'sessions.chat.compareAgents.tools.enabled';
 
 export interface ComparisonThread {

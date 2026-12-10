@@ -1,8 +1,8 @@
 import { captureSessionActionTarget, resolveSessionThreadSelection } from '../../../../browser/sessionActionsService.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { Menus } from '../../../../browser/menus.js';
-import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID } from '../automationsConstants.js';
+import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -13,11 +13,11 @@ import { IQuickInputService } from '../../../../../platform/quickinput/common/qu
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { AgentWindowMode } from '../../../../services/agentWindow/common/agentWindowService.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
-import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
@@ -175,14 +175,14 @@ registerAction2(class MoveSessionToGroupAction extends Action2 {
 		const selected = await pickSessionDestination(input, localize('sessions.list.moveToGroup', 'Move to group'), [
 			{ label: localize('sessions.list.newGroup', 'New group…'), id: 'new', create: true },
 			{ label: localize('sessions.list.noGroup', 'No group'), id: '' },
-			...groups.groups.map(group => ({ label: group.name, id: group.sectionId })),
+			...groups.getGroups().map(group => ({ label: group.name, id: group.sectionId })),
 		]);
 		if (!selected) return;
 		if (selected.create) {
 			const name = await promptForSessionGroupName(input);
 			if (name === undefined) return;
 			const session = await target.resolve();
-			await groups.move(session.sessionId, (await groups.create(name)).sectionId);
+			await groups.move(session.sessionId, (await groups.createGroup(name)).sectionId);
 		} else await groups.move((await target.resolve()).sessionId, selected.id || null);
 	}
 });

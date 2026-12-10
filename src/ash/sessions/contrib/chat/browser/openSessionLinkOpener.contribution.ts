@@ -14,11 +14,11 @@ import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sess
 import { sessionIdentity, chatExecutionWorkspace, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { parseSessionProviderAuthority } from '../../../../workbench/contrib/sessions/common/sessionIdentity.js';
-import { getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../sessions/browser/sessionHoverContent.js';
+import { getSessionSummaryHoverData, loadSessionSummaryHoverDetails } from '../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { IGitHubService } from '../../github/browser/githubService.js';
-import { getPullRequestLabel } from '../../github/common/types.js';
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
+import { getPullRequestLabel } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 
 export class OpenSessionLinkOpenerContribution extends Disposable implements IWorkbenchContribution {
 	static readonly ID = 'sessions.openSessionLinkOpener';

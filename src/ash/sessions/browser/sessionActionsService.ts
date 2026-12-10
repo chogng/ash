@@ -1,5 +1,5 @@
-import { ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
-import { ISessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
+import { ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import { ISessionGroupsService } from '../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { isRecord } from '../../base/common/types.js';
 import { localize } from '../../nls.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
@@ -17,7 +17,7 @@ import { readNewChatDraftState, writeNewChatDraftState } from '../../workbench/c
 import type { IWorkspace } from '../../platform/workspace/common/workspace.js';
 import { selectionFromWorkspace } from '../../workbench/services/sessions/common/workspaceSelection.js';
 import type { IChatListCatalog } from '../contrib/chat/browser/chatListModel.js';
-import type { SessionsViewSelection } from '../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
 
 /** Resolve the exact saved conversation named by a sidebar command. */
 export function resolveSessionThreadSelection(sessions: ISessionsManagementService, argument: unknown): Extract<SessionsViewSelection, { kind: 'session'; }> | undefined {
@@ -85,7 +85,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 	get sessions(): readonly IAgentSessionActionItem[] { return this.sessionsOwner.sessions.map(actionItem); }
 	initialize(): Promise<void> { return this.sessionsOwner.initialize(); }
 	async archiveSession(id: string): Promise<() => Promise<void>> {
-		const group = this.groups.groups.find(candidate => candidate.sessionIds.includes(id));
+		const group = this.groups.getGroups().find(candidate => candidate.sessionIds.includes(id));
 		await this.sessionsOwner.archiveSession(id);
 		let restored = false;
 		return async () => {
@@ -94,8 +94,8 @@ export class SessionActionsService implements IAgentSessionActionsService {
 				await this.sessionsOwner.unarchiveSession(id);
 				restored = true;
 			}
-			if (group && this.groups.groups.some(candidate => candidate.sectionId === group.sectionId)
-				&& !this.groups.groups.some(candidate => candidate.sessionIds.includes(id))) {
+			if (group && this.groups.getGroups().some(candidate => candidate.sectionId === group.sectionId)
+				&& !this.groups.getGroups().some(candidate => candidate.sessionIds.includes(id))) {
 				await this.groups.move(id, group.sectionId);
 			}
 		};

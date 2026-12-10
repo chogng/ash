@@ -4,7 +4,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
-import { SessionWorkspaceFallback } from './sessionWorkspaceFallback.js';
+import { SessionWorkspaceFallback } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceFallback.js';
 import { projectFolders, projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
@@ -25,7 +25,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileKind, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode } from '../../../../platform/files/common/files.js';
 import { ILocalGitService } from '../../../../platform/git/common/localGitService.js';
-import { cloneRepository } from '../../../services/sessions/browser/cloneRepository.js';
+import { cloneRepository } from '../../../../workbench/contrib/sessions/browser/cloneRepository.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';

@@ -115,9 +115,9 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const { registerSessionsNavigation, SESSIONS_NAVIGATION_CONTAINER_ID } = await import(moduleUrl('sessions/contrib/sessions/browser/views/sessionsView.ts')) as typeof import('../../../../src/ash/sessions/contrib/sessions/browser/views/sessionsView.js');
 				const { ISessionsManagementService } = await import(moduleUrl('workbench/contrib/sessions/common/sessionsManagement.ts'));
 				const { ISessionsService } = await import(moduleUrl('sessions/services/sessions/browser/sessionsService.ts'));
-				const { IGitHubService } = await import(moduleUrl('sessions/contrib/github/browser/githubService.ts'));
-				const { ISessionGroupsService } = await import(moduleUrl('sessions/services/sessions/browser/sessionGroupsService.ts'));
-				const { ISessionsListModelService, SessionsListModelService } = await import(moduleUrl('sessions/services/sessions/browser/sessionsListModelService.ts'));
+				const { IGitHubService } = await import(moduleUrl('workbench/contrib/sessions/browser/github/githubService.ts'));
+				const { ISessionGroupsService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionGroupsService.ts'));
+				const { ISessionsListModelService, SessionsListModelService } = await import(moduleUrl('workbench/contrib/sessions/browser/sessionsListModelService.ts'));
 				const { ISessionSectionOrderService, SessionSectionOrderService } = await import(moduleUrl('sessions/services/sessions/browser/sessionSectionOrderService.ts'));
 				const { IBlockedSessionsIndicatorService } = await import(moduleUrl('sessions/contrib/sessions/browser/blockedSessionsIndicatorModel.ts'));
 				const { IProjectService } = await import(moduleUrl('platform/projects/common/projectService.ts'));
@@ -186,7 +186,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				services.registerInstance(ISessionsManagementService, { onDidChange: changes.event, sessions: [], untitledSessions: drafts, state: 'ready' });
 				services.registerInstance(ISessionsService, { onDidChange: changes.event, visibleSelections: [selection], activeSelection: selection, openUntitledSession: async (id: string) => { opened.push(id); } });
 				services.registerInstance(IGitHubService, { onDidChange: Event.None, getSessionPullRequests: () => [], getSessionIssues: () => [] });
-				services.registerInstance(ISessionGroupsService, { onDidChange: Event.None, groups: [] });
+				services.registerInstance(ISessionGroupsService, { onDidChange: Event.None, getGroups: () => [] });
 				services.registerInstance(ISessionsListModelService, services.createInstance(SessionsListModelService));
 				services.registerInstance(ISessionSectionOrderService, services.createInstance(SessionSectionOrderService));
 				services.registerInstance(IBlockedSessionsIndicatorService, { blockedSessions: constObservable([]) });

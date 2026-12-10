@@ -13,7 +13,7 @@ import type { INotificationService } from '../../../../../platform/notification/
 import type { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import type { ISessionProviderScope, ISessionProviderScopeService, SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import type { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import type { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { CreatePullRequestContextView } from '../../browser/createPullRequestContextView.js';
 import type { ICreatePullRequestWidgetOptions } from '../../browser/createPullRequestWidget.js';

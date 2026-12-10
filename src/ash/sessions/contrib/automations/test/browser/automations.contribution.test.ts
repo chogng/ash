@@ -1,7 +1,7 @@
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { Event } from '../../../../../base/common/event.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
@@ -24,11 +24,12 @@ import { IAutomationService } from '../../../../../workbench/services/automation
 import { SessionsProvidersService, ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { AgentHostAutomationStore } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
-import { ProviderAutomationService } from '../../browser/providerAutomationService.js';
-import { AutomationRunner } from '../../browser/automationRunner.js';
+import { ProviderAutomationService } from '../../../../../workbench/contrib/sessions/browser/automations/providerAutomationService.js';
+import { AutomationRunner } from '../../../../../workbench/contrib/sessions/browser/automations/automationRunner.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CustomViewService, ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../workbench/common/contributions.js';
@@ -38,7 +39,7 @@ import { CommandService } from '../../../../../workbench/services/commands/commo
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { Menus } from '../../../../browser/menus.js';
 import { StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
-import { AUTOMATIONS_CUSTOM_VIEW_ID } from '../../../sessions/browser/automationsConstants.js';
+import { AUTOMATIONS_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import '../../../sessions/browser/sessions.contribution.js';
 import { AutomationsCardsWidget, AutomationsCustomViewContribution } from '../../../sessions/browser/views/automationsView.js';
 import { registerAutomationsAccessibility } from '../../../sessions/browser/views/automationsAccessibility.js';

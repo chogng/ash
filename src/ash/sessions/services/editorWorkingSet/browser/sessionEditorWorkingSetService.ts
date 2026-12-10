@@ -15,7 +15,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { SESSIONS_LAYOUT_SCOPE_SETTING, type SessionEditorWorkingSetScope } from '../common/sessionEditorWorkingSetConfiguration.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/browser/editors/fileEditorInput.js';
+import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { DOCS_ARKDOWN_EDITOR_ID } from '../../../contrib/docs/common/docs.js';
@@ -23,8 +23,9 @@ import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../contrib/browserView/comm
 import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ISessionsService, type SessionsViewSelection } from '../../sessions/browser/sessionsService.js';
-import { referenceForSelection, referenceKey } from '../../sessions/browser/visibleSessions.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { hasSessionWorkspaceProjection } from '../../workspace/browser/workspaceContextService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionEditorWorkingSetHost, ISessionEditorWorkingSetRestoreState, ISessionEditorWorkingSetService } from '../common/sessionEditorWorkingSetService.js';

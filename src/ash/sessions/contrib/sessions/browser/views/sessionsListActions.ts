@@ -13,7 +13,7 @@ import type { IProjectService } from '../../../../../platform/projects/common/pr
 import { Menus } from '../../../../browser/menus.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
 import { SessionsMenuActiveConversationContext, SessionsMenuConversationPinnedContext } from '../../../../common/contextkeys.js';
-import type { ISessionsListModelService, SessionSortDirection, SessionSortMode, SessionsListMode } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import type { SessionsListMode } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import type { CatalogProjectCreator, SessionsCatalogRow } from './sessionsCatalogList.js';
 
 export type ConversationMenuTarget = { readonly sessionId: string; readonly threadId?: string; } | { readonly catalogId: string; } | { readonly untitledSessionId: string; };
@@ -160,24 +160,4 @@ export function sessionListProjectActions(
 		tooltip: '', enabled: true, run: () => run(() => project.move(undefined)),
 	});
 	return actions;
-}
-
-export function sessionSortActions(model: ISessionsListModelService, mode: SessionsListMode): IAction[] {
-	const current = model.getSort(mode);
-	const sort = (value: SessionSortMode, label: string): IAction => ({
-		id: `sessions.list.sortBy.${value}`, label, tooltip: '', enabled: true,
-		checked: current.field === value, run: () => model.setSortMode(mode, value),
-	});
-	const direction = (value: SessionSortDirection, label: string): IAction => ({
-		id: `sessions.list.sortDirection.${value}`, label, tooltip: '', enabled: true,
-		checked: current.direction === value, run: () => model.setSortDirection(mode, value),
-	});
-	return [
-		sort('name', localize('sessions.list.sortName', 'Name')),
-		sort('updated', localize('sessions.list.sortUpdated', 'Last Updated')),
-		sort('created', localize('sessions.list.sortCreated', 'Date Created')),
-		new Separator(),
-		direction('ascending', localize('sessions.list.sortAscending', 'Ascending')),
-		direction('descending', localize('sessions.list.sortDescending', 'Descending')),
-	];
 }

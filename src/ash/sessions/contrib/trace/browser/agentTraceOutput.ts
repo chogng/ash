@@ -15,7 +15,7 @@ import { IOutputService, OUTPUT_VIEW_ID, type IOutputChannel, type IOutputEntryI
 import { IChatDebugService } from '../../../../workbench/contrib/chat/common/chatDebugService.js';
 import type { AgentTraceDiagnosticEvent, AgentTraceEvent } from '../../../../workbench/contrib/chat/common/chatDebugEvents.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 
 export interface IAgentTraceOutput extends IDisposable {
 	showCurrent(): void;

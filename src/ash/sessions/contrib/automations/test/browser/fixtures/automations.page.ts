@@ -9,7 +9,7 @@ import type { ISetting } from '../../../../../../workbench/services/preferences/
 import { IArtifactCatalogService } from '../../../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService } from '../../../../../test/common/testArtifactCatalogService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../../../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/widget/chatWidgetService.js';
 import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -70,12 +70,13 @@ import { IAutomationDialogService } from '../../../../../../workbench/contrib/ch
 import { IAutomationRunner } from '../../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { ViewsRegistry } from '../../../../../../workbench/common/views.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../../workbench/common/contributions.js';
-import { ISessionsService, SessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../../../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
-import { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
 import { IAgentWindowService } from '../../../../../services/agentWindow/common/agentWindowService.js';
 import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';
 import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';

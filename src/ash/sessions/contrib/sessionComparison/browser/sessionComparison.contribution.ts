@@ -4,10 +4,13 @@ import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IModelEvaluationTools } from '../../../services/appTools/browser/appTools.js';
-import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING, OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
+import { OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../workbench/common/sessionComparisonConstants.js';
+import { SessionComparisonService } from '../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
+import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING, ISessionComparisonService } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ModelEvaluationToolContribution } from './modelEvaluationTools.js';
 import { ISessionComparisonViewService, SessionComparisonViewService } from './sessionComparisonViewService.js';
 
+registerSingleton(ISessionComparisonService, SessionComparisonService, InstantiationType.Delayed);
 registerSingleton(ISessionComparisonViewService, SessionComparisonViewService, InstantiationType.Delayed);
 registerSingleton(IModelEvaluationTools, ModelEvaluationToolContribution, InstantiationType.Delayed);
 

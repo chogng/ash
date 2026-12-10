@@ -8,7 +8,8 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import type { IEditorGroup } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { canvasOwnerKey, isCanvasOwner, type ICanvasOwner, type ICanvasReference } from '../../../../workbench/common/canvasReference.js';
 import type { CanvasInput } from '../../../../workbench/contrib/canvases/common/canvas.js';
-import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { autorun, derived, observableSignalFromEvent, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IAgentHostCanvasCollection } from '../../../../workbench/contrib/canvases/common/agentHostCanvas.js';
@@ -21,7 +22,7 @@ import { CanvasDefinitionStore } from '../../../../workbench/contrib/canvases/co
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ISessionCanvasRegistryService } from '../common/sessionCanvas.js';
 import { CancellationError } from '../../../../base/common/errors.js';
-import { IPinnedCanvasService } from '../browser/pinnedCanvases.js';
+import { IPinnedCanvasService } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 
 function getCanvasOwner(selection: SessionsViewSelection): ICanvasOwner | undefined {

@@ -2,7 +2,7 @@ import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ChatViewFactory, IChatViewFactory } from '../../contrib/chat/browser/chatViewFactory.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../services/workspace/browser/sessionFolderTrustRetryService.js';
 import { SharedChatInputComposerContribution } from '../../contrib/chat/browser/sharedChatInputComposer.contribution.js';
-import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../contrib/chat/browser/chatViewStateService.js';
+import { ISessionsChatViewStateService, SessionsChatViewStateService } from '../../../workbench/contrib/sessions/browser/chat/chatViewStateService.js';
 import { createDisconnectedAgentHostInputCompletionService } from '../../../platform/agentHost/browser/appServerAgentService.js';
 
 import { IEditorGroupsService } from '../../../workbench/services/editor/common/editorGroupsService.js';
@@ -25,7 +25,8 @@ import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/comm
 import { createTestLanguageModelToolsService } from '../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../services/sessions/browser/sessionGitActionsService.js';
 
-import { CustomViewService, ICustomViewService } from '../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
 import { IPathService } from '../../../platform/path/common/pathService.js';
 import { BrowserPathService } from '../../../workbench/services/path/browser/pathService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
@@ -37,7 +38,7 @@ import { emptyEditorServiceState } from '../../../workbench/test/common/testEdit
 import { createTestFileService, registerTestComponentServices, createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
 import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
 import { ITitleService } from '../../../workbench/services/title/browser/titleService.js';
-import { IGitHubService as ISessionsGitHubService } from '../../contrib/github/browser/githubService.js';
+import { IGitHubService as ISessionsGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
 import { IFileService, FileSystemProviderCapabilities } from '../../../platform/files/common/files.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
@@ -81,7 +82,8 @@ import { ServiceCollection } from '../../../platform/instantiation/common/servic
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { ISessionsConversationService } from '../../services/sessions/common/sessionsConversation.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { ISessionsService, SessionsService } from '../../../sessions/services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
 import { createTestArtifactCatalogService, createTestDocsService } from '../common/testArtifactCatalogService.js';
@@ -535,9 +537,12 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.equal(part.domNode.querySelector('.ash-editor-group, .ash-editor-title-control, [role=tab]'), null);
 	const closeButtons = part.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-chat-slot-close:not([hidden]) button');
 	assert.equal(closeButtons.length, 2);
+	const closingChat = closeButtons[1]!.closest('.ash-sessions-chat-slot')?.querySelector('.ash-sessions-chat-content');
+	assert.ok(closingChat?.isConnected);
 	closeButtons[1]!.click();
 	assert.equal(part.domNode.querySelector('.ash-sessions-chat-slot-close:not([hidden])'), null);
 	await content.captureActiveDraft();
+	assert.equal(closingChat.isConnected, false);
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-slot').length, 1);
 	assert.ok(part.domNode.querySelector('.ash-sessions-chat-view.single-chat'));
 	const retainedInput = part.domNode.querySelector('.ash-chat-input-part');

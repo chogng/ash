@@ -6,7 +6,7 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { IAutomationDialogService } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { SessionId } from '../../../../workbench/services/sessions/common/session.js';
 import { SessionsSearchPicker } from './searchPicker.js';

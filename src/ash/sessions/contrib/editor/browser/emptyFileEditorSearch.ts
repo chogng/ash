@@ -21,8 +21,9 @@ import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/se
 import { chatExecutionWorkspace, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { ChatConversationPageContext } from '../../../common/contextkeys.js';
 import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
-import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
-import { referenceForSelection, referenceKey } from '../../../services/sessions/browser/visibleSessions.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 const codeFiles = SessionsCodeEditorContext.isEqualTo(true);
 export const sessionFileSearchWhen = ContextKeyExpr.or(codeFiles, ChatConversationPageContext.isEqualTo(true));

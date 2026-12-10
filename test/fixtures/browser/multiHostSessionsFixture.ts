@@ -15,16 +15,16 @@ import { createDisconnectedRendererApi } from '../../../src/ash/workbench/browse
 import { IChatService, type ChatAgent, type ThreadRead, type Thread, type StartTurnOptions, type ModelCatalogEntry } from '../../../src/ash/workbench/services/chat/common/chatService.js';
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService, type IAgentSkill } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
-import { ISessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
+import { ISessionGroupsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionComparisonService } from '../../../src/ash/workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
-import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsService.js';
 import type { ISessionsProvider } from '../../../src/ash/workbench/contrib/sessions/common/sessionsProvider.js';
 import { sessionIdentity, threadIdentity, type AgentTreeNode, type ISession, type ISessionGitBranch, type SessionGitBranch } from '../../../src/ash/workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../src/ash/workbench/services/sessions/common/workspaceSelection.js';
 import { saveSessionGridState } from '../../../src/ash/sessions/services/sessions/browser/sessionGridState.js';
-import { referenceForSelection } from '../../../src/ash/sessions/services/sessions/browser/visibleSessions.js';
+import { referenceForSelection } from '../../../src/ash/workbench/services/sessions/browser/visibleSessions.js';
 import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
 import { buildOpenSessionLinkUri } from '../../../src/ash/platform/agentHost/common/openSessionLink.js';
 import { sessionProviderAuthority } from '../../../src/ash/workbench/contrib/sessions/common/sessionIdentity.js';
@@ -294,7 +294,7 @@ export function installMultiHostSessionsFixture(): {
 						: { type: 'current' },
 					readCatalog: async (id: string) => id === addressedChat?.sessionId ? addressedChat : catalogSession(),
 					subscribe: async (value: ISession) => value.sessionId === addressedChat?.sessionId ? addressedChat : session, unsubscribe: async () => { },
-					restore: async (target: ISession) => {
+					unarchiveSession: async (target: ISession) => {
 						record('restore', target.sessionId, 'same');
 						if (failArchiveRestore) {
 							failArchiveRestore = false;
@@ -369,7 +369,7 @@ export function installMultiHostSessionsFixture(): {
 		},
 		async showComparisonGroup() {
 			const groups = services.get(ISessionGroupsService);
-			const group = await groups.create('Compare · Refactor the cache', undefined, 'comparison');
+			const group = await groups.createGroup('Compare · Refactor the cache', undefined, 'comparison');
 			const [first, second, judge] = ['Host A', 'Host B', 'Judge'].map(name => {
 				const id = sessionIdentity(name, 'same', 'local-agent-host');
 				return { sessionId: id, threadId: id };

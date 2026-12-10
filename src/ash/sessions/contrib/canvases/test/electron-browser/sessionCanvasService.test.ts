@@ -14,14 +14,15 @@ import { IEditorPart } from '../../../../../workbench/browser/parts/editor/edito
 import type { ICanvasOwner } from '../../../../../workbench/common/canvasReference.js';
 import type { CanvasInput } from '../../../../../workbench/contrib/canvases/common/canvas.js';
 import type { IEditorGroup } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
-import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { SessionCanvasContextService } from '../../electron-browser/sessionCanvasService.js';
 import { IAgentHostCanvasCollection } from '../../../../../workbench/contrib/canvases/common/agentHostCanvas.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
-import { IPinnedCanvasService } from '../../browser/pinnedCanvases.js';
+import { IPinnedCanvasService } from '../../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
 
 suite('Sessions Canvas ownership', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();

@@ -1,10 +1,10 @@
 import './media/sessionItemActions.css';
-import { type ISessionsListModelService } from '../services/sessions/browser/sessionsListModelService.js';
+import { type ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Separator, SubmenuAction, type IAction } from '../../base/common/actions.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
-import type { SessionsViewSelection } from '../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { localize } from '../../nls.js';
 import { MenusRegistry, type MenuId } from '../../platform/actions/common/actions.js';

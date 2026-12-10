@@ -6,7 +6,8 @@ import { IOutputService } from '../../../../../workbench/services/output/common/
 import { IViewDescriptorService, ViewContainerLocation, WorkbenchViewContainerId } from '../../../../../workbench/common/views.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { CustomViewService, ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { CustomViewService } from '../../../../services/customView/browser/customViewService.js';
+import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import assert from 'node:assert/strict';
 import { suite, suiteSetup, test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -19,7 +20,7 @@ import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.j
 import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
-import { AbstractCustomView } from '../../../../services/customView/browser/customView.js';
+import { AbstractCustomView } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -43,7 +44,7 @@ import { ILifecycleService, StartupKind } from '../../../../../workbench/service
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
 import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';
 import { IPaneCompositePartService } from '../../../../../workbench/services/panecomposite/browser/panecomposite.js';
-import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/views/sessionsView.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';

@@ -21,7 +21,7 @@ import { diagnosticPayload } from '../../../../../workbench/contrib/chat/common/
 import { SessionsAgentSessionService } from '../../../../browser/agentHost/sessionsAgentSessionService.js';
 import { SessionConversationLinks } from '../../../../browser/agentHost/sessionConversationLinks.js';
 import { buildOpenSessionLinkUri, parseOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
-import type { ISessionsService } from '../../browser/sessionsService.js';
+import type { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionFileSystemContribution } from '../../../../contrib/providers/agentHost/browser/sessionFileSystemContribution.js';
 import type { IAgentHostFileSystemService } from '../../../../../workbench/services/agentHost/common/agentHostFileSystemService.js';
 import { sessionIdentity, type ISession } from '../../../../../workbench/services/sessions/common/session.js';

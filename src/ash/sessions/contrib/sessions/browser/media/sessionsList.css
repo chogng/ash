@@ -667,3 +667,18 @@
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size40);
 }
+
+.ash-sessions-window
+	.ash-context-view-hover:has(> .ash-hover > .ash-sessions-list-preview) {
+	--ash-hover-background: var(--ash-editor-background);
+	--ash-hover-foreground: var(--ash-foreground);
+	--ash-hover-border: var(--ash-contrastBorder, var(--ash-widget-border));
+	box-shadow: 0 6px 20px
+		color-mix(in srgb, var(--ash-widget-shadow) 70%, transparent);
+}
+
+.ash-high-contrast
+	.ash-sessions-window
+	.ash-context-view-hover:has(> .ash-hover > .ash-sessions-list-preview) {
+	box-shadow: none;
+}

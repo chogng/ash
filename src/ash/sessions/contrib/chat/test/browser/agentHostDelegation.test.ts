@@ -1,4 +1,5 @@
 import '../../browser/agentHostDelegation.js';
+import '../../../sessionComparison/browser/sessionComparison.contribution.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -8,36 +9,43 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IConfigurationService, type IConfigurationOverrides } from '../../../../../platform/configuration/common/configuration.js';
+import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
+import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IQuickInputService, QuickInputHideReason, type IQuickPick, type IQuickPickDidAcceptEvent, type IQuickInputHideEvent, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
-import { SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
+import { SessionComparisonService } from '../../../../../workbench/contrib/sessions/browser/sessionComparisonService.js';
 import { ISessionComparisonService } from '../../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
-import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
+import { OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../../workbench/common/sessionComparisonConstants.js';
+import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { ISessionsService, type SessionsViewSelection } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { ISessionComparisonViewService } from '../../../sessionComparison/browser/sessionComparisonViewService.js';
 
 test('Compare Agents sends identical tasks in parallel from separate worktrees and supports Judge retry and isolated synthesis', async () => {
 	const dom = new JSDOM('', { url: 'https://ash.test' });
 	using browser = { [Symbol.dispose]: () => dom.window.close() };
 	using aria = setARIAContainer(dom.window.document.body);
-	using services = new InstantiationService();
+	const registrations = getSingletonServiceDescriptors().filter(([id]) => id === ISessionComparisonService || id === ISessionComparisonViewService);
+	assert.equal(registrations.length, 2);
+	using services = new InstantiationService(new ServiceCollection(...registrations));
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'comparison-test' });
 	using contexts = new ContextKeyService();
 	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IStorageService, storage);
-	const comparisons = services.createInstance(SessionComparisonService);
-	services.registerInstance(ISessionComparisonService, comparisons);
+	const comparisons = services.get(ISessionComparisonService);
 	const source = { sessionId: 'source', providerId: 'host', status: 'active', workspace: { authorityId: 'local', root: '/project' } } as ISession;
+	const catalog: ISession[] = [source];
 	const workspace = { type: 'local', root: '/project' } as const;
 	const model = { provider: 'fixture', model: 'participant-model' };
 	const targets = ['Alpha', 'Beta'];
@@ -77,8 +85,8 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	let judgeReply = 'invalid verdict';
 	const group = { sectionId: 'comparison', name: 'Compare · Implement the fix', kind: 'comparison', sessionIds: grouped };
 	services.registerInstance(ISessionGroupsService, {
-		groups: [group],
-		async create(name: string, _signal: AbortSignal | undefined, kind: string) {
+		getGroups: () => [group],
+		async createGroup(name: string, _signal: AbortSignal | undefined, kind: string) {
 			assert.equal(kind, 'comparison');
 			assert.equal(name, 'Compare · Implement the fix');
 			return group;
@@ -89,7 +97,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 		},
 	} as unknown as ISessionGroupsService);
 	services.registerInstance(ISessionsManagementService, {
-		sessions: [source],
+		sessions: catalog,
 		createUntitledSession() { return { untitledSessionId: `judge-${++judgeCount}` }; },
 		setUntitledSessionAgent() { },
 		async materializeUntitledSession(id: string) { return { session: { sessionId: id }, threadId: `${id}-thread` }; },
@@ -229,4 +237,11 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	assert.deepEqual(submissions.at(-1)?.model, model);
 	assert.match(submissions.at(-1)?.text ?? '', /Preserve the public API/);
 	assert.deepEqual(grouped, ['Alpha', 'Beta', 'judge-1', 'judge-2', 'synthesis']);
+
+	// Open a saved attempt by its stored thread ID, not by current group order.
+	catalog.push({ ...source, sessionId: 'Beta', chats: [{ threadId: 'Beta-thread', status: 'active' } as ISession['chats'][number]] });
+	opened.length = 0;
+	const openComparison = CommandsRegistry.getCommand(OPEN_SESSION_COMPARISON_COMMAND_ID)!;
+	await services.invokeFunction(openComparison, group.sectionId);
+	assert.deepEqual(opened, ['Beta']);
 });

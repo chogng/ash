@@ -1,6 +1,6 @@
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ScopedSessionConversationPane } from '../../../browser/parts/scopedSessionConversationPane.js';
-import type { SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
+import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
 import { NativeChatWidget } from './widget/nativeChatWidget.js';
 import { AshChatModel } from './ashChatModel.js';

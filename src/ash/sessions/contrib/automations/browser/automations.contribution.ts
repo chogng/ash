@@ -2,8 +2,8 @@ import { registerSingleton, InstantiationType } from '../../../../platform/insta
 import { IAutomationService } from '../../../../workbench/services/automation/common/automationService.js';
 import { IAutomationRunner } from '../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { IAutomationDialogService } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
-import { ProviderAutomationService } from './providerAutomationService.js';
-import { AutomationRunner } from './automationRunner.js';
+import { ProviderAutomationService } from '../../../../workbench/contrib/sessions/browser/automations/providerAutomationService.js';
+import { AutomationRunner } from '../../../../workbench/contrib/sessions/browser/automations/automationRunner.js';
 import { AutomationDialogService } from './automationDialogService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';

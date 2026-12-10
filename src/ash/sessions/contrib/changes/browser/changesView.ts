@@ -19,7 +19,7 @@ import { IChatService, canPreviewTurnChange, createThreadChangeFileResource } fr
 import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { createDiffEditorInput } from '../../../../workbench/common/editor/diffEditorInput.js';
 import { createMultiDiffEditorInput } from '../../../../workbench/contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { autorun, derived, observableValue } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -31,7 +31,7 @@ import { ChangesViewMode, type IChangesThreadFileItem } from '../../../../workbe
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 import { SessionChangesStatsCache } from '../../../../workbench/services/sessions/common/sessionChangesStatsCache.js';
 import { createSessionFileChange, matchesSessionFileChange, type IActiveSessionThread, type ISessionFileChange } from '../../../../workbench/services/sessions/common/session.js';
-import { IWorkspaceFolderLabelService } from '../../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
+import { IWorkspaceFolderLabelService } from '../../../../workbench/services/workspaces/common/workspaceFolderLabelService.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 
 interface IChangesTurnFileItem extends ISessionFileChange {

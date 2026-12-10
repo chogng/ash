@@ -1,5 +1,5 @@
-import { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
-import { ISessionsListModelService, SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
+import { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
+import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -83,7 +83,7 @@ function createReviewServices(profileId: string): InstantiationService {
 	}));
 	services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-	services.registerInstance(ISessionGroupsService, { groups: [] } as unknown as ISessionGroupsService);
+	services.registerInstance(ISessionGroupsService, { getGroups: () => [] } as unknown as ISessionGroupsService);
 	services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, undefined));
 	return services;
 }
@@ -299,7 +299,9 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 	const loaded = new DeferredPromise<void>();
 	using listener = branch.value.onDidChange(() => { void loaded.complete(undefined); });
 	branch.resolve();
-	branch.resolve();
+	assert.deepEqual(threadReads, [], 'catalog prefetch does not read thread history');
+	branch.resolve({ allowHistoryRead: true });
+	branch.resolve({ allowHistoryRead: true });
 	await loaded.p;
 	assert.deepEqual(branch.value.get(), { kind: 'target', name: 'main' });
 	assert.equal((await provider.readCatalog(session.sessionId, initial))?.chats[0]?.gitBranch, branch);
@@ -326,7 +328,7 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 	assert.equal(moved.value.get(), undefined);
 	const movedLoaded = new DeferredPromise<void>();
 	using movedListener = moved.value.onDidChange(() => { void movedLoaded.complete(undefined); });
-	moved.resolve();
+	moved.resolve({ allowHistoryRead: true });
 	await movedLoaded.p;
 	assert.deepEqual(moved.value.get(), { kind: 'target', name: 'feature' });
 	assert.deepEqual(gitReads, ['/worktree', '/another-worktree']);

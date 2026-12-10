@@ -19,7 +19,7 @@ import { IsSessionsWindowContext } from '../../../../workbench/common/contextkey
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { pickPullRequest, pickPullRequestRepository } from './pullRequestPicker.js';

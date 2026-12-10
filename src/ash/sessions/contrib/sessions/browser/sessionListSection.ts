@@ -22,7 +22,7 @@ import type { ProjectSummary } from '../../../../platform/projects/common/projec
 import { Menus } from '../../../browser/menus.js';
 import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
-import { SessionListPreview } from './sessionHoverContent.js';
+import { SessionListPreview } from '../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 
 export function rowMoreAction(run: () => void, project: boolean): IAction {
 	const label = project

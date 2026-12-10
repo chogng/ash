@@ -15,7 +15,7 @@ import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browse
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { belongsToAutomationView } from '../automationsConstants.js';
+import { belongsToAutomationView } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.Automations,
