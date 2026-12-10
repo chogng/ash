@@ -2019,8 +2019,8 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 	await expect(titlebarAccounts).toHaveCount(top ? 1 : 0);
 	if (top) {
 		await expect(navigation.getByRole('button', { name: 'Accounts', exact: true })).toHaveCount(0);
-		await expect(titlebarAccounts.locator('.ash-icon')).toHaveCSS('width', '18px');
-		await expect(titlebarAccounts.locator('.ash-icon')).toHaveCSS('height', '18px');
+		await expect(titlebarAccounts.locator('.ash-icon')).toHaveCSS('width', '16px');
+		await expect(titlebarAccounts.locator('.ash-icon')).toHaveCSS('height', '16px');
 		await expect(titlebarAccounts).toHaveAttribute('aria-haspopup', 'menu');
 	}
 	for (const icon of await icons.all()) {
@@ -2118,16 +2118,12 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 		await chat.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Navigation Dock', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitemradio', { name: position, exact: true }).click();
-		if (position === 'Side') {
-			await expect(navigation).toHaveClass(/labeled/u);
-		} else {
-			await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`)).toBeVisible();
-			await expect(navigation).toHaveClass(/horizontal/u);
-		}
+		await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`).filter({ has: navigation })).toBeVisible();
+		await expect(navigation).toHaveCSS('flex-direction', position === 'Side' ? 'column' : 'row');
 	};
 	await setPosition('Side');
 	await chat.click();
-	await expectActivityIconSize(navigation, 18);
+	await expectActivityIconSize(navigation, 16);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
 	const hoverVariables = ['--ash-toolbar-hoverBackground', selectionToken];
 	const previousHoverStyles = await navigation.evaluate((element, variables) => {
@@ -2156,7 +2152,7 @@ test('Sessions navigation retains its own selection and hover skin across naviga
 	}
 	for (const position of ['Top', 'Bottom', 'Side'] as const) {
 		await setPosition(position);
-		await expectActivityIconSize(navigation, 18);
+		await expectActivityIconSize(navigation, 16);
 		await expectNavigationSkin();
 		await page.mouse.move(600, 400);
 		await chat.hover();
@@ -2372,10 +2368,10 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			let activityNavigation = page.locator('.ash-sessions-activity-content');
 			const sideNavigation = (window: Page) => window.locator('[data-part="sidebar"] > .ash-sessions-activity-host.side .ash-sessions-activity-content');
 			await expect(sideNavigation(page)).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 18);
+			await expectActivityIconSize(activityNavigation, 16);
 			const code = await new Workbench(page).switchAgentWindowMode('code');
 			const codeNavigation = sideNavigation(code);
-			await expectActivityIconSize(codeNavigation, 18);
+			await expectActivityIconSize(codeNavigation, 16);
 			await codeNavigation.getByRole('button', { name: 'More', exact: true }).click();
 			await expect(code.getByRole('menuitemradio', { name: 'Collab', exact: true })).toHaveCount(0);
 			await code.keyboard.press('Escape');
@@ -2405,11 +2401,11 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			await updateSettings('top');
 			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
 			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 18);
+			await expectActivityIconSize(activityNavigation, 16);
 			page = await workbench.reopenAgentsWindow(application, page);
 			activityNavigation = page.locator('.ash-sessions-activity-content');
 			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 18);
+			await expectActivityIconSize(activityNavigation, 16);
 			const titlebarAccounts = page
 				.locator('[data-part="titlebar"]')
 				.getByRole('button', { name: 'Accounts', exact: true });
@@ -2420,12 +2416,12 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			await expect(titlebarAccounts).toHaveAttribute('aria-expanded', 'false');
 			await updateSettings('bottom');
 			await expect(page.locator('.ash-sessions-activity-host.bottom .ash-sessions-activity-content.horizontal')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 18);
+			await expectActivityIconSize(activityNavigation, 16);
 			await expect(page.locator('.ash-sessions-activity-host.bottom').getByRole('button', { name: 'Accounts', exact: true })).toBeVisible();
 			await expect(titlebarAccounts).toHaveCount(0);
 			await updateSettings('default');
 			await expect(sideNavigation(page)).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 18);
+			await expectActivityIconSize(activityNavigation, 16);
 		} finally {
 			const snapshot = await readUserSettings(workbench.page);
 			await writeUserSettings(workbench.page, original, snapshot.revision);

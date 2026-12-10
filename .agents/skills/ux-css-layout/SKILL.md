@@ -308,7 +308,7 @@ The legacy Agents-specific `--ash-agents-fontSize-*` and `--ash-agents-fontWeigh
 
 ### Lxicon size — icon `font-size`
 
-Lxicons use **16px (base)**, **12px (compact)** or **18px (large)**. Agent Window primary actions, navigation, menus and resource items explicitly use large; inline metadata and auxiliary indicators use compact. Keep the base token at 16px in every window; choose a size at the consumer instead of overriding the base token on a window root.
+Lxicons use **16px (base)**, **12px (compact)** or **18px (large)**. Agent Window primary actions, navigation, menus and resource items render at 16px by aligning the large token to the base token on the window root; shared consumers keep the large token for IDE surfaces. Inline metadata and auxiliary indicators use compact. Keep the base token at 16px in every window; choose a size at the consumer instead of overriding the base token on a window root.
 
 | px | Variable | Use |
 |----|----------|-----|

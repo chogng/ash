@@ -375,7 +375,7 @@ test('ChatGPT sidebar icon picker selects, persists and resets a conversation ic
 	await trigger.hover();
 	await expect(trigger).toHaveCSS('background-color', actionHover);
 	await expect(editIcon).toBeVisible();
-	await expect(editIcon).toHaveCSS('width', '18px');
+	await expect(editIcon).toHaveCSS('width', '16px');
 	await title.hover();
 	await title.focus();
 	await page.keyboard.press('Shift+Tab');

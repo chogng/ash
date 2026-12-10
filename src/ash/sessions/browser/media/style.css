@@ -13,6 +13,8 @@
 	--ash-fontSize-label1: 14px;
 	--ash-fontSize-label2: 11px;
 	--ash-fontSize-label3: 10px;
+	/* The Agents Window draws icons at the base size; the large token stays for IDE surfaces. */
+	--ash-lxiconFontSize-large: var(--ash-lxiconFontSize);
 	--ash-sessions-sidebar-hover-background: var(
 		--ash-list-hoverBackground,
 		ButtonFace
@@ -36,7 +38,7 @@
 	--ash-action-widget-filter-divider-content: "";
 	--ash-action-widget-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-icon-font-family: "Ash UI Variable";
-	--ash-icon-font-weight: 550;
+	--ash-icon-font-weight: 400;
 	--snapshot-presentation: neutral;
 }
 
@@ -128,22 +130,6 @@
 	width: var(--ash-lxiconFontSize-large);
 	height: var(--ash-lxiconFontSize-large);
 	flex-basis: var(--ash-lxiconFontSize-large);
-}
-
-/* Dedicated SVG artwork keeps its paints; normalize its linework in this host. */
-.ash-sessions-window
-	.ash-icon:not(.ash-icon-default-font)
-	.ash-icon-artwork
-	[stroke] {
-	stroke-width: 1.25px;
-}
-
-/* The catalog's opaque masks clip one half of these inside-aligned strokes. */
-.ash-sessions-window
-	.ash-icon:not(.ash-icon-default-font)
-	.ash-icon-artwork
-	[stroke][mask] {
-	stroke-width: 2.5px;
 }
 
 .ash-sessions-window,

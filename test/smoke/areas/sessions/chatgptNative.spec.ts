@@ -1557,7 +1557,7 @@ test.describe('Unified Chat sidebar', () => {
 						await expect(button).toHaveCSS('width', '24px');
 						await expect(button).toHaveCSS('height', '24px');
 						await expect(button).toHaveCSS('border-radius', '6px');
-						await expect(button.locator('.ash-icon').first()).toHaveCSS('font-size', '18px');
+						await expect(button.locator('.ash-icon').first()).toHaveCSS('font-size', '16px');
 					}
 				}
 				const editorLines = card.locator('.stanza-editor-line-text');

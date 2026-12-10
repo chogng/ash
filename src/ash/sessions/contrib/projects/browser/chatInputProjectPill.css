@@ -19,8 +19,10 @@
 	flex: none;
 	inline-size: var(--ash-toolbar-actionSize);
 	block-size: var(--ash-toolbar-actionSize);
-	margin-inline-start: var(--ash-spacing-size40);
+	margin-inline-start: var(--ash-spacing-size20);
+	/* Center the filled glyph on the picker's leading icon slot so the label keeps its position. */
 	padding: 0;
+	padding-inline-start: var(--ash-spacing-size20);
 }
 
 .ash-chat-input-project-pill-remove[hidden],

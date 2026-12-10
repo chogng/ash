@@ -446,7 +446,7 @@ suite('Projects toolbar', () => {
 					await expect(close).toHaveCSS('width', '28px');
 					await expect(close).toHaveCSS('height', '28px');
 					await expect(close).toHaveCSS('border-radius', '8px');
-					await expect(close.locator('[data-ash-icon-id="dialog-close"]')).toHaveCSS('width', '18px');
+					await expect(close.locator('[data-ash-icon-id="dialog-close"]')).toHaveCSS('width', '16px');
 					const alignment = await close.evaluate(button => {
 						const header = button.closest('header')!.getBoundingClientRect();
 						const target = button.getBoundingClientRect();
@@ -657,7 +657,9 @@ suite('Projects toolbar', () => {
 			await expect(dialog).toHaveCount(0);
 
 			await expect(toolbar.getByRole('button')).toHaveCount(2);
-			await expect(filter.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
+			const filterIcon = filter.locator('[data-ash-icon-id="list-filter"]');
+			await expect(filterIcon).toBeVisible();
+			await expect(filterIcon).toHaveCSS('font-size', '16px');
 			await expect(create.locator('[data-ash-icon-id="add"]')).toBeVisible();
 			await expect(toolbar.locator('button[tabindex="0"]')).toHaveCount(1);
 			await filter.press('ArrowDown');

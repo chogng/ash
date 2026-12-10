@@ -927,6 +927,16 @@
       "rendering": "symbolic"
     },
     {
+      "id": "kanban",
+      "file": "kanban.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "kanban-filled",
+      "file": "kanban-filled.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "kebab-vertical",
       "file": "kebab-vertical.svg",
       "rendering": "symbolic"

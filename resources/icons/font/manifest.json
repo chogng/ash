@@ -405,7 +405,9 @@
     "desktop": "E193",
     "new-chat-session": "E194",
     "hook": "E195",
-    "paste": "E196"
+    "paste": "E196",
+    "kanban-filled": "E197",
+    "kanban": "E198"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -593,6 +595,8 @@
     "issues": "395b8c3063d79730c29631a307870b05a9a53fb76a031c7acefb611d3490889e",
     "italic": "aa83357788097407ebd6ff8494697f322dd5bdc3d6b2f9636cf126f0f30a889e",
     "italics": "21bc1a379f91dab6943cd24086b5e5e8bc9d3944b04b4ebe05117dc685d0cff9",
+    "kanban-filled": "dddd657f59b12a70d72c8e422bbb2b0c419c79b8668e68bf86d22471e076a74a",
+    "kanban": "307e68aa2c397dc5c8266f1ea2a8580e1ed9d6ad5a774c81651cf7fc44fa017d",
     "kebab-vertical": "3406c85d1c928683ae6f4140cc891fb24ae9e12cd959f67098b5efee5efdfd4f",
     "keyboard-tab": "de33482d3f27e9f5ee44da3afbc6d375ad2b0039170f10303046bed224f93b6f",
     "language-server": "93e7940f2a542062b411e96470ec3355f684a034ebf530804ffa42ac55a3a9dd",

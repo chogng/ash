@@ -73,7 +73,7 @@ VS Code 的 `base/browser/ui/icons/iconSelectBox.ts` 是图标选择控件。Ash
 
 Desktop 的字体成品由共享 `base/browser/ui/lxicons` 拥有。`lxicon.woff2` 保持 IDE 原稿的
 轮廓和线宽，默认字重 400；`lxicon-variable.woff2` 为 Agent Window 提供 16px 下的
-1.25px 线框轮廓，字体族和字重 550 仅由 `.ash-sessions-window` 选择。两份成品来自
+1px 线框轮廓，字体族和字重 400 仅由 `.ash-sessions-window` 选择。两份成品来自
 同一套 SVG 和码点清单。固定颜色、白色填充、透明描边按原绘制顺序保留在字体层内。
 只有四个已确认的侧栏字形支持真实粗细插值，其余 Agent Window
 字形固定在当前设计线宽，选中不切换实心。

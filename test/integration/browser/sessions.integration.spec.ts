@@ -450,7 +450,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(collabPin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin');
 		await expect(collabPin).toHaveCSS('padding-inline-start', '0px');
 		await expect(collabPin).toHaveCSS('padding-inline-end', '0px');
-		await expect(collabPin.locator('.ash-icon-label-icon')).toHaveCSS('width', '18px');
+		await expect(collabPin.locator('.ash-icon-label-icon')).toHaveCSS('width', '16px');
 		const collabRow = collab.locator('..');
 		for (const target of [collab, collabPin]) {
 			await target.hover();
@@ -1504,8 +1504,8 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('[data-part="sidebar"] .ash-pane-composite-title').getByRole('button', { name: chinese ? '更多会话操作' : 'More Sessions Actions', exact: true })).toBeVisible();
 		const projectToggle = projects.locator(':scope > h3 button');
 		const projectChevron = projectToggle.locator('.ash-sessions-list-section-icon');
-		await expect(projectChevron).toHaveCSS('width', '18px');
-		await expect(projectChevron).toHaveCSS('height', '18px');
+		await expect(projectChevron).toHaveCSS('width', '16px');
+		await expect(projectChevron).toHaveCSS('height', '16px');
 		await expect(projectChevron).toHaveCSS('visibility', 'hidden');
 		await projectToggle.hover();
 		await expect(projectChevron).toHaveCSS('visibility', 'visible');

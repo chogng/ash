@@ -189,6 +189,8 @@ export const lxiconsLibrary = {
 	issues: registerLxicon("issues", 0xe095),
 	italic: registerLxicon("italic", 0xe173),
 	italics: registerLxicon("italics", 0xe096),
+	kanban: registerLxicon("kanban", 0xe198),
+	kanbanFilled: registerLxicon("kanban-filled", 0xe197),
 	kebabVertical: registerLxicon("kebab-vertical", 0xe097),
 	keyboardTab: registerLxicon("keyboard-tab", 0xe098),
 	languageServer: registerLxicon("language-server", 0xe13c),

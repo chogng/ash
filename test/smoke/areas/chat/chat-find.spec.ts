@@ -91,7 +91,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 					await expect(action).toHaveCSS('width', '24px');
 					await expect(action).toHaveCSS('height', '24px');
 					await expect(action).toHaveCSS('border-radius', '6px');
-					await expect(action.locator('.ash-icon')).toHaveCSS('font-size', '18px');
+					await expect(action.locator('.ash-icon')).toHaveCSS('font-size', '16px');
 				}
 				await expect(find).toHaveCSS('border-radius', '8px');
 				await expect(find.locator('.ash-input-box')).toHaveCSS('border-radius', '6px');

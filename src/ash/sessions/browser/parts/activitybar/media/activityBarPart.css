@@ -22,10 +22,19 @@
 }
 
 .ash-sessions-window .ash-workbench-window-edge-activitybar {
+	position: relative;
 	background: var(--ash-sideBar-background);
+	--ash-lxiconFontSize-large: 20px;
+}
+
+.ash-sessions-window .ash-workbench-window-edge-activitybar::after {
+	/* Keep the full rail width available to center the icon slots. */
+	position: absolute;
+	inset: 0 0 0 auto;
 	border-right: var(--ash-strokeThickness) solid
 		var(--ash-sideBar-border, var(--ash-contrastBorder, var(--ash-border)));
-	--ash-lxiconFontSize-large: 20px;
+	content: "";
+	pointer-events: none;
 }
 
 .ash-sessions-activity-bar-document,
