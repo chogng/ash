@@ -79,6 +79,23 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(calls, ['browser', 'desktop']);
 	});
 
+	test('a delayed Chat entry cannot finish after a later Code switch', async () => {
+		using fixture = new EntryFixture();
+		const preparingChat = new DeferredPromise<void>();
+		const prepared = new DeferredPromise<void>();
+		using command = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, async () => {
+			await preparingChat.complete();
+			await prepared.p;
+			await fixture.service.openEntry(chatEntry);
+		});
+		const chat = fixture.service.open('chat');
+		await preparingChat.p;
+		const code = fixture.service.open('code');
+		await prepared.complete();
+		await Promise.all([chat, code]);
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
+	});
+
 	test('the shared side panel command is scoped to conversation pages', async () => {
 		using fixture = new EntryFixture();
 		const commands = fixture.commands;
@@ -1034,7 +1051,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.opened, [{ id: documentEntry.sidebarContainerId, focus: false }, { id: entry.sidebarContainerId, focus: false }]);
 		assert.equal(fixture.contextKeys.getValue(entry.activityContext), true);
 
-		const savedMode = fixture.storage.get('sessions.layout.activeEntryMode', StorageScope.WORKSPACE);
+		const savedMode = fixture.storage.get('sessions.layout.windowMode', StorageScope.WORKSPACE);
 		await fixture.service.openEntry(chatEntry);
 		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		await fixture.service.openEntry(entry);
@@ -1047,7 +1064,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		fixture.dispose();
 
 		using restored = new EntryFixture();
-		restored.storage.store('sessions.layout.activeEntryMode', savedMode, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		restored.storage.store('sessions.layout.windowMode', savedMode, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		await restored.service.openEntry(entry, undefined, { source: 'restore' });
 		assert.equal(restored.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		assert.deepEqual(restored.opened, [{ id: entry.sidebarContainerId, focus: false }]);

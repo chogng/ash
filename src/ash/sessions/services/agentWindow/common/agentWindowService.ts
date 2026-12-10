@@ -5,18 +5,13 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { IObservable } from '../../../../base/common/observable.js';
 import type { SessionsConversationKind } from '../../sessions/common/sessionsConversation.js';
 import type { EditorOpenTarget } from '../../../../workbench/services/editor/common/editorService.js';
-import type { AgentWindowMode, IOpenAgentsWindowOptions } from '../../../../platform/native/common/nativeHost.js';
+import type { AgentWindowMode } from '../../../../platform/native/common/nativeHost.js';
 
 export type { AgentWindowMode } from '../../../../platform/native/common/nativeHost.js';
 
 export const AGENT_WINDOW_CONTRIBUTION_ID = 'workbench.contrib.agentWindow';
+export const AGENT_WINDOW_MODE_STORAGE_KEY = 'sessions.layout.windowMode';
 export const OPEN_AGENT_WINDOW_MODE_COMMAND = 'sessions.open.mode';
-
-/** The desktop host assigns each renderer a fixed window role. An embedded workbench composes both roles locally. */
-export interface IAgentWindowHost {
-	readonly mode: AgentWindowMode;
-	open(mode: AgentWindowMode, target?: Omit<IOpenAgentsWindowOptions, 'mode'>): Promise<void>;
-}
 
 export function agentWindowStateKey(key: string, mode: AgentWindowMode | undefined): string {
 	return mode ? `${key}.${mode}` : key;
@@ -25,7 +20,7 @@ export function agentWindowStateKey(key: string, mode: AgentWindowMode | undefin
 /** Features describe their shared hosts; resource categories and workspace models stay with the feature. */
 export interface IAgentWindowEntry {
 	readonly id: string;
-	/** Use 'current' to retain the window mode, including on restoration. */
+	/** Documents default to Code and other content defaults to Chat. Shared entries can retain the current mode. */
 	readonly agentWindowMode?: AgentWindowMode | 'current';
 	readonly activityContext: string;
 	readonly content: 'conversation' | 'documents' | 'editor';
@@ -53,11 +48,13 @@ export interface IAgentWindowEntry {
 	readonly newSessionCommand?: string;
 	/** Use the shared conversation Part's draft state or supply the state of an entry-owned composer. */
 	readonly newDraft?: 'conversation' | IObservable<boolean>;
-	readonly focus: 'conversation' | 'sidebar' | 'editor';
+	/** Defaults to the conversation for conversation entries and the editor for other entries. */
+	readonly focus?: 'conversation' | 'sidebar' | 'editor';
 }
 
 export interface IAgentWindowEntryOpenOptions {
 	readonly source?: 'restore' | 'startup';
+	/** Defaults to the conversation for conversation entries and the editor for other entries. */
 	readonly focus?: 'conversation';
 }
 
@@ -73,10 +70,8 @@ export interface IAgentWindowSidebarFileOpenOptions extends IAgentWindowSidebarF
 }
 
 export interface IAgentWindowService extends IDisposable {
-	/** The fixed desktop window role, when the host provides independent windows. */
-	readonly hostMode?: AgentWindowMode;
-	/** Open or focus the requested Agent Window and transfer an optional target. */
-	open(mode: AgentWindowMode, target?: Omit<IOpenAgentsWindowOptions, 'mode'>): Promise<void>;
+	/** Reveal the mode's conversation in the current window. */
+	open(mode: AgentWindowMode): Promise<void>;
 	/** The committed browser working-set identity; undefined outside a supported Chat entry. */
 	readonly conversationBrowserContext: IObservable<string | undefined>;
 	/** Browser tabs retained beside the active compact Chat entry. */

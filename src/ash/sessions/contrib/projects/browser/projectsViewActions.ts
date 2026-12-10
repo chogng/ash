@@ -26,13 +26,11 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 	accessor.get(IAgentWindowService).openEntry(
 		{
 			id: 'projects',
-			agentWindowMode: 'chat',
 			activityContext: 'sessions.activity.projectsSelected',
 			content: 'editor',
 			sidebarContainerId: projectsViewContainerId,
 			showEditorTabs: false,
 			restoreCommand: showProjectsCommand,
-			focus: 'editor',
 			editorInput: {
 				resource: URI.from({ scheme: 'ash-projects', path: '/page' }),
 				label: localize('projects.title', 'Projects'),
@@ -86,10 +84,6 @@ class OpenProjects extends Action2 {
 	override async run(accessor: ServicesAccessor, projectId?: unknown, source?: unknown): Promise<void> {
 		if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
 			throw new TypeError(localize('projects.invalidId', 'Choose a valid project.'));
-		}
-		const agentWindow = accessor.get(IAgentWindowService);
-		if (agentWindow.hostMode === 'code' && (source === 'search' || projectId !== undefined)) {
-			return agentWindow.open('chat', { entry: { kind: 'project', id: projectId } });
 		}
 		const projects = accessor.get(IProjectsViewService);
 		const commands = accessor.get(ICommandService);

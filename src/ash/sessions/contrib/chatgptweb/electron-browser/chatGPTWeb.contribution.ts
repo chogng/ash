@@ -32,7 +32,6 @@ import { canUseAshModels } from './chatGPTWidgetModel.js';
 import { OPEN_ASH_CHAT_WITH_MODEL_COMMAND, OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID } from '../../../common/chatWorkspace.js';
 import { openAshChatWithModel } from '../../chat/electron-browser/actions/newChatModelAction.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 
 export const chatGPTWorkspaceSource = {
 	catalog: new SyncDescriptor(ChatGPTList),
@@ -110,11 +109,6 @@ CommandsRegistry.register(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, async (acc
 	if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,240}$/u.test(id)
 		|| typeof accountScope !== 'string' || !/^[a-f0-9]{64}$/u.test(accountScope)) {
 		throw new TypeError('Invalid ChatGPT conversation reference');
-	}
-	const window = accessor.get(IAgentWindowService);
-	if (window.hostMode === 'code') {
-		await window.open('chat', { entry: { kind: 'externalChat', id, accountScope } });
-		return true;
 	}
 	const commands = accessor.get(ICommandService);
 	const conversation = accessor.get(ISessionsConversationService);

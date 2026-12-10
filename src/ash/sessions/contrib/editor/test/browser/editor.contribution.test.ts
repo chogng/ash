@@ -191,7 +191,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const registerEntryActions = () => {
 		const registrations = new DisposableStore();
 		registrations.add(registerHideEditorToolAction(editor, layout, contextKeys, documentContent, runOperation));
-		registrations.add(registerFilesEditorActions(editor, layout, contextKeys, configuration, documentContent, runOperation, runCode, true,
+		registrations.add(registerFilesEditorActions(editor, layout, contextKeys, configuration, documentContent, runOperation, runCode,
 			() => showDocumentEditor(editor, layout, async () => { }), async () => { effects.push('chat files'); }));
 		registrations.add(registerChangesEditorActions(editor, layout, contextKeys, documentContent, runCode));
 		registrations.add(registerChangesEditorTitleActions(editor));

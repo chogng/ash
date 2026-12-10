@@ -111,7 +111,7 @@ suite('ChatGPT entry', () => {
 				}
 			}],
 			[ICommandService, { executeCommand: async (id: string) => { calls.push(id); } }],
-			[IAgentWindowService, { hostMode: 'chat' }],
+			[IAgentWindowService, {}],
 			[ISessionsConversationService, { focus: () => { calls.push('focus'); } }],
 		));
 		const open = CommandsRegistry.getCommand(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID)!;
@@ -198,7 +198,7 @@ suite('ChatGPT entry', () => {
 			assert.equal(entry.editorInput, undefined);
 			assert.equal(entry.sidebarContainerId, CHAT_WORKSPACE_NAVIGATION_ID);
 			assert.equal(entry.content, 'conversation');
-			assert.equal(entry.focus, 'conversation');
+			assert.equal(entry.focus, undefined);
 			assert.ok(entry.chatSource);
 			assert.equal(entry.chatSource, entries[0]!.entry.chatSource);
 		}
@@ -299,10 +299,10 @@ suite('ChatGPT entry', () => {
 		assert.deepEqual(selection.chatSelection.get(), { kind: 'thread', sessionId: 'saved', threadId: 'old-root' });
 		assert.equal(entries.length, 2);
 		for (const entry of entries) {
-			assert.equal(entry.agentWindowMode, 'chat');
+			assert.equal(entry.agentWindowMode, undefined);
 			assert.equal(entry.activityContext, ASH_CHAT_SELECTED_CONTEXT);
 			assert.equal(entry.content, 'conversation');
-			assert.equal(entry.focus, 'conversation');
+			assert.equal(entry.focus, undefined);
 			assert.equal(entry.editorInput, undefined);
 			assert.ok(entry.chatSource);
 			assert.equal(entry.chatSource, entries[0]!.chatSource);

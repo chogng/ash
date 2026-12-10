@@ -4,7 +4,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { equals } from '../../../../base/common/objects.js';
 import { localize } from '../../../../nls.js';
 import { autorun, observableFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../base/common/observable.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation } from '../../../../workbench/contrib/sessions/browser/sessionNavigation.js';
@@ -14,7 +14,7 @@ import type { SessionWorkspaceSelection } from '../../../../workbench/services/s
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../common/welcome.js';
 import { ICustomViewService } from '../../customView/browser/customViewService.js';
-import type { AgentWindowMode, IAgentWindowHost } from '../../agentWindow/common/agentWindowService.js';
+import type { AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ClosedItemHistory } from './closedItemHistory.js';
 import { SessionsRecencyHistory, type SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
@@ -105,22 +105,21 @@ export class SessionsService extends Disposable implements ISessionsService {
 	readonly onDidChange = this._onDidChange.event;
 
 	constructor(
-		private readonly host: IAgentWindowHost | undefined,
+		private readonly storageMode: AgentWindowMode | undefined,
 		@ISessionsManagementService sessionService: ISessionsManagementService,
 		@IStorageService private readonly storage: IStorageService,
 		@ICustomViewService private readonly customViews: ICustomViewService,
 		@ICommandService private readonly commands: ICommandService,
 	) {
 		// Validate persisted input before allocating subscriptions that a failed constructor cannot release.
-		const storedState = loadSessionGridState(storage, host?.mode);
+		const storedState = loadSessionGridState(storage, storageMode);
 		super();
-		this.agentWindowMode = host?.mode ?? 'chat';
 		this.sessionService = sessionService;
-		if (host?.mode !== 'code') this.compactSelection.set(loadChatSelection(storage), undefined);
+		this.compactSelection.set(loadChatSelection(storage), undefined);
 		this.chatCatalog = observableFromEvent(this, sessionService.onDidChange, () => ({
 			sessions: sessionService.sessions, drafts: sessionService.untitledSessions,
 		}));
-		this.recency = new SessionsRecencyHistory(storage, host?.mode);
+		this.recency = new SessionsRecencyHistory(storage, storageMode);
 		this.storedState = storedState;
 		this._register(storage.onWillSaveState(() => this.saveState()));
 		this._register(sessionService.onDidChange(() => this.syncFromSessionService()));
@@ -294,7 +293,6 @@ export class SessionsService extends Disposable implements ISessionsService {
 		return this.openReference({ kind: 'session', sessionId, threadId }, options);
 	}
 	async openThread(sessionId: SessionId, threadId: ThreadId, options?: ISessionOpenOptions & { readonly sideBySide?: boolean; }): Promise<void> {
-		if (options?.reveal === 'code' && this.host?.mode === 'chat') return this.host.open('code', { conversation: { sessionId, threadId } });
 		const revision = ++this._navigationRevision;
 		const started = performance.now();
 		const sideBySide = options?.sideBySide === true;
@@ -321,8 +319,8 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 	async openUntitledSession(untitledSessionId: string, options?: ISessionOpenOptions): Promise<void> {
 		if (this.isDisposed) return;
-		if (this.host?.mode === 'chat') {
-			if (!this.sessionService.untitledSessions.some(draft => draft.untitledSessionId === untitledSessionId && draft.kind === 'chat')) return;
+		if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)
+			&& this.sessionService.untitledSessions.some(draft => draft.untitledSessionId === untitledSessionId && draft.kind === 'chat')) {
 			const current = this.chatSelection.get();
 			if (current?.kind !== 'draft' || current.id !== untitledSessionId) this.setChatSelection({ kind: 'draft', id: untitledSessionId });
 			await this.commands.executeCommand(SHOW_ASH_CHAT_COMMAND);
@@ -487,7 +485,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (!this.initialized) {
 			return;
 		}
-		saveSessionGridState(this.storage, this.slots.snapshot(), this.sessionService.untitledSessions, this.host?.mode);
+		saveSessionGridState(this.storage, this.slots.snapshot(), this.sessionService.untitledSessions, this.storageMode);
 	}
 
 	private materializedReference(reference: SessionsViewReference): SessionsViewReference {
@@ -549,10 +547,6 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	private async openReference(reference: SessionsViewReference, options: ISessionOpenOptions | undefined): Promise<void> {
-		if (!this.isDisposed && reference.kind === 'session' && options?.reveal === 'code' && this.host?.mode === 'chat') {
-			await this.host.open('code', { conversation: { sessionId: reference.sessionId, threadId: reference.threadId } });
-			return;
-		}
 		if (!this.isDisposed && this.activate(reference) && options?.reveal === 'code') {
 			await this.commands.executeCommand('sessions.open.code', 'conversation');
 		}

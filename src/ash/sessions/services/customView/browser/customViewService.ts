@@ -33,12 +33,15 @@ export class CustomViewService extends Disposable implements ICustomViewService 
 	readonly activeCustomViewOpen = this.opening;
 	readonly activeCustomView = derived(reader => this.opening.read(reader)?.descriptor);
 	private desired: string | undefined;
-	private readonly storageKey: string;
 
-	constructor(mode: AgentWindowMode | undefined, @ILogService private readonly log: ILogService, @IStorageService private readonly storage: IStorageService) {
+	constructor(legacyMode: AgentWindowMode | undefined, @ILogService private readonly log: ILogService, @IStorageService private readonly storage: IStorageService) {
 		super();
-		this.storageKey = agentWindowStateKey(activeViewKey, mode);
-		this.desired = storage.get(this.storageKey, StorageScope.WORKSPACE) ?? storage.get(activeViewKey, StorageScope.WORKSPACE);
+		this.desired = storage.get(activeViewKey, StorageScope.WORKSPACE);
+		if (legacyMode) {
+			this.desired ??= storage.get(agentWindowStateKey(activeViewKey, legacyMode), StorageScope.WORKSPACE);
+			storage.store(activeViewKey, this.desired, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			for (const mode of ['chat', 'code'] as const) storage.remove(agentWindowStateKey(activeViewKey, mode), StorageScope.WORKSPACE);
+		}
 	}
 
 	registerCustomView(descriptor: ICustomViewDescriptor, options?: { readonly restore?: boolean; }): IDisposable {
@@ -46,10 +49,6 @@ export class CustomViewService extends Disposable implements ICustomViewService 
 		const registered = { descriptor, ...(options?.restore === false ? { restorable: false as const } : {}) };
 		this.descriptors.set(descriptor.id, registered);
 		if (this.desired === descriptor.id) {
-			if (this.storageKey !== activeViewKey && this.storage.get(activeViewKey, StorageScope.WORKSPACE) === descriptor.id) {
-				if (registered.restorable !== false) this.storage.store(this.storageKey, descriptor.id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-				this.storage.remove(activeViewKey, StorageScope.WORKSPACE);
-			}
 			if (registered.restorable === false) this.hideCustomView();
 			else this.opening.set({ descriptor, source: 'restore' }, undefined);
 		}
@@ -69,13 +68,13 @@ export class CustomViewService extends Disposable implements ICustomViewService 
 		const { descriptor, restorable } = registered;
 		if (descriptor.acceptsState && (options?.state === undefined || !descriptor.acceptsState(options.state))) { return; }
 		this.desired = id;
-		this.storage.store(this.storageKey, id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storage.store(activeViewKey, id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		this.opening.set({ descriptor, restorable, source: options?.source ?? 'explicit', ...(options?.state !== undefined ? { state: options.state } : {}) }, undefined);
 	}
 
 	hideCustomView(tx?: ITransaction): void {
 		this.desired = undefined;
-		this.storage.remove(this.storageKey, StorageScope.WORKSPACE);
+		this.storage.remove(activeViewKey, StorageScope.WORKSPACE);
 		this.opening.set(undefined, tx);
 	}
 }

@@ -21,8 +21,9 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 		{ key: 'ctrl+alt+shift+f9', command: 'sessions.artifacts.open.design' },
 		{ key: 'ctrl+alt+shift+f10', command: 'workbench.action.chat.openAgentPicker' },
 	]));
-	let page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind);
 	const mode = page.locator('.ash-window-mode-control');
+	const code = mode.getByRole('button', { name: 'Code', exact: true });
 	const chat = mode.getByRole('button', { name: 'Chat / Agents', exact: true });
 	const checkCommand = async (id: string, count: number) => {
 		const commands = new QuickAccess(page);
@@ -57,7 +58,11 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(chat).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('.ash-bots-page')).toBeHidden();
 
-	page = await new Workbench(page).switchAgentWindowMode('code');
+	await chat.focus();
+	await chat.press('ArrowRight');
+	await expect(code).toBeFocused();
+	await code.press('Enter');
+	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	for (const id of codeCommands) await checkCommand(id, 1);
 	if (target.appServerMode !== 'disabled') for (const id of serverCommands) await checkCommand(id, 1);
 	for (const id of chatCommands) await checkCommand(id, 0);
@@ -79,7 +84,8 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await page.keyboard.press('Control+Alt+Shift+F8');
 	await expect(page.locator('.ash-bots-page')).toBeVisible();
 	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
-	page = await new Workbench(page).switchAgentWindowMode('chat');
+	expect(await workbench.openAgentsWindow(target.kind, 'chat')).toBe(page);
+	await expect(chat).toHaveAttribute('aria-pressed', 'true');
 	await page.keyboard.press('Control+Alt+Shift+F9');
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });

@@ -422,14 +422,6 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 	}
 
 	private async open(id: string, signal: AbortSignal, sidebarContainerId?: string): Promise<void> {
-		if (this.agentWindow.hostMode === 'code') {
-			signal.throwIfAborted();
-			const accountScope = this.chat.state.get().catalogScope;
-			if (accountScope && /^[A-Za-z0-9_-]{1,240}$/u.test(id)) {
-				await this.agentWindow.open('chat', { entry: { kind: 'externalChat', id, accountScope } });
-			}
-			return;
-		}
 		const command = this.chat.native ? SHOW_EXPERIMENTAL_CHATGPT : 'sessions.show.chatgpt';
 		if (!await showChatListConversation(this.commands, this.agentWindow, command, signal, sidebarContainerId)) return;
 		await this.chat.select(id);

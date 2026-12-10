@@ -153,10 +153,6 @@ export function isAgentWindowMode(value: unknown): value is AgentWindowMode {
 export interface IOpenAgentsWindowOptions {
 	readonly mode?: AgentWindowMode;
 	readonly conversation?: { readonly sessionId: string; readonly threadId: string; };
-	readonly entry?: { readonly kind: 'project'; readonly id?: string; }
-	| { readonly kind: 'bot' | 'chatCreation'; readonly id: string; }
-	| { readonly kind: 'artifactDraft'; readonly name: string; readonly content: string; }
-	| { readonly kind: 'externalChat'; readonly id: string; readonly accountScope: string; };
 	readonly draft?: {
 		readonly text: string;
 		/** Optional resource is the original source URI; content is a snapshot or an instruction catalog path. */
@@ -299,26 +295,9 @@ export function validateOpenAgentsWindow(value: unknown): IOpenAgentsWindowOptio
 	if (value === undefined) return undefined;
 	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Invalid Agents Window options');
 	const options = value as Record<string, unknown>;
-	if (Object.keys(options).some(key => key !== 'mode' && key !== 'conversation' && key !== 'draft' && key !== 'entry')
+	if (Object.keys(options).some(key => key !== 'mode' && key !== 'conversation' && key !== 'draft')
 		|| (options.mode !== undefined && !isAgentWindowMode(options.mode))) throw new TypeError('Invalid Agents Window options');
-	if (options.mode === undefined && options.conversation === undefined && options.draft === undefined && options.entry === undefined) throw new TypeError('Agents Window options require a target');
-	if (options.entry !== undefined) {
-		const entry = options.entry;
-		if (!isRecord(entry) || options.mode !== (entry.kind === 'bot' || entry.kind === 'artifactDraft' ? 'code' : 'chat')
-			|| options.conversation !== undefined || options.draft !== undefined) throw new TypeError('Invalid Agents Window entry');
-		if (entry.kind === 'externalChat') {
-			if (Object.keys(entry).sort().join(',') !== 'accountScope,id,kind'
-				|| typeof entry.id !== 'string' || !/^[A-Za-z0-9_-]{1,240}$/u.test(entry.id)
-				|| typeof entry.accountScope !== 'string' || !/^[a-f0-9]{64}$/u.test(entry.accountScope)) throw new TypeError('Invalid Agents Window external chat');
-		} else if (entry.kind === 'artifactDraft') {
-			if (Object.keys(entry).sort().join(',') !== 'content,kind,name' || typeof entry.content !== 'string'
-				|| typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 4096) throw new TypeError('Invalid Agents Window artifact attachment');
-		} else if (Object.keys(entry).some(key => key !== 'kind' && key !== 'id')
-			|| (entry.kind !== 'project' && entry.kind !== 'bot' && entry.kind !== 'chatCreation')
-			|| (entry.id === undefined ? entry.kind !== 'project' : typeof entry.id !== 'string' || !entry.id.trim() || entry.id.length > 4096)) {
-			throw new TypeError('Invalid Agents Window entry');
-		}
-	}
+	if (options.mode === undefined && options.conversation === undefined && options.draft === undefined) throw new TypeError('Agents Window options require a target');
 	if (options.conversation !== undefined) {
 		const conversation = options.conversation;
 		if (!conversation || typeof conversation !== 'object' || Array.isArray(conversation)) throw new TypeError('Invalid Agents Window conversation');

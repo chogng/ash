@@ -32,9 +32,8 @@ export function registerFilesEditorActions(
 	documentContent: IObservable<boolean>,
 	runOperation: (operation: () => Promise<void>) => Promise<void>,
 	runCode: (operation: () => Promise<void>) => Promise<void> | false,
-	code: boolean,
 	showDocumentEditor: () => Promise<void>,
-	openChatFiles: (() => Promise<void>) | undefined,
+	openChatFiles: () => Promise<void>,
 ): IDisposable {
 	const codeWhen = SessionsCodeEditorContext.isEqualTo(true);
 	const chatTools = ChatConversationPageContext.isEqualTo(true);
@@ -43,21 +42,20 @@ export function registerFilesEditorActions(
 		layout.showPart('editor');
 	};
 	const title = localize2({ bundle: 'ash', key: 'sessions.layout.openFiles' }, 'Files');
-	const filesWhen = code ? openChatFiles ? ContextKeyExpr.or(codeWhen, chatTools)! : codeWhen : chatTools;
+	const filesWhen = ContextKeyExpr.or(codeWhen, chatTools)!;
 	const disposables = new DisposableStore();
 	disposables.add(registerEditorAddTabAction({ id: NEW_FILE_TAB_COMMAND_ID, title, icon: Lxicon.folder }, title, filesWhen, 0, async (_accessor, argument) => {
-		const inCode = code && documentContent.get();
+		const inCode = documentContent.get();
 		const mode = inCode ? codeWhen : chatTools;
 		if (!contextKeys.contextMatchesRules(mode)) return;
 		if (inCode) {
 			await runCode(() => openFiles(argument));
 		} else {
 			await runOperation(async () => {
-				if (contextKeys.contextMatchesRules(mode)) await openChatFiles?.();
+				if (contextKeys.contextMatchesRules(mode)) await openChatFiles();
 			});
 		}
 	}));
-	if (!code) return disposables;
 	const editorVisible = editorVisibleContext.bindTo(contextKeys);
 	const detailsVisible = detailsVisibleContext.bindTo(contextKeys);
 	const fileEditorsVisible = filesVisibleContext.bindTo(contextKeys);

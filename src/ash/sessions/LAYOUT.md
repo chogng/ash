@@ -10,9 +10,11 @@ Exact dimensions, styling, action placement, and regression behavior belong in c
 
 ## Shared Parts and mode content
 
-Desktop Chat and Code each have their own window, renderer, editor parts and default conversation sidebar. Both windows compose content through the same Workbench part classes. Pages without a dedicated sidebar retain the window's conversation sidebar. The embedded browser Workbench composes Chat and Code in one page.
+Desktop and browser each compose Chat and Code in one Agent Window Workbench. The shared Parts host each mode's sidebar, conversation and editors. Switching mode retains the other mode's conversation selection, drafts and editor groups. Feature pages without a dedicated sidebar use the active mode's conversation sidebar.
 
-The titlebar switcher calls `IAgentWindowService.open(mode)` to open or focus the desktop window. Main assigns each renderer its role. `sessions.agentWindowMode` exposes that role to menus, keybindings and the Activity Bar. In the embedded Workbench, the active entry supplies the role. Feature pages use `openEntry(descriptor)` to compose their content within a window. New opens a draft in that window. Navigation order and pins use profile preferences. Each window restores its own entry, sidebar and Custom Views.
+The title bar calls `IAgentWindowService.open(mode)` to reveal the mode in place. Electron Main opens or focuses the shared native window for requests from the IDE, the command line and system shortcuts. A handoff selects its destination in that renderer. The active entry supplies `sessions.agentWindowMode` to menus, keybindings and the Activity Bar. The renderer restores the last entry and mode. Navigation order and pins use profile preferences.
+
+Features register views and editor panes, then call `openEntry(descriptor)` to compose them. Document entries select Code by default. Conversation and product editor entries select Chat unless they declare another mode. Shared pages can retain the current mode. Conversation entries focus the conversation by default. Other entries focus the editor unless they request the sidebar.
 
 | Surface                           | Shared host        | Mode-owned content                                                                       |
 | --------------------------------- | ------------------ | ---------------------------------------------------------------------------------------- |
@@ -28,7 +30,7 @@ The Agents Window has no Banner Part or reserved notice row. Restricted Mode and
 
 Compact Chat opens transcript web links in a retained browser editor group beside SessionsPart. Each Chat entry owns and restores its group independently of Code session working sets. Opening or focusing its browser keeps the Chat entry, source, selection and draft. Entry switches hide the group while retaining live pages; closing its last tab hides the editor area and returns focus to Chat. Main remains the owner of browser page state and storage.
 
-Each render process owns its `SessionsPart` and selection. Chat uses its compact source view. Code uses the retained session grid. The view factory binds each source to the shared `ChatWidget` with its composer and transcript capabilities. Both windows read durable conversation data from the same App Server. ChatGPT's window-scoped service owns its active conversation, drafts and operations. The Electron adapter handles credentials, streaming and verification in Main.
+One `SessionsPart` switches between Chat's compact source view and Code's retained session grid. The view factory binds each source to the shared `ChatWidget` with its composer and transcript capabilities. The window reads durable conversations from App Server. ChatGPT's window-scoped service owns its active conversation, drafts and operations. The Electron adapter handles credentials, streaming and verification in Main.
 
 Layout variants arrange these shared hosts differently. Desktop-specific editor/detail docking and phone navigation may require separate layout implementations; they do not justify `ProjectsPart`, `ArtifactsPart` or another Part for each page. Conversation-grid ownership remains governed by the Sessions model and its own composition contract, independently of document editing.
 

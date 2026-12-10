@@ -363,11 +363,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				}
 			}
 			const openThread = async (signal: AbortSignal, sessionId: string, threadId: string, sidebarContainerId?: string) => {
-				if (agentWindow.hostMode === 'code') {
-					signal.throwIfAborted();
-					await agentWindow.open('chat', { conversation: { sessionId, threadId } });
-					return;
-				}
 				if (await showChatListConversation(commands, agentWindow, SHOW_ASH_CHAT_COMMAND, signal, sidebarContainerId)) {
 					view.selectChatThread(sessionId, threadId);
 				}

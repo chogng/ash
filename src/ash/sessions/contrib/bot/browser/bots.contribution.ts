@@ -78,7 +78,6 @@ registerAction2(class OpenBots extends Action2 {
 CommandsRegistry.register('sessions.show.bot', (accessor, id: unknown) => {
 	if (typeof id !== 'string' || !id.trim()) throw new TypeError('Invalid bot identity');
 	const agentWindow = accessor.get(IAgentWindowService);
-	if (agentWindow.hostMode === 'chat') return agentWindow.open('code', { entry: { kind: 'bot', id } });
 	const bots = accessor.get(IBotsViewState);
 	return agentWindow.openEntry(botsEntry, () => {
 		bots.activeBot.set(bots.entries.get().some(entry => entry.id === id) ? id : 'user', undefined);

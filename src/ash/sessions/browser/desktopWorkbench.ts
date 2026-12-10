@@ -92,12 +92,11 @@ class SessionsWorkbenchLayoutStateModel {
 	constructor(
 		private readonly storageService: IStorageService,
 		private readonly defaults: SessionsWorkbenchLayoutState,
-		private readonly mode: AgentWindowMode | undefined,
+		private readonly legacyMode: AgentWindowMode | undefined,
 	) { }
 
 	private readKey(key: SessionsWorkbenchLayoutStorageKey): string {
-		const scoped = agentWindowStateKey(key.key, this.mode);
-		return this.storageService.get(scoped, key.scope) === undefined ? key.key : scoped;
+		return this.storageService.get(key.key, key.scope) !== undefined ? key.key : agentWindowStateKey(key.key, this.legacyMode);
 	}
 
 	get state(): SessionsWorkbenchLayoutState {
@@ -151,12 +150,12 @@ class SessionsWorkbenchLayoutStateModel {
 
 	save(state: SessionsWorkbenchLayoutState): void {
 		const storage = this.storageService;
-		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.SIDEBAR_WIDTH, state.sidebar.width, this.mode);
-		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.SIDEBAR_VISIBLE, state.sidebar.visible, this.mode);
-		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.AUXILIARYBAR_WIDTH, state.auxiliarybar.width, this.mode);
-		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.AUXILIARYBAR_VISIBLE, state.auxiliarybar.visible, this.mode);
-		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.EDITOR_WIDTH, state.editor.width, this.mode);
-		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.EDITOR_VISIBLE, state.editor.visible, this.mode);
+		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.SIDEBAR_WIDTH, state.sidebar.width);
+		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.SIDEBAR_VISIBLE, state.sidebar.visible);
+		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.AUXILIARYBAR_WIDTH, state.auxiliarybar.width);
+		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.AUXILIARYBAR_VISIBLE, state.auxiliarybar.visible);
+		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.EDITOR_WIDTH, state.editor.width);
+		storeLayoutValue(storage, SessionsWorkbenchLayoutStorageKeys.EDITOR_VISIBLE, state.editor.visible);
 	}
 }
 
@@ -195,9 +194,8 @@ function storeLayoutValue(
 	storage: IStorageService,
 	key: SessionsWorkbenchLayoutStorageKey,
 	value: number | boolean,
-	mode: AgentWindowMode | undefined,
 ): void {
-	storage.store(agentWindowStateKey(key.key, mode), value, key.scope, key.target);
+	storage.store(key.key, value, key.scope, key.target);
 }
 
 function storedDimension(value: number | undefined, fallback: number): number {
@@ -305,7 +303,7 @@ function assertDimension(dimension: IDimension): void {
 }
 
 export interface SessionsWorkbenchLayoutOptions {
-	readonly agentWindowMode?: AgentWindowMode;
+	readonly legacyWindowMode?: AgentWindowMode;
 	readonly initialDimension?: IDimension;
 	readonly initialState?: SessionsWorkbenchLayoutState;
 	readonly focus?: () => void;
@@ -444,7 +442,7 @@ export class DesktopWorkbenchLayout
 		this.stateModel = new SessionsWorkbenchLayoutStateModel(
 			storageService,
 			options.initialState ?? createDefaultSessionsWorkbenchLayoutState(this.layoutPolicy, this.initialDimension),
-			options.agentWindowMode,
+			options.legacyWindowMode,
 		);
 		const state = this.stateModel.state;
 		const lastOpen = storageService.get(sidePaneLastOpenKey, StorageScope.PROFILE);

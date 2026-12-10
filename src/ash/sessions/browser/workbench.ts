@@ -372,9 +372,8 @@ import { getSessionsWindowColorOverrides } from '../common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService, SessionsService } from '../services/sessions/browser/sessionsService.js';
-import { IAgentWindowService, type AgentWindowMode, type IAgentWindowHost } from '../services/agentWindow/common/agentWindowService.js';
-import { OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
-import { OPEN_CHAT_CREATION_COMMAND_ID } from '../common/sessionCommands.js';
+import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
+import { SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
 import { isRecord } from '../../base/common/types.js';
 import { handoffArtifactToCodeCommand, openLinkedArtifactCommand } from '../contrib/artifact/common/artifactWorkspace.js';
 import { IArtifactPins } from '../contrib/artifact/browser/artifactPins.js';
@@ -402,7 +401,7 @@ import { ITitleService } from '../../workbench/services/title/browser/titleServi
 import { getSessionsTitlebarPart, type TitlebarPart } from './parts/titlebarPart.js';
 
 export interface IWorkbenchOptions {
-	readonly agentWindowHost?: IAgentWindowHost;
+	readonly initialAgentWindowMode?: AgentWindowMode;
 	/** Host-owned services are borrowed before this window creates its consumers. */
 	readonly serviceCollection?: ServiceCollection;
 	readonly createAppToolsHost?: (services: IInstantiationService) => IDisposable;
@@ -450,10 +449,8 @@ export abstract class Workbench extends Disposable {
 	private lifecycleService!: ILifecycleService;
 	private sessionsView!: SessionsService;
 	private sessionsPart!: SessionsPart;
-	private agentWindowHost: IAgentWindowHost | undefined;
-	private showConversation!: () => Promise<void>;
+	private showConversation!: (mode?: AgentWindowMode) => Promise<void>;
 	private openAshChat!: (sessionId: string, threadId: string) => Promise<void>;
-	private openRequestedEntry!: (entry: NonNullable<AgentsWindowHandoff['entry']>) => Promise<void>;
 	private openLinkedArtifact!: (resource: string) => Promise<boolean>;
 	private _whenRestored!: Promise<void>;
 	/** Saved session layouts are restored before the host completes startup. */
@@ -490,7 +487,6 @@ export abstract class Workbench extends Disposable {
 		this.lifecycleService = lifecycleService;
 
 		this._domNode = this.createWorkbenchRoot(options.container);
-		if (options.agentWindowHost) this._domNode.dataset.agentWindowMode = options.agentWindowHost.mode;
 		const { layout, keybindingsReady } = this.registerWindowServices(services, options, layoutConstructor, ownerWindow);
 		this.layoutService = layout;
 
@@ -500,7 +496,6 @@ export abstract class Workbench extends Disposable {
 		const notifications = services.get(INotificationService);
 		this.registerConversationCommands(services);
 		const commandService = services.get(ICommandService);
-		this.agentWindowHost = options.agentWindowHost;
 		this.openAshChat = async (sessionId, threadId) => {
 			const catalog = services.get(ISessionsManagementService);
 			const session = await catalog.readCatalog(sessionId);
@@ -512,21 +507,10 @@ export abstract class Workbench extends Disposable {
 			this.sessionsView.selectChatThread(sessionId, threadId);
 			await commandService.executeCommand(SHOW_ASH_CHAT_COMMAND);
 		};
-		this.openRequestedEntry = async entry => {
-			switch (entry.kind) {
-				case 'project': await commandService.executeCommand('sessions.open.projects', entry.id, 'search'); return;
-				case 'bot': await commandService.executeCommand('sessions.show.bot', entry.id); return;
-				case 'chatCreation': await commandService.executeCommand(OPEN_CHAT_CREATION_COMMAND_ID, entry.id); return;
-				case 'artifactDraft': await commandService.executeCommand(handoffArtifactToCodeCommand, { name: entry.name, content: entry.content }); return;
-				case 'externalChat':
-					if (!await commandService.executeCommand(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, 'chatgpt-web', entry.accountScope, entry.id)) {
-						throw new Error('External Chat conversation is unavailable');
-					}
-			}
-		};
-		this.showConversation = () => options.agentWindowHost?.mode === 'code'
+		const contextKeys = services.get(IContextKeyService);
+		this.showConversation = (mode = contextKeys.getValue<AgentWindowMode>(AgentWindowModeContext.key)) => mode === 'code'
 			? commandService.executeCommand('sessions.open.code', 'conversation')
-			: commandService.executeCommand(options.agentWindowHost && CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND) ? SHOW_CHAT_WORKSPACE_COMMAND : 'sessions.open.chat');
+			: services.get(IAgentWindowService).open('chat');
 		this.openLinkedArtifact = resource => commandService.executeCommand<boolean>(openLinkedArtifactCommand, resource);
 		const activitybar = this._register(services.createInstance(ActivityBarPart, this.domNode));
 		const setActivityBarLocation = this.createActivityBar(services, sidebar, activitybar, accountMenu, !!options.api.agentHosts, options.createExternalActivityBarHost);
@@ -555,14 +539,16 @@ export abstract class Workbench extends Disposable {
 
 	async acceptHandoff(options: AgentsWindowHandoff): Promise<void> {
 		await this.whenRestored;
-		if (options.mode && options.mode !== this.agentWindowHost?.mode) throw new Error('The handoff targets a different Agent Window');
 		if (options.artifact) {
 			if (!await this.openLinkedArtifact(options.artifact)) throw new Error(localize({ bundle: 'ash.artifacts', key: 'linkWorkspace' }, 'The artifact’s original workspace is unavailable.'));
 			return;
 		}
-		if (options.entry) return this.openRequestedEntry(options.entry);
-		if (options.conversation && this.agentWindowHost?.mode === 'chat') return this.openAshChat(options.conversation.sessionId, options.conversation.threadId);
-		await this.showConversation();
+		if (options.conversation && options.mode === 'chat') return this.openAshChat(options.conversation.sessionId, options.conversation.threadId);
+		if (!options.conversation && !options.draft) {
+			if (options.mode) await this.showConversation(options.mode);
+			return;
+		}
+		await this.showConversation('code');
 		if (options.conversation) {
 			await this.sessionsView.openThread(options.conversation.sessionId, options.conversation.threadId);
 			const selected = this.sessionsView.activeSelection;
@@ -574,7 +560,7 @@ export abstract class Workbench extends Disposable {
 				this.sessionsView.openNewSession(undefined, { workspace });
 			}
 		}
-		await this.showConversation();
+		await this.showConversation('code');
 		if (options.draft) this.sessionsPart.restoreDraft(options.draft);
 	}
 
@@ -614,8 +600,12 @@ export abstract class Workbench extends Disposable {
 		}
 		const hostPolicies = new ServiceCollection(...[...serviceCollection.entries()].filter(([id]) => id === IPolicyService));
 		const windowServices = new ServiceCollection(...[...serviceCollection.entries()].filter(([id]) => id !== IPolicyService));
-		if (options.agentWindowHost) windowServices.set(ICustomViewService, new SyncDescriptor(CustomViewService, [options.agentWindowHost.mode], true));
-		if (options.agentWindowHost?.mode === 'chat') windowServices.set(IChatWindowService, new SyncDescriptor(ChatWindowService, ['chat'], true));
+		if (options.nativeHostApi) {
+			const savedMode = storage.get(AGENT_WINDOW_MODE_STORAGE_KEY, StorageScope.WORKSPACE);
+			const legacyMode = options.initialAgentWindowMode ?? (savedMode === 'code' ? 'code' : 'chat');
+			windowServices.set(ICustomViewService, new SyncDescriptor(CustomViewService, [legacyMode], true));
+			windowServices.set(IChatWindowService, new SyncDescriptor(ChatWindowService, ['chat'], true));
+		}
 		windowServices.set(IDiffEditorCommandsService, new SyncDescriptor(SessionsDiffEditorCommandsService, [], true));
 		// The scope's services can persist state while disposing; borrowed storage must outlive them.
 		this._register(storage);
@@ -810,7 +800,7 @@ export abstract class Workbench extends Disposable {
 		const sessions = this._register(services.createInstance(SessionsManagementService, provider.id));
 		services.registerInstance(ISessionsManagementService, sessions);
 		services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, services.get(IChatListCatalog)));
-		const view = this._register(services.createInstance(SessionsService, options.agentWindowHost));
+		const view = this._register(services.createInstance(SessionsService, options.nativeHostApi ? 'code' : undefined));
 		const windowUsage = services.createInstance(SessionsWindowUsageService);
 		this.logService.trace('sessions.navigation', 'Sessions window started', { count: windowUsage.windowOpenCount, hadPriorWindowOpen: windowUsage.hadPriorWindowOpen });
 		this._register(view.onDidFinishThreadOpen(result => this.logService.trace('sessions.navigation', 'Thread open finished', result)));
@@ -1028,11 +1018,13 @@ export abstract class Workbench extends Disposable {
 
 		const contextKeys = this._register(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);
-		if (options.agentWindowHost) AgentWindowModeContext.bindTo(contextKeys).set(options.agentWindowHost.mode);
+		if (options.initialAgentWindowMode) AgentWindowModeContext.bindTo(contextKeys).set(options.initialAgentWindowMode);
 		const layout = this._register(services.createInstance(layoutConstructor, this.domNode, {
 			focus: () => this.sessionsPart?.focus(),
 			auxiliaryWindows: services.get(IAuxiliaryWindowService),
-			agentWindowMode: options.agentWindowHost?.mode,
+			legacyWindowMode: options.nativeHostApi
+				? options.initialAgentWindowMode ?? (services.get(IStorageService).get(AGENT_WINDOW_MODE_STORAGE_KEY, StorageScope.WORKSPACE) === 'code' ? 'code' : 'chat')
+				: undefined,
 		}));
 		services.registerInstance(IAgentWorkbenchLayoutService, layout);
 		const notificationService = this._register(services.createInstance(NotificationService));
@@ -1074,18 +1066,20 @@ export abstract class Workbench extends Disposable {
 		ChatContextKeys.imagePreviewPresentation.bindTo(contextKeys).set('popup');
 		// The command palette uses the window context. Each chat widget still supplies its own input context.
 		const replyOnlyInput = ChatContextKeys.replyOnlyInput.bindTo(contextKeys);
-		replyOnlyInput.set(contextKeys.getValue(AgentWindowModeContext.key) !== 'code');
+		const updateMode = () => {
+			const mode = contextKeys.getValue<AgentWindowMode>(AgentWindowModeContext.key) ?? 'chat';
+			this.domNode.dataset.agentWindowMode = mode;
+			replyOnlyInput.set(mode === 'chat');
+			this.sessionsView.setAgentWindowMode(mode);
+		};
+		updateMode();
 		this._register(toDisposable(() => replyOnlyInput.reset()));
 		const workspaceFolderCount = WorkspaceFolderCountContext.bindTo(contextKeys);
 		workspaceFolderCount.set(workspace.getWorkspace().folders.length);
 		this._register(workspace.onDidChangeWorkspace(() => workspaceFolderCount.set(workspace.getWorkspace().folders.length)));
 		const agentWindowModeKeys = new Set([AgentWindowModeContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(agentWindowModeKeys)) {
-				const mode = contextKeys.getValue<AgentWindowMode>(AgentWindowModeContext.key) ?? 'chat';
-				replyOnlyInput.set(mode === 'chat');
-				this.sessionsView.setAgentWindowMode(mode);
-			}
+			if (event.affectsSome(agentWindowModeKeys)) updateMode();
 		}));
 		// Locale changes resolve the host, which uses this window's context keys.
 		services.registerInstance(ILocaleService, this._register(services.createInstance(WorkbenchLocaleService)));
@@ -1137,7 +1131,7 @@ export abstract class Workbench extends Disposable {
 		const commandService = services.get(ICommandService);
 		this._register(registerExtensionManagementActions());
 		const preferences = this._register(services.createInstance(SessionsPreferences, this.domNode, async () => {
-			if (this.agentWindowHost?.mode !== 'chat') await commandService.executeCommand('sessions.open.code');
+			if (services.get(IContextKeyService).getValue(AgentWindowModeContext.key) === 'code') await commandService.executeCommand('sessions.open.code');
 			// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 			this.layoutService.showPart('editor');
 		}, () => services.get(IAgentWindowService).whenCustomViewReady()));
@@ -1205,7 +1199,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IViewDescriptorService, viewDescriptors);
 		services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
 		services.registerSingleton(IArtifactCanvasEditorService, () => services.createInstance(ArtifactCanvasEditorService));
-		this._register(registerSessionsNavigation(options.agentWindowHost?.mode));
+		this._register(registerSessionsNavigation());
 		const sidebar = this._register(services.createInstance(SidebarPart, this.domNode));
 		return { titlebar, sidebar, flatLayout };
 	}
@@ -1219,10 +1213,6 @@ export abstract class Workbench extends Disposable {
 			if (!accessor.get(IContextKeyService).getValue(AppServerAvailableContext.key)
 				|| this.configurationService.getValue<boolean>(ChatAIDisabledSettingId) === true) return;
 			const { name, content } = value;
-			if (this.agentWindowHost?.mode === 'chat') {
-				await this.agentWindowHost.open('code', { entry: { kind: 'artifactDraft', name, content } });
-				return;
-			}
 			const commands = accessor.get(ICommandService);
 			const management = accessor.get(ISessionsManagementService);
 			const target = await management.resolveNewSessionTarget();
@@ -1381,7 +1371,6 @@ export abstract class Workbench extends Disposable {
 		const nativeChat = this._register(services.createInstance(NativeChatPaneFactory));
 		const sessionsPart = this._register(
 			services.createInstance(SessionsPart, this.domNode, {
-				compactChatOnly: this.agentWindowHost?.mode === 'chat',
 				newDraftVisible,
 				createComparisonControls: container => services.createInstance(SessionComparisonControls, container),
 				createSessionActivityBar: (container, hasDesktopChatSource) => services.createInstance(
@@ -1417,7 +1406,9 @@ export abstract class Workbench extends Disposable {
 		const notificationService = services.get(INotificationService);
 		const providerScopes = services.get(ISessionProviderScopeService);
 		const sessionsPart = this.sessionsPart;
-		const compactChat = this.agentWindowHost?.mode === 'chat';
+		const contextKeys = services.get(IContextKeyService);
+		const isCompactChat = () => CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND)
+			&& contextKeys.getValue(AgentWindowModeContext.key) === 'chat';
 		const isAgentSessionVisible = () => layout.isPartVisible('sessions') && !sessionsPart.hasDesktopChatSource.get();
 		this._register(autorun(reader => {
 			const { visibleSelections, activeSelection } = view.getSelection(reader);
@@ -1445,6 +1436,7 @@ export abstract class Workbench extends Disposable {
 					if (target.type === 'sessionTarget') {
 						await scope.services.chat.readThread(target.sessionId, target.threadId);
 						assertCurrent();
+						const compactChat = isCompactChat();
 						await view.openThread(scope.identity(target.sessionId), scope.identity(target.threadId), compactChat ? { reveal: 'code' } : options);
 						if (!compactChat && !signal.aborted && !isAgentSessionVisible()) await this.showConversation();
 					} else {
@@ -1459,7 +1451,7 @@ export abstract class Workbench extends Disposable {
 				} finally { listener.dispose(); }
 			},
 			createNewConversation: async options => {
-				if (!options || compactChat) {
+				if (!options || isCompactChat()) {
 					if (options?.providerId || options?.agent) return false;
 					await commandService.executeCommand('sessions.newSession');
 					return true;
@@ -1478,6 +1470,7 @@ export abstract class Workbench extends Disposable {
 			prepareConversationLink: (sessionId, threadId) => conversationLinks.prepare(sessionId, threadId),
 			prepareConversation: (sessionId, threadId) => conversationLinks.prepareConversation(sessionId, threadId),
 			openConversationLink: async (address, options) => {
+				const compactChat = isCompactChat();
 				const { sessionId, threadId } = await conversationLinks.open(address, view, { ...options, reveal: compactChat ? 'code' : undefined });
 				if (compactChat) return;
 				const selected = view.activeSelection;
@@ -1512,7 +1505,7 @@ export abstract class Workbench extends Disposable {
 					sessionId = sessionIdentity(providerId, sessionId, primaryProviderId);
 					threadId = sessionIdentity(providerId, threadId, primaryProviderId);
 				}
-				if (compactChat) {
+				if (isCompactChat()) {
 					const session = await sessions.readCatalog(sessionId);
 					if (session?.kind === 'chat' && session.backendSessionId === undefined) await this.openAshChat(sessionId, threadId);
 					else await view.openThread(sessionId, threadId, { reveal: 'code' });
@@ -1524,7 +1517,7 @@ export abstract class Workbench extends Disposable {
 				focusConversation(sessionId, threadId);
 			},
 			openSideConversation: async (sessionId, threadId) => {
-				if (!isAgentSessionVisible()) await this.showConversation();
+				if (!isAgentSessionVisible()) await this.showConversation('code');
 				await view.openThread(sessionId, threadId, { sideBySide: true });
 				focusConversation(sessionId, threadId);
 			},
@@ -1590,7 +1583,7 @@ export abstract class Workbench extends Disposable {
 		documentServices.registerInstance(IEditorService, editors);
 		documentServices.registerInstance(IEditorGroupsService, editors);
 		if (!services.has(IAgentWindowService)) {
-			services.registerSingleton(IAgentWindowService, () => documentServices.createInstance(AgentWindowService, options.agentWindowHost));
+			services.registerSingleton(IAgentWindowService, () => documentServices.createInstance(AgentWindowService, options.initialAgentWindowMode));
 		}
 		services.registerInstance(IEditorPartsService, editor);
 		services.registerInstance(IEditorPart, editor);
@@ -1632,7 +1625,7 @@ export abstract class Workbench extends Disposable {
 		serviceContributionReady: Promise<void>[],
 	): { auxiliarybar: AuxiliaryBarPart; panel: PanelPart | undefined; customViewPart: CustomViewGridPart; } {
 		const auxiliarybar = this._register(services.createInstance(AuxiliaryBarPart, this.domNode, { id: 'auxiliarybar' }));
-		const panel = options.agentWindowHost?.mode === 'chat' ? undefined : this._register(services.createInstance(PanelPart, this.domNode));
+		const panel = this._register(services.createInstance(PanelPart, this.domNode));
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
 		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
 			[ViewContainerLocation.Sidebar, sidebar],
@@ -1808,9 +1801,9 @@ export abstract class Workbench extends Disposable {
 		this._register(new SessionsModernUIContribution(this.domNode, configurationService));
 		this._register(registerLayoutActions(layout, contextKeys, editor));
 		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.hasDesktopChatSource));
-		if (options.agentWindowHost?.mode !== 'chat') this._register(registerSideChatAction(editor, contextKeys));
+		this._register(registerSideChatAction(editor, contextKeys));
 		this._register(registerAddFileAsContextAction(this.sessionsPart));
-		const terminalContribution = options.agentWindowHost?.mode === 'chat' ? undefined : this._register(registerSessionsTerminalContribution(layout, contextKeys, editor));
+		const terminalContribution = this._register(registerSessionsTerminalContribution(layout, contextKeys, editor));
 		const timeline = this.domNode.ownerDocument.defaultView!.performance;
 		const contributions = this._register(
 			WorkbenchContributionsRegistry.createHost(services, undefined, options.contributionIds, measureWorkbenchContributions(timeline)),
@@ -1909,7 +1902,7 @@ export abstract class Workbench extends Disposable {
 		if (this.isDisposed) return;
 		await view.initialize();
 		if (this.isDisposed) return;
-		if (!view.activeSelection && this.agentWindowHost?.mode !== 'chat') view.openNewSession(undefined, { source: 'restore' });
+		if (!view.activeSelection) view.openNewSession(undefined, { source: 'restore' });
 		publishWorkspaceReady();
 		await agentWindow.restore();
 		if (this.isDisposed) return;

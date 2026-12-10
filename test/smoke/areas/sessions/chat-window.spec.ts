@@ -282,7 +282,7 @@ test('restores the detached window after its last chat tab closes', { tag: ['@el
 	if (target.kind !== 'electron' || !('windows' in application)) return;
 	test.setTimeout(100_000);
 	const agents = await workbench.openAgentsWindow('electron', 'code');
-	await agents.locator('[data-action-id="sessions.newSession"] button').click();
+	await new QuickAccess(agents).runCommand('workbench.action.chat.newChat');
 	await agents.locator('.ash-sessions-chat-slot.active:visible').getByRole('textbox', { name: 'Chat message', exact: true }).focus();
 	await agents.keyboard.insertText('Draft to close');
 	await agents.locator('.ash-sessions-list:visible [data-item^="untitled:"] .ash-sessions-list-item').click({ button: 'right' });

@@ -19,7 +19,6 @@ import './contrib/browserView/browser/sessionBrowserView.contribution.js';
 import './contrib/chatgptweb/common/chatGPTAccountLabel.js';
 import { chatGPTWorkspaceSource } from './contrib/chatgptweb/electron-browser/chatGPTWeb.contribution.js';
 import { registerChatWorkspace } from './contrib/chat/electron-browser/chatWorkspace.contribution.js';
-import type { AgentWindowMode } from '../platform/native/common/nativeHost.js';
 import './sessions.common.main.js';
 import '../platform/update/common/update.config.contribution.js';
 import '../workbench/services/update/electron-browser/updateService.js';
@@ -56,8 +55,8 @@ registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);
 
-export function registerDesktopChatWorkspace(mode: AgentWindowMode): void {
-	registerChatWorkspace(chatGPTWorkspaceSource, mode);
+export function registerDesktopChatWorkspace(): void {
+	registerChatWorkspace(chatGPTWorkspaceSource);
 }
 
 registerChatDeveloperActions();

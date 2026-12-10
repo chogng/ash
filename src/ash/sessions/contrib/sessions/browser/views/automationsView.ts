@@ -13,7 +13,6 @@ import { SyncDescriptor } from '../../../../../platform/instantiation/common/des
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../browser/menus.js';
 import { ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
-import { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID, belongsToAutomationView } from '../automationsConstants.js';
 import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
@@ -958,7 +957,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 	static readonly ID = 'sessions.contrib.automationsCustomView';
 
 	constructor(
-		@IAgentWindowService agentWindow: IAgentWindowService,
 		@ICustomViewService views: ICustomViewService,
 		@ISessionsProvidersService providers: ISessionsProvidersService,
 		@IAutomationService automations: IAutomationService,
@@ -967,7 +965,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 		@INotificationService notifications: INotificationService,
 	) {
 		super();
-		const windowMode = agentWindow.hostMode;
 		const registrations = this._register(new MutableDisposable<DisposableStore>());
 		const scheduledRegistration = this._register(new MutableDisposable<DisposableStore>());
 		const changed = observableSignalFromEvent(this, providers.onDidChangeProviders);
@@ -1010,7 +1007,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 			for (const id of previous.keys()) if (!runs.some(run => run.id === id)) previous.delete(id);
 			for (const run of runs) {
 				const chat = run.definition.target.session.type === 'newChat';
-				if (windowMode && windowMode !== (chat ? 'chat' : 'code')) continue;
 				if (chat && (isWeb || !belongsToAutomationView(run.definition.target, 'chat'))) continue;
 				if (!ready.has(run.providerId) || previous.get(run.id) === run.status) continue;
 				previous.set(run.id, run.status);
@@ -1045,8 +1041,8 @@ export class AutomationsCustomViewContribution extends Disposable {
 		}));
 		this._register(autorun(reader => {
 			changed.read(reader);
-			const supported = windowMode !== 'chat' && providers.getProviders().some(provider => provider.automations !== undefined);
-			const chatSupported = windowMode !== 'code' && !isWeb && !!providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations;
+			const supported = providers.getProviders().some(provider => provider.automations !== undefined);
+			const chatSupported = !isWeb && !!providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations;
 			scheduledAvailable.set(chatSupported);
 			if (chatSupported && !scheduledRegistration.value) {
 				const lifetime = new DisposableStore();

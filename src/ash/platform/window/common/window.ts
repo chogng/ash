@@ -94,7 +94,7 @@ export const AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL = 'ash:sessions:handoff-comp
 
 /** Main can deliver a validated artifact URL after opening its owning workspace. */
 export type AgentsWindowHandoff = (IOpenAgentsWindowOptions & { readonly artifact?: never; })
-	| { readonly artifact: string; readonly mode?: never; readonly conversation?: never; readonly draft?: never; readonly entry?: never; };
+	| { readonly artifact: string; readonly mode?: never; readonly conversation?: never; readonly draft?: never; };
 
 export interface IAgentsWindowHandoffResult {
 	readonly id: string;

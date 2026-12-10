@@ -88,7 +88,7 @@ export class Workbench {
 			await closed;
 			const source = this.page.isClosed() ? application.windows().find(candidate => !candidate.isClosed()) : this.page;
 			if (!source) throw new Error('An open Ash window is required to reopen the Agent Window');
-			return new Workbench(source).openAgentsWindow('electron', isAgentWindowMode(mode) ? mode : 'chat');
+			return new Workbench(source).openAgentsWindow('electron', isAgentWindowMode(mode) ? mode : undefined);
 		}
 		await this.reloadWindow(page);
 		return page;
@@ -102,8 +102,8 @@ export class Workbench {
 				page.locator('[data-action-id="ash.code.open-sessions"] button').click(),
 			]);
 		} else {
-			const existing = await findAgentWindow(page, mode ?? 'chat');
-			if (page === existing) return page;
+			const existing = findAgentWindow(page);
+			if (page === existing) return mode ? this.switchAgentWindowMode(mode) : page;
 			const opened = existing ? Promise.resolve(existing) : page.context().waitForEvent('page');
 			const opening = mode ? page.evaluate(async ({ channel, mode }) => {
 				const { ash } = globalThis as unknown as { ash: ISandboxGlobals; };
@@ -120,17 +120,9 @@ export class Workbench {
 	async switchAgentWindowMode(mode: AgentWindowMode): Promise<Page> {
 		const source = this.page;
 		const button = source.locator('.ash-window-mode-control').getByRole('button', { name: mode === 'code' ? /^(Code|代码)$/u : /^(Chat|聊天) \/ Agents$/u });
-		const role = await source.locator('.ash-sessions-window').getAttribute('data-agent-window-mode');
-		if (!isAgentWindowMode(role) || role === mode) {
-			await button.click();
-			await expect(button).toHaveAttribute('aria-pressed', 'true');
-			return source;
-		}
-		const existing = await findAgentWindow(source, mode);
-		const [target] = await Promise.all([existing ? Promise.resolve(existing) : source.context().waitForEvent('page'), button.click()]);
-		await waitForWindowLoad(target);
-		await target.locator(`.ash-sessions-window[data-agent-window-mode="${mode}"][aria-busy="false"]`).waitFor({ state: 'visible' });
-		return target;
+		await button.click();
+		await expect(button).toHaveAttribute('aria-pressed', 'true');
+		return source;
 	}
 
 	async waitForUiIdle(): Promise<void> {
@@ -140,12 +132,8 @@ export class Workbench {
 	}
 }
 
-async function findAgentWindow(source: Page, mode: AgentWindowMode): Promise<Page | undefined> {
-	const pages = source.context().pages().filter(candidate => !candidate.isClosed() && new URL(candidate.url()).pathname.endsWith('/sessions/electron-browser/sessions.html'));
-	for (const candidate of pages) {
-		if (await candidate.locator(`.ash-sessions-window[data-agent-window-mode="${mode}"]`).count()) return candidate;
-	}
-	return undefined;
+function findAgentWindow(source: Page): Page | undefined {
+	return source.context().pages().find(candidate => !candidate.isClosed() && new URL(candidate.url()).pathname.endsWith('/sessions/electron-browser/sessions.html'));
 }
 
 async function waitForWindowLoad(page: Page): Promise<void> {

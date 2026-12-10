@@ -188,7 +188,7 @@ export class ChatGPTWebContribution extends Disposable implements IWorkbenchCont
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
 			browserContext: chat.state.map(state => ({ id: JSON.stringify([state.catalogScope, state.localConversationId]) })),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
-			restoreCommand: SHOW_CHATGPT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft, focus: 'conversation',
+			restoreCommand: SHOW_CHATGPT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft,
 		};
 		const showChat = async (source?: unknown, create?: unknown) => {
 			chat.setNetworkAvailable(mainWindow?.navigator.onLine ?? true);
@@ -260,7 +260,7 @@ export class ChatGPTExperimentalContribution extends Disposable implements IWork
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
 			browserContext: chat.state.map(state => ({ id: JSON.stringify([state.catalogScope, state.localConversationId]) })),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
-			restoreCommand: SHOW_EXPERIMENTAL_CHATGPT, newSessionCommand: 'sessions.open.new', newDraft, focus: 'conversation',
+			restoreCommand: SHOW_EXPERIMENTAL_CHATGPT, newSessionCommand: 'sessions.open.new', newDraft,
 		};
 		const connect = async (notifyLogin = true): Promise<boolean> => {
 			try {

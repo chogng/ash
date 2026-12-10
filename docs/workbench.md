@@ -49,7 +49,7 @@ Windows 标题栏按所属容器计算系统按钮保留区，显示或应用缩
 
 2026-11-06 在 Windows 11 23H2 x64（22631.6199）、Electron 44.4.5 上，用自托管 Ash 完成 100%、125%、150%、200% 显示缩放验收。IDE、Agents 及各自的辅助窗均完成四边四角拖拽、最大化还原和应用缩放 0、+1、−1。23,135 帧拖拽采样的标题栏和布局断言全部通过。辅助编辑器的紧凑模式、应用菜单与键盘焦点，以及会话弹窗的键盘置顶、返回主窗与输入焦点恢复均通过。场景、日志、截图、录像及 Playwright trace 见 [验收索引](../.build/ash-playwright-mcp/windows-resize/fix-20261106/validation.json)。
 
-Code Sessions 保持独立页面。Workbench 通过 Titlebar action 请求打开 Agents 窗口；Main 持有窗口创建、复用与关闭，Sessions 使用自己的会话状态。`sessions` 可以复用 `workbench` 能力，`workbench` 不反向导入 `sessions`。详情见 [Sessions 说明](../src/ash/sessions/README.md)。
+Agent Window 使用独立的 Sessions 页面。Electron Main 创建、复用和关闭一个 Agent Window。标题栏在同一个 Workbench 内切换 Chat 和 Code，页面贡献挂载到共享 Parts。Sessions 管理会话与页面状态。`sessions` 可以复用 `workbench` 能力，`workbench` 不反向导入 `sessions`。详情见 [Sessions 说明](../src/ash/sessions/README.md)。
 
 ## 构建与验证
 

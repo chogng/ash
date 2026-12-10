@@ -9,7 +9,6 @@ import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common
 import { AgentWindowService, documentEntry } from './agentWindowService.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../common/chatWorkspace.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 
 class AgentWindowContribution extends Disposable {
 	constructor(@IAgentWindowService agentWindow: IAgentWindowService) {
@@ -33,18 +32,14 @@ class AgentWindowContribution extends Disposable {
 			['collaboration', COLLAB_CONTAINER_ID, 'sidebar'],
 		] as const) {
 			const entry: IAgentWindowEntry = {
-				id, agentWindowMode: id === 'chat' ? 'chat' : 'current', sidebarContainerId: sidebar, content: 'conversation', focus,
+				id, agentWindowMode: id === 'chat' ? 'chat' : 'current', sidebarContainerId: sidebar, content: 'conversation',
+				...(focus === 'sidebar' ? { focus } : {}),
 				conversationKind: 'chat',
 				newDraft: id === 'chat' ? 'conversation' : undefined,
 				activityContext: 'sessions.activity.' + id + 'Selected', restoreCommand: 'sessions.open.' + id,
 			};
-			this._register(CommandsRegistry.register('sessions.open.' + id, (accessor, source) => {
+			this._register(CommandsRegistry.register('sessions.open.' + id, (_accessor, source) => {
 				if (id === 'chat' && source === CHAT_WORKSPACE_ENTRY_REQUEST) return entry;
-				if (id === 'chat' && source !== 'restore' && agentWindow.hostMode === 'code') return agentWindow.open('chat');
-				if (agentWindow.hostMode === 'chat') {
-					const sessions = accessor.get(ISessionsService);
-					if (!sessions.activeSelection) sessions.openNewSession(undefined, { source: 'restore' });
-				}
 				return agentWindow.openEntry(entry, undefined, source === 'restore' ? { source } : undefined);
 			}));
 		}

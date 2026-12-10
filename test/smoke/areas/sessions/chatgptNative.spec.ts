@@ -749,7 +749,7 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await expect(tab).toBeVisible();
 
 			const code = await new Workbench(page).switchAgentWindowMode('code');
-			expect(code).not.toBe(page);
+			expect(code).toBe(page);
 			await expect(code.locator('[data-part="titlebar"]').getByRole('button', { name: shareName, exact: true })).toHaveCount(0);
 			const commands = new QuickAccess(code);
 			const codeTabs = code.getByRole('tab', { name: browserName, exact: true });
@@ -1810,13 +1810,13 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(workspaceActions).toHaveCount(0);
 			await expect(openInNewWindow).toHaveCount(0);
 			await expect(recap).toHaveCount(0);
-			const [codePage] = await Promise.all([application.waitForEvent('window'), continueInCode.press('Enter')]);
+			await continueInCode.press('Enter');
+			const codePage = page;
 			await expect(codePage.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', 'code');
 			const code = codePage.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			await expect(code).toHaveAttribute('data-session-id', sessionId);
 			await expect(code).toHaveAttribute('data-thread-id', threadId);
-			await expect(share).toBeVisible();
-			await expect(chat).toHaveAttribute('data-thread-id', threadId);
+			await expect(chat).toBeHidden();
 			await expect(codePage.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true })).toBeVisible();
 			await expect(code).toContainText('Original Chat message');
 			await expect(code).toContainText('Answer from Ash');

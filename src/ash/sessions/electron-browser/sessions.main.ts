@@ -82,8 +82,8 @@ import '../contrib/sessions/electron-browser/sessions.contribution.js';
 import { SessionsApplicationBadge } from '../contrib/sessions/electron-browser/sessionsApplicationBadge.js';
 import { SessionsWindowNotifier } from '../contrib/sessions/browser/sessionsWindowNotifier.js';
 
-/** Starts the Code-specific Electron Sessions page. */
-export async function main(profile: SessionsProfile, registerChatWorkspace: (mode: AgentWindowMode) => void): Promise<IDisposable> {
+/** Starts the Electron Agent Window. */
+export async function main(profile: SessionsProfile, registerChatWorkspace: () => void): Promise<IDisposable> {
 	installBaseUiStyles();
 	const container = document.querySelector<HTMLElement>('#app');
 	if (!container) throw new Error('Sessions renderer requires an #app container');
@@ -143,18 +143,19 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: (mod
 	let api: Awaited<ReturnType<typeof createElectronRendererApi>>;
 	let documentClient: AppServerProtocolClient | undefined;
 	let localBrowserClient: AppServerProtocolClient | undefined;
-	let mode: AgentWindowMode;
+	let initialMode: AgentWindowMode | undefined;
 	let restoreEntry: boolean;
 	let promptForWorkspaceTrust: boolean;
 	try {
 		const windowId = await invoke<unknown>('ash:ipc:window-id');
 		if (!Number.isSafeInteger(windowId) || (windowId as number) <= 0) { throw new TypeError('Invalid Main IPC window ID'); }
 		const startupIntent = await invoke<{ mode?: unknown; restoreEntry?: unknown; promptForWorkspaceTrust?: unknown; } | undefined>(AGENTS_WINDOW_STARTUP_INTENT_CHANNEL);
-		if (!isAgentWindowMode(startupIntent?.mode) || typeof startupIntent.restoreEntry !== 'boolean' || typeof startupIntent.promptForWorkspaceTrust !== 'boolean') {
+		if (!startupIntent || (startupIntent.mode !== undefined && !isAgentWindowMode(startupIntent.mode)) || typeof startupIntent.restoreEntry !== 'boolean' || typeof startupIntent.promptForWorkspaceTrust !== 'boolean') {
 			throw new TypeError('Invalid Agents startup intent');
 		}
-		({ mode, restoreEntry, promptForWorkspaceTrust } = startupIntent);
-		registerChatWorkspace(mode);
+		initialMode = isAgentWindowMode(startupIntent.mode) ? startupIntent.mode : undefined;
+		({ restoreEntry, promptForWorkspaceTrust } = startupIntent);
+		registerChatWorkspace();
 		// Release automation dependencies before their Main IPC connection during window shutdown.
 		profileServices.registerSingleton(IMainProcessService, () => profileServices.createInstance(ElectronIPCMainProcessService, windowId as number));
 		const mainProcessService = profileServices.get(IMainProcessService);
@@ -281,7 +282,7 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: (mod
 		workbench = sessions.add(
 			await createSessionsWorkbench({
 				serviceCollection,
-				agentWindowHost: { mode, open: (destination, target) => api.nativeHost.openAgentsWindow({ ...target, mode: destination }) },
+				initialAgentWindowMode: initialMode,
 				createAppToolsHost: documentClient
 					? services =>
 						new AppServerAppToolsHost(
@@ -400,10 +401,16 @@ export async function main(profile: SessionsProfile, registerChatWorkspace: (mod
 					'workbench.contrib.browserView.windowZoomSynchronizer',
 					'workbench.contrib.browserView.autoReload',
 					'workbench.contrib.sessionBrowserNetwork',
-					...(mode === 'chat' ? ['sessions.contrib.browserTabs', 'sessions.chatgpt.web', 'sessions.chatgpt.experimental', 'sessions.chatWorkspace'] : [
-						'terminal.native', 'terminalAutoReplies', 'terminalTelemetry', 'workbench.contrib.sessionBrowserViewController',
-						'sessions.contrib.firstWorkspaceNotice', 'sessions.contrib.codeReview.replies',
-					]),
+					'sessions.contrib.browserTabs',
+					'sessions.chatgpt.web',
+					'sessions.chatgpt.experimental',
+					'sessions.chatWorkspace',
+					'terminal.native',
+					'terminalAutoReplies',
+					'terminalTelemetry',
+					'workbench.contrib.sessionBrowserViewController',
+					'sessions.contrib.firstWorkspaceNotice',
+					'sessions.contrib.codeReview.replies',
 					'workbench.contrib.browserView.restore',
 					'workbench.contrib.chatAccessibilitySignals',
 					'workbench.contrib.speechAccessibilitySignal',

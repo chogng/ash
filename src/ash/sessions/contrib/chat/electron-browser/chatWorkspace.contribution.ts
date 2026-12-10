@@ -145,13 +145,12 @@ export function registerChatWorkspace(source: {
 	readonly accessibility: Omit<SessionsCatalogAccessibility, 'focusContext'>;
 	readonly resumeCommand: (lastBackend: string | undefined) => string;
 	readonly createDraft: (commands: ICommandService, origin: unknown) => Promise<void>;
-}, mode: 'chat' | 'code' = 'chat'): void {
+}): void {
 	registerSingleton(IChatListCatalog, new SyncDescriptor(ChatListCatalog, [[
 		source.catalog,
 		...(source.additionalCatalog ? [source.additionalCatalog] : []),
 		new SyncDescriptor(NativeChatCatalogSource),
 	]], true));
-	if (mode === 'code') return;
 
 	registerAshChatAccessibility();
 	registerChatEntityDetails();
@@ -226,7 +225,7 @@ export class ChatWorkspaceContribution extends Disposable {
 		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [draftModels]) }));
 		const newDraft = view.chatSelection.map(current => current?.kind === 'draft');
 		const entry: IAgentWindowEntry = {
-			id: chatSource, agentWindowMode: 'chat', activityContext: ASH_CHAT_SELECTED_CONTEXT,
+			id: chatSource, activityContext: ASH_CHAT_SELECTED_CONTEXT,
 			content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
 			browserContext: derived(reader => {
 				const selection = view.chatSelection.read(reader);
@@ -236,7 +235,7 @@ export class ChatWorkspaceContribution extends Disposable {
 				} : { id: selection?.id ?? 'draft' };
 			}),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
-			restoreCommand: SHOW_ASH_CHAT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft, focus: 'conversation',
+			restoreCommand: SHOW_ASH_CHAT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft,
 		};
 		const openAshChat = async (source?: unknown): Promise<void> => {
 			if (this.isDisposed) throw canceled();

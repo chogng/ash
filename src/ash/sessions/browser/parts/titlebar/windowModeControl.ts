@@ -9,7 +9,7 @@ import { IHoverService } from '../../../../platform/hover/browser/hoverService.j
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 
-/** Opens Chat or Code and marks the role of the current window. */
+/** Switches between Chat and Code in the Agent Window. */
 export class WindowModeControl extends Disposable {
 	constructor(
 		container: HTMLElement,
