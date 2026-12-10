@@ -135,7 +135,7 @@ suite('sessions browser component', () => {
 		expect(offset.y).toBeLessThanOrEqual(1);
 	}
 
-	async function expectActivityIconSize(navigation: Locator, size: number, position: 'default' | 'top' | 'bottom' = 'default'): Promise<void> {
+	async function expectActivityIconSize(navigation: Locator, size: number, position: 'default' | 'top' | 'bottom' = 'default', count = 6): Promise<void> {
 		const horizontal = position !== 'default';
 		await expect.poll(() => navigation.evaluate(element => element.classList.contains('horizontal'))).toBe(horizontal);
 		await expect(navigation).not.toHaveClass(/compact/);
@@ -153,7 +153,7 @@ suite('sessions browser component', () => {
 				await expect(item).toHaveCSS('border-radius', '6px');
 			}
 		}
-		await expect(icons).toHaveCount(6);
+		await expect(icons).toHaveCount(count);
 		const accounts = navigation.page().getByRole('button', { name: 'Accounts', exact: true });
 		await expect(accounts).toHaveCount(1);
 		const titlebarAccounts = navigation.page().locator('[data-part="titlebar"]').getByRole('button', { name: 'Accounts', exact: true });
@@ -401,7 +401,7 @@ suite('sessions browser component', () => {
 			const button = page.locator('[data-action-id="sessions.newSession"] > button');
 			const modes = page.locator('.ash-window-mode-control');
 			const checkLabel = async (label: string) => {
-				await expect(button.locator('[data-ash-icon-id="new-chat-session"]')).toBeVisible();
+				await expect(button.locator('[data-ash-icon-id="add"]')).toBeVisible();
 				await expect(button).toHaveAccessibleName(label);
 				await expect(button).toHaveText(label);
 				await button.hover();
@@ -424,10 +424,10 @@ suite('sessions browser component', () => {
 		await expect(activityBar).toHaveCount(0);
 		await expect(page.locator('.ash-workbench-activitybar')).toHaveCount(0);
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
-		await expectActivityIconSize(activityNavigation, 24);
+		await expectActivityIconSize(activityNavigation, 24, 'default', 5);
 		const newSession = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-chat-session');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 		await expect(activityNavigation.getByRole('button', { name: 'Customize', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(codeMode.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');

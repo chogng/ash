@@ -28,7 +28,7 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { projectFolders } from '../../../chat/browser/sessionWorkspaceProjects.js';
-import { SidebarProjectIsCodeContext } from '../../../projects/browser/projectsActions.js';
+import { NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../../projects/browser/projectsActions.js';
 
 const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const routinesAvailable = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsAvailable'));
@@ -91,13 +91,10 @@ function sessionActionTarget(accessor: ServicesAccessor, argument: unknown, useA
 registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 	constructor() {
 		super({
-			id: 'sessionsView.sectionNewSession',
+			id: NEW_CODE_SESSION_IN_PROJECT_COMMAND,
 			title: localize2('sessions.list.newProjectConversation', 'New conversation in this project'),
 			icon: Lxicon.add,
-			menu: [
-				{ id: Menus.SessionSectionToolbar, group: 'navigation', when: SidebarProjectIsCodeContext.isEqualTo(true) },
-				{ id: Menus.SidebarCodeProjectContext, group: 'navigation' },
-			],
+			menu: { id: Menus.SidebarCodeProjectContext, group: 'navigation' },
 		});
 	}
 

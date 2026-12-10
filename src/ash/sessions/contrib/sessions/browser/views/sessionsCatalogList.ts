@@ -61,6 +61,7 @@ export interface SessionsCatalogProject {
 		readonly createdAt?: number;
 	};
 	readonly localProject?: ProjectSummary;
+	readonly canStartChat?: boolean;
 	readonly memory?: Pick<CatalogProjectDetails, 'key' | 'editMemory'>;
 	readonly appearance?: CatalogProjectAppearance;
 	readonly operations?: SessionsCatalogProjectOperations;

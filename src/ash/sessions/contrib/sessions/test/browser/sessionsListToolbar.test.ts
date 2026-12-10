@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { suite, setup, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
+import { Editor } from '../../../../../../../test/automation/editor.js';
 
 suite('Sessions list toolbar', () => {
 	const browser = useBrowserTests();
@@ -94,19 +95,37 @@ suite('Sessions list toolbar', () => {
 					}
 				});
 
-				if (mode === 'code') {
-					test('renders the hovered project row add button at 24px with 6px corners', async () => {
-						const { page } = browser;
-						const row = page.locator('.ash-sessions-list[data-mode="code"]').locator('[data-project-id="search-project"]');
-						await row.hover();
-						const add = row.getByRole('button', { name: chinese ? '在此项目中新建对话' : 'New conversation in this project', exact: true });
-						await expect(add).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-						await add.hover();
-						await expect(add).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-						expect(await add.boundingBox()).toMatchObject({ width: 24, height: 24 });
-						await expect(add).toHaveCSS('border-radius', '6px');
-					});
-				}
+				test('reveals New Session after More and focuses the project draft', async () => {
+					const { page } = browser;
+					const row = page.locator(`.ash-sessions-list[data-mode="${mode}"] [data-project-id="search-project"]`);
+					const toolbar = row.getByRole('toolbar');
+					const moreName = chinese ? '更多项目操作' : 'More project actions';
+					const newName = mode === 'code' ? (chinese ? '在此项目中新建对话' : 'New conversation in this project')
+						: (chinese ? '在此项目中新建聊天' : 'New chat in this project');
+					const start = toolbar.getByRole('button', { name: newName, exact: true });
+					await expect(toolbar).toHaveCSS('opacity', '0');
+					await row.hover();
+					await expect(toolbar).toHaveCSS('opacity', '1');
+					await expect(toolbar.getByRole('button')).toHaveCount(2);
+					await expect(toolbar.getByRole('button').first()).toHaveAccessibleName(moreName);
+					await expect(toolbar.getByRole('button').last()).toHaveAccessibleName(newName);
+					await expect(start.locator('[data-ash-icon-id="add"]')).toBeVisible();
+					await expect(start).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+					await start.hover();
+					await expect(start).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+					expect(await start.boundingBox()).toMatchObject({ width: 24, height: 24 });
+					await expect(start).toHaveCSS('border-radius', '6px');
+					await page.mouse.move(0, 0);
+					await row.getByRole('button', { name: 'Search project fixture', exact: true }).press('Tab');
+					await expect(toolbar.getByRole('button').first()).toBeFocused();
+					await expect(toolbar).toHaveCSS('opacity', '1');
+					await page.keyboard.press('Tab');
+					await expect(start).toBeFocused();
+					await page.keyboard.press('Enter');
+					const composer = mode === 'code' ? page.locator('.ash-sessions-chat-slot.active .ash-chat-input-part')
+						: page.locator('[data-project-detail="search-project"] .ash-projects-composer');
+					await expect(new Editor(composer).input).toBeFocused();
+				});
 
 				test('keeps actions beside the Projects heading after collapsing it', async () => {
 					const { page } = browser;

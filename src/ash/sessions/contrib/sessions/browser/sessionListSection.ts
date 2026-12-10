@@ -21,7 +21,7 @@ import { ILabelService } from '../../../../platform/label/common/label.js';
 import type { ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { Menus } from '../../../browser/menus.js';
 import { projectFolders } from '../../chat/browser/sessionWorkspaceProjects.js';
-import { SidebarProjectIsCodeContext, SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
+import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
 import { SessionListPreview } from './sessionHoverContent.js';
 
 export function rowMoreAction(run: () => void, project: boolean): IAction {
@@ -42,6 +42,8 @@ export class SessionListSection extends Disposable {
 	private readonly icon: HTMLElement;
 	private readonly appearanceIcon: HTMLElement;
 	private readonly actions: MenuWorkbenchToolBar | undefined;
+	private readonly moreAction: IAction | undefined;
+	private canStartSession = false;
 	private readonly projectPinState: IContextKey<typeof SidebarProjectPinStateContext.defaultValue> | undefined;
 	private spinner: HTMLSpanElement | undefined;
 	private open: (() => void) | undefined;
@@ -75,11 +77,10 @@ export class SessionListSection extends Disposable {
 		if (project) {
 			this.domNode.classList.add('ash-sessions-list-project-row');
 			if (!toggle) this.domNode.classList.add('ash-sessions-list-project-navigation');
-			const more = rowMoreAction(() => {
+			const more = this.moreAction = rowMoreAction(() => {
 				if (this.moreButton) this.contextMenu?.(this.moreButton);
 			}, true);
 			const context = this._register(contextKeys.createScoped(this.domNode));
-			SidebarProjectIsCodeContext.bindTo(context).set(mode === 'code');
 			this.projectPinState = SidebarProjectPinStateContext.bindTo(context);
 			const target: SidebarProjectMenuTarget = {
 				projectId: project.id,
@@ -87,7 +88,7 @@ export class SessionListSection extends Disposable {
 			};
 			this.actions = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.domNode, Menus.SessionSectionToolbar, {
 				ariaLabel: localize('projects.toolbar', 'Project actions'),
-				tabNavigation: mode === 'code' ? 'each-action' : undefined,
+				tabNavigation: 'each-action',
 				contextKeyService: context,
 				menuOptions: { arg: target },
 				actionViewItemProvider: (action, options) => action instanceof MenuItemAction
@@ -180,6 +181,17 @@ export class SessionListSection extends Disposable {
 
 	setProjectPinState(pinned: boolean, busy: boolean): void {
 		this.projectPinState?.set(pinned ? (busy ? 'busy' : 'pinned') : 'unpinned');
+	}
+
+	setProjectNewSession(run: (() => Promise<void>) | undefined): void {
+		if (!this.actions || !this.moreAction || this.canStartSession === !!run) return;
+		this.canStartSession = !!run;
+		const label = this.mode === 'code'
+			? localize('sessions.list.newProjectConversation', 'New conversation in this project')
+			: localize('sessions.list.newProjectChat', 'New chat in this project');
+		this.actions.setTrailingActions(run ? [this.moreAction, {
+			id: 'sessions.list.newProjectSession', label, tooltip: label, icon: Lxicon.add, enabled: true, run,
+		}] : [this.moreAction]);
 	}
 
 	update(title: string, options?: { readonly open?: () => void; readonly select?: () => void; readonly actionLabel?: string; readonly icon?: Icon; readonly color?: string; }): void {

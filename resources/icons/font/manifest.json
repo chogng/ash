@@ -369,7 +369,6 @@
     "deepseek": "E16E",
     "gemini": "E16F",
     "grok": "E170",
-    "new-chat": "E171",
     "paintbrush": "E172",
     "italic": "E173",
     "arrow-up-right": "E174",
@@ -403,7 +402,6 @@
     "markdown": "E191",
     "note": "E192",
     "desktop": "E193",
-    "new-chat-session": "E194",
     "hook": "E195",
     "paste": "E196",
     "kanban-filled": "E197",
@@ -414,8 +412,9 @@
     "chevron-left-compact": "E19C",
     "right-panel-show": "E19D",
     "layout-sidebar-left-dock": "E19E",
-    "new-chat-filled": "E19F",
-    "telescope": "E1A0"
+    "telescope": "E1A0",
+    "new-session-filled": "E1A1",
+    "new-session": "E1A2"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -657,9 +656,6 @@
     "mosaic": "bd1a250461bb036d909f036eca99132255147b3635af90d37de2d71da537bc73",
     "motion": "27dfd147ac007ce27607cb8797be11abbd98b7a7d9b67e2e307fcea2fdb46fd3",
     "mute": "71e5930888ff194c5c3752a06b88ebb96108aecbfbfb739fa527cc9c4a782b84",
-    "new-chat-filled": "5f29951047e3c6e648adc735bad14c1ebf733ddd1b5bd5a27037a3dea54e39de",
-    "new-chat-session": "73ce4eb65175816b316f8679d3f75821774217897d85668e985018d97d028a92",
-    "new-chat": "21b6ee28fb836b073d448839f50531e1e11fc2517f012593df62f11c52fe4acf",
     "new-file": "e9b99be816657425edc1edbaada3889ecd36c7b392f2cec7f7b9816ce10d9d69",
     "new-folder": "bf340d903546d5d47991ad666633d4d64f0dc5099cbe55b61128f7f96f5477c7",
     "note": "d0b17f8ee1a243588108ed13f8aaf731d793c5654d81fe41e9668b713ea582f6",

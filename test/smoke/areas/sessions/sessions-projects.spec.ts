@@ -112,9 +112,9 @@ test('sidebar project menus share actions and retain appearance across window re
 		await expectCodeProjectMenu();
 		await page.keyboard.press('Escape');
 		await header(code.name).press('Tab');
-		await expect(projectRow(code.projectId).getByRole('button', { name: 'New conversation in this project', exact: true })).toBeFocused();
-		await page.keyboard.press('Tab');
 		await expect(more(code.projectId)).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(projectRow(code.projectId).getByRole('button', { name: 'New conversation in this project', exact: true })).toBeFocused();
 		await more(code.projectId).press('Enter');
 		await expectCodeProjectMenu();
 		await page.getByRole('menuitem', { name: 'Edit', exact: true }).press('Enter');
@@ -513,7 +513,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await expect(chatSidebar.locator(projectChatRows)).toHaveCount(2);
 		const chatProjectRow = chatSidebar.locator(`[data-project-id="${project.projectId}"]`);
 		const chatToolbar = chatProjectRow.getByRole('toolbar');
-		await expect(chatToolbar.getByRole('button', { name: 'New conversation in this project' })).toHaveCount(0);
+		await expect(chatToolbar.getByRole('button', { name: 'New chat in this project', exact: true }).locator('[data-ash-icon-id="add"]')).toBeAttached();
 		await chatToolbar.getByRole('button', { name: 'Unpin project', exact: true }).press('Enter');
 		await expect(chatProjectRow).toHaveAttribute('data-parent-section', 'projects');
 		await expect(chatToolbar.getByRole('button', { name: 'More project actions', exact: true })).toBeFocused();
@@ -764,9 +764,9 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 				'在此项目中新建对话', '置顶', '编辑', '机器人管理', '归档', '删除',
 			]);
 			await header().press('Tab');
-			await expect(newConversation).toBeFocused();
-			await page.keyboard.press('Tab');
 			await expect(more).toBeFocused();
+			await page.keyboard.press('Tab');
+			await expect(newConversation).toBeFocused();
 			await header().click({ button: 'right' });
 			await expectProjectMenu();
 			await page.keyboard.press('Escape');

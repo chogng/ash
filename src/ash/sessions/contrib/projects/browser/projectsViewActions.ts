@@ -87,18 +87,30 @@ class OpenProjects extends Action2 {
 		}
 		const projects = accessor.get(IProjectsViewService);
 		const commands = accessor.get(ICommandService);
+		const focusChat = source === 'newProjectChat';
+		if (focusChat && (!projectId || accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat')) return;
+		const editor = focusChat ? accessor.get(IEditorPart) : undefined;
+		let load: Promise<void> | undefined;
 		if (projectId === undefined) {
 			if (source !== 'search' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
 			const { selectedId, conversationProjectId } = projects.state.get();
 			if (selectedId !== undefined || conversationProjectId !== undefined) projects.showProjects();
 		} else {
 			const groups = groupChatList(accessor.get(IChatListCatalog).sources.map(source => source.snapshot.get()), 'projects');
-			if (!projects.state.get().projects.some(project => project.id === projectId) && groups.some(group => group.key === projectId)) {
-				projects.openConversationProject(projectId);
-			} else {
-				await projects.openProject(projectId);
+			const { projects: local, conversationProjectId, selected } = projects.state.get();
+			if (!local.some(project => project.id === projectId) && groups.some(group => group.key === projectId)) {
+				if (!focusChat || conversationProjectId !== projectId) projects.openConversationProject(projectId);
+			} else if (!focusChat || selected?.id !== projectId) {
+				load = projects.openProject(projectId);
 			}
 		}
+		if (editor && projectId !== undefined) {
+			await Promise.all([load, commands.executeCommand(showProjectsCommand)]);
+			const pane = editor.activePane;
+			if (pane instanceof ProjectsEditor) pane.focusProjectChat(projectId);
+			return;
+		}
+		if (load) await load;
 		await commands.executeCommand(showProjectsCommand);
 	}
 }

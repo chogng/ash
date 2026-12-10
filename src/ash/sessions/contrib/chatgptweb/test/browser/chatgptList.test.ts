@@ -2318,9 +2318,11 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const composer = projects.getByRole('region', { name: zh ? '在项目中新建聊天' : 'New chat in project' });
 			const editor = new Editor(composer);
 			const send = composer.getByRole('button', { name: zh ? '发送' : 'Send', exact: true });
-			await card('Research').click();
+			await card('Research').hover();
+			const research = projectsSidebar(page).locator('[data-project-id="g-p-research"]');
+			await research.getByRole('button', { name: zh ? '在此项目中新建聊天' : 'New chat in this project', exact: true }).click();
 			await expect(composer.locator('.ash-chat-input-container .ash-chat-input-model-action')).toBeVisible();
-			await editor.input.focus();
+			await expect(editor.input).toBeFocused();
 			await editor.waitForTypeInEditor('Research draft');
 			await page.evaluate(() => window.ashChatGPTIntegration.openProjects());
 			await card('Writing').click();

@@ -20,6 +20,7 @@ import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
+export const NEW_CODE_SESSION_IN_PROJECT_COMMAND = 'sessionsView.sectionNewSession';
 export const ARCHIVE_PROJECT_COMMAND = 'projects.archive';
 export const REMOVE_CODE_PROJECT_COMMAND = 'projects.removeCode';
 
@@ -41,7 +42,6 @@ export async function readCatalogProjectEdit(
 	return { title, appearance: appearance! };
 }
 
-export const SidebarProjectIsCodeContext = new RawContextKey<boolean>('sidebarProject.isCode', false);
 export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
 
 const unpinProjectAction = {

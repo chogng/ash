@@ -1197,21 +1197,6 @@
       "rendering": "symbolic"
     },
     {
-      "id": "new-chat",
-      "file": "new-chat.svg",
-      "rendering": "symbolic"
-    },
-    {
-      "id": "new-chat-filled",
-      "file": "new-chat-filled.svg",
-      "rendering": "symbolic"
-    },
-    {
-      "id": "new-chat-session",
-      "file": "new-chat-session.svg",
-      "rendering": "symbolic"
-    },
-    {
       "id": "new-file",
       "file": "new-file.svg",
       "rendering": "symbolic"

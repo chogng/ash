@@ -1,6 +1,6 @@
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
-import { SidebarProjectIsCodeContext } from '../../contrib/projects/browser/projectsActions.js';
+import { NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../contrib/projects/browser/projectsActions.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../services/sessions/browser/sessionsListModelService.js';
@@ -104,23 +104,19 @@ test('Code project actions use the saved workspace and yield to later navigation
 		get navigationRevision() { return revision; },
 		openNewSession: (_title, options) => { opened.push(options); },
 	} as ISessionsService);
-	const menus = new MenuService(commands, context);
-	assert.deepEqual(menus.getMenuActions(Menus.SessionSectionToolbar), []);
-	SidebarProjectIsCodeContext.bindTo(context).set(true);
-	const newSession = (menu: typeof Menus.SessionSectionToolbar) => {
-		const actions = menus.getMenuActions(menu, { arg: { projectId: project.id } });
-		const action = actions.flatMap(([, items]) => items).find(item => item.id === 'sessionsView.sectionNewSession');
-		assert.ok(action);
-		return action.run();
-	};
-	await newSession(Menus.SessionSectionToolbar);
+	const target = { projectId: project.id };
+	await commands.executeCommand(NEW_CODE_SESSION_IN_PROJECT_COMMAND, target);
 	assert.equal(opened[0]?.projectId, project.id);
 	assert.deepEqual(opened[0]?.workspace, { type: 'local', root: folder.fsPath });
 	assert.deepEqual(revealed, [['conversation']]);
 
 	const pending = new DeferredPromise<Project>();
 	projectRead = pending.p;
-	const opening = newSession(Menus.SidebarCodeProjectContext);
+	const menus = new MenuService(commands, context);
+	const action = menus.getMenuActions(Menus.SidebarCodeProjectContext, { arg: target })
+		.flatMap(([, items]) => items).find(item => item.id === NEW_CODE_SESSION_IN_PROJECT_COMMAND);
+	assert.ok(action);
+	const opening = action.run();
 	revision++;
 	await pending.complete(project);
 	await opening;

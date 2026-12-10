@@ -49,7 +49,7 @@ import { ICommandService } from '../../../../../platform/commands/common/command
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { ProjectMemoryTarget } from '../../../projects/browser/projectMemoryDialog.js';
-import { ARCHIVE_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
+import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
 import { IProjectsViewService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsViewService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
@@ -1424,7 +1424,7 @@ export class SessionsList extends DomWidget {
 			return item;
 		};
 		const sectionFor = (key: string, title: string, children: readonly HTMLElement[], kind: SessionListSectionKind = 'section',
-			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
+			options?: { readonly open?: () => void; readonly select?: () => void; readonly group?: SessionGroup; readonly project?: ProjectSummary; readonly projectAppearance?: CatalogProjectAppearance; readonly projectOperations?: SessionsCatalogProjectOperations; readonly catalogProjectId?: string; readonly canStartChat?: boolean; readonly preview?: SessionListPreviewContent; }): HTMLElement => {
 			activeSections.add(key);
 			const { open, group, project, projectAppearance, projectOperations, catalogProjectId } = options ?? {};
 			const projectId = project?.id ?? catalogProjectId;
@@ -1453,6 +1453,15 @@ export class SessionsList extends DomWidget {
 			}
 			if (kind === 'project') {
 				if (projectId) section.setProjectPinState(this.projectPreferences.isPinned(projectId), this.projectsOnly && this.projectPreferences.state.get().busy);
+				section.setProjectNewSession(projectId && (project || options?.canStartChat) ? async () => {
+					this.openingCatalogItem.clear();
+					try {
+						if (this.mode === 'code') await this.commands.executeCommand(NEW_CODE_SESSION_IN_PROJECT_COMMAND, { projectId });
+						else await this.commands.executeCommand('sessions.open.projects', projectId, 'newProjectChat');
+					} catch (error) {
+						this.notifications.error(toErrorMessage(error));
+					}
+				} : undefined);
 				if (options?.preview) section.preview?.update(this.hoverService, options.preview);
 				if (project) {
 					section.setContextMenu(anchor => this.showLocalProjectMenu(title, project, section, anchor));
@@ -1594,6 +1603,7 @@ export class SessionsList extends DomWidget {
 						void projectsView.revealProjectPage().catch(error => this.notifications.error(toErrorMessage(error)));
 					} : undefined,
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
+					canStartChat: project.canStartChat,
 					preview: { kind: 'project', title: project.title, details: project.preview },
 					projectOperations: project.operations && {
 						...project.operations,

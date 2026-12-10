@@ -207,7 +207,7 @@ const webIconAliases = new Map(Object.entries({
 // Canonical Web names whose Ash glyph is registered under a different name.
 const ashIconsByWebName = new Map<string, Icon>(([
 	[Lxicon.account, ['avatar-profile', 'builder-profile-card', 'user']],
-	[Lxicon.add, ['plus', 'plus-circle']],
+	[Lxicon.add, ['plus', 'plus-circle', 'chat-compose']],
 	[Lxicon.appearance, ['color-theme', 'moon-sun-system']],
 	[Lxicon.arrowDown, ['arrow-down-lg']],
 	[Lxicon.arrowLeft, ['arrow-left-lg']],
@@ -257,7 +257,6 @@ const ashIconsByWebName = new Map<string, Icon>(([
 	[Lxicon.map, ['maps', 'maps-address', 'maps-directions']],
 	[Lxicon.menu, ['hamburger']],
 	[Lxicon.mute, ['sound-off-speaker']],
-	[Lxicon.newChat, ['chat-compose']],
 	[Lxicon.newFile, ['file-upload']],
 	[Lxicon.paintbrush, ['cleanup']],
 	[Lxicon.pass, ['check-circle']],

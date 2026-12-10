@@ -698,6 +698,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			loading,
 			preview,
 			localProject,
+			canStartChat: !!(localProject || project.project?.composer),
 			memory: project.project?.details,
 			appearance: project.project?.preferenceKey ? this.projects.getCatalogProjectAppearance(project.project.preferenceKey) : undefined,
 			operations: {
