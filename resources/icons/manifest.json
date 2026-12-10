@@ -247,6 +247,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "chevron-left-compact",
+      "file": "chevron-left-compact.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "chevron-right",
       "file": "chevron-right.svg",
       "rendering": "symbolic"
@@ -1439,6 +1444,11 @@
     {
       "id": "repo-push",
       "file": "repo-push.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "right-panel-show",
+      "file": "right-panel-show.svg",
       "rendering": "symbolic"
     },
     {
