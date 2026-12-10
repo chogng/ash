@@ -98,23 +98,73 @@ suite('viewpaneLayout browser component', () => {
 		});
 	}
 
-	test('Empty Explorer keeps a long folder error scrollable without losing the opening action', async function () {
-		const { page } = browserTests;
+	for (const [locale, message, action] of [
+		['en', 'Open a folder to explore its files.', 'Open Folder'],
+		['zh-CN', '打开文件夹以浏览文件。', '打开文件夹'],
+	]) {
+		test(`Empty Explorer aligns with its pane title and keeps folder errors reachable (${locale})`, async function () {
+			const { page } = browserTests;
 
-		await page.goto('/viewpaneLayout.html?view=empty');
-		const body = page.locator('.ash-empty-explorer');
-		const open = body.getByRole('button', { name: 'Open Folder', exact: true });
-		await open.press('Enter');
-		await expect(body.getByRole('status')).toContainText('Folder opening failed.');
-		await body.hover();
-		await page.mouse.wheel(0, 1000);
-		await expect.poll(() => body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-		await expect(body.getByRole('status')).toBeInViewport();
-		await page.mouse.wheel(0, -1000);
-		await expect.poll(() => body.evaluate(element => element.scrollTop)).toBe(0);
-		await expect(body.locator('.ash-empty-explorer-message')).toBeInViewport({ ratio: 1 });
+			await page.goto(`/viewpaneLayout.html?view=empty&locale=${locale}`);
+			const pane = page.locator('[data-view-id="fixture.empty"]');
+			const body = pane.locator('.ash-empty-explorer');
+			const guidance = body.getByText(message, { exact: true });
+			const open = body.getByRole('button', { name: action, exact: true });
+			await expect(body.getByRole('button')).toHaveCount(1);
+			await expect(body.locator('.ash-empty-explorer-message:visible')).toHaveCount(1);
+			await expect(open).toHaveAccessibleDescription(message);
+			await expect(guidance).toBeInViewport({ ratio: 1 });
+			const titleBounds = (await pane.locator('.ash-pane-view-header-title').boundingBox())!;
+			const bodyBounds = (await body.boundingBox())!;
+			const guidanceBounds = (await guidance.boundingBox())!;
+			const openBounds = (await open.boundingBox())!;
+			expect(guidanceBounds.x).toBe(titleBounds.x);
+			expect(openBounds.x).toBe(titleBounds.x);
+			expect(guidanceBounds.y - bodyBounds.y).toBe(12);
+			expect(openBounds.y - (guidanceBounds.y + guidanceBounds.height)).toBe(12);
+
+			await open.press('Enter');
+			await expect(body.getByRole('status')).toContainText('Folder opening failed.');
+			await body.hover();
+			await page.mouse.wheel(0, 1000);
+			await expect.poll(() => body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+			await expect(body.getByRole('status')).toBeInViewport();
+			await page.mouse.wheel(0, -1000);
+			await expect.poll(() => body.evaluate(element => element.scrollTop)).toBe(0);
+			await expect(guidance).toBeInViewport({ ratio: 1 });
+			await open.focus();
+			await expect(open).toBeInViewport({ ratio: 1 });
+		});
+	}
+
+	test('Empty Explorer aligns available repository actions and invokes them from the keyboard', async function () {
+		const { page } = browserTests;
+		await page.goto('/viewpaneLayout.html?view=empty&locale=zh-CN&explorerActions');
+		const actions = page.locator('.ash-empty-explorer-actions');
+		const open = actions.getByRole('button', { name: '打开文件夹', exact: true });
+		const clone = actions.getByRole('button', { name: '克隆仓库', exact: true });
+		const remote = actions.getByRole('button', { name: '连接 SSH 主机', exact: true });
+		await expect(actions.getByRole('button')).toHaveCount(3);
+		await expect(clone).toHaveAccessibleDescription('将 Git 仓库复制到本机。');
+		await expect(remote).toHaveAccessibleDescription('打开已保存 SSH 主机上的工作区。');
+		const bounds = (await open.boundingBox())!;
+		const background = await open.evaluate(button => getComputedStyle(button).backgroundColor);
+		for (const action of [clone, remote]) {
+			await expect(action).toHaveCSS('background-color', background);
+			const actionBounds = (await action.boundingBox())!;
+			expect(actionBounds.x).toBe(bounds.x);
+			expect(actionBounds.width).toBe(bounds.width);
+			expect(actionBounds.height).toBe(bounds.height);
+		}
 		await open.focus();
-		await expect(open).toBeInViewport({ ratio: 1 });
+		await page.keyboard.press('Tab');
+		await expect(clone).toBeFocused();
+		await clone.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.viewpaneLayoutIntegration.commands)).toEqual(['git.clone']);
+		await page.keyboard.press('Tab');
+		await expect(remote).toBeFocused();
+		await remote.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.viewpaneLayoutIntegration.commands)).toEqual(['git.clone', 'workbench.action.remote.connect']);
 	});
 
 	for (const [parameters, translated] of [['', false], ['&locale=zh-CN', true], ['&dark&locale=zh-CN', true], ['&hc', false], ['&hcLight', false]] as const) {

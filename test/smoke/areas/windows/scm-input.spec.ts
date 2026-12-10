@@ -1,10 +1,44 @@
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { expect, test } from '../../../automation/test.js';
 
 const run = promisify(execFile);
+
+test.describe('Explorer Git clone', () => {
+	test.use({ openWorkspace: false, gitRepository: true });
+
+	test('clones a local repository from an empty Explorer', { tag: ['@electron-app-server'] }, async ({ application, testWorkspace, workbench }) => {
+		if (!('windows' in application)) { throw new Error('Cloning from Explorer requires the Desktop folder picker'); }
+		const source = join(testWorkspace.directory, '.git', 'explorer-source.git');
+		const destination = join(testWorkspace.directory, 'clones');
+		const checkout = join(destination, 'explorer-source');
+		await run('git', ['clone', '--bare', testWorkspace.directory, source]);
+		await mkdir(destination);
+
+		await workbench.openExplorer();
+		const clone = workbench.page.locator('[data-view-id="ash.emptyExplorer"]').getByRole('button', { name: 'Clone Repository', exact: true });
+		await expect(clone).toBeEnabled();
+		const original = await application.evaluateHandle(({ dialog }) => dialog.showOpenDialog);
+		try {
+			await application.evaluate(({ dialog }, folder) => {
+				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+			}, destination);
+			await clone.click();
+			const input = workbench.page.getByRole('dialog', { name: 'Clone Repository', exact: true }).getByRole('textbox');
+			await input.fill(pathToFileURL(source).href);
+			await workbench.dialogs.expectMessage(application, 'Repository cloned', () => input.press('Enter'));
+			const expectedCommit = (await run('git', ['rev-parse', 'HEAD'], { cwd: testWorkspace.directory })).stdout;
+			expect((await run('git', ['rev-parse', 'HEAD'], { cwd: checkout })).stdout).toBe(expectedCommit);
+			expect(await readFile(join(checkout, 'main.ts'), 'utf8')).toBe(await readFile(testWorkspace.file, 'utf8'));
+		} finally {
+			await application.evaluate(({ dialog }, saved) => { dialog.showOpenDialog = saved; }, original);
+			await original.dispose();
+		}
+	});
+});
 
 
 test.describe('SCM welcome', () => {

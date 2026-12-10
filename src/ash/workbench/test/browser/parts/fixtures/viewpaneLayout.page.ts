@@ -78,7 +78,7 @@ import { IGitHubService as IGitHubApi } from '../../../../../platform/github/com
 import { IAccountService } from '../../../../../platform/accounts/common/accountService.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { HoverService, IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -102,6 +102,12 @@ const root = document.querySelector<HTMLElement>('#root')!;
 resources.add(bindTestColorTheme(resources.add(new TestThemeService(params.has('hc') ? highContrastDarkColorTheme : params.has('hcLight') ? highContrastLightColorTheme : params.has('dark') ? darkColorTheme : lightColorTheme)), root));
 const contextKeys = resources.add(new ContextKeyService());
 contextKeys.setContext('openFolderWorkspaceSupport', true);
+if (params.has('explorerActions')) {
+	contextKeys.setContext('isNative', true);
+	contextKeys.setContext('appServerAvailable', true);
+	contextKeys.setContext('remoteConnectionsAvailable', true);
+	resources.add(CommandsRegistry.register('git.clone', () => undefined));
+}
 const configuration = resources.add(new InMemoryConfigurationService());
 const notifications = resources.add(new TestNotificationService());
 const changesServices = resources.add(new InstantiationService());
@@ -276,7 +282,9 @@ function createProblemsPane(): ProblemsViewPane {
 const pane = resources.add(view === 'timeline' ? createTimelinePane() : view === 'empty'
 	? new EmptyView(root, { id: 'fixture.empty', title: 'Files' }, {
 		pickFolderAndOpen: async () => { throw new Error('Folder opening failed. '.repeat(12)); },
-	} as unknown as import('../../../../../platform/dialogs/common/dialogs.js').IFileDialogService, contextKeys)
+	} as unknown as import('../../../../../platform/dialogs/common/dialogs.js').IFileDialogService, contextKeys, {
+		executeCommand: async (id: string) => { commands.push(id); },
+	} as ICommandService)
 	: view === 'review'
 		? createReviewPane()
 		: view === 'problems'

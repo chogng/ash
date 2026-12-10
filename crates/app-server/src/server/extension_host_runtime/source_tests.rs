@@ -547,6 +547,8 @@ fn product_workspace_trust_requires_opt_in_and_revokes_the_activation_lease() {
     let executable = std::env::current_exe().unwrap();
     let mut deployment = super::product_git_deployment(executable.parent().unwrap()).unwrap();
     let generation = NonZeroU64::new(1).unwrap();
+    // The clone command must be registered even when no directory is open.
+    assert!(prepare_extension(None, &deployment, generation).is_ok());
     for supported in [
         serde_json::Value::Null,
         serde_json::json!(false),

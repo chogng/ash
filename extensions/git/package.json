@@ -11,6 +11,11 @@
   "engines": {
     "ash": "*"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited"
+    }
+  },
   "ashFrontend": {
     "capabilities": {
       "git.repository": {

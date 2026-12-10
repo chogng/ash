@@ -38,7 +38,8 @@ export function registerFilesViews(registry: WorkbenchViewRegistry = ViewsRegist
 		},
 		{
 			id: EmptyView.ID,
-			title: EmptyView.TITLE,
+			title: 'No Folder Opened',
+			localizationKey: { bundle: 'ash.views', key: 'emptyExplorer' },
 			order: 2,
 			when: WorkspaceFolderCountContext.isEqualTo(0),
 			canToggleVisibility: false,

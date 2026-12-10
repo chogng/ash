@@ -121,45 +121,56 @@
 
 .ash-empty-explorer {
 	display: flex;
-	min-height: 120px;
 	box-sizing: border-box;
-	align-items: center;
 	flex-direction: column;
-	gap: 12px;
-	justify-content: safe center;
+	gap: var(--ash-spacing-size120);
 	overflow: auto;
-	padding: 24px;
-	text-align: center;
+	/* Match the pane title's inset, including its disclosure icon. */
+	padding: var(--ash-spacing-size120) var(--ash-spacing-size240);
 }
 
 .ash-empty-explorer-message {
-	max-width: 220px;
-	margin: 0;
-	color: color-mix(in srgb, currentColor 70%, transparent);
-	font-size: 12px;
-	line-height: 18px;
+	color: var(--ash-description-foreground);
 }
 
 .ash-empty-explorer > * {
 	flex-shrink: 0;
 }
 
-.ash-empty-explorer-open-folder.ash-button {
-	width: 100%;
+.ash-empty-explorer-message,
+.ash-empty-explorer-status {
+	margin: 0;
+	font-size: var(--ash-fontSize-label1);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.ash-empty-explorer-actions,
+.ash-empty-explorer-action {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-empty-explorer-actions {
+	gap: var(--ash-spacing-size160);
+}
+
+.ash-empty-explorer-action[hidden] {
+	display: none;
+}
+
+.ash-empty-explorer-action > .ash-button {
 	color: var(--ash-button-primaryForeground);
 	background: var(--ash-files-emptyExplorerOpenFolderBackground);
 }
 
-.ash-empty-explorer-open-folder.ash-button:not(:disabled):hover {
+.ash-empty-explorer-action > .ash-button:not(:disabled):hover {
 	background: var(--ash-files-emptyExplorerOpenFolderHoverBackground);
 }
 
 .ash-empty-explorer-status {
-	min-height: 18px;
-	margin: 0;
 	color: var(--ash-error-foreground);
-	font-size: 12px;
-	line-height: 18px;
 }
 
 .ash-explorer-compressed .ash-icon-label-segment {

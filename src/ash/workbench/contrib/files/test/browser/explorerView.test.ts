@@ -224,15 +224,18 @@ test('ExplorerView opens workspace files on single click', async () => {
 		);
 		let folderOpens = 0;
 		using contexts = new ContextKeyService();
+		using emptyViewServices = new InstantiationService();
+		using emptyViewCommands = new CommandService(emptyViewServices);
 		contexts.setContext('openFolderWorkspaceSupport', true);
 		using emptyView = new EmptyView(
 			browser.window.document.body,
 			{
 				id: EmptyView.ID,
-				title: EmptyView.TITLE,
+				title: 'Files',
 			},
 			{ pickFolderAndOpen: async () => { folderOpens++; } } as unknown as import('../../../../../platform/dialogs/common/dialogs.js').IFileDialogService,
 			contexts,
+			emptyViewCommands,
 		);
 		assert.equal(emptyView.element.dataset.viewId, EmptyView.ID);
 		assert.equal(

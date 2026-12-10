@@ -1517,6 +1517,7 @@
   "ash.views": {
     "openEditors": "打开的编辑器",
     "explorer": "资源管理器",
+    "emptyExplorer": "未打开文件夹",
     "changes": "更改",
     "agentReview": "Agent 审查",
     "graph": "图表",
