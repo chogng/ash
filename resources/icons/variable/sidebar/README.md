@@ -24,12 +24,9 @@ checks master compatibility, compiles the font, validates glyph mappings and
 variation data, and renders five intermediate instances. The preview compares
 the original SVGs against real variable-font glyphs at matching sizes.
 
-The Agents Window uses weight 550 for these four glyphs in navigation (Code is
-currently in the titlebar mode switch). Functional icons keep their outlines when
-selected, with the selection highlight carrying state. The shared renderer uses native span/pseudo-element glyphs with no SVG wrapper.
-Dedicated artwork and failed font loads may mount an SVG inside the stable icon
-node. The IDE uses the original outlines at weight 400; only
-the Agents Window selects this variable subset at 550.
+The [Agent Window icon rules](../../../../src/ash/sessions/STYLE.md#图标与点击区域)
+specify the weight used for these four glyphs. Selection uses the control's
+highlight. The IDE uses the original outlines at weight 400.
 
 To update the shipped static and variable fonts and their shared registry map, run:
 
@@ -38,8 +35,6 @@ python3 .agents/skills/svg-icon-font/scripts/build_product_font.py
 ```
 
 The shipped files live beside the shared renderer in
-`src/ash/base/browser/ui/lxicons/`. `lxicon.woff2` preserves IDE artwork;
-`lxicon-variable.woff2` contains the complete Sessions catalog, combining these
-four variable glyphs with fixed 1.25px linework and outline aliases. The Sessions
-profile is maintained in `resources/icons/font/sessions.json`. Running the sidebar
-builder alone only updates its preview artifacts; it does not replace a product font.
+`src/ash/base/browser/ui/lxicons/`. `lxicon.woff2` preserves IDE artwork.
+`lxicon-variable.woff2` combines these four variable glyphs with the fixed outlines
+from `resources/icons/font/sessions.json`. The sidebar builder writes preview artifacts.

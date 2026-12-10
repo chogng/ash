@@ -1678,7 +1678,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			await page.mouse.move(0, 0);
 			await expect(projectIcon).toBeVisible();
 			await expect(projectIcon).toHaveAttribute('data-ash-icon-id', 'projects');
-			await expect(projectIcon).toHaveCSS('font-weight', '550');
+			await expect(projectIcon).toHaveCSS('font-weight', '600');
 			await expect(chevron).toBeHidden();
 			const labelStart = (await projectLabel.boundingBox())!.x;
 			const slotBounds = (await iconSlot.boundingBox())!;

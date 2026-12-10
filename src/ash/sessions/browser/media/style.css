@@ -13,8 +13,6 @@
 	--ash-fontSize-label1: 14px;
 	--ash-fontSize-label2: 11px;
 	--ash-fontSize-label3: 10px;
-	/* The Agents Window draws icons at the base size; the large token stays for IDE surfaces. */
-	--ash-lxiconFontSize-large: var(--ash-lxiconFontSize);
 	--ash-sessions-sidebar-hover-background: var(
 		--ash-list-hoverBackground,
 		ButtonFace
@@ -27,7 +25,7 @@
 		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
 	--ash-menu-divider-inset: var(--ash-spacing-size80);
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
-	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize);
+	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-position: absolute;
 	--ash-menu-item-padding-inline: var(--ash-spacing-size120);
 	--ash-action-widget-pointer-focus-outline-color: var(
@@ -38,8 +36,8 @@
 	--ash-action-widget-filter-divider-content: "";
 	--ash-action-widget-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-icon-font-family: "Ash UI Variable";
-	/* Match the Sessions font's 1.25px fixed outlines at 16px. */
-	--ash-icon-font-weight: 550;
+	/* Match the Sessions fixed outlines: 1.5px strokes at 18px. */
+	--ash-icon-font-weight: 600;
 	--snapshot-presentation: neutral;
 }
 
@@ -131,7 +129,7 @@
 	> .ash-chat-attachment-remove
 	.ash-icon-label-icon
 	> .ash-icon {
-	font-size: var(--ash-lxiconFontSize);
+	font-size: var(--ash-lxiconFontSize-large);
 	width: 1em;
 	height: 1em;
 }

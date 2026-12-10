@@ -118,7 +118,7 @@ The generic ramp uses two weights — there are no others. Pair every text style
 
 ## Lxicon size — icon `font-size`
 
-Lxicons use **16px (base)**, **12px (compact)** or **18px (large)**. Agent Window primary actions and navigation render at 16px: the window root aligns the large token to the base token so shared consumers keep their IDE choice. Compact icons remain 12px. Keep the base token at 16px instead of overriding it on a window root. Other sizes require an explicit component assignment:
+The shared Lxicon defaults are **16px (base)**, **12px (compact)** and **18px (large)**. Use the [Agent Window icon rules](../../src/ash/sessions/STYLE.md#图标与点击区域) to select a size by role. Keep the base token at 16px instead of overriding it on a window root. Other sizes require an explicit component assignment:
 
 | px | Variable | Use |
 |----|----------|-----|

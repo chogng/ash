@@ -1354,7 +1354,8 @@ suite('ChatGPT conversation in the Ash workspace', () => {
 				await expect(composer).toHaveCSS('padding', '8px');
 				await expect(model).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 				await expect(voice).toHaveCSS('height', '28px');
-				await expect(voice.locator('.ash-icon')).toHaveCSS('font-size', '16px');
+				await expect(dictation.locator('.ash-icon-mic')).toHaveCSS('font-size', '18px');
+				await expect(voice.locator('.ash-icon')).toHaveCSS('font-size', '18px');
 				await expect(voice.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'voice-mode');
 				const [editorBounds, attachBounds, modelBounds, dictationBounds, sendBounds] = await Promise.all(
 					[editor, attach, model, dictation, voice].map(control => control.boundingBox()),

@@ -45,6 +45,11 @@
 	display: none;
 }
 
+.ash-sessions-environment-card-folder > .ash-icon,
+.ash-sessions-environment-card-changes > .ash-icon {
+	font-size: var(--ash-lxiconFontSize-large);
+}
+
 .ash-sessions-environment-card-folder,
 .ash-sessions-environment-card-trigger {
 	inline-size: 100%;
