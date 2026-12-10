@@ -232,6 +232,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "chevron-down-compact",
+      "file": "chevron-down-compact.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "chevron-left",
       "file": "chevron-left.svg",
       "rendering": "symbolic"
@@ -239,6 +244,11 @@
     {
       "id": "chevron-right",
       "file": "chevron-right.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "chevron-right-compact",
+      "file": "chevron-right-compact.svg",
       "rendering": "symbolic"
     },
     {

@@ -124,7 +124,7 @@ export class SessionEnvironmentPicker extends Disposable {
 			className: 'ash-sessions-environment-card-trigger',
 			attributes: { type: 'button', 'aria-haspopup': 'dialog' },
 		}, localize('sessions.environment.choose', 'Choose environment'));
-		appendIcon(Lxicon.dropDownButton, trigger);
+		appendIcon(Lxicon.chevronDownCompact, trigger);
 		container.append(trigger);
 		lifetime.add(toDisposable(() => trigger.remove()));
 		lifetime.add(addDisposableListener(trigger, 'click', () => {

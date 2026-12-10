@@ -2658,6 +2658,8 @@ suite('sessions browser component', () => {
 		const dialog = page.getByRole('dialog', { name: chinese ? '新建环境' : 'New Environment', exact: true });
 		const name = dialog.getByRole('textbox', { name: chinese ? '名称' : 'Name', exact: true });
 		await expect(trigger).toBeVisible();
+		const indicator = trigger.locator('[data-ash-icon-id="chevron-down-compact"]');
+		await expect(indicator).toHaveCSS('font-size', '12px');
 		await host.press('Enter');
 		const environmentMenu = page.locator('.ash-sessions-environment-menu');
 		const localEnvironment = environmentMenu.getByRole('menuitemradio', { name: chinese ? '此电脑' : 'This Computer', checked: true, exact: true });
@@ -2677,6 +2679,11 @@ suite('sessions browser component', () => {
 		await recentProject.press('Enter');
 		await expect(project).toHaveText('Code project fixture');
 		await expect(recentProject).toHaveAttribute('aria-pressed', 'true');
+		const changes = card.getByRole('button', { name: chinese ? '未提交的更改（1）' : 'Uncommitted Changes (1)', exact: true });
+		const changesIcon = changes.locator('[data-ash-icon-id="diff"]');
+		await expect(changesIcon).toBeVisible();
+		await expect(changesIcon).toHaveCSS('font-size', '16px');
+		await expect(changesIcon).toHaveCSS('width', '16px');
 		await expect(card).toHaveCSS('border-style', 'solid');
 		const bounds = (await card.boundingBox())!;
 		const chatBounds = (await chat.boundingBox())!;
@@ -2758,6 +2765,31 @@ suite('sessions browser component', () => {
 		await expect(dialog).toHaveCount(0);
 		await expect(host).toHaveText('Local folder environment');
 		await expect(project).toHaveText('Code project fixture');
+	});
+
+	test('Code image attachment removal uses the base icon size and a 28px button', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&environmentSetup&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
+		const editor = new Editor(form);
+		await editor.waitForEditorFocus();
+		await editor.input.evaluate(element => {
+			const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='), char => char.charCodeAt(0));
+			const clipboardData = new DataTransfer();
+			clipboardData.items.add(new File([bytes], 'icon-size.png', { type: 'image/png' }));
+			element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+		});
+		const thumbnail = form.locator('.ash-chat-image-attachment-thumbnail.loaded');
+		const remove = thumbnail.getByRole('button', { name: 'Remove icon-size.png', exact: true });
+		const icon = remove.locator('.ash-icon');
+		await expect(icon).toHaveCSS('font-size', '16px');
+		await expect(icon).toHaveCSS('width', '16px');
+		await expect(remove).toHaveCSS('width', '28px');
+		await remove.press('Enter');
+		await expect(thumbnail).toHaveCount(0);
+		await expect(editor.input).toBeFocused();
 	});
 
 	for (const locale of ['en', 'zh-CN']) {

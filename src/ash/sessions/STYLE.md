@@ -144,7 +144,7 @@ Activity Bar 用于产品页面导航，顺序与入口位置稳定，页面内�
 | 菜单（含勾选标记）、列表行内操作、正文操作、附件与资源条目 | 16px                                |
 | 行内元数据、状态与辅助标识                                 | 12px；有 Compact 图形时使用对应版本 |
 
-Agent Window 的主图标、导航、菜单与资源条目使用 base token（16px）。共享组件沿用 `var(--ash-lxiconFontSize-large)` 的写法保留给 IDE，窗口根节点把该 token 对齐到 base token。辅助图标使用 compact token（12px），base token 始终保持 16px，不在窗口根节点覆盖。
+Agent Window 的普通操作、横向导航、菜单与资源条目使用 base token（16px）。共享组件沿用 `var(--ash-lxiconFontSize-large)` 的写法保留给 IDE，窗口根节点把该 token 对齐到 base token。只有紧凑的行内和辅助图标使用 compact token（12px），例如跟随文字的展开箭头和行内状态标识。base token 始终保持 16px，不在窗口根节点覆盖。
 
 | 操作                                       | Agent Window 点击区域    |
 | ------------------------------------------ | ------------------------ |

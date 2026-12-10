@@ -114,6 +114,9 @@
 	cursor: default;
 }
 
-.ash-sessions-environment-card-trigger > .ash-icon {
+.ash-sessions-environment-card-trigger:not(
+		.ash-sessions-environment-card-changes
+	)
+	> .ash-icon {
 	font-size: var(--ash-lxiconFontSize-compact);
 }

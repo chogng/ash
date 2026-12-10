@@ -271,7 +271,7 @@ export class SessionInfoRail extends Disposable {
 		details.open = this.storage.getBoolean(key, StorageScope.PROFILE, true);
 		const summary = h(document, 'summary', { className: 'ash-session-info-section-toggle' });
 		summary.textContent = label;
-		appendIcon(Lxicon.chevronRight, summary).classList.add('ash-session-info-chevron');
+		appendIcon(Lxicon.chevronRightCompact, summary).classList.add('ash-session-info-chevron');
 		const body = h(document, 'div', { className: 'ash-session-info-section-body' });
 		details.append(summary, body);
 		this.body.append(details);

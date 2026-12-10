@@ -17,7 +17,11 @@ suite('Sessions native titlebar layout', () => {
 		await expect(conversation.locator('[data-session-id]')).toBeVisible();
 		await expect.poll(separatorWidth).toBe('0px');
 		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle session information', exact: true }).click();
-		await expect(conversation.getByRole('complementary', { name: 'Session information', exact: true })).toBeVisible();
+		const rail = conversation.getByRole('complementary', { name: 'Session information', exact: true });
+		await expect(rail).toBeVisible();
+		const indicator = rail.locator('[data-ash-icon-id="chevron-right-compact"]').first();
+		await expect(indicator).toBeVisible();
+		await expect(indicator).toHaveCSS('font-size', '12px');
 		await expect.poll(separatorWidth).toBe('0px');
 	});
 

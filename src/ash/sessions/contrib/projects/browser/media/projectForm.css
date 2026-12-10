@@ -349,11 +349,6 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-project-source-controls > .ash-button .ash-icon,
-.ash-project-memory .ash-icon {
-	font-size: var(--ash-lxiconFontSize-compact);
-}
-
 .ash-project-appearance {
 	--ash-icon-select-selected-border: var(--ash-focusBorder);
 	color: var(--ash-foreground);

@@ -125,6 +125,16 @@
 	height: var(--ash-lxiconFontSize-large);
 }
 
+.ash-sessions-window
+	.ash-chat-image-attachment-thumbnail.loaded
+	> .ash-chat-attachment-remove
+	.ash-icon-label-icon
+	> .ash-icon {
+	font-size: var(--ash-lxiconFontSize);
+	width: 1em;
+	height: 1em;
+}
+
 .ash-sessions-window .ash-action-label-icon,
 .ash-sessions-window .ash-menu-leading-slot {
 	width: var(--ash-lxiconFontSize-large);

@@ -167,6 +167,12 @@ if (new URL(location.href).searchParams.has('environmentSetup')) {
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
 		appServer: { ...disconnectedApi.appServer, getConnectionState: async () => 'ready' },
+		localGit: {
+			...disconnectedApi.localGit,
+			readWorktreeChanges: async (path, query, signal) => query === 'summary' && path === '/workspace/host-a'
+				? { kind: 'summary', files: 1 }
+				: disconnectedApi.localGit.readWorktreeChanges(path, query, signal),
+		},
 		session: {
 			...disconnectedApi.session,
 			list: async () => ({ sessions: [] }),

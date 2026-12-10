@@ -407,7 +407,9 @@
     "hook": "E195",
     "paste": "E196",
     "kanban-filled": "E197",
-    "kanban": "E198"
+    "kanban": "E198",
+    "chevron-down-compact": "E199",
+    "chevron-right-compact": "E19A"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -455,8 +457,10 @@
     "chat-session": "c733af2e63a2605b43ee84b8843f25069bc29dc015422df8ca274851e9c75f3f",
     "chat": "dcce90e4f1b605dedf4c4d570dfe45f4330e7ade67d75fa76273474a93899c72",
     "check": "bdb331a36dd7c9daa4b7e661d5042f112b118a2e40636914957f385323b3708d",
+    "chevron-down-compact": "fed268ce9c9b6793478bbc7e74ce6acf52968ea46c141a7befdbb6d234f5a2c7",
     "chevron-down": "9eefa364523e803f38ddf298ac785f2337b9a29ca318cf8af5fdf6c6dd097c9c",
     "chevron-left": "7005b07169e51f396c4336c513464f7d1e8cccc874ac496700d468020640e283",
+    "chevron-right-compact": "0105712f73be9f1c8bd26b3289c460ee754001b96a9cb46764dd9a350834f344",
     "chevron-right": "0af5b10994c08267c8d23e2118eb9f1a313e34f6331dddc53d078095cf35e009",
     "chevron-up": "ed8c3c3c83e9811e659b841aa67bf52ad8c96e4bb048fdf462374f6db9e30c62",
     "circle-filled": "819084194f3722fc820fa1a70a35049f7cb0cfe0ca741bca5dd14f5b00f3b1f2",
