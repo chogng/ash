@@ -75,6 +75,10 @@ pnpm icons:build
 
 全量 Sessions 字体保留已确认四字形的真实可变数据，其余字形固定在 Sessions 配置指定的设计轮廓，不宣称这些固定字形支持粗细插值。`*-filled` 保留其语义对应的实心图稿；IDE 的码点和原字形保持不变。
 
+`opticalSizes` 按 Agent Window 的 CSS 图标尺寸设置线宽。`centerlines` 在目标尺寸画布上重绘描边，`aliases` 复用已登记的紧凑图稿。Sessions 字体用 `opsz` 和 GSUB `rvrn` 选择轮廓，现有码点仍指向默认字形。品牌、多色与保留的实心轮廓使用原图稿。修订紧凑轮廓时在 100% 和 125% 显示缩放下核对实际控件。
+
+Sessions 单色字形和光学替代字形以 COLRv1 前景色图层绘制原有轮廓，避免 Windows LCD 文字抗锯齿产生彩边。原有多色图层保留自身调色板。
+
 ## 接入 Ash 与 VS Code 对齐边界
 
 - 宿主 UI 先追踪 `Lxicon` / `registerIcon` → 图标定义 → `appendIcon` / `IconLabel` → 产品主题解析器的真实调用链。沿用现有语义 ID、别名、modifier、主题覆盖与窗口生命周期，在唯一 renderer/registry owner 解析字形；不要逐按钮硬编码 PUA 或添加每个图标一条 DOM 探测选择器。

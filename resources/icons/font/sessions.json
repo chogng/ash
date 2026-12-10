@@ -1,5 +1,34 @@
 {
   "strokeWidth": 1.333,
+  "opticalSizes": {
+    "12": {
+      "strokeWidth": 1,
+      "aliases": {
+        "chevron-down": "chevron-down-compact",
+        "chevron-left": "chevron-left-compact",
+        "chevron-right": "chevron-right-compact"
+      },
+      "centerlines": {
+        "add": "M2.5 6.5h8m-4-4v8",
+        "check": "m2.5 6.5 2 2L9.5 3.5",
+        "chevron-up": "m2.5 7.5 3.5-3.5 3.5 3.5",
+        "close": "m3 3 6 6m0-6-6 6",
+        "menu": "M2.5 3.5h7m-7 3h7m-7 3h7",
+        "search": "M8.5 5.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-.9 2.1 2.4 2.4"
+      }
+    },
+    "18": {
+      "strokeWidth": 1.5,
+      "centerlines": {
+        "add": "M2.25 9.25h14m-7-7v14",
+        "check": "m2.75 9.25 3.75 3.5 8.25-8.5",
+        "chevron-down": "m4.25 6.75 4.75 4.75 4.75-4.75",
+        "close": "m3.75 3.75 10.5 10.5m0-10.5-10.5 10.5",
+        "menu": "M3.25 4.75h11.5m-11.5 4h11.5m-11.5 4h11.5",
+        "search": "M13.25 8a5.25 5.25 0 1 1-10.5 0 5.25 5.25 0 1 1 10.5 0Zm-1.6 4.05 3.35 3.35"
+      }
+    }
+  },
   "strokeWidths": {
     "github-alt": 1,
     "openai": 1

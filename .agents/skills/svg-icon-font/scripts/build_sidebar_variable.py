@@ -70,7 +70,11 @@ def sample_path(data):
 
 def centerlines(name, source_directory):
     result = []
-    for element in ET.parse(source_directory / f"{name}.svg").getroot():
+    root = ET.parse(source_directory / f"{name}.svg").getroot()
+    x, y, width, height = map(float, root.attrib["viewBox"].split())
+    if x or y or width != height:
+        raise ValueError(f"Expected a square origin-aligned viewBox in {name}")
+    for element in root:
         tag = element.tag.rsplit("}", 1)[-1]
         if tag == "path":
             if element.get("stroke") != "#000":
@@ -83,7 +87,8 @@ def centerlines(name, source_directory):
                             for i in range(192)], True))
         else:
             raise ValueError(f"Unsupported element in {name}: {tag}")
-    return result
+    scale = 16 / width
+    return [([(x * scale, y * scale) for x, y in points], closed) for points, closed in result]
 
 
 def arc(center, start_angle, sweep, radius):
@@ -137,12 +142,13 @@ def outlines(name, width, source_directory):
     return contours
 
 
-def write_masters(masters, source_directory):
+def write_masters(masters, source_directory, centerline_directory=None):
     masters.mkdir(parents=True, exist_ok=True)
     for name in ICONS:
+        artwork = centerline_directory if centerline_directory and (centerline_directory / f"{name}.svg").is_file() else source_directory
         for label, width in (("regular", 1), ("bold", 1.5)):
             paths = []
-            for contour in outlines(name, width, source_directory):
+            for contour in outlines(name, width, artwork):
                 coordinates = " L".join(f"{x:.6f},{y:.6f}" for x, y in contour)
                 paths.append(f'  <path d="M{coordinates} Z"/>')
             svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">\n'
@@ -173,6 +179,7 @@ def main():
     parser.add_argument("--out", type=Path, default=ROOT / ".build/variable-sidebar-icons")
     parser.add_argument("--font-output", type=Path)
     parser.add_argument("--source-directory", type=Path, default=ROOT / "resources/icons")
+    parser.add_argument("--centerline-directory", type=Path)
     args = parser.parse_args()
     spec = importlib.util.spec_from_file_location("vifont", ROOT / ".agents/skills/variable-iconfont/scripts/vifont.py")
     vifont = importlib.util.module_from_spec(spec)
@@ -189,7 +196,7 @@ def main():
     vifont.build_master_font = build_square_master
     args.out.mkdir(parents=True, exist_ok=True)
     masters = args.out / "source-masters"
-    write_masters(masters, args.source_directory)
+    write_masters(masters, args.source_directory, args.centerline_directory)
     source = yaml.safe_load((args.source_directory / "variable/sidebar/manifest.yaml").read_text())
     for glyph in source["glyphs"]:
         glyph["start"] = str((masters / f'{glyph["name"]}.regular.svg').resolve())
@@ -213,7 +220,8 @@ def main():
     reference = args.out / "reference"
     reference.mkdir(exist_ok=True)
     for name in ICONS:
-        shutil.copy2(args.source_directory / f"{name}.svg", reference / f"{name}.svg")
+        artwork = args.centerline_directory / f"{name}.svg" if args.centerline_directory else None
+        shutil.copy2(artwork if artwork and artwork.is_file() else args.source_directory / f"{name}.svg", reference / f"{name}.svg")
     shutil.copy2(args.source_directory / "variable/sidebar/preview.html", args.out / "index.html")
     print(json.dumps({"artifacts": artifacts, "validation": validation}, indent=2))
 

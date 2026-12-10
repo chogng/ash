@@ -14,6 +14,7 @@ from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.pointInsidePen import PointInsidePen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
+from fontTools.varLib.instancer import instantiateVariableFont
 
 from build_font import UPM, build, normalize_svg
 from build_sessions_font import build_sessions, merge_sessions, prepare_svg
@@ -290,6 +291,54 @@ class SvgFontTests(unittest.TestCase):
         # A 1px filled ring grows by 0.125px on each side. The solid dot is unchanged.
         expected = 12.25 ** 2 - 9.75 ** 2 + math.pi
         self.assertAlmostEqual(self.glyph_area(report, "mixed"), expected, delta=0.1)
+
+    def test_sessions_selects_optical_drawings_without_remapping_icons(self):
+        path = ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2"
+        with TTFont(path) as source:
+            base = source.getBestCmap()
+            for size, menu, chevron in (
+                (12, "menu.size12", "chevron-down-compact"),
+                (16, "menu", "chevron-down"),
+                (18, "menu.size18", "chevron-down.size18"),
+                (20, "menu", "chevron-down"),
+            ):
+                with self.subTest(size=size):
+                    instance = instantiateVariableFont(source, {"opsz": size, "wght": 600})
+                    self.assertEqual(instance.getBestCmap(), base)
+                    substitutions = {}
+                    if "GSUB" in instance:
+                        gsub = instance["GSUB"].table
+                        for record in gsub.FeatureList.FeatureRecord:
+                            if record.FeatureTag == "rvrn":
+                                for index in record.Feature.LookupListIndex:
+                                    for subtable in gsub.LookupList.Lookup[index].SubTable:
+                                        substitutions.update(subtable.mapping)
+                    self.assertEqual(substitutions.get("menu", "menu"), menu)
+                    self.assertEqual(substitutions.get("chevron-down", "chevron-down"), chevron)
+                    if size in (12, 18):
+                        self.assertEqual(substitutions["add"], f"add.size{size}")
+                        self.assertTrue(source["gvar"].variations[substitutions["add"]])
+
+    def test_sessions_default_and_optical_drawings_use_the_foreground_color(self):
+        directory = ROOT / "src/ash/base/browser/ui/lxicons"
+        with TTFont(directory / "lxicon-variable.woff2") as sessions, TTFont(directory / "lxicon.woff2") as ide:
+            paints = {record.BaseGlyph: record.Paint for record in sessions["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord}
+            sessions_names = set(sessions.getBestCmap().values())
+            optical_names = {name for name in sessions.getGlyphOrder() if name.endswith((".size12", ".size18"))}
+            self.assertTrue(sessions_names | optical_names <= paints.keys())
+            for name in ("add", "add.size12", "add.size18", "chevron-down-compact"):
+                with self.subTest(glyph=name):
+                    paint = paints[name]
+                    self.assertEqual(paint.Format, otTables.PaintFormat.PaintGlyph)
+                    self.assertEqual(paint.Glyph, name)
+                    self.assertEqual(paint.Paint.Format, otTables.PaintFormat.PaintSolid)
+                    self.assertEqual(paint.Paint.PaletteIndex, 0xFFFF)
+                    self.assertEqual(paint.Paint.Alpha, 1)
+            ide_paints = {record.BaseGlyph: record.Paint for record in ide["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord}
+            self.assertNotIn("add", ide_paints)
+            for name, paint in ide_paints.items():
+                self.assertEqual(paints[name].Format, paint.Format)
+            self.assertEqual(sessions.reader["CPAL"], ide.reader["CPAL"])
 
     def test_sessions_preserves_the_visible_width_of_an_inside_masked_stroke(self):
         source = self.svg('<mask id="edge" fill="white"><path d="M2 2H14V14H2Z"/></mask><path fill="none" stroke="#000" stroke-width="2" mask="url(#edge)" d="M2 2H14V14H2Z"/>', "inset")

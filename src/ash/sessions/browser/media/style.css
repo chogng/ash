@@ -45,6 +45,12 @@
 	--ash-font-family: var(--ash-system-font-family);
 }
 
+.ash-sessions-window .ash-icon-default-font::before,
+.ash-sessions-window .ash-icon-default-font .ash-icon-font-layer::before {
+	/* Some controls size the glyph on ::before. Use its CSS pixels, before display scaling. */
+	font-variation-settings: "opsz" calc(1em / 1px);
+}
+
 .ash-sessions-window .ash-chat-sent-image-thumbnails:not([hidden]) {
 	display: flex;
 	flex-wrap: wrap;

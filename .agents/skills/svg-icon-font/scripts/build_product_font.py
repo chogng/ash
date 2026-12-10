@@ -179,18 +179,31 @@ def compile_fonts(source, media, typescript, out):
         if any(PAINT_ALIASES.get(paint.lower(), paint.lower()) != "#000" or opacity != 1 for _, paint, opacity in paint_layers):
             colors[icon_source.stem] = COLOR_GLYPHS.get(icon_source.stem, "Source solid colors or opacity")
     report = build(temporary, out / "static", colors)
-    sessions = build_sessions(temporary, source / "font/sessions.json", out / "sessions", colors)
-    subprocess.run([sys.executable, "-B", str(SCRIPTS / "build_sidebar_variable.py"), "--source-directory", str(source),
-        "--out", str(out / "variable"), "--font-output", str(out / "variable/subset.woff2")], cwd=ROOT, check=True)
-    coverage = merge_sessions(out / "variable/subset.woff2", sessions["woff2"], codepoints)
+    sessions_profile = source / "font/sessions.json"
+    sessions = build_sessions(temporary, sessions_profile, out / "sessions", colors)
+
+    def sidebar_weights(destination, centerlines):
+        font = destination / "subset.woff2"
+        subprocess.run([sys.executable, "-B", str(SCRIPTS / "build_sidebar_variable.py"), "--source-directory", str(source),
+            "--centerline-directory", str(centerlines), "--out", str(destination), "--font-output", str(font)], cwd=ROOT, check=True)
+        return font
+
+    sessions_font = sidebar_weights(out / "variable", source)
+    optical_fonts = []
+    for size in (12, 18):
+        destination = out / f"sessions-{size}"
+        optical = build_sessions(temporary, sessions_profile, destination, colors, size=size)
+        weight_font = sidebar_weights(destination / "variable", destination / "sources")
+        optical_fonts.append((size, optical["woff2"], weight_font, optical["aliases"]))
+    coverage = merge_sessions(sessions_font, sessions["woff2"], codepoints, optical_fonts)
     validate_layers(report["woff2"], layers)
-    validate_layers(out / "variable/subset.woff2", layers)
+    validate_layers(sessions_font, layers)
     table.pop("svg", None)
     table.update({"codepoints": codepoints, "color": colors, "layers": layers, "sources": {source.stem: hashlib.sha256(source.read_text().strip().encode()).hexdigest() for source in sources}})
     write_manifest(manifest, table)
     media.mkdir(parents=True, exist_ok=True)
     shutil.copy2(report["woff2"], media / "lxicon.woff2")
-    shutil.copy2(out / "variable/subset.woff2", media / "lxicon-variable.woff2")
+    shutil.copy2(sessions_font, media / "lxicon-variable.woff2")
     generate(source, typescript)
     return {"glyphs": len(glyphs), "colorGlyphs": len(colors), "sessions": coverage}
 
