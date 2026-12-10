@@ -5,6 +5,7 @@
     "openai": 1
   },
   "outlinedFills": {
+    "artifacts": [1],
     "ask": [2],
     "bell": [1],
     "bell-dot": [0, 1],
@@ -44,6 +45,7 @@
     "gear": [1],
     "go-to-file": [0],
     "history": [1],
+    "hook": [1],
     "inbox": [0],
     "letter-b": [0],
     "letter-h": [0],
@@ -106,7 +108,6 @@
     "play": [0],
     "slides": [0],
     "symbol-method": [0, 1],
-    "artifacts": [0],
     "mosaic": [2, 4]
   },
   "outlineShapes": {

@@ -81,7 +81,13 @@ CommandsRegistry.register('sessions.artifacts.openMode', (accessor, value) => {
 });
 registerAction2(class OpenArtifacts extends Action2 {
 	constructor() {
-		super({ id: 'sessions.open.artifacts', title: localize2('sessions.artifacts.title', 'Artifacts'), icon: Lxicon.artifacts, toggled: ContextKeyExpr.has('sessions.activity.artifactsSelected'), menu: { id: Menus.ActivityBar, group: 'navigation', order: 50, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code') } });
+		super({
+			id: 'sessions.open.artifacts',
+			title: localize2('sessions.artifacts.title', 'Artifacts'),
+			icon: Lxicon.artifacts,
+			toggled: { condition: ContextKeyExpr.has('sessions.activity.artifactsSelected'), icon: Lxicon.artifactsFilled },
+			menu: { id: Menus.ActivityBar, group: 'navigation', order: 50, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code') },
+		});
 	}
 	public override async run(accessor: ServicesAccessor): Promise<void> {
 		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;

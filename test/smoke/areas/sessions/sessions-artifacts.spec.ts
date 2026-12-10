@@ -505,7 +505,10 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
+	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
 	await artifacts.click();
+	await expect(artifacts).toHaveAttribute('aria-current', 'page');
+	await expect(artifacts.locator('.ash-icon-artifacts-filled')).toBeVisible();
 	for (const title of ['文档', '幻灯片', '设计']) { await expect(home.getByRole('button', { name: title, exact: true })).toBeVisible(); }
 	await home.getByRole('button', { name: '幻灯片', exact: true }).press('Alt+F1');
 	await expect(help).toHaveValue(/Artifacts 导航返回首页/u);
