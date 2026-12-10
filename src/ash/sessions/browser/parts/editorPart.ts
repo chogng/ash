@@ -4,7 +4,7 @@ import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIde
 import { Direction, Orientation, SerializableGrid, Sizing, type ISerializableView, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
-import { EDITOR_PART_MINIMUM_WIDTH } from './editorPartSizing.js';
+import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { Emitter } from '../../../base/common/event.js';
 import type { IEditorPane, IResourceEditorInput } from '../../../workbench/common/editor.js';
 import type { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';

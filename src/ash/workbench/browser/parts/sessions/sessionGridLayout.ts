@@ -1,10 +1,10 @@
-import { LayoutPriority } from '../../../base/browser/ui/splitview/splitview.js';
-import { Orientation } from '../../../base/browser/ui/sash/sash.js';
-import { scheduleAtNextAnimationFrame, isHTMLElement, type IDimension } from '../../../base/browser/dom.js';
-import { Direction, SerializableGrid, Sizing, type GridDescriptor, type ISerializableView, type IView } from '../../../base/browser/ui/grid/grid.js';
-import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
-import { IStorageService } from '../../../platform/storage/common/storage.js';
-import { loadSessionGridLayout, saveSessionGridLayout, type SessionGridNode } from '../../services/sessions/browser/sessionGridState.js';
+import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.js';
+import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
+import { scheduleAtNextAnimationFrame, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
+import { Direction, SerializableGrid, Sizing, type GridDescriptor, type ISerializableView, type IView } from '../../../../base/browser/ui/grid/grid.js';
+import { Emitter } from '../../../../base/common/event.js';
+import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import type { ISessionGridRestoreState, SessionGridNode } from './sessionGridState.js';
 
 interface ISessionGridEntry {
 	readonly id: string;
@@ -14,6 +14,8 @@ interface ISessionGridEntry {
 /** Owns conversation geometry, independently of document editors and their tabs. */
 export class SessionGridLayout extends Disposable {
 	readonly element: HTMLElement;
+	private readonly _onDidChangeLayout = this._register(new Emitter<SessionGridNode>());
+	readonly onDidChangeLayout = this._onDidChangeLayout.event;
 	private readonly grid = this._register(new MutableDisposable<SerializableGrid<SessionGridItem>>());
 	private readonly gridListener = this._register(new MutableDisposable<IDisposable>());
 	private readonly restoreFrame = this._register(new MutableDisposable<IDisposable>());
@@ -27,23 +29,23 @@ export class SessionGridLayout extends Disposable {
 	private persistLayout = true;
 	private dimension: IDimension | undefined;
 
-	constructor(container: HTMLElement, initialView: IView, @IStorageService private readonly storage: IStorageService) {
+	constructor(container: HTMLElement, initialView: IView, restored: ISessionGridRestoreState = {}) {
 		super();
 		this.element = container.ownerDocument.createElement('div');
 		this.element.className = 'ash-sessions-chat-grid';
 		container.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
-		try {
-			const saved = loadSessionGridLayout(storage);
-			this.savedLayout = saved.layout;
-			this.legacyWidths = saved.widths;
-		} catch (error) {
-			console.warn('Failed to restore Sessions grid state', error);
-		}
+		this.savedLayout = restored.layout;
+		this.legacyWidths = restored.widths;
 		this.restoring = this.savedLayout !== undefined;
 		this.restorePending = this.restoring || this.legacyWidths !== undefined;
-		this._register(storage.onWillSaveState(() => this.saveState()));
 		this.reconcile([{ id: 'empty', view: initialView }], 'empty');
+	}
+
+	/** Returns the last complete split tree when a save can safely replace the stored geometry. */
+	serialize(): SessionGridNode | undefined {
+		if (this.changing || this.restorePending || this.restoring) return undefined;
+		return this.savedLayout;
 	}
 
 	reconcile(entries: readonly ISessionGridEntry[], active: string, persistLayout = true): void {
@@ -174,12 +176,7 @@ export class SessionGridLayout extends Disposable {
 	private captureLayout(): void {
 		if (!this.persistLayout || this.changing || this.restorePending || this.restoring || this.grid.value?.hasMaximizedView() || !this.dimension?.width || !this.dimension.height || this.items.some(item => item.entry.id === 'empty')) return;
 		this.savedLayout = this.grid.value!.serialize() as SessionGridNode;
-		this.saveState();
-	}
-
-	private saveState(): void {
-		if (this.changing || this.restorePending || this.restoring || !this.savedLayout) return;
-		saveSessionGridLayout(this.storage, this.savedLayout);
+		this._onDidChangeLayout.fire(this.savedLayout);
 	}
 
 	private scheduleRestore(): void {
@@ -215,8 +212,12 @@ export class SessionGridLayout extends Disposable {
 				this.changing = false;
 				this.restorePending = false;
 			}
-			if (this.savedLayout) this.saveState();
-			else this.captureLayout();
+			if (this.savedLayout) {
+				const state = this.serialize();
+				if (state) this._onDidChangeLayout.fire(state);
+			} else {
+				this.captureLayout();
+			}
 		});
 	}
 }

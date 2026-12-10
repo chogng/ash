@@ -25,6 +25,8 @@ import { IStorageService, StorageScope, StorageTarget } from '../../platform/sto
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
 import type { LogService } from '../../platform/log/common/logServiceImpl.js';
 import type { Part } from '../../workbench/browser/part.js';
+import { AgentsPartCard, applyAgentsPartCardFrame } from '../../workbench/browser/parts/sessions/agentsPartCard.js';
+import { EDITOR_PART_DEFAULT_WIDTH, EDITOR_PART_MINIMUM_WIDTH } from '../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js';
 import { NoWorkbenchPartFrameInsets, WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
@@ -42,9 +44,8 @@ import { EditorArea } from './parts/editorPart.js';
 import type { DesktopMainEditorPart } from './parts/desktopEditorPart.js';
 import type { IEditorGroupView } from '../../workbench/browser/parts/editor/editor.js';
 import type { EditorParts } from './parts/editorParts.js';
-import { SessionsPart } from './parts/sessionsPart.js';
+import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
 import { TitlebarPart } from './parts/titlebarPart.js';
-import { EDITOR_PART_DEFAULT_WIDTH, EDITOR_PART_MINIMUM_WIDTH } from './parts/editorPartSizing.js';
 import { Position } from '../../workbench/services/layout/browser/layoutService.js';
 import type { IAuxiliaryWindow, IAuxiliaryWindowService } from '../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { agentWindowStateKey, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
@@ -310,11 +311,9 @@ export interface SessionsWorkbenchLayoutOptions {
 	readonly auxiliaryWindows?: IAuxiliaryWindowService;
 }
 
-/** Adapts retained Workbench Parts to the window Grid. */
 const conversationSlotMinimumWidth = 100;
-const contentFrameGap = 4;
-const contentFrameStroke = 1;
 
+/** Adapts retained Workbench Parts to the window Grid. */
 class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	private conversationCanOverflow = false;
 	constructor(
@@ -326,18 +325,6 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 		private readonly titlebar: Part & { readonly minimumSidebarWidth?: number; },
 	) {
 		super(partId, part, { snap: partId === 'sidebar' });
-	}
-
-	public setContentFrame(first: boolean, joinsDetails: boolean): void {
-		this.frame.classList.add('ash-sessions-content-frame');
-		this.frame.classList.toggle('joins-details', joinsDetails);
-		// The frame reserves the outline outside the Part. At a shared edge the details Part paints the separator.
-		this.setFrameInsets({
-			top: contentFrameStroke,
-			right: joinsDetails ? 0 : contentFrameGap + contentFrameStroke,
-			bottom: contentFrameGap + contentFrameStroke,
-			left: (first ? contentFrameGap : 0) + contentFrameStroke,
-		});
 	}
 
 	public override get minimumWidth(): number {
@@ -850,15 +837,15 @@ export class DesktopWorkbenchLayout
 			? overflow ? conversationSlotMinimumWidth : conversationView.part.minimumWidth
 			: 0;
 		const wasCompact = this.compactTools;
-		const frameSize = contentFrameGap + 2 * contentFrameStroke;
+		const frameSize = AgentsPartCard.GAP + 2 * AgentsPartCard.BORDER_WIDTH;
 		const availableHeight = dimension.height - this.titlebarHeight - frameSize;
 		const editorRowWidth = workspaceWidth - frameSize;
-		this.compactTools = eligible && (editorRowWidth < sidebar + details + conversation + area.expandedMinimumWidth + (sidebar ? 0 : contentFrameGap)
+		this.compactTools = eligible && (editorRowWidth < sidebar + details + conversation + area.expandedMinimumWidth + (sidebar ? 0 : AgentsPartCard.GAP)
 			|| availableHeight < area.expandedMinimumHeight);
 		const stack = this.compactTools && area.stackedMinimumHeight <= availableHeight
-			&& editorRowWidth - contentFrameGap >= conversation + area.stackedMinimumWidth;
+			&& editorRowWidth - AgentsPartCard.GAP >= conversation + area.stackedMinimumWidth;
 		const pairWidth = frameSize + conversation + (stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
-		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth + contentFrameGap;
+		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth + AgentsPartCard.GAP;
 		if (!single) this.narrowConversation = false;
 		area.setCompact(this.compactTools ? (stack ? 'stack' : 'single') : undefined);
 		if (this.customViewVisible) {
@@ -1213,7 +1200,10 @@ export class DesktopWorkbenchLayout
 		] as const) {
 			const view = this.view(partId);
 			if (partId === 'sessions' || partId === 'editor' || partId === 'customview') {
-				view.setContentFrame(partId === firstPart, partId === 'editor' && auxiliarybarVisible && !this.auxiliaryBarDocked);
+				applyAgentsPartCardFrame(view, {
+					leadingGap: partId === firstPart,
+					joinsDetails: partId === 'editor' && auxiliarybarVisible && !this.auxiliaryBarDocked,
+				});
 				continue;
 			}
 			view.part.domNode.classList.toggle(

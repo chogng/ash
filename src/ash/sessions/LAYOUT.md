@@ -30,7 +30,7 @@ The Agents Window has no Banner Part or reserved notice row. Restricted Mode and
 
 Compact Chat opens transcript web links in a retained browser editor group beside SessionsPart. Each Chat entry owns and restores its group independently of Code session working sets. Opening or focusing its browser keeps the Chat entry, source, selection and draft. Entry switches hide the group while retaining live pages; closing its last tab hides the editor area and returns focus to Chat. Main remains the owner of browser page state and storage.
 
-One `SessionsPart` switches between Chat's compact source view and Code's retained session grid. The view factory binds each source to the shared `ChatWidget` with its composer and transcript capabilities. The window reads durable conversations from App Server. ChatGPT's window-scoped service owns its active conversation, drafts and operations. The Electron adapter handles credentials, streaming and verification in Main.
+Workbench `SessionsPart` mounts the window's `SessionsGridContent`, forwards layout, visibility and focus, and disposes the content with the Part. `SessionsGridContent` switches between Chat's compact source view and Code's retained session grid. The view factory binds each source to the shared `ChatWidget` with its composer and transcript capabilities. The window reads durable conversations from App Server. ChatGPT's window-scoped service owns its active conversation, drafts and operations. The Electron adapter handles credentials, streaming and verification in Main.
 
 Layout variants arrange these shared hosts differently. Desktop-specific editor/detail docking and phone navigation may require separate layout implementations; they do not justify `ProjectsPart`, `ArtifactsPart` or another Part for each page. Conversation-grid ownership remains governed by the Sessions model and its own composition contract, independently of document editing.
 
@@ -81,7 +81,7 @@ Entry switching reuses the existing Parts, container instances and editor lifecy
 
 ### Implementation decisions
 
-SessionsPart owns one conversation grid. Each Session has one ordinary slot, and
+SessionsGridContent owns one conversation grid. Each Session has one ordinary slot, and
 explicit side opens can retain a second Thread of that Session in its own slot.
 The visible slots and active Thread persist with the workspace. Code and native Chat
 use the shared Chat widget with separate input layouts. Entry navigation selects
@@ -140,7 +140,7 @@ Window
 └── Auxiliary Bar column
 ```
 
-`DesktopWorkbenchLayout` locates dividers from the visible Parts. SessionsPart, the Editor Area, and CustomViewGridPart share the content frame geometry. An adjacent details column owns the shared edge with the Editor Area. The first content frame defines the visible boundary beside the sidebar. Grid sashes handle resizing.
+`DesktopWorkbenchLayout` locates dividers from the visible Parts. Workbench `agentsPartCard.ts` supplies the shared frame geometry for SessionsPart, the Editor Area and CustomViewGridPart. The window uses the same dimensions for its compact layout budget. An adjacent details column owns the shared edge with the Editor Area. The first content frame defines the visible boundary beside the sidebar. Grid sashes handle resizing.
 
 The window Auxiliary Bar shares a full-height divider with the primary column. Its view body starts below the window chrome. The Auxiliary Bar hosts the Entity details title and its projected close action at the same height as the window title bar. The main title bar and its actions follow the primary column width as the Auxiliary Bar opens, closes or resizes. Code tool headers dock within the primary column when the editor is split beside the conversation.
 
@@ -221,12 +221,13 @@ In the side-by-side presentation, ordinary opens replace the active group's conv
 
 The Sessions Part renders that model. It does not create a second active-session store. Stable slot identities belong to the visible-session model; ordinary replacement transfers the slot to the new session. Retained sessions keep their views and live chat widgets across movement, reordering, and arrangement changes.
 
-Opening and closing operate through `ISessionsService`. SessionsPart reconciles its visible selections into SessionViews, while SessionGridLayout owns a SerializableGrid of those live views, split geometry and user sash sizes. This follows the VS Code Agents separation between session views and document editors. Ordinary opens replace the active slot; opening an already visible Session focuses its existing view. Ash retains its replacement policy rather than introducing VS Code's transient and pinned slot search. Structural edits preserve unaffected branches, live inputs and focus. Explicit reordering lays out the requested order horizontally. Document tabs and document drops remain owned by the separate EditorPart.
+Opening and closing operate through `ISessionsService`. `SessionsGridContent` reconciles its visible selections into SessionViews. Workbench `SessionGridLayout` owns the SerializableGrid of those live views, split geometry and user sash sizes. This follows the VS Code Agents separation between session views and document editors. Ordinary opens replace the active slot; opening an already visible Session focuses its existing view. Ash retains its replacement policy rather than introducing VS Code's transient and pinned slot search. Structural edits preserve unaffected branches, live inputs and focus. Explicit reordering lays out the requested order horizontally. Document tabs and document drops remain owned by the separate EditorPart.
 
 Ash persists Session bindings, all untitled identities and the active selection in
-`sessions.viewState` version 2. `SessionGridLayout` stores its split tree with
-Session identities directly in `sessions.gridState` version 3. It migrates older
-horizontal-width records and version 2 editor-group bindings into this tree.
+`sessions.viewState` version 2. `sessionGridState.ts` reads and writes geometry
+under `sessions.gridState` and migrates older horizontal-width records and
+version 2 editor-group bindings. `SessionGridLayout` publishes the settled split
+tree with Session identities for version 3 saves.
 Restoration reuses live views and keeps the complete saved tree while providers
 resolve pending Sessions; explicit navigation can supersede that restoration.
 Maximization remains an intended extension described by this specification;
@@ -244,13 +245,13 @@ Files and Changes default to the same group. Restoring a former Changes tool mov
 
 In Code, Add Tab in an occupied tab strip opens Files, Changes, Terminal, Search, Side Chat and Browser in that strip's editor group. An empty editor opens the first tool in its default group. Each working set preserves the group membership of its tabs. The Session Activity Bar provides independent Files, Changes and Browser entries alongside the conversation grid.
 
-Opening the side pane without visible tools reveals an empty editor group. The Sessions editor contribution's `EmptyEditor` renders the Add Tab menu as cards until an editor opens. Both surfaces resolve the same registered actions against their editor-group context. The Files tab, Add Tab, Command Palette and keyboard shortcuts use the registered file actions. Show Files opens the Files tab and, in Code, the docked Explorer. Search Session Files captures the current session workspace, closes when that scope changes, and opens a document only after a result is accepted. Chat opens results in its conversation's retained Files group.
+Opening the side pane without visible tools reveals an empty editor group. The Sessions editor contribution supplies its Add Tab menu to Workbench `EmptyEditorGroupAddTab`. The editor group mounts the cards and owns their lifecycle. The cards and tab strip resolve the same registered actions against their editor-group context. Chat window editor Parts inherit the empty-state factory from the main editor host and supply their own window and group context. The Files tab, Add Tab, Command Palette and keyboard shortcuts use the registered file actions. Show Files opens the Files tab and, in Code, the docked Explorer. Search Session Files captures the current session workspace, closes when that scope changes, and opens a document only after a result is accepted. Chat opens results in its conversation's retained Files group.
 
 The selected Changes tab exposes its scope and diff commands in the shared editor group.
 
 The Changes header toggles the Workbench changed-files list in both layouts. The editor owns the split and reveals selected files in the current comparison. The independent Changes view in the Auxiliary Bar uses the same Workbench list and list or tree preference.
 
-SessionsPart owns Session Rail and exposes its toggle beside the active Code conversation title. The rail follows the conversation pane's lifecycle and hosts branch actions, pull requests, and checks.
+SessionsGridContent exposes the Session Rail toggle beside the active Code conversation title. The rail follows the conversation pane's lifecycle and hosts branch actions, pull requests, and checks.
 
 Alt-drag on a tool header and Alt+Shift+Arrow move the tool card in the outer Grid.
 
@@ -268,7 +269,7 @@ The desktop editor group supplies its action-row slot before creating each pane.
 
 DesktopMainEditorPart owns and lazily creates DesktopAuxiliaryBarPart, its docked rectangle, sash, Details visibility and editor-content visibility. DesktopAuxiliaryBarPart uses a scoped view catalog and context; it hosts ordinary contributed views without a title strip. The Files contribution registers Explorer there and owns no editor layout or docking controller. Files navigation remains one retained view across working-set switches. The window's AuxiliaryBarPart continues to host product-page properties independently.
 
-Session working sets serialize documents once, plus each Part's group membership, the outer tool Grid and the closed cards' relative positions. The tool Grid remembers manual card placement. Older working sets without this record adopt vertical placement when they restore two side-by-side tools and both fit vertically. Session switches retain live groups and panes, and entry switches temporarily hide them. Restoration partitions legacy mixed groups by tool and combines each tool's old groups into one tab group, preserving the selected tab and tool visibility. Group IDs are window-wide so restored groups coexist with retained sessions and the locked product-page group. BrowserView initializes before restoration, and the terminal service owns the terminal models. SessionsPart owns the conversation grid.
+Session working sets serialize documents once, plus each Part's group membership, the outer tool Grid and the closed cards' relative positions. The tool Grid remembers manual card placement. Older working sets without this record adopt vertical placement when they restore two side-by-side tools and both fit vertically. Session switches retain live groups and panes, and entry switches temporarily hide them. Restoration partitions legacy mixed groups by tool and combines each tool's old groups into one tab group, preserving the selected tab and tool visibility. Group IDs are window-wide so restored groups coexist with retained sessions and the locked product-page group. BrowserView initializes before restoration, and the terminal service owns the terminal models.
 
 The durable state and transition catalog lives in [DESKTOP.md](DESKTOP.md). Working-set restoration and Part behavior are covered by the tests linked in [Editor working sets](EDITOR_WORKING_SETS.md#tests).
 

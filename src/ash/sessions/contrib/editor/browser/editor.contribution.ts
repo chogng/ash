@@ -12,20 +12,20 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import type { IEditorGroupViewOptions } from '../../../../workbench/browser/parts/editor/editor.js';
 import { resolveCommandsContext } from '../../../../workbench/browser/parts/editor/editorCommandsContext.js';
 import { CODE_EDITOR_ID } from '../../../../workbench/browser/parts/editor/textResourceEditor.js';
+import { EmptyEditorGroupAddTab } from '../../../../workbench/browser/parts/sessions/emptyEditorGroupAddTab.js';
 import { ActiveEditorContext, EditorPartModalVisibleContext, IsSessionsWindowContext, ResourceSchemeContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { IChatAttachmentResolveService } from '../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { registerWorkbenchContribution2, WorkbenchPhase, type IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import type { SessionsPart } from '../../../browser/parts/sessionsPart.js';
+import type { SessionsGridContent } from '../../../browser/parts/sessionsGridContent.js';
 import { SessionsCategories } from '../../../../workbench/contrib/sessions/common/categories.js';
 import { SessionsEditorToolContext } from '../../../common/contextkeys.js';
 import { SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
-import { EmptyEditor } from './emptyEditor.js';
 
 export const createSessionsEditorEmptyState: NonNullable<IEditorGroupViewOptions['createEmptyState']> =
-	(context, instantiation) => instantiation.createInstance(EmptyEditor, context);
+	(context, instantiation) => instantiation.createInstance(EmptyEditorGroupAddTab, context, Menus.EditorAddTab);
 
 registerAction2(class ToggleSessionsEditorWordWrapAction extends Action2 {
 	constructor() {
@@ -114,7 +114,7 @@ export function registerSessionsModalEditorActions(editor: EditorParts, isDocume
 }
 
 /** Adds the selected editor contents to the draft that was active when invoked. */
-export function registerAddFileAsContextAction(sessions: SessionsPart) {
+export function registerAddFileAsContextAction(sessions: Pick<SessionsGridContent, 'acquireContext'>) {
 	const schemes: ReadonlySet<string> = new Set([Schemas.file, Schemas.ashRemote, Schemas.untitled]);
 	const when = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ContextKeyExpr.notEquals('config.chat.disableAIFeatures', true),
 		ContextKeyExpr.or(...Array.from(schemes, scheme => ResourceSchemeContext.isEqualTo(scheme))));

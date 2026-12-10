@@ -90,7 +90,8 @@ import { ChatTipService, IChatTipService } from '../../../workbench/contrib/chat
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import type { SessionsPartOptions } from '../../browser/parts/sessionsPart.js';
+import type { ISessionsPartContentHost } from '../../../workbench/browser/parts/sessions/sessionsPartContent.js';
+import type { SessionsGridContentOptions } from '../../browser/parts/sessionsGridContent.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
 import { ChatConfiguration } from '../../../workbench/contrib/chat/common/constants.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -120,7 +121,8 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 Object.defineProperty(browserEnvironment.window, 'ResizeObserver', { configurable: true, value: globalThis.ResizeObserver });
-const { SessionsPart } = await import('../../browser/parts/sessionsPart.js');
+const { SessionsPart } = await import('../../../workbench/browser/parts/sessions/sessionsPart.js');
+const { SessionsGridContent } = await import('../../browser/parts/sessionsGridContent.js');
 const { registerTitleService } = await import('../../services/title/browser/titleService.js');
 await import('../../contrib/artifact/browser/artifactCanvasEditor.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.shared.contribution.js');
@@ -136,7 +138,7 @@ suiteTeardown(() => {
 	for (const name of ['window', 'document', 'Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'FileReader', 'navigator']) Reflect.deleteProperty(globalThis, name);
 });
 
-test('SessionsPart remains owned by the Sessions product layer', async () => {
+test('SessionsPart hosts and disposes retained Chat and Code content', async () => {
 	const dom = browserEnvironment;
 	using windowLifetime = toDisposable(() => {
 		// jsdom.close() does not dispatch the browser lifecycle that retires window monitors.
@@ -495,22 +497,28 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	const chatWindowRegistration = getSingletonServiceDescriptors().find(([id]) => id === IChatWindowService);
 	assert.ok(chatWindowRegistration);
 	paneServices.registerCollection(new ServiceCollection(chatWindowRegistration));
-	using part = paneServices.createInstance(SessionsPart, dom.window.document.body, {
+	const contentOptions: SessionsGridContentOptions = {
 		newDraftVisible: observableValue('draft visibility', false),
 		createChatPane: (container, panelId, selection) => cowork.createPane(container, panelId, selection, () => { viewService.openNewSession(); }),
 		activateSelection: selection => viewService.activateSelection(selection),
 		markVisibleThreadViewed: entry => viewService.markVisibleThreadViewed(entry),
 		closeSelection: selection => viewService.closeVisibleSelection(selection),
 		createNewSession: () => { viewService.openNewSession(); },
-	} satisfies SessionsPartOptions);
-	paneServices.registerInstance(ISessionsConversationService, part);
+	};
+	using part = paneServices.createInstance(
+		SessionsPart<InstanceType<typeof SessionsGridContent>>,
+		dom.window.document.body,
+		(host: ISessionsPartContentHost) => paneServices.createInstance(SessionsGridContent, host, contentOptions),
+	);
+	const { content } = part;
+	paneServices.registerInstance(ISessionsConversationService, content);
 	using commands = new CommandService(paneServices);
 	using partListener = autorun(reader => {
 		const { visibleSelections, activeSelection } = viewService.getSelection(reader);
-		part.updateVisibleSessions(visibleSelections, activeSelection);
+		content.updateVisibleSessions(visibleSelections, activeSelection);
 	});
 
-	await part.captureActiveDraft();
+	await content.captureActiveDraft();
 	assert.equal(part.domNode.dataset.part, 'sessions');
 	assert.equal(part.domNode.querySelector('.ash-sessions-surface-header'), null);
 	assert.ok(part.domNode.querySelector('.ash-sessions-chat-view'));
@@ -529,16 +537,20 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	assert.equal(closeButtons.length, 2);
 	closeButtons[1]!.click();
 	assert.equal(part.domNode.querySelector('.ash-sessions-chat-slot-close:not([hidden])'), null);
-	await part.captureActiveDraft();
+	await content.captureActiveDraft();
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-slot').length, 1);
 	assert.ok(part.domNode.querySelector('.ash-sessions-chat-view.single-chat'));
 	const retainedInput = part.domNode.querySelector('.ash-chat-input-part');
 	const draft = { text: '/plan Keep this Chat draft chat.txt Tool selection: 1 disabled ', contexts: [{ id: 'chat-file', kind: 'file', name: 'chat.txt', content: 'Chat context', reference: { start: 27, end: 35 } }, { id: 'tool-selection', kind: 'toolSelection', name: 'Tool selection: 1 disabled', content: '["read_file"]', reference: { start: 36, end: 62 } }] };
-	part.restoreDraft(draft);
+	content.restoreDraft(draft);
 	const selected = viewService.activeSelection!;
 	assert.equal(selected.kind, 'untitled');
 	part.setVisible(false);
+	assert.equal(part.domNode.hidden, true);
 	part.setVisible(true);
+	part.focus();
+	assert.equal(part.domNode.hidden, false);
+	assert.ok(retainedInput?.contains(dom.window.document.activeElement));
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedInput);
 	assert.equal(paneServices.get(IChatWidgetService).getAllWidgets().filter(widget => widget instanceof NewChatWidget).length, 1);
 	assert.equal(initialWidgets.filter(widget => widget.isDisposed).length, 1);
@@ -558,22 +570,22 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	restoredTip.querySelector<HTMLButtonElement>('button[aria-label="Dismiss tip"]')!.click();
 	assert.equal(part.domNode.querySelector('.ash-chat-input-tip'), null);
 	assert.equal(services.get(IChatTipService).getWelcomeTip()?.id, 'plan');
-	assert.deepEqual((await part.captureActiveDraft())?.draft, draft);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, draft);
 	const second = viewService.openNewSession('Another draft');
 	const separateDraft = { text: '/plan Keep this second draft code.ts ', contexts: [{ id: 'code-file', kind: 'file', name: 'code.ts', content: 'Code context', reference: { start: 29, end: 36 } }] };
-	part.restoreDraft(separateDraft);
-	await part.captureActiveDraft();
+	content.restoreDraft(separateDraft);
+	await content.captureActiveDraft();
 	assert.equal(part.domNode.querySelectorAll('.ash-chat-input-part').length, 1);
-	assert.deepEqual((await part.captureActiveDraft())?.draft, separateDraft);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, separateDraft);
 	assert.deepEqual(readNewChatDraftState(storage, `untitled:${second.untitledSessionId}`), separateDraft);
 	viewService.activateSelection(selected);
-	assert.deepEqual((await part.captureActiveDraft())?.draft, draft);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, draft);
 	assert.equal(part.domNode.querySelectorAll('.ash-chat-input-part').length, 1);
 	assert.equal(part.domNode.querySelector('.ash-sessions-code-page'), null);
 
 	const retainedCodeInput = part.domNode.querySelector('.ash-chat-input-part');
 	const codeView = part.domNode.querySelector('[data-conversation-kind="code"]')!;
-	await part.setConversationKind('chat');
+	await content.setConversationKind('chat');
 	const coworkView = part.domNode.querySelector('[data-conversation-kind="chat"]')!;
 	assert.ok(coworkView.querySelector('.ash-chat-input-part'));
 	await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -583,40 +595,40 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	assert.ok(coworkView.querySelector('.ash-chat-input-container .ash-chat-input-model-action'));
 	assert.equal(coworkView.querySelector('.ash-chat-input-footer .ash-chat-input-model-action'), null);
 	assert.equal(coworkView.querySelector('.ash-chat'), null);
-	assert.deepEqual((await part.captureActiveDraft())?.draft, draft);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, draft);
 	assert.equal(codeView, coworkView);
 	assert.equal(codeView.isConnected, true);
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-grid').length, 1);
 	assert.equal(part.domNode.querySelectorAll('.ash-sessions-chat-slot').length, 1);
 	const retainedCoworkInput = coworkView.querySelector('.ash-chat-input-part');
-	part.appendToDraft('Continue the presentation in Cowork');
-	const coworkDraft = (await part.captureActiveDraft())!.draft;
+	content.appendToDraft('Continue the presentation in Cowork');
+	const coworkDraft = (await content.captureActiveDraft())!.draft;
 	const preparing = new DeferredPromise<[]>();
-	const acquiring = assert.rejects(part.acquireContext(() => preparing.p), isCancellationError);
-	const switching = part.setConversationKind('code');
+	const acquiring = assert.rejects(content.acquireContext(() => preparing.p), isCancellationError);
+	const switching = content.setConversationKind('code');
 	// An unfinished attachment cannot hold up switching or discard the latest input.
-	part.appendToDraft('Keep the latest text while switching');
+	content.appendToDraft('Keep the latest text while switching');
 	await switching;
 	await acquiring;
 	await preparing.complete([]);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedCodeInput);
 	const latestDraft = { ...coworkDraft, text: `${coworkDraft.text}\n\nKeep the latest text while switching` };
-	assert.deepEqual((await part.captureActiveDraft())?.draft, latestDraft);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, latestDraft);
 	assert.deepEqual(readNewChatDraftState(storage, `untitled:${selected.session.untitledSessionId}`), latestDraft);
-	const transferred = await part.captureActiveDraft();
+	const transferred = await content.captureActiveDraft();
 	transferred!.clear();
-	await part.setConversationKind('chat');
+	await content.setConversationKind('chat');
 	assert.equal(coworkView.querySelector('.ash-chat-input-part'), retainedCoworkInput);
-	assert.equal(await part.captureActiveDraft(), undefined);
+	assert.equal(await content.captureActiveDraft(), undefined);
 	assert.equal(coworkView.querySelectorAll('.ash-native-chat-attachment').length, 0);
 	const grid = part.domNode.querySelector('.ash-sessions-chat-grid');
-	part.restoreDraft(draft);
-	await Promise.all([part.setConversationKind('code'), part.setConversationKind('chat'), part.setConversationKind('code')]);
+	content.restoreDraft(draft);
+	await Promise.all([content.setConversationKind('code'), content.setConversationKind('chat'), content.setConversationKind('code')]);
 	assert.equal(part.domNode.querySelector('.ash-sessions-chat-grid'), grid);
 	assert.equal(part.domNode.querySelector('[data-conversation-kind="code"]'), codeView);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedCodeInput);
-	assert.deepEqual((await part.captureActiveDraft())?.draft, draft);
-	assert.equal(await part.didActiveCodeHistoryFail(), false);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, draft);
+	assert.equal(await content.didActiveCodeHistoryFail(), false);
 
 	failPopupLayout = true;
 	await assert.rejects(commands.executeCommand('sessions.openInNewWindow', selected), popupLayoutError);
@@ -646,7 +658,7 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	assert.equal(draftPopup.document.querySelector('.ash-chat-input-part'), null);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedCodeInput);
 	assert.ok(retainedCodeInput?.contains(dom.window.document.activeElement));
-	assert.deepEqual((await part.captureActiveDraft())?.draft, draft);
+	assert.deepEqual((await content.captureActiveDraft())?.draft, draft);
 
 	const unavailable = {
 		kind: 'session',
@@ -661,8 +673,8 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 			},
 		},
 	} as const;
-	part.updateVisibleSessions([unavailable], unavailable);
-	assert.equal(await part.didActiveCodeHistoryFail(), true);
+	content.updateVisibleSessions([unavailable], unavailable);
+	assert.equal(await content.didActiveCodeHistoryFail(), true);
 
 	const { session, threadId } = unavailable.active;
 	const entry = { sessionId: session.sessionId, threadId };
@@ -670,7 +682,7 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 		catalog = [{ ...session, chats: [{ ...session.chats[0], updatedAt: new Date(timestamp) }] }];
 		onDidChange.fire();
 	};
-	await part.openInNewWindow(unavailable);
+	await content.openInNewWindow(unavailable);
 	const popup = openedPopups[2]!;
 	assert.ok(popup.window.document.querySelector('.ash-chat-auxiliary-content'));
 	const auxiliaryTitlebar = titleService.getPart(popup.window.document.body);
@@ -706,7 +718,7 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	}));
 	catalog = conversations.map(selection => selection.active.session);
 	const show = (selection: typeof conversations[number]) => {
-		part.updateVisibleSessions([selection], selection);
+		content.updateVisibleSessions([selection], selection);
 		const slot = part.domNode.querySelector('.ash-sessions-chat-slot.active');
 		assert.ok(slot);
 		return slot;
@@ -721,6 +733,10 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	// Three displaced sessions exceed the cache. The least recently viewed one is rebuilt.
 	assert.notEqual(show(secondSession), secondSlot);
 	assert.notEqual(show(firstSession), firstSlot);
+	part.dispose();
+	assert.equal(content.isDisposed, true);
+	assert.equal(part.domNode.isConnected, false);
+	assert.equal(paneServices.get(IChatWidgetService).getAllWidgets().filter(widget => widget instanceof NewChatWidget).length, 0);
 });
 
 test('Sessions draft state restores text and images while isolating Threads and workspaces', async () => {

@@ -148,7 +148,9 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 				this.notifyConstraintsChanged();
 			}
 		};
-		this._register(observeResize([this.contentDomNode, left, ...Array.from(left.children)], updateSidebarMinimumWidth, { box: 'border-box' }));
+		// Publishing the constraint relays out the window, including this title bar.
+		const updateSidebarConstraint = this._register(new AnimationFrameScheduler(ownerWindow, updateSidebarMinimumWidth));
+		this._register(observeResize([this.contentDomNode, left, ...Array.from(left.children)], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
 		updateSidebarMinimumWidth();
 		this.pageContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-page-content' });
 		this.sessionContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-session-content' });

@@ -503,10 +503,11 @@ suite('Sessions native titlebar layout', () => {
 		await expect(info).toBeFocused();
 
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'top'));
-		const accounts = rightControls.getByRole('button', { name: 'Accounts', exact: true });
-		await expectCenteredTitlebarIcon(accounts);
-		await accounts.hover();
-		await expectCenteredTitlebarIcon(accounts);
+		const footer = page.locator('[data-part="sidebar"]').getByRole('toolbar', { name: 'Sidebar actions', exact: true });
+		const accounts = footer.getByRole('button', { name: 'Accounts', exact: true });
+		await expect(accounts).toBeVisible();
+		await expect(accounts).toHaveAttribute('aria-haspopup', 'menu');
+		await expect(titlebar.getByRole('button', { name: 'Accounts', exact: true })).toHaveCount(0);
 	});
 
 	test('mouse side buttons traverse the Sessions navigation history', async () => {

@@ -1,4 +1,4 @@
-import './media/emptyEditor.css';
+import './media/emptyEditorGroupAddTab.css';
 import { addDisposableListener, getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ActionRunner } from '../../../../base/common/actions.js';
@@ -7,19 +7,19 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
-import { SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import type { IEditorGroupEmptyState, IEditorGroupEmptyStateContext } from '../../../../workbench/browser/parts/editor/editor.js';
-import { Menus } from '../../../browser/menus.js';
+import type { IEditorGroupEmptyState, IEditorGroupEmptyStateContext } from '../editor/editor.js';
 
-/** The editor group mounts these commands while its editor list is empty. */
-export class EmptyEditor extends Disposable implements IEditorGroupEmptyState {
+/** Presents the supplied Add Tab menu while the editor group is empty. */
+export class EmptyEditorGroupAddTab extends Disposable implements IEditorGroupEmptyState {
 	readonly element: HTMLElement;
 	private readonly toolbar: MenuWorkbenchToolBar;
 
 	constructor(
 		context: IEditorGroupEmptyStateContext,
+		menuId: MenuId,
 		@IInstantiationService instantiation: IInstantiationService,
 		@INotificationService notifications: INotificationService,
 	) {
@@ -31,7 +31,7 @@ export class EmptyEditor extends Disposable implements IEditorGroupEmptyState {
 		this._register(runner.onDidRun(({ error }) => {
 			if (error && !isCancellationError(error)) notifications.error(error instanceof Error ? error : String(error));
 		}));
-		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.element, Menus.EditorAddTab, {
+		this.toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.element, menuId, {
 			ariaLabel: localize({ bundle: 'ash.regions', key: 'addEditorTab' }, 'Add Tab'),
 			contextKeyService,
 			contextMenuProvider,

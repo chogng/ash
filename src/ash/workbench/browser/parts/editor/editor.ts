@@ -36,7 +36,7 @@ export interface IEditorGroupEmptyStateContext {
 
 export interface IEditorGroupViewOptions {
 	readonly menuIds?: IEditorGroupMenuIds;
-	/** Supplies product-owned content for an empty group with title actions, in place of the watermark. */
+	/** Lets the host supply a control in place of the watermark for an empty group with title actions. */
 	readonly createEmptyState?: (context: IEditorGroupEmptyStateContext, instantiationService: IInstantiationService) => IEditorGroupEmptyState;
 	readonly showHeader?: boolean;
 	/** Whether to keep the group header below tabs hosted in the window title bar. */

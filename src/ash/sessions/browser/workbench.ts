@@ -394,7 +394,9 @@ import { SessionActivityBar } from './parts/sessionActivityBar.js';
 import type { PaneCompositePart } from '../../workbench/browser/parts/paneCompositePart.js';
 import { PaneCompositePartService } from '../../workbench/browser/parts/paneCompositePartService.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
-import { SessionsPart, type SessionsPartOptions } from './parts/sessionsPart.js';
+import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
+import type { ISessionsPartContentHost } from '../../workbench/browser/parts/sessions/sessionsPartContent.js';
+import { SessionsGridContent, type SessionsGridContentOptions } from './parts/sessionsGridContent.js';
 import { SidebarPart } from './parts/sidebarPart.js';
 import { registerSessionsNavigation } from '../contrib/sessions/browser/views/sessionsView.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
@@ -448,7 +450,7 @@ export abstract class Workbench extends Disposable {
 	private layoutService!: IAgentWorkbenchLayoutService & IDisposable;
 	private lifecycleService!: ILifecycleService;
 	private sessionsView!: SessionsService;
-	private sessionsPart!: SessionsPart;
+	private sessionsPart!: SessionsPart<SessionsGridContent>;
 	private showConversation!: (mode?: AgentWindowMode) => Promise<void>;
 	private openAshChat!: (sessionId: string, threadId: string) => Promise<void>;
 	private openLinkedArtifact!: (resource: string) => Promise<boolean>;
@@ -561,7 +563,7 @@ export abstract class Workbench extends Disposable {
 			}
 		}
 		await this.showConversation('code');
-		if (options.draft) this.sessionsPart.restoreDraft(options.draft);
+		if (options.draft) this.sessionsPart.content.restoreDraft(options.draft);
 	}
 
 	shutdown(reason: ShutdownReason): Promise<void> {
@@ -1220,7 +1222,7 @@ export abstract class Workbench extends Disposable {
 			await commands.executeCommand('sessions.open.code', 'conversation');
 			if (this.isDisposed) return;
 			this.sessionsView.openNewSession(undefined, target);
-			this.sessionsPart.addContext({ id: 'artifact-handoff', name, kind: 'file', resolve: async () => ({ name, content }) });
+			this.sessionsPart.content.addContext({ id: 'artifact-handoff', name, kind: 'file', resolve: async () => ({ name, content }) });
 			this.sessionsPart.focus();
 		}));
 		this._register(CommandsRegistry.register('sessions.design.buildWithAgent', async (accessor, value) => {
@@ -1230,14 +1232,14 @@ export abstract class Workbench extends Disposable {
 			const { content } = value;
 			await accessor.get(IAgentWindowService).setConversationVisible(true);
 			if (this.isDisposed) return;
-			this.sessionsPart.addContext({ id: 'design-source', name: 'design.html', kind: 'file', resolve: async () => ({ name: 'design.html', content }) });
-			this.sessionsPart.appendToDraft(localize('sessions.design.agentRequest', 'Update the attached Design HTML and return a runnable preview.'));
+			this.sessionsPart.content.addContext({ id: 'design-source', name: 'design.html', kind: 'file', resolve: async () => ({ name: 'design.html', content }) });
+			this.sessionsPart.content.appendToDraft(localize('sessions.design.agentRequest', 'Update the attached Design HTML and return a runnable preview.'));
 			this.sessionsPart.focus();
 		}));
 		this._register(CommandsRegistry.register('sessions.addContextToAgent', async (_accessor, value) => {
 			const context = value as { readonly id: string; readonly name: string; readonly content: string; };
 			await services.get(IAgentWindowService).setConversationVisible(true);
-			this.sessionsPart.addContext({ id: context.id, name: context.name, kind: 'file', resolve: async () => ({ name: context.name, content: context.content }) });
+			this.sessionsPart.content.addContext({ id: context.id, name: context.name, kind: 'file', resolve: async () => ({ name: context.name, content: context.content }) });
 			this.sessionsPart.focus();
 		}));
 	}
@@ -1348,7 +1350,7 @@ export abstract class Workbench extends Disposable {
 		return setActivityBarLocation;
 	}
 
-	private createSessionsPart(services: InstantiationService): SessionsPart {
+	private createSessionsPart(services: InstantiationService): SessionsPart<SessionsGridContent> {
 		const layout = this.layoutService;
 		const view = this.sessionsView;
 		const storage = services.get(IStorageService);
@@ -1369,32 +1371,35 @@ export abstract class Workbench extends Disposable {
 			return false;
 		});
 		const nativeChat = this._register(services.createInstance(NativeChatPaneFactory));
-		const sessionsPart = this._register(
-			services.createInstance(SessionsPart, this.domNode, {
-				newDraftVisible,
-				createComparisonControls: container => services.createInstance(SessionComparisonControls, container),
-				createSessionActivityBar: (container, hasDesktopChatSource) => services.createInstance(
-					SessionActivityBar,
-					container,
-					derived(reader => conversationVisible.read(reader) && !hasDesktopChatSource.read(reader)),
-					() => this.sessionsPart?.focus(),
-				),
-				createChatPane: (container, panelId, selection) =>
-					nativeChat.createPane(container, panelId, selection, () => {
-						view.openNewSession();
-					}),
-				activateSelection: selection => view.activateSelection(selection),
-				markVisibleThreadViewed: entry => view.markVisibleThreadViewed(entry),
-				closeSelection: selection => {
-					view.closeVisibleSelection(selection);
-					this.sessionsPart?.focus();
-				},
-				createNewSession: () => {
+		const contentOptions: SessionsGridContentOptions = {
+			newDraftVisible,
+			createComparisonControls: container => services.createInstance(SessionComparisonControls, container),
+			createSessionActivityBar: (container, hasDesktopChatSource) => services.createInstance(
+				SessionActivityBar,
+				container,
+				derived(reader => conversationVisible.read(reader) && !hasDesktopChatSource.read(reader)),
+				() => this.sessionsPart?.focus(),
+			),
+			createChatPane: (container, panelId, selection) =>
+				nativeChat.createPane(container, panelId, selection, () => {
 					view.openNewSession();
-				},
-			} satisfies SessionsPartOptions),
-		);
-		services.registerInstance(ISessionsConversationService, sessionsPart);
+				}),
+			activateSelection: selection => view.activateSelection(selection),
+			markVisibleThreadViewed: entry => view.markVisibleThreadViewed(entry),
+			closeSelection: selection => {
+				view.closeVisibleSelection(selection);
+				this.sessionsPart?.focus();
+			},
+			createNewSession: () => {
+				view.openNewSession();
+			},
+		};
+		const sessionsPart = this._register(services.createInstance(
+			SessionsPart<SessionsGridContent>,
+			this.domNode,
+			(host: ISessionsPartContentHost) => services.createInstance(SessionsGridContent, host, contentOptions),
+		));
+		services.registerInstance(ISessionsConversationService, sessionsPart.content);
 		return sessionsPart;
 	}
 
@@ -1406,13 +1411,14 @@ export abstract class Workbench extends Disposable {
 		const notificationService = services.get(INotificationService);
 		const providerScopes = services.get(ISessionProviderScopeService);
 		const sessionsPart = this.sessionsPart;
+		const content = sessionsPart.content;
 		const contextKeys = services.get(IContextKeyService);
 		const isCompactChat = () => CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND)
 			&& contextKeys.getValue(AgentWindowModeContext.key) === 'chat';
-		const isAgentSessionVisible = () => layout.isPartVisible('sessions') && !sessionsPart.hasDesktopChatSource.get();
+		const isAgentSessionVisible = () => layout.isPartVisible('sessions') && !content.hasDesktopChatSource.get();
 		this._register(autorun(reader => {
 			const { visibleSelections, activeSelection } = view.getSelection(reader);
-			sessionsPart.updateVisibleSessions(visibleSelections, activeSelection);
+			content.updateVisibleSessions(visibleSelections, activeSelection);
 		}));
 		const conversationLinks = services.createInstance(SessionConversationLinks, primaryProviderId);
 		const focusConversation = (sessionId: string, threadId: string): void => {
@@ -1495,11 +1501,11 @@ export abstract class Workbench extends Disposable {
 				}))),
 			appendToActiveDraft: text => {
 				void this.showConversation().then(() => {
-					sessionsPart.appendToDraft(text);
+					content.appendToDraft(text);
 					sessionsPart.focus();
 				}).catch(error => notificationService.error(String(error)));
 			},
-			captureActiveDraft: () => isAgentSessionVisible() ? sessionsPart.captureActiveDraft() : Promise.resolve(undefined),
+			captureActiveDraft: () => isAgentSessionVisible() ? content.captureActiveDraft() : Promise.resolve(undefined),
 			openConversation: async (sessionId, threadId, providerId) => {
 				if (providerId !== undefined) {
 					sessionId = sessionIdentity(providerId, sessionId, primaryProviderId);
@@ -1521,7 +1527,7 @@ export abstract class Workbench extends Disposable {
 				await view.openThread(sessionId, threadId, { sideBySide: true });
 				focusConversation(sessionId, threadId);
 			},
-			startVoiceConversation: () => sessionsPart.startVoiceConversation(),
+			startVoiceConversation: () => content.startVoiceConversation(),
 		});
 	}
 
@@ -1800,9 +1806,9 @@ export abstract class Workbench extends Disposable {
 		services.get(IArtifactPins);
 		this._register(new SessionsModernUIContribution(this.domNode, configurationService));
 		this._register(registerLayoutActions(layout, contextKeys, editor));
-		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.hasDesktopChatSource));
+		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.content.hasDesktopChatSource));
 		this._register(registerSideChatAction(editor, contextKeys));
-		this._register(registerAddFileAsContextAction(this.sessionsPart));
+		this._register(registerAddFileAsContextAction(this.sessionsPart.content));
 		const terminalContribution = this._register(registerSessionsTerminalContribution(layout, contextKeys, editor));
 		const timeline = this.domNode.ownerDocument.defaultView!.performance;
 		const contributions = this._register(
@@ -1907,7 +1913,7 @@ export abstract class Workbench extends Disposable {
 		await agentWindow.restore();
 		if (this.isDisposed) return;
 		const revision = view.navigationRevision;
-		void this.sessionsPart.didActiveCodeHistoryFail().then(failed => {
+		void this.sessionsPart.content.didActiveCodeHistoryFail().then(failed => {
 			// A late history failure must not replace a conversation the user chose meanwhile.
 			if (failed && !this.isDisposed && revision === view.navigationRevision) {
 				view.openNewSession(undefined, { source: 'restore' });

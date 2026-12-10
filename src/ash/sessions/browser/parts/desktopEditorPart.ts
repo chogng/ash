@@ -21,7 +21,7 @@ import { DockedAuxiliaryBarController } from '../dockedAuxiliaryBarController.js
 import { Menus } from '../menus.js';
 import { EditorPart, type ISessionsEditorPage } from './editorPart.js';
 import { DesktopAuxiliaryBarPart } from './desktopAuxiliaryBarPart.js';
-import { EDITOR_PART_MINIMUM_WIDTH } from './editorPartSizing.js';
+import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../common/configuration.js';
 

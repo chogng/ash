@@ -42,7 +42,6 @@ import { Menus, SessionsFlatLayoutContext } from '../../../../browser/menus.js';
 import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
-import type { SessionsPart } from '../../../../browser/parts/sessionsPart.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import type { IAgentWorkbenchLayoutService } from '../../../../browser/workbench.js';
 import { registerChangesEditorActions, registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
@@ -77,7 +76,7 @@ test('the Command Palette adds the active file to the Sessions draft', async () 
 			draft.push(...prepared);
 			return prepared;
 		},
-	} as SessionsPart);
+	});
 	const entry = () => menus.getMenuActions(MenuId.CommandPalette).flatMap(([, actions]) => actions)
 		.find(action => action.id === 'workbench.action.agentSessions.addFileAsContext');
 	ResourceSchemeContext.bindTo(contextKeys).set('file');

@@ -69,7 +69,7 @@ test('Chat input toolbar and help use the Chinese display language', async ({ ta
 	const send = composer.locator('[data-action-id="ash.chat.input.send"] button');
 	await send.focus();
 	await page.keyboard.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/模型、模型选项、听写和发送位于右侧/u);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/模型选择器位于卡片右侧/u);
 	await page.keyboard.press('Escape');
 	await editor.waitForEditorFocus();
 });
@@ -97,13 +97,8 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	const codePage = await new Workbench(page).switchAgentWindowMode('code');
 	const code = codePage.locator('[data-part="sessions"] .ash-chat[data-untitled-session-id]');
 	await expect(code).toBeVisible();
-	if (target.kind === 'electron') {
-		await expect(code).not.toHaveAttribute('data-untitled-session-id', identity!);
-		await expect(codePage.locator('.ash-chat-code-reference')).toHaveCount(0);
-	} else {
-		await expect(code).toHaveAttribute('data-untitled-session-id', identity!);
-		await expect(conversation.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
-	}
+	await expect(code).toHaveAttribute('data-untitled-session-id', identity!);
+	await expect(code.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
 	expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
 	await openCollaboration(page);
 	await expect(conversation.locator('.ash-native-chat')).toBeVisible();

@@ -7,8 +7,8 @@ import type { IPositionedRectangle } from '../../../base/browser/geometry.js';
 import { Direction, type IView } from '../../../base/browser/ui/grid/grid.js';
 import { getWindowById } from '../../../base/browser/window.js';
 import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlobals.js';
-import { createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
-import { SessionGridLayout } from '../../browser/parts/sessionGridLayout.js';
+import { SessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridLayout.js';
+import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../workbench/browser/parts/sessions/sessionGridState.js';
 import { StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
@@ -39,11 +39,9 @@ test('Sessions host live views without creating editor groups or title controls'
 	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
 	const document = browser.window.document;
 	try {
-		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
-		using services = createTestEditorServices(undefined, undefined, document, storage);
 		const first = new TestView(document);
 		const second = new TestView(document);
-		using layout = services.createInstance(SessionGridLayout, document.body, first);
+		using layout = new SessionGridLayout(document.body, first);
 		layout.layout(1200, 800);
 		const firstInput = first.element.querySelector('input')!;
 		for (const entries of [
@@ -72,9 +70,7 @@ test('Sessions split insertion preserves an unrelated pane and retained input fo
 	const second = new TestView(document);
 	const third = new TestView(document);
 	try {
-		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
-		using layout = services.createInstance(SessionGridLayout, document.body, first);
+		using layout = new SessionGridLayout(document.body, first);
 		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }], 'first');
 
 		layout.layout(1_200, 800);
@@ -100,10 +96,10 @@ test('Sessions maximization preserves saved split geometry and follows explicit 
 	const document = browser.window.document;
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
-		using services = createTestEditorServices(undefined, undefined, document, storage);
 		const left = new TestView(document);
 		const right = new TestView(document);
-		using layout = services.createInstance(SessionGridLayout, document.body, left);
+		using layout = new SessionGridLayout(document.body, left, loadSessionGridLayout(storage));
+		using binding = bindSessionGridLayoutStorage(storage, layout);
 		const entries = [{ id: 'left', view: left }, { id: 'right', view: right }];
 		layout.reconcile(entries, 'left');
 		layout.layout(1200, 800);
@@ -134,9 +130,7 @@ test('Sessions rearrangement keeps live inputs and does not steal focus from ano
 	const first = new TestView(document);
 	const second = new TestView(document);
 	try {
-		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
-		using layout = services.createInstance(SessionGridLayout, document.body, first);
+		using layout = new SessionGridLayout(document.body, first);
 		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }], 'first');
 
 		layout.layout(1_200, 800);
@@ -163,10 +157,10 @@ test('Sessions restores and immediately saves widths from both legacy layouts wi
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		storage.store('sessions.gridState.chat', JSON.stringify({ version: 1, widths: [{ id: 'first', width: 300 }, { id: 'missing', width: 200 }, { id: 'second', width: 600 }] }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		storage.store('sessions.gridState.code', JSON.stringify({ version: 1, widths: [{ id: 'code', width: 900 }] }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
 		const first = new TestView(browser.window.document);
 		const second = new TestView(browser.window.document);
-		using layout = services.createInstance(SessionGridLayout, browser.window.document.body, first);
+		using layout = new SessionGridLayout(browser.window.document.body, first, loadSessionGridLayout(storage));
+		using binding = bindSessionGridLayoutStorage(storage, layout);
 		layout.layout(0, 0);
 		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }], 'second');
 
@@ -202,9 +196,9 @@ test('Sessions ignores saved widths when every pane has been replaced before its
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		storage.store('sessions.gridState.code', JSON.stringify({ version: 1, widths: [{ id: 'old', width: 900 }] }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
 		const view = new TestView(browser.window.document);
-		using layout = services.createInstance(SessionGridLayout, browser.window.document.body, view);
+		using layout = new SessionGridLayout(browser.window.document.body, view, loadSessionGridLayout(storage));
+		using binding = bindSessionGridLayoutStorage(storage, layout);
 		layout.reconcile([{ id: 'new', view }], 'new');
 
 		layout.layout(1_200, 800);
@@ -237,12 +231,12 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		const saved = savedNestedLayout();
 		storage.store('sessions.gridState', JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
 		const empty = new TestView(browser.window.document);
 		const first = new TestView(browser.window.document);
 		const second = new TestView(browser.window.document);
 		const third = new TestView(browser.window.document);
-		using layout = services.createInstance(SessionGridLayout, browser.window.document.body, empty);
+		using layout = new SessionGridLayout(browser.window.document.body, empty, loadSessionGridLayout(storage));
+		using binding = bindSessionGridLayoutStorage(storage, layout);
 		layout.layout(1200, 600);
 
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
@@ -253,6 +247,7 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		const input = third.element.querySelector('input')!;
 		input.value = 'Keep the live draft';
 		input.focus();
+		await storage.flush();
 		assert.deepEqual(JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!), saved);
 		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }, { id: 'third', view: third }], 'third');
 
@@ -270,6 +265,9 @@ test('Sessions restores a nested split as providers arrive and retains the compl
 		const updated = JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!);
 		assert.deepEqual(storedIds(updated.layout), ['first', 'replacement', 'third']);
 		assert.equal(updated.layout.children[1].orientation, Orientation.VERTICAL);
+		storage.remove('sessions.gridState', StorageScope.WORKSPACE);
+		await storage.flush();
+		assert.deepEqual(JSON.parse(storage.get('sessions.gridState', StorageScope.WORKSPACE)!), updated);
 	} finally {
 		getWindowById(1)?.disposables.dispose();
 		browser.window.close();
@@ -282,9 +280,9 @@ test('Sessions scales saved nested proportions before applying live pane minimum
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		storage.store('sessions.gridState', JSON.stringify(savedNestedLayout()), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
 		const views = ['first', 'second', 'third'].map(id => ({ id, view: new TestView(browser.window.document, 240) }));
-		using layout = services.createInstance(SessionGridLayout, browser.window.document.body, new TestView(browser.window.document, 240));
+		using layout = new SessionGridLayout(browser.window.document.body, new TestView(browser.window.document, 240), loadSessionGridLayout(storage));
+		using binding = bindSessionGridLayoutStorage(storage, layout);
 		layout.layout(1800, 900);
 		layout.reconcile(views, 'third');
 		await new Promise(resolve => browser.window.requestAnimationFrame(resolve));
@@ -306,9 +304,9 @@ test('invalid stored geometry falls back to a usable conversation without mounti
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		storage.store('sessions.gridState', JSON.stringify({ version: 2, groups: [{ groupId: 'known', id: 'first' }], layout: { type: 'leaf', data: { groupId: 'unknown' }, size: 1000, visible: true, priority: LayoutPriority.Normal } }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using services = createTestEditorServices(undefined, undefined, browser.window.document, storage);
 		const view = new TestView(browser.window.document);
-		using layout = services.createInstance(SessionGridLayout, browser.window.document.body, view);
+		using layout = new SessionGridLayout(browser.window.document.body, view, loadSessionGridLayout(storage));
+		using binding = bindSessionGridLayoutStorage(storage, layout);
 		layout.reconcile([{ id: 'first', view }], 'first');
 
 		layout.layout(1000, 600);

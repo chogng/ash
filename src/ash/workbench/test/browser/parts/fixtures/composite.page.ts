@@ -108,7 +108,8 @@ import type { ITextResourceStore } from '../../../../services/textmodelResolver/
 import { URI } from '../../../../../base/common/uri.js';
 import type { IEditorPane } from '../../../../common/editor.js';
 import '../../../../../sessions/browser/parts/media/sessionsPart.css';
-import { SessionGridLayout } from '../../../../../sessions/browser/parts/sessionGridLayout.js';
+import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGridLayout.js';
+import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../../browser/parts/sessions/sessionGridState.js';
 import type { IView } from '../../../../../base/browser/ui/grid/grid.js';
 import { IFileService, FileSystemProviderErrorCode, toFileSystemProviderErrorCode } from '../../../../../platform/files/common/files.js';
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
@@ -857,9 +858,8 @@ const emptySessionView: IView = {
 	element: h(document, 'div'), minimumWidth: 0, maximumWidth: Infinity, minimumHeight: 0, maximumHeight: Infinity,
 	layout() { },
 };
-const sessionServices = resources.add(editorServices.createChild());
-sessionServices.registerInstance(IStorageService, storage);
-const sessionGrid = resources.add(sessionServices.createInstance(SessionGridLayout, sessionHost, emptySessionView));
+const sessionGrid = resources.add(new SessionGridLayout(sessionHost, emptySessionView, loadSessionGridLayout(storage)));
+resources.add(bindSessionGridLayoutStorage(storage, sessionGrid));
 sessionGrid.layout(1000, 400);
 let sessionIds: readonly string[] = [];
 let activeSessionId = '';

@@ -157,6 +157,13 @@
 	padding: 0;
 }
 
+/* The rail paints its highlight inside the larger button hit target. */
+.ash-activity-bar-rail
+	.ash-activity-bar-navigation
+	.ash-sessions-activity-item {
+	background-color: transparent;
+}
+
 .ash-sessions-activity-item:not(:disabled):hover:not(
 		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
 	) {
