@@ -375,8 +375,9 @@ menus, keyboard focus and disposal. Effort and context size use the same
 configuration menu; Sessions retains its composer styling.
 
 `ISessionsService` owns one active selection, visible arrangement and Back/Forward
-history. `SessionsPart` owns one `SessionGridLayout` and one retained `SessionView`
-per visible Session. Each view hosts the Code or native Chat presentation through pane
+history. `SessionsPart` hosts `SessionsGridContent`, which retains one `SessionView`
+per visible Session and uses the Workbench `SessionGridLayout` for split geometry.
+Each view hosts the Code or native Chat presentation through pane
 factories, retaining its model instances, composer DOM and pending submissions. Switching
 entries transfers unsent text, mode and resolved attachments into the active
 renderer and clears the inactive composer; the grid and SessionView stay attached.
@@ -505,7 +506,8 @@ or voice session can start.
    and host identity. A picker change updates the conversation and the last
    selection for its host. Auto inherits the App Server's configured runtime
    model.
-6. `SessionsPart` reconciles every visible selection with a retained `SessionView`.
+6. The Sessions workbench forwards the visible selections and the active selection to
+   `SessionsGridContent`, which reconciles them with retained `SessionView` instances.
    `SessionGridLayout` hosts these views directly in a `SerializableGrid`, without
    document editor inputs, panes, groups or tab title controls. Ordinary opens
    replace the active slot and retain sibling views. The grid owns sash sizes and
@@ -513,8 +515,6 @@ or voice session can start.
    former editor-group layout. Focus updates the window's active selection;
    closing a view does not archive its durable Session, and draft materialization
    preserves its view and composer in place.
-   The product composition owns the single view-service subscription and
-   pushes the window's `(visible, active)` into the passive `SessionsPart`.
 
 After `session/catalog/subscribe`, App Server sends `session/changed` and
 `session/deleted` to that connection as catalog invalidations. The provider
@@ -592,7 +592,7 @@ identities keep follow-up messages on the originating host.
   Restore uses the backend's root-Thread operation and does not restart work or
   restore child branches. Bulk restoration leaves foreground selection and
   drafts with their existing UI owner.
-- Session chat popups reuse `IAuxiliaryWindowService`. `SessionsPart` moves its retained
+- Session chat popups reuse `IAuxiliaryWindowService`. `SessionsGridContent` moves its retained
   `SessionView` into the popup, preserving the single composer and provider scope.
   Main-window navigation leaves detached chats open; closing a popup returns its
   view to the Agent window. Archive, deletion and parent disposal release the popup.

@@ -137,8 +137,9 @@ Library、Design 通过 `IEditorService` 打开，暂时隐藏会话面板。
 
 `ISessionsManagementService` 管理会话目录、未创建会话的身份和后端操作。
 `ISessionsService` 管理窗口的选择、可见集合和导航；目录更新不会自行
-切换前台会话。`SessionsPart` 保留一个独立的 `SessionGridLayout`，每个可见
-会话对应一个 `SessionView`，不进入文档 EditorPart 或标签生命周期。
+切换前台会话。`SessionsPart` 管理 `SessionsGridContent` 的生命周期。
+`SessionsGridContent` 为每个可见会话保留一个 `SessionView`，由 Workbench 的
+`SessionGridLayout` 管理分屏几何。文档编辑组和标签仍由 `EditorPart` 管理。
 SessionView 按需创建并保留 Code 和 Chat 两种布局的会话面板，每次只挂载
 当前布局。两者复用 ChatWidget、原生会话模型和草稿存储绑定。切换时转移
 未发送文字、模式和附件，并清空旧输入，防止切回时恢复过期草稿。输入实例

@@ -6,20 +6,20 @@ Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifac
 
 ## 职责与目录
 
-| 负责方         | 文件                                                                                                                                               | 契约                                                                                               |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| 窗口装配       | [workbench.ts](../src/ash/sessions/browser/workbench.ts)                                                                                           | 创建服务、保留 Parts，管理窗口生命周期                                                             |
-| 桌面布局       | [desktopWorkbench.ts](../src/ash/sessions/browser/desktopWorkbench.ts)                                                                             | 拥有窗口 Grid、Part 位置、显隐映射、尺寸和存储                                                     |
-| 窗口内容       | [agentWindowService.ts](../src/ash/sessions/contrib/agentWindow/browser/agentWindowService.ts)                                                     | 在当前窗口打开 Chat 或 Code，应用并恢复功能页面                                                    |
-| 工作集恢复     | [SessionEditorWorkingSetService](../src/ash/sessions/services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts)                          | 按 Session 或 Thread 保存和恢复 Code 编辑器工作集                                                  |
-| 编辑器组与详情 | [EditorParts](../src/ash/sessions/browser/parts/editorParts.ts) 和 [DesktopMainEditorPart](../src/ash/sessions/browser/parts/desktopEditorPart.ts) | 保留编辑器组及几何，显示 Code 内容与 Files Details                                                 |
-| 对话区域       | [sessionsPart.ts](../src/ash/sessions/browser/parts/sessionsPart.ts)                                                                               | SessionsPart 拥有独立 SessionGridLayout，每个会话由 SessionView 承载；Chat/Code 共用容器和分屏几何 |
-| 编辑区域       | [parts/editor/](../src/ash/sessions/browser/parts/editor)                                                                                          | 复用 Workbench EditorPart，保留产品页面编辑组；会话文档组独立恢复                                  |
-| 底部工具       | [parts/panel/](../src/ash/sessions/browser/parts/panel)                                                                                            | 使用共享 PanelPart 和工具 ViewContainer                                                            |
-| 左侧区域       | [parts/sidebar/](../src/ash/sessions/browser/parts/sidebar)                                                                                        | 使用共享 SidebarPart，挂载会话、团队、Library、Artifacts 的 ViewContainer                          |
-| 会话身份       | [sessionsService.ts](../src/ash/sessions/services/sessions/browser/sessionsService.ts)                                                             | 窗口唯一的活动会话、可见排列和导航历史                                                             |
+| 负责方         | 文件                                                                                                                                                           | 契约                                                                                                           |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 窗口装配       | [workbench.ts](../src/ash/sessions/browser/workbench.ts)                                                                                                       | 创建服务、保留 Parts，管理窗口生命周期                                                                         |
+| 桌面布局       | [desktopWorkbench.ts](../src/ash/sessions/browser/desktopWorkbench.ts)                                                                                         | 拥有窗口 Grid、Part 位置、显隐映射、尺寸和存储                                                                 |
+| 窗口内容       | [agentWindowService.ts](../src/ash/sessions/contrib/agentWindow/browser/agentWindowService.ts)                                                                 | 在当前窗口打开 Chat 或 Code，应用并恢复功能页面                                                                |
+| 工作集恢复     | [SessionEditorWorkingSetService](../src/ash/sessions/services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts)                                      | 按 Session 或 Thread 保存和恢复 Code 编辑器工作集                                                              |
+| 编辑器组与详情 | [EditorParts](../src/ash/sessions/browser/parts/editorParts.ts) 和 [DesktopMainEditorPart](../src/ash/sessions/browser/parts/desktopEditorPart.ts)             | 保留编辑器组及几何，显示 Code 内容与 Files Details                                                             |
+| 对话区域       | [SessionsPart](../src/ash/workbench/browser/parts/sessions/sessionsPart.ts) 和 [SessionsGridContent](../src/ash/sessions/browser/parts/sessionsGridContent.ts) | Part 管理内容生命周期。SessionsGridContent 管理保留的会话视图，使用 Workbench SessionGridLayout 管理分屏几何。 |
+| 编辑区域       | [Sessions EditorArea](../src/ash/sessions/browser/parts/editorPart.ts)                                                                                         | 复用 Workbench EditorPart，保留产品页面编辑组。会话文档组独立恢复。                                            |
+| 底部工具       | [Workbench PanelPart](../src/ash/workbench/browser/parts/panel/panelPart.ts)                                                                                   | 使用共享 PanelPart 和工具 ViewContainer                                                                        |
+| 左侧区域       | [Sessions SidebarPart](../src/ash/sessions/browser/parts/sidebarPart.ts)                                                                                       | 使用共享 SidebarPart，挂载会话、团队、Library、Artifacts 的 ViewContainer                                      |
+| 会话身份       | [sessionsService.ts](../src/ash/sessions/services/sessions/browser/sessionsService.ts)                                                                         | 窗口唯一的活动会话、可见排列和导航历史                                                                         |
 
-组件和样式跟随所属 Part；会话宿主位于 browser/parts，样式位于相邻 media。模式页面放在 contrib，由 EditorInput / EditorPane 或 ViewPane 注册提供内容；页面名不产生新的窗口 Part。Workbench 和更低层不依赖 Sessions。
+组件和样式跟随各自的所属模块。模式页面放在 contrib，由 EditorInput / EditorPane 或 ViewPane 注册内容并挂入已有的窗口 Part。Workbench 和更低层不依赖 Sessions。
 
 ## 中间区域与模式
 
@@ -36,7 +36,7 @@ Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。
 
 ## 状态与生命周期
 
-窗口布局负责 Part 宽度、Grid 和实际尺寸。会话分屏由 SessionsPart 的独立 Grid 管理；文档编辑组仍使用 Workbench 编辑组能力。模式切换保留这些实例，不创建另一份会话选择、文档或选区。
+窗口布局负责 Part 宽度、Grid 和实际尺寸。`SessionGridLayout` 管理会话分屏。文档编辑组使用 Workbench 编辑组能力。模式切换保留这些实例。
 
 会话工作集只保存和恢复文档编辑组，产品页面编辑组排除在外且保持存活。隐藏编辑内容、收起整个 Code 侧面区域和切换模式都保留普通标签与未保存文档。实际关闭、文件替换和窗口退出继续检查保存、放弃或取消。
 

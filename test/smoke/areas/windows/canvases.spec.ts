@@ -90,8 +90,41 @@ for (const locale of ['en', 'zh-CN'] as const) {
 							await commands.runCommand('workbench.action.closeActiveEditor');
 							await expect(canvas).toHaveCount(0);
 							expect((await views()).some(view => view.id === first.targetId)).toBe(true);
-							await commands.runCommand('workbench.action.chat.reopenCanvas');
-							await commands.select('Interactive preview');
+							if (mode === 'agents') {
+								const cards = page.locator('.ash-empty-editor-group-add-tab:visible');
+								if (!await cards.isVisible()) {
+									await page.locator('[data-part="titlebar"]').getByRole('button', { name: locale === 'zh-CN' ? '切换侧面板' : 'Toggle Side Panel', exact: true }).click();
+								}
+								const trigger = cards.getByRole('button', { name: 'Canvas', exact: true });
+								const menu = page.getByRole('menu', { name: 'Canvas', exact: true });
+								const reopen = menu.getByRole('menuitem', { name: locale === 'zh-CN' ? '重新打开 Interactive preview' : 'Reopen Interactive preview', exact: true });
+								await trigger.focus();
+								await trigger.hover();
+								await expect(reopen).toBeVisible();
+								await expect(trigger).toBeFocused();
+								await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+								const cardBounds = (await trigger.boundingBox())!;
+								const menuBounds = (await menu.boundingBox())!;
+								expect(menuBounds.x >= cardBounds.x + cardBounds.width - 1 || menuBounds.x + menuBounds.width <= cardBounds.x + 1).toBe(true);
+								await trigger.press('ArrowRight');
+								await expect(reopen).toBeFocused();
+								await reopen.press('ArrowLeft');
+								await expect(trigger).toBeFocused();
+								await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+								await trigger.press('Space');
+								await expect(reopen).toBeFocused();
+								await reopen.press('Escape');
+								await expect(trigger).toBeFocused();
+								await expect(menu).toBeHidden();
+								await trigger.press('Enter');
+								await expect(reopen).toBeFocused();
+								await testInfo.attach(`canvas-add-tab-flyout-${locale}`, { body: await page.screenshot(), contentType: 'image/png' });
+								await reopen.press('Enter');
+								await expect(menu).toBeHidden();
+							} else {
+								await commands.runCommand('workbench.action.chat.reopenCanvas');
+								await commands.select('Interactive preview');
+							}
 							await expect(canvas).toBeVisible();
 							expect(await native.evaluate(contents => contents.executeJavaScript("document.querySelector('button').textContent"))).toBe('Clicked');
 							await select(other.title, other.threads[0]!.threadId);

@@ -53,3 +53,23 @@
 	overflow-wrap: anywhere;
 	text-wrap: balance;
 }
+
+.ash-empty-editor-group-add-tab
+	.ash-toolbar
+	> .ash-action-view-item
+	> .ash-button[aria-haspopup="menu"] {
+	position: relative;
+	padding-inline: var(--ash-spacing-size240);
+}
+
+.ash-add-tab-submenu-indicator {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: var(--ash-spacing-size80);
+	display: inline-flex;
+	align-items: center;
+}
+
+.ash-empty-editor-group-add-tab .ash-button[aria-expanded="true"] {
+	background: var(--ash-button-activeBackground);
+}

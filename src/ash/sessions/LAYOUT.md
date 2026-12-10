@@ -186,7 +186,7 @@ changing the surrounding layout never creates a second conversation or composer.
 
 Artifact detail entries declare `conversation: 'visible'` and provide `detailsContainerId` when they have a details view. IAgentWindowService applies the [Artifacts composition](#artifacts-conversation-and-editor-composition) and DesktopWorkbenchLayout remembers the supporting conversation width. Projects pairs its sidebar with its retained EditorPane for the selected project. Switching content keeps workspaces alive; the existing working-copy and shutdown services still check save/discard/cancel for hidden dirty documents. Product-page groups are excluded from per-session Code working sets.
 
-SessionsPart hosts live conversation views in its own SessionGridLayout. These views are independent of document editor groups and of the chats inside an individual session.
+`SessionsPart` hosts `SessionsGridContent`, which retains the live conversation views. Workbench `SessionGridLayout` owns their split geometry. These views are independent of document editor groups and of the chats inside an individual session.
 
 ## Grid behavior
 
@@ -219,7 +219,7 @@ In the side-by-side presentation, ordinary opens replace the active group's conv
 - which chat is active in each session;
 - restoration of the visible arrangement.
 
-The Sessions Part renders that model. It does not create a second active-session store. Stable slot identities belong to the visible-session model; ordinary replacement transfers the slot to the new session. Retained sessions keep their views and live chat widgets across movement, reordering, and arrangement changes.
+`SessionsGridContent` renders that model. Stable slot identities belong to the visible-session model. Ordinary replacement transfers the slot to the new session. Retained sessions keep their views and live chat widgets across movement, reordering, and arrangement changes.
 
 Opening and closing operate through `ISessionsService`. `SessionsGridContent` reconciles its visible selections into SessionViews. Workbench `SessionGridLayout` owns the SerializableGrid of those live views, split geometry and user sash sizes. This follows the VS Code Agents separation between session views and document editors. Ordinary opens replace the active slot; opening an already visible Session focuses its existing view. Ash retains its replacement policy rather than introducing VS Code's transient and pinned slot search. Structural edits preserve unaffected branches, live inputs and focus. Explicit reordering lays out the requested order horizontally. Document tabs and document drops remain owned by the separate EditorPart.
 
@@ -237,7 +237,7 @@ DesktopWorkbenchLayout applies Part visibility. DesktopMainEditorPart applies Fi
 
 ## Editor presentation
 
-All non-phone Agents windows use the desktop detail layout. Phone viewports use the dedicated mobile presentation.
+Agents windows use the desktop detail layout on Electron and Web.
 
 `DesktopWorkbenchLayout` composes the window's outer Parts. Within its editor region, the `EditorArea` Part in `editorPart.ts` owns the tool Grid for the shared Files and Changes editor, Browser (Preview), Terminal, Side Chat and Search. The Sessions `EditorParts` owns the region and creates one scoped `EditorPart` per tool card. The desktop Agent Window uses one visible `EditorGroup` per tool in the active working set, following the single-group editor policy of the VS Code Agents desktop main window. Each group owns its toolbar and tabs. Opening to the side uses the current tab group. Tool arrangement remains in the outer Grid, and a terminal split creates another Shell pane inside the current terminal Tab. A Side Chat tab renders a `SessionSideChatEditor` in its group. Search uses the shared Search Editor pane, and working sets created before its tool Part move saved search tabs out of Files when restored. In layout discussions, a _tool pane_ means the whole tool card that the tool Grid moves.
 
@@ -293,11 +293,11 @@ A custom view temporarily covers the workspace's conversation, editor, Auxiliary
 
 Settings uses a Settings ViewContainer in SidebarPart and a Settings EditorPane in the retained product-page group. When the sidebar is hidden or cannot fit, the same navigation appears at the top of the Settings editor. The covering visit preserves the workspace's sidebar selection, visibility, widths, editor groups, and focused control. Back restores these without reopening the previous workspace or conversation. Settings is available in window history and is excluded from startup restoration and session working sets.
 
-Explicit session and chat open actions dismiss the active custom view. Reactive fallback opens driven by session or chat lifecycle changes preserve the custom view while reconciling the hidden Sessions grid. On phone layouts, custom views participate in mobile navigation so platform back navigation dismisses them.
+Explicit session and chat open actions dismiss the active custom view. Reactive fallback opens driven by session or chat lifecycle changes preserve the custom view while reconciling the hidden Sessions grid.
 
 ## Part lifecycle
 
-The Workbench chat-window service registers each popup's chat, editor and terminal parts with the editor-group coordinator. The Sessions provider resolves tab resources against retained views. `SessionsPart` owns those views and their grid placeholders. `SessionEditorWorkingSetService` restores the main window’s editor working set. EditorParts keeps popup groups independently. Returning a popup selects its active chat, waits for the destination working set, then moves its editors and live terminal tabs. Desktop startup restores chat resources and editor working sets from workspace storage after the session catalog is ready.
+The Workbench chat-window service registers each popup's chat, editor and terminal parts with the editor-group coordinator. The Sessions provider resolves tab resources against retained views. `SessionsGridContent` owns those views and their grid placeholders. `SessionEditorWorkingSetService` restores the main window’s editor working set. EditorParts keeps popup groups independently. Returning a popup selects its active chat, waits for the destination working set, then moves its editors and live terminal tabs. Desktop startup restores chat resources and editor working sets from workspace storage after the session catalog is ready.
 
 The workbench:
 
@@ -315,7 +315,7 @@ SessionEditorWorkingSetService restores editor state for the active Session or T
 
 ## Mobile boundary
 
-Phone layouts are planned to replace selected parts and pickers with mobile subclasses while preserving the same service and provider contracts. The phone workbench, composition and navigation remain unimplemented; the Artifacts composition above defines the non-phone window contract.
+The planned phone layout replaces selected parts and pickers with mobile subclasses and uses platform back navigation to dismiss custom views. It shares the window's service and provider contracts. The Artifacts composition above defines the desktop layout contract.
 
 ## Contributions and loading
 

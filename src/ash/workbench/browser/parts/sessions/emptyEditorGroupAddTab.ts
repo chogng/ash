@@ -5,12 +5,12 @@ import { ActionRunner } from '../../../../base/common/actions.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { IEditorGroupEmptyState, IEditorGroupEmptyStateContext } from '../editor/editor.js';
+import { SubmenuFlyout } from './submenuFlyout.js';
 
 /** Presents the supplied Add Tab menu while the editor group is empty. */
 export class EmptyEditorGroupAddTab extends Disposable implements IEditorGroupEmptyState {
@@ -40,7 +40,7 @@ export class EmptyEditorGroupAddTab extends Disposable implements IEditorGroupEm
 			actionViewItemProvider: (action, options) => {
 				const card = { ...options, iconOnly: false, buttonPresentation: 'secondary' } as const;
 				return action instanceof SubmenuItemAction
-					? new SubmenuEntryActionViewItem(action, contextMenuProvider, card)
+					? instantiation.createInstance(SubmenuFlyout, action, card)
 					: new ButtonActionViewItem(action, card);
 			},
 		} satisfies IMenuWorkbenchToolBarOptions));
