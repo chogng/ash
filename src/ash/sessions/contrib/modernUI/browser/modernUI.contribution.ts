@@ -1,4 +1,5 @@
 import './media/modernUI.css';
+import '../../../../workbench/browser/parts/activitybar/media/activityBarRail.css';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { SessionsConfiguration, type SessionsLayoutStyle } from '../../../common/configuration.js';

@@ -359,7 +359,6 @@ import { TeamsManagementService } from '../services/teams/browser/teamsManagemen
 import { ITeamsManagementService } from '../../workbench/services/teams/common/teamsManagement.js';
 import { SessionsAccountMenu } from '../contrib/accounts/browser/sessionsAccountMenu.js';
 import { SessionsModernUIContribution } from '../contrib/modernUI/browser/modernUI.contribution.js';
-import { activityBarRailWidth } from '../../workbench/browser/parts/activitybar/activityBarRail.js';
 import { ISessionsPreferences, SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
 import { registerWorktreeStorageSuggestion } from '../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { WorktreeCleanupAction } from '../contrib/sessions/browser/worktreeCleanupAction.js';
@@ -978,7 +977,6 @@ export abstract class Workbench extends Disposable {
 		container.replaceChildren();
 		const domNode = h(container.ownerDocument, 'main');
 		domNode.className = 'ash-sessions-window ash-code-sessions-window restoring-entry';
-		domNode.style.setProperty('--ash-activity-bar-rail-width', `${activityBarRailWidth}px`);
 		// Async pane focus can inherit the previous element's :focus-visible state.
 		this._register(addDisposableListener(domNode, 'pointerdown', () => domNode.toggleAttribute('data-pointer-input', true), true));
 		this._register(addDisposableListener(domNode, 'keydown', event => {

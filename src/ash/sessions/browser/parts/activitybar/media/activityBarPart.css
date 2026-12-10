@@ -1,4 +1,5 @@
 .ash-sessions-window {
+	--ash-activity-bar-rail-width: 44px;
 	--ash-sessions-activity-rail-width: calc(
 		var(--ash-spacing-size360) + var(--ash-spacing-size160)
 	);

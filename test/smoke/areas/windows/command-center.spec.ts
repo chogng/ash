@@ -457,12 +457,14 @@ test('activity bar remains visible and reopens a selected sidebar view in the li
 		const outer = element.closest<HTMLElement>('[data-part="activitybar"]')!.getBoundingClientRect();
 		const item = element.getBoundingClientRect();
 		const style = getComputedStyle(element, '::after');
+		const transform = new DOMMatrixReadOnly(style.transform);
 		const width = Number.parseFloat(style.width);
-		const x = item.left + Number.parseFloat(style.left) + new DOMMatrixReadOnly(style.transform).m41;
+		const x = item.left + Number.parseFloat(style.left) + transform.m41;
+		const y = item.top + Number.parseFloat(style.top) + transform.m42;
 		return {
 			left: x - outer.left,
 			right: outer.right - x - width,
-			top: item.top + Number.parseFloat(style.top) - outer.top,
+			top: y - outer.top,
 		};
 	});
 	expect(selectedBackgroundGap).toEqual({ left: 6, right: 6, top: 6 });

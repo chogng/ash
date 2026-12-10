@@ -14,7 +14,6 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ViewContainerLocation } from '../../../common/views.js';
 import type { GlobalCompositeBar } from '../globalCompositeBar.js';
 import { Part } from '../../part.js';
-import { activityBarRailWidth } from './activityBarRail.js';
 
 /** Fixed rail for the primary sidebar's View Container selector. */
 export class ActivitybarPart extends Part {
@@ -22,7 +21,7 @@ export class ActivitybarPart extends Part {
 	private compact: boolean;
 	private sideBarLocation: SideBarLocation;
 	public override get minimumWidth(): number {
-		if (this.layoutStyle === 'modern') return this.compact ? 36 : activityBarRailWidth;
+		if (this.layoutStyle === 'modern') return this.compact ? 36 : 44;
 		return this.compact ? 36 : 48;
 	}
 	public override get maximumWidth(): number { return this.minimumWidth; }
