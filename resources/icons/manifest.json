@@ -1657,6 +1657,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "telescope",
+      "file": "telescope.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "terminal",
       "file": "terminal.svg",
       "rendering": "symbolic"

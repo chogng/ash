@@ -38,7 +38,7 @@ registerAction2(class OpenCustomize extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.open.customize', title: localize2('customize.title', 'Customize'), icon: Lxicon.briefcase, f1: true,
-			toggled: ContextKeyExpr.has('sessions.activity.customizeSelected'),
+			toggled: { condition: ContextKeyExpr.has('sessions.activity.customizeSelected'), icon: Lxicon.briefcaseFilled },
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 50 },
 		});
 	}

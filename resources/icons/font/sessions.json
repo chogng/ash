@@ -12,7 +12,6 @@
     "bell-slash": [0, 1],
     "bell-slash-dot": [0, 1],
     "bold": [0],
-    "briefcase-filled": [1],
     "browser-explore": [0, 1],
     "browser-link": [0],
     "bug": [1],
@@ -109,6 +108,7 @@
     "play": [0],
     "slides": [0],
     "symbol-method": [0, 1],
+    "telescope": [1, 2, 3],
     "mosaic": [2, 4]
   },
   "outlineShapes": {

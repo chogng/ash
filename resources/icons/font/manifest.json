@@ -414,7 +414,8 @@
     "chevron-left-compact": "E19C",
     "right-panel-show": "E19D",
     "layout-sidebar-left-dock": "E19E",
-    "new-chat-filled": "E19F"
+    "new-chat-filled": "E19F",
+    "telescope": "E1A0"
   },
   "sources": {
     "account": "886e09861c7a58d0d84964c90eacd5f6f49f9d736974b1ee36b1600a5f304408",
@@ -748,6 +749,7 @@
     "sync": "065ab7b26a18d2f783f91d9fdd47be8644bb6b48bd11fd879f4d891f38c124ca",
     "tag": "e21f4607138f78c8f5bdf391713e1945e4c460f61b9009c811fa88346a2267e9",
     "target": "b6536dccead7936840c2f82e5c3112855ee5e2a0c735a7baad1125aeb99b1651",
+    "telescope": "26c0856d776496c87db095e163c55b278624a77fa4f29ae1c72b866da7a99547",
     "terminal-cmd": "5bd7f052cb71dbebb67b1c5794c419399630d06751b978c8b6b242ffc274ea08",
     "terminal-git-bash": "945a5d98bb8c69d01295af6415597e2568e960dd25b2cff7d8960d477ee291fe",
     "terminal-powershell": "544d823c78301c2082cb29f41bded3acff8901c49abde26f92e64bff6cde031a",

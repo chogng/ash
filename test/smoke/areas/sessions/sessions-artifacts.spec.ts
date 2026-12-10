@@ -492,23 +492,48 @@ test('Sessions Artifacts resets side panel widths and retains them across page c
 	await expect.poll(panelWidths).toEqual(resized);
 });
 
-test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', async ({ application, target, workbench, restartWorkbench }) => {
+test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', async ({ application, target, workbench, restartWorkbench }, testInfo) => {
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
 	await language.fill('简体中文');
 	await language.press('Enter');
 	({ workbench, application } = await restartWorkbench());
 	const page = await workbench.openAgentsWindow(target.kind);
-	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	const navigation = page.locator('.ash-sessions-activity-content');
+	const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
 	const creator = page.locator('.ash-artifacts');
 	const home = creator.locator('.ash-artifacts-home');
 	const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
+	const entries = [
+		['sessions.newSession', 'new-chat-session', 'new-chat-filled'],
+		['sessions.open.projects', 'projects', 'projects-filled'],
+		['sessions.open.customize', 'briefcase', 'briefcase-filled'],
+	] as const;
 	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
 	await artifacts.click();
 	await expect(artifacts).toHaveAttribute('aria-current', 'page');
 	await expect(artifacts.locator('.ash-icon-artifacts-filled')).toBeVisible();
+	for (const [id, outline, filled] of entries) {
+		const entry = navigation.locator(`[data-action-id="${id}"]`).getByRole('button');
+		await expect(entry).toHaveAccessibleName(/\S/u);
+		await expect(entry.locator(`.ash-icon-${outline}`)).toBeVisible();
+		await entry.press('Enter');
+		await expect(entry).toHaveAttribute('aria-current', 'page');
+		const icon = entry.locator(`.ash-icon-${filled}`);
+		await expect(icon).toBeVisible();
+		const font = await icon.evaluate(async element => {
+			const style = getComputedStyle(element, '::before');
+			const faces = await element.ownerDocument.fonts.load(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, element.getAttribute('data-ash-icon-character')!);
+			return faces.map(face => face.family);
+		});
+		expect(font).toEqual(['Ash UI Variable']);
+		await navigation.screenshot({ path: testInfo.outputPath(`${filled}.png`) });
+		await artifacts.click();
+		await expect(entry).not.toHaveAttribute('aria-current', 'page');
+		await expect(entry.locator(`.ash-icon-${outline}`)).toBeVisible();
+	}
 	for (const title of ['文档', '幻灯片', '设计']) { await expect(home.getByRole('button', { name: title, exact: true })).toBeVisible(); }
 	await home.getByRole('button', { name: '幻灯片', exact: true }).press('Alt+F1');
 	await expect(help).toHaveValue(/Artifacts 导航返回首页/u);

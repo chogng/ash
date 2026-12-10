@@ -335,6 +335,7 @@ export const lxiconsLibrary = {
 	sync: registerLxicon("sync", 0xe0fa),
 	tag: registerLxicon("tag", 0xe0fc),
 	target: registerLxicon("target", 0xe0fd),
+	telescope: registerLxicon("telescope", 0xe1a0),
 	terminal: registerLxicon("terminal", 0xe102),
 	terminalCmd: registerLxicon("terminal-cmd", 0xe0fe),
 	terminalGitBash: registerLxicon("terminal-git-bash", 0xe0ff),

@@ -76,7 +76,7 @@ class OpenProjects extends Action2 {
 			id: 'sessions.open.projects',
 			title: localize2({ bundle: 'ash', key: 'sessions.activity.projects' }, 'Projects'),
 			icon: Lxicon.projects,
-			toggled: ContextKeyExpr.has('sessions.activity.projectsSelected'),
+			toggled: { condition: ContextKeyExpr.has('sessions.activity.projectsSelected'), icon: Lxicon.projectsFilled },
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 30, when: ProjectsInChatContext },
 		});
 	}
