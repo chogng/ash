@@ -27,8 +27,8 @@ import { resolveSessionThreadSelection } from '../../../browser/sessionActionsSe
 import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { AgentWindowModeContext, SessionsMenuActiveConversationContext } from '../../../common/contextkeys.js';
 import { parseSessionIdentity, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
-import { comparisonAttemptTurn, comparisonTurn, ISessionComparisonService, parseComparisonVerdict, type SessionComparisonService } from '../../../services/sessions/browser/sessionComparisonService.js';
-import type { ComparisonAttempt, ComparisonParticipantSettings, ComparisonThread, SessionComparison } from '../../../services/sessions/common/sessionComparison.js';
+import { comparisonAttemptTurn, comparisonTurn, parseComparisonVerdict } from '../../../services/sessions/browser/sessionComparisonService.js';
+import { ISessionComparisonService, type ComparisonAttempt, type ComparisonParticipantSettings, type ComparisonThread, type ISessionComparison } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
@@ -312,7 +312,7 @@ registerAction2(class EvaluateComparisonAction extends Action2 {
 		const notifications = accessor.get(INotificationService);
 		const active = views.activeSelection;
 		const group = active?.kind === 'session' && groups.groups.find(candidate => candidate.kind === 'comparison' && candidate.sessionIds.includes(active.active.session.sessionId));
-		if (!group || !comparisons.get(group.sectionId)) {
+		if (!group || !comparisons.getComparison(group.sectionId)) {
 			notifications.warn(localize('sessions.compare.openAttempt', 'Open an attempt from a recorded comparison first.'));
 			return;
 		}
@@ -339,7 +339,7 @@ async function evaluateComparison(dependencies: ComparisonDependencies & {
 	readonly quickInput: IQuickInputService;
 	readonly notifications: INotificationService;
 	readonly providers: ISessionsProvidersService;
-}, comparison: SessionComparison, revision: number): Promise<void> {
+}, comparison: ISessionComparison, revision: number): Promise<void> {
 	const { views, comparisons, chat, quickInput, notifications, providers, configuration } = dependencies;
 	const provider = providers.getProvider(comparison.providerId);
 	const isCurrent = () => provider && providers.getProvider(comparison.providerId) === provider
@@ -413,11 +413,11 @@ interface ComparisonDependencies {
 	readonly sessions: ISessionsManagementService;
 	readonly scopes: ISessionProviderScopeService;
 	readonly chat: IChatService;
-	readonly comparisons: SessionComparisonService;
+	readonly comparisons: ISessionComparisonService;
 	readonly groups: ISessionGroupsService;
 }
 
-async function submitComparisonParticipant(dependencies: ComparisonDependencies, comparison: SessionComparison, role: 'judge' | 'synthesis', agent: DirectoryChatAgent, prompt: string, evidence: Evidence): Promise<ComparisonThread> {
+async function submitComparisonParticipant(dependencies: ComparisonDependencies, comparison: ISessionComparison, role: 'judge' | 'synthesis', agent: DirectoryChatAgent, prompt: string, evidence: Evidence): Promise<ComparisonThread> {
 	const { chat, comparisons, groups } = dependencies;
 	const participant = await createComparisonParticipant(dependencies, comparison, role, agent);
 	const { thread } = await chat.readThread(participant.sessionId, participant.threadId);
@@ -446,7 +446,7 @@ async function submitComparisonParticipant(dependencies: ComparisonDependencies,
 	return reference;
 }
 
-function readJudgeVerdict(turn: Turn, comparison: SessionComparison) {
+function readJudgeVerdict(turn: Turn, comparison: ISessionComparison) {
 	const attempts = comparison.attempts.map(attempt => attempt.number);
 	const submissions = new Set(turn.items.flatMap(item => item.type === 'toolCall' && item.name === 'complete_attempt_comparison' ? [item.toolCallId] : []));
 	for (const item of turn.items) {
@@ -466,7 +466,7 @@ function isTerminal(status: string): boolean {
 	return status === 'completed' || status === 'failed' || status === 'interrupted';
 }
 
-export async function readComparisonEvidence(chat: IChatService, comparison: SessionComparison, onProgress?: (completed: number, total: number) => void, reads?: readonly (ThreadRead | undefined)[]) {
+export async function readComparisonEvidence(chat: IChatService, comparison: ISessionComparison, onProgress?: (completed: number, total: number) => void, reads?: readonly (ThreadRead | undefined)[]) {
 	const results = await Promise.all(comparison.attempts.map(async (attempt, index) => {
 		const read = reads ? reads[index] : await chat.readThread(attempt.sessionId, attempt.threadId);
 		if (!read) return undefined;
@@ -527,7 +527,7 @@ export async function readComparisonEvidence(chat: IChatService, comparison: Ses
 	}));
 }
 
-async function createComparisonParticipant({ sessions, scopes, configuration }: ComparisonDependencies, comparison: SessionComparison, role: 'judge' | 'synthesis', agent: DirectoryChatAgent): Promise<ComparisonThread> {
+async function createComparisonParticipant({ sessions, scopes, configuration }: ComparisonDependencies, comparison: ISessionComparison, role: 'judge' | 'synthesis', agent: DirectoryChatAgent): Promise<ComparisonThread> {
 	const title = role === 'judge' ? localize('sessions.compare.judgeTitle', 'Judge · {0}', agent.name) : localize('sessions.compare.synthesisTitle', 'Synthesis · {0}', agent.name);
 	const source = sessions.sessions.find(session => session.sessionId === comparison.source.sessionId);
 	if (role === 'synthesis' && comparison.isolated) {
@@ -613,7 +613,7 @@ export class SessionComparisonControls extends Disposable {
 		container: HTMLElement,
 		@ISessionsService private readonly views: ISessionsService,
 		@ISessionGroupsService private readonly groups: ISessionGroupsService,
-		@ISessionComparisonService private readonly comparisons: SessionComparisonService,
+		@ISessionComparisonService private readonly comparisons: ISessionComparisonService,
 		@IChatService private readonly chat: IChatService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
@@ -637,11 +637,11 @@ export class SessionComparisonControls extends Disposable {
 		update();
 	}
 
-	private get current(): SessionComparison | undefined {
+	private get current(): ISessionComparison | undefined {
 		const selected = this.views.activeSelection;
 		if (selected?.kind !== 'session') return undefined;
 		const group = this.groups.groups.find(group => group.kind === 'comparison' && group.sessionIds.includes(selected.active.session.sessionId));
-		return group && this.comparisons.get(group.sectionId);
+		return group && this.comparisons.getComparison(group.sectionId);
 	}
 
 	private async refresh(): Promise<void> {
@@ -652,7 +652,7 @@ export class SessionComparisonControls extends Disposable {
 			if (!this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) {
 				const activeId = this.current?.id;
 				await Promise.all(this.groups.groups.filter(group => group.kind === 'comparison').map(async group => {
-					const saved = this.comparisons.get(group.sectionId);
+					const saved = this.comparisons.getComparison(group.sectionId);
 					if (!saved || saved.verdict || saved.judgeFailed || (!saved.judgeAgent && !saved.judge && saved.id !== activeId)) return;
 					pending = true;
 					await this.comparisons.runExclusive(saved.id, async comparison => {
@@ -681,13 +681,13 @@ export class SessionComparisonControls extends Disposable {
 		}
 	}
 
-	private readEvidence(comparison: SessionComparison): Promise<Evidence | undefined> {
+	private readEvidence(comparison: ISessionComparison): Promise<Evidence | undefined> {
 		return readComparisonEvidence(this.chat, comparison, (completed, total) => {
 			this.progress.set(comparison.id, localize('sessions.compare.progress', 'Attempts finished: {0} of {1}', completed, total));
 		});
 	}
 
-	private async startJudge(comparison: SessionComparison, agent: DirectoryChatAgent, evidence: Evidence): Promise<void> {
+	private async startJudge(comparison: ISessionComparison, agent: DirectoryChatAgent, evidence: Evidence): Promise<void> {
 		if (this.isDisposed || this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		this.progress.set(comparison.id, localize('sessions.compare.judgeStarting', 'Starting the comparison Judge…'));
 		this.render();
@@ -696,7 +696,7 @@ export class SessionComparisonControls extends Disposable {
 				sessions: this.sessions, scopes: this.scopes, chat: this.chat, comparisons: this.comparisons, groups: this.groups, configuration: this.configuration,
 			}, { ...comparison, judgeAgent: agent }, 'judge', agent, judgePrompt, evidence);
 		} catch (error) {
-			const saved = this.comparisons.get(comparison.id);
+			const saved = this.comparisons.getComparison(comparison.id);
 			if (!saved?.judge || saved.judge.sessionId === comparison.judge?.sessionId) {
 				await this.comparisons.save({ ...comparison, judgeAgent: agent, judgeFailed: true });
 			}
@@ -824,7 +824,7 @@ export class SessionComparisonControls extends Disposable {
 		});
 	}
 
-	private async pickAgent(comparison: SessionComparison, role: 'judge' | 'synthesis'): Promise<DirectoryChatAgent | undefined> {
+	private async pickAgent(comparison: ISessionComparison, role: 'judge' | 'synthesis'): Promise<DirectoryChatAgent | undefined> {
 		const provider = this.providers.getProvider(comparison.providerId);
 		const agents = await provider?.listAgents();
 		if (!agents?.length || this.providers.getProvider(comparison.providerId) !== provider || this.current?.id !== comparison.id || this.isDisposed) return undefined;

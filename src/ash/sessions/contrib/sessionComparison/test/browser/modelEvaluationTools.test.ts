@@ -9,10 +9,10 @@ import { IChatService, type StartTurnOptions } from '../../../../../workbench/se
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { ISessionComparisonService, SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
+import { SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
 import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../services/sessions/common/sessionComparison.js';
+import { ISessionComparisonService, COMPARE_AGENTS_TOOLS_ENABLED_SETTING } from '../../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ModelEvaluationToolContribution } from '../../browser/modelEvaluationTools.js';
 

@@ -4,7 +4,7 @@ import type { IAccessibleViewImplementation } from '../../../../platform/accessi
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { CHANGES_VIEW_ID } from '../common/changes.js';
+import { CHANGES_VIEW_ID } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { ChangesViewPane } from './changesView.js';
 import { SessionChangesEditor } from './sessionChangesEditor.js';
 import { isHTMLElement } from '../../../../base/browser/dom.js';

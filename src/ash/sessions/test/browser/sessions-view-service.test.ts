@@ -1096,7 +1096,7 @@ class FakeSessionService implements ISessionsManagementService {
 	async archiveSession(): Promise<void> { }
 	async renameSession(): Promise<never> { throw new Error('Unexpected rename'); }
 	async deleteSession(): Promise<void> { throw new Error('Unexpected deletion'); }
-	async restoreSession(): Promise<void> { }
+	async unarchiveSession(): Promise<void> { }
 	async setModel(): Promise<void> { }
 	async setNextApprovalMode(_sessionId: SessionId, _approvalMode: ApprovalMode): Promise<void> { }
 

@@ -502,11 +502,15 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		await this.modelApi.setModel({ commandId: commandId('model'), model });
 	}
 
-	async archive(session: ISession, reason?: SessionArchiveReason): Promise<ISession> {
+	async archiveSession(session: ISession, reason?: SessionArchiveReason): Promise<ISession> {
 		this.assertNotDisposed();
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;
-		const result = await this.sessionApi.archive({ commandId: commandId('archive-session'), sessionId: session.sessionId, reason });
+		const result = await this.sessionApi.archive({
+			commandId: commandId('archive-session'),
+			sessionId: session.sessionId,
+			...(reason === undefined ? {} : { reason }),
+		});
 		this.assertCurrentConnection(generation, epoch);
 		await this.unsubscribe(session.sessionId);
 		this.assertCurrentConnection(generation, epoch);
@@ -542,7 +546,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		await this.unsubscribe(session.sessionId);
 	}
 
-	async restore(session: ISession): Promise<ISession> {
+	async unarchiveSession(session: ISession): Promise<ISession> {
 		this.assertNotDisposed();
 		const generation = this.appServer.connectionGeneration;
 		const epoch = this.connectionEpoch;

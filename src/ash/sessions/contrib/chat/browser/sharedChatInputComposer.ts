@@ -1,3 +1,4 @@
+import { FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IGitHubService } from '../../github/browser/githubService.js';
 import { attachSessionGitHubReference } from './sessionChatInputToolbar.js';
 import { AGENT_SESSIONS_SCOPED_INPUT_HISTORY_SETTING } from './sessionsChatHistory.js';
@@ -128,7 +129,7 @@ export class SharedChatInputComposer extends Disposable {
 				additionalActions: options?.additionalActions,
 				getWorkspaceAction: () => openWorkspacePicker && model.untitledSessionId && !model.isNestedDraft
 					&& !model.inputState.aiDisabled && model.inputState.phase !== 'submitting' ? {
-					id: 'sessions.focusNewSessionWorkspacePicker',
+					id: FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID,
 					label: localize({ bundle: 'ash.sessions', key: 'sessions.project.choose' }, 'Choose project'),
 					tooltip: '', icon: Lxicon.folder, enabled: true,
 					run: openWorkspacePicker,

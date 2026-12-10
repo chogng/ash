@@ -4,7 +4,7 @@ import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IModelEvaluationTools } from '../../../services/appTools/browser/appTools.js';
-import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING, OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../services/sessions/common/sessionComparison.js';
+import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING, OPEN_SESSION_COMPARISON_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ModelEvaluationToolContribution } from './modelEvaluationTools.js';
 import { ISessionComparisonViewService, SessionComparisonViewService } from './sessionComparisonViewService.js';
 

@@ -4,7 +4,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import type { ISession, IChat } from '../../../../workbench/services/sessions/common/session.js';
-import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation } from '../common/pullRequestCreation.js';
+import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation } from '../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 
 class UncertainChatRequestError extends Error {
 	constructor(error: unknown) {

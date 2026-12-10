@@ -9,7 +9,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ActiveEditorContext, ResourceContext } from '../../../../workbench/common/contextkeys.js';
 import { MultiDiffEditorFileListContextMenu } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
-import { IChangesViewService } from '../common/changesViewService.js';
+import { IChangesViewService } from '../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { CHANGESET_REVIEW_ACTION_ID, ChangesScopeContext, SessionChangesEditor } from './sessionChangesEditor.js';
 
 export class ChangesetReviewAction extends Action2 {

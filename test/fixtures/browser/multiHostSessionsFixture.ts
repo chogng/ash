@@ -16,7 +16,7 @@ import { IChatService, type ChatAgent, type ThreadRead, type Thread, type StartT
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService, type IAgentSkill } from '../../../src/ash/workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { ISessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
-import { ISessionComparisonService } from '../../../src/ash/sessions/services/sessions/browser/sessionComparisonService.js';
+import { ISessionComparisonService } from '../../../src/ash/workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsProvidersService } from '../../../src/ash/workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../src/ash/workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../src/ash/sessions/services/sessions/browser/sessionsService.js';

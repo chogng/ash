@@ -472,7 +472,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	});
 	services.registerInstance(ISessionsManagementService, {
 		onDidChange: Event.None, sessions: archived, initialize: async () => { },
-		restoreSession: async (id: string) => {
+		unarchiveSession: async (id: string) => {
 			restored.push(id);
 			archived.find(entry => entry.sessionId === id)!.status = 'active';
 		},

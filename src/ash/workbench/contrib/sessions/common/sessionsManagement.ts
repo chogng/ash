@@ -84,7 +84,7 @@ export interface ISessionsManagementService {
 	readonly pendingArchives: IObservable<ReadonlySet<SessionId>>;
 	archiveSession(sessionId: SessionId, reason?: SessionArchiveReason): Promise<void>;
 	/** Restores the canonical catalog entry without changing foreground selection or drafts. */
-	restoreSession(sessionId: SessionId): Promise<void>;
+	unarchiveSession(sessionId: SessionId): Promise<void>;
 	deleteSession(sessionId: SessionId): Promise<void>;
 	renameSession(sessionId: SessionId, title: string): Promise<void>;
 	getChatMoveDestinations?(sessionId: SessionId, threadId: ThreadId): readonly ISession[];

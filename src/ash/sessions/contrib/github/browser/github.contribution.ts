@@ -6,7 +6,7 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IChecksOperationService } from '../common/checksOperationService.js';
-import { CreatePullRequestFocusedContext } from '../common/pullRequestCreation.js';
+import { CreatePullRequestFocusedContext } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { ChecksOperationService } from './checksOperationService.js';
 
 registerSingleton(IChecksOperationService, ChecksOperationService, InstantiationType.Delayed);

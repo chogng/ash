@@ -1,3 +1,4 @@
+import { IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
 import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
 import { MenusRegistry, MenuId } from '../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../platform/contextkey/common/contextkey.js';
@@ -27,7 +28,6 @@ import { Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisp
 import { observableValue, type IObservable } from '../../../base/common/observable.js';
 import { localize } from '../../../nls.js';
 import { WELCOME_COMPLETE_KEY } from '../../common/welcome.js';
-import { IsNewSessionContext } from '../../common/contextkeys.js';
 import type { SessionId } from '../../../workbench/services/sessions/common/session.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IChatViewFactory } from '../../contrib/chat/browser/chatViewFactory.js';
@@ -122,7 +122,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				id: Menus.SessionTitleBar,
 				item: {
 					command: infoCommand,
-					when: ContextKeyExpr.and(sessionInfoAvailable.isEqualTo(true), ContextKeyExpr.not(IsNewSessionContext.key)),
+					when: ContextKeyExpr.and(sessionInfoAvailable.isEqualTo(true), ContextKeyExpr.not(IsNewChatSessionContext.key)),
 					group: 'navigation',
 					order: -1,
 				},

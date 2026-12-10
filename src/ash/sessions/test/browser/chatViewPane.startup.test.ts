@@ -236,7 +236,7 @@ class PendingSessionService implements ISessionsManagementService {
 	archiveSession(_sessionId: SessionId): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
 	renameSession(): Promise<never> { return Promise.reject(new Error('Backend is unavailable')); }
 	deleteSession(): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
-	restoreSession(_sessionId: SessionId): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
+	unarchiveSession(_sessionId: SessionId): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
 	setModel(_model: ModelRef): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
 	setNextApprovalMode(_sessionId: SessionId, _approvalMode: ApprovalMode): Promise<void> { return Promise.reject(new Error('Backend is unavailable')); }
 }

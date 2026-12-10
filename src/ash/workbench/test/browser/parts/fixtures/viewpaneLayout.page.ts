@@ -20,8 +20,8 @@ import { BrowserContextViewService } from '../../../../../platform/contextview/b
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
-import { IChangesViewService } from '../../../../../sessions/contrib/changes/common/changesViewService.js';
-import { ChangesViewService } from '../../../../../sessions/contrib/changes/browser/changesViewService.js';
+import { IChangesViewService } from '../../../../contrib/sessions/common/changesViewService.js';
+import { ChangesViewService } from '../../../../contrib/sessionChanges/browser/changesViewService.js';
 import { IChecksOperationService } from '../../../../../sessions/contrib/github/common/checksOperationService.js';
 import { ChecksOperationService } from '../../../../../sessions/contrib/github/browser/checksOperationService.js';
 import type { ISessionChangesService } from '../../../../services/sessions/common/sessionChangesService.js';

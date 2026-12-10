@@ -1,3 +1,4 @@
+import { IsNewChatSessionContext } from '../../workbench/contrib/sessions/common/contextkeys.js';
 import { IArtifactAutoSaveService } from '../services/artifactAutoSave/common/artifactAutoSaveService.js';
 import { IBackupService } from '../../platform/backup/common/backup.js';
 import { IWorkingCopyBackupService } from '../../workbench/services/workingCopy/common/workingCopyBackupService.js';
@@ -105,7 +106,8 @@ import { AppServerConnectorService } from '../../workbench/services/connectors/b
 import { IInstructionService } from '../../platform/instructions/common/instructionService.js';
 import { SessionComparisonControls } from '../contrib/chat/browser/agentHostDelegation.js';
 import { SessionsWindowUsageService } from '../services/sessions/browser/sessionsWindowUsageService.js';
-import { ISessionComparisonService, SessionComparisonService } from '../services/sessions/browser/sessionComparisonService.js';
+import { SessionComparisonService } from '../services/sessions/browser/sessionComparisonService.js';
+import { ISessionComparisonService } from '../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionGroupsService, SessionGroupsService } from '../services/sessions/browser/sessionGroupsService.js';
 import { IFileSearchService } from '../../platform/search/common/fileSearch.js';
 import { BrowserFileSearchService } from '../../platform/search/browser/browserFileSearchService.js';
@@ -214,7 +216,7 @@ import { TextResourcePropertiesService } from '../../workbench/services/textreso
 import { NativeChatPaneFactory } from '../contrib/chat/browser/nativeChatPaneFactory.js';
 import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
-import { ChatConversationPageContext, IsNewSessionContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, AgentWindowModeContext } from '../common/contextkeys.js';
+import { ChatConversationPageContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, AgentWindowModeContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
 import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
 import { readNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -1749,7 +1751,7 @@ export abstract class Workbench extends Disposable {
 				id: Menus.SessionActivityBar,
 				item: {
 					...browserTool,
-					when: ContextKeyExpr.and(browserTool.when, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewSessionContext.key)),
+					when: ContextKeyExpr.and(browserTool.when, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewChatSessionContext.key)),
 				},
 			},
 		]));

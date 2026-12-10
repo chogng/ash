@@ -1,3 +1,5 @@
+import { ChatInputSupportsBackgroundContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
+import { SEND_IN_BACKGROUND_COMMAND_ID, FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_COMMAND_ID, FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { h } from '../../../../base/browser/dom.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -7,7 +9,6 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
@@ -23,15 +24,13 @@ import {
 import { SessionEnvironmentPicker } from './sessionEnvironmentPicker.js';
 import { SessionWorkspacePicker } from './sessionWorkspacePicker.js';
 
-export const BackgroundSendAvailableContext = new RawContextKey<boolean>('sessions.backgroundSendAvailable', false);
-
 registerAction2(class extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.sendInBackground',
+			id: SEND_IN_BACKGROUND_COMMAND_ID,
 			title: localize2('sessions.chat.backgroundSend.action', 'Send in Background'),
 			f1: true,
-			precondition: BackgroundSendAvailableContext.isEqualTo(true),
+			precondition: ChatInputSupportsBackgroundContext.isEqualTo(true),
 			keybinding: {
 				primary: KeyMod.CtrlCmd | KeyCode.Enter,
 				when: ChatContextKeys.inChatInput.isEqualTo(true),
@@ -51,14 +50,14 @@ registerAction2(class extends Action2 {
 const pickers = [
 	{
 		kind: 'environment',
-		id: 'sessions.focusNewSessionEnvironmentPicker',
+		id: FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_COMMAND_ID,
 		title: localize2('sessions.focusNewSessionEnvironmentPicker', 'Focus Environment Picker'),
 		keybinding: FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_KEYBINDING,
 		when: FOCUS_NEW_SESSION_ENVIRONMENT_PICKER_WHEN,
 	},
 	{
 		kind: 'workspace',
-		id: 'sessions.focusNewSessionWorkspacePicker',
+		id: FOCUS_NEW_SESSION_WORKSPACE_PICKER_COMMAND_ID,
 		title: localize2('sessions.focusNewSessionWorkspacePicker', 'Focus Project Picker'),
 		keybinding: FOCUS_NEW_SESSION_WORKSPACE_PICKER_KEYBINDING,
 		when: FOCUS_NEW_SESSION_WORKSPACE_PICKER_WHEN,

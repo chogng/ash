@@ -1,3 +1,4 @@
+import { ChatInputSupportsBackgroundContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { SessionBackgroundActivitiesControl } from './sessionBackgroundActivitiesControl.js';
 import { h } from '../../../../base/browser/dom.js';
 import { observeResize } from '../../../../base/browser/observer.js';
@@ -22,7 +23,7 @@ import { ChatInputTipPresenter } from '../../../../workbench/contrib/chat/browse
 import { IVoiceModeOnboardingService } from '../../../../workbench/contrib/agentsVoice/browser/voiceModeOnboarding.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
-import { BackgroundSendAvailableContext, ComposerSessionControls } from './sharedChatInputComposer.contribution.js';
+import { ComposerSessionControls } from './sharedChatInputComposer.contribution.js';
 import { SharedChatInputComposer, type SessionChatInputOptions } from './sharedChatInputComposer.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';
@@ -197,7 +198,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		refreshChatInputStack(parent);
 		this.composerThreadId = model.threadId;
 		const pickersAvailable = NewSessionPickersAvailableContext.bindTo(this.scopedContextKeys);
-		const backgroundSendAvailable = BackgroundSendAvailableContext.bindTo(this.scopedContextKeys);
+		const backgroundSendAvailable = ChatInputSupportsBackgroundContext.bindTo(this.scopedContextKeys);
 		const updatePickerAvailability = () => {
 			const available = !replyOnly && this.visible && !!model.untitledSessionId && !model.isNestedDraft
 				&& !model.inputState.aiDisabled && model.inputState.phase !== 'submitting';

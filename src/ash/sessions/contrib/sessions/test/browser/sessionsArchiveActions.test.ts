@@ -73,15 +73,15 @@ class Provider extends Disposable implements ISessionsProvider {
 	async renameSession(value: ISession, title: string): Promise<ISession> { const renamed = { ...value, title }; this.items = this.items.map(item => item.sessionId === value.sessionId ? renamed : item); return renamed; }
 	async deleteSession(value: ISession): Promise<void> { this.items = this.items.filter(item => item.sessionId !== value.sessionId); }
 
-	async archive(value: ISession): Promise<ISession> {
+	async archiveSession(value: ISession): Promise<ISession> {
 		this.archived.push(value.sessionId);
 		return this.replace({ ...value, status: 'archived', chats: value.chats.map(chat => ({ ...chat, status: 'archived' })) });
 	}
-	async restore(value: ISession): Promise<ISession> {
+	async unarchiveSession(value: ISession): Promise<ISession> {
 		this.restored.push(value.sessionId);
 		return this.replace({ ...value, status: 'active', chats: value.chats.map(chat => ({ ...chat, status: chat.origin.type === 'root' ? 'active' : 'archived' })) });
 	}
-	async stop(value: ISession) { return this.archive(value); }
+	async stop(value: ISession) { return this.archiveSession(value); }
 	async interrupt() { }
 	private replace(value: ISession) { this.items = this.items.map(item => item.sessionId === value.sessionId ? value : item); return value; }
 }
@@ -224,8 +224,8 @@ test('Chat History refreshes shared archive state without losing its search', as
 
 test('Chat History keeps a failed restoration searchable for retry', async () => {
 	using current = await historyFixture('archive');
-	const restore = current.provider.restore.bind(current.provider);
-	current.provider.restore = async () => { throw new Error('Synthetic restore failure'); };
+	const restore = current.provider.unarchiveSession.bind(current.provider);
+	current.provider.unarchiveSession = async () => { throw new Error('Synthetic restore failure'); };
 	const history = current.commands.executeCommand(SHOW_CHAT_HISTORY_COMMAND_ID);
 	let picker = await pickerFor(current.quickInput);
 	picker.value = 'first';
@@ -235,7 +235,7 @@ test('Chat History keeps a failed restoration searchable for retry', async () =>
 	assert.equal(picker.value, 'first');
 	assert.deepEqual(current.errors, ['Error: Synthetic restore failure']);
 	assert.deepEqual(current.opened, []);
-	current.provider.restore = restore;
+	current.provider.unarchiveSession = restore;
 	picker.selectedItems = [picker.items.at(-1)! as IQuickPickItem];
 	picker.accept();
 	await history;
@@ -290,12 +290,12 @@ test('Archive All continues after a provider failure and reports the localized r
 		using current = await fixture('archive');
 		const { provider, sessions, commands, services } = current;
 		services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
-		const archive = provider.archive.bind(provider);
+		const archive = provider.archiveSession.bind(provider);
 		const groups = services.get(ISessionGroupsService);
 		const group = await groups.create('Review');
 		await groups.move('second', group.sectionId);
 		const failure = new Error('Provider refused to archive first');
-		provider.archive = async value => {
+		provider.archiveSession = async value => {
 			if (value.sessionId === 'first') throw failure;
 			return archive(value);
 		};
@@ -326,10 +326,10 @@ test('Archive All keeps at most three archives in flight and waits for every res
 	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: true }) } as unknown as IDialogService);
 	const release = new DeferredPromise<void>();
 	const started = new DeferredPromise<void>();
-	const archive = provider.archive.bind(provider);
+	const archive = provider.archiveSession.bind(provider);
 	let inFlight = 0;
 	let maximum = 0;
-	provider.archive = async value => {
+	provider.archiveSession = async value => {
 		inFlight++;
 		maximum = Math.max(maximum, inFlight);
 		if (inFlight === 3) void started.complete();
@@ -376,8 +376,8 @@ test('closing a pending restore picker does not open a conversation after its re
 	using current = await fixture('done', true);
 	const pending = new DeferredPromise<void>();
 	const presented = new DeferredPromise<void>();
-	const restore = current.provider.restore.bind(current.provider);
-	current.provider.restore = async value => { await presented.complete(); await pending.p; return restore(value); };
+	const restore = current.provider.unarchiveSession.bind(current.provider);
+	current.provider.unarchiveSession = async value => { await presented.complete(); await pending.p; return restore(value); };
 	const restoring = current.commands.executeCommand('agentSession.restore');
 	const picker = await pickerFor(current.quickInput);
 	const item = picker.items.find(item => 'sessionId' in item)! as IQuickPickItem;

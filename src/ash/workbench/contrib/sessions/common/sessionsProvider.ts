@@ -77,10 +77,10 @@ export interface ISessionsProvider extends IDisposable {
 	changeDirectory?(sessionId: SessionId, root: string | null, commandId: string, signal?: AbortSignal, expectedRoot?: string): Promise<void>;
 	moveChat?(sessionId: SessionId, threadId: ThreadId, destination: SessionId, commandId: string): Promise<void>;
 	setModel(model: ModelRef): Promise<void>;
-	archive(session: ISession, reason?: SessionArchiveReason): Promise<ISession>;
+	archiveSession(session: ISession, reason?: SessionArchiveReason): Promise<ISession>;
 	deleteSession(session: ISession): Promise<void>;
 	renameSession(session: ISession, title: string): Promise<ISession>;
-	restore(session: ISession): Promise<ISession>;
+	unarchiveSession(session: ISession): Promise<ISession>;
 	stop(session: ISession): Promise<ISession>;
 	interrupt(session: ISession, threadId: ThreadId): Promise<void>;
 }

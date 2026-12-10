@@ -84,7 +84,7 @@ export class SessionsSearchService extends Disposable implements ISessionsSearch
 
 	private async restore(sessionId: SessionId, isCurrent: () => boolean): Promise<Extract<SearchTarget, { kind: 'session'; }> | undefined> {
 		const navigation = this.sessionCatalog.navigationRevision;
-		await this.sessionCatalog.restoreSession(sessionId);
+		await this.sessionCatalog.unarchiveSession(sessionId);
 		if (!isCurrent() || this.sessionCatalog.navigationRevision !== navigation) return undefined;
 		const session = this.sessionCatalog.sessions.find(candidate => candidate.sessionId === sessionId && candidate.kind !== 'chat');
 		const root = session?.chats.find(thread => thread.origin.type === 'root' && thread.status === 'active');

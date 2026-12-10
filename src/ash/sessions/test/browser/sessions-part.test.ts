@@ -226,7 +226,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		},
 		async renameSession() { throw new Error('Unexpected rename'); },
 		async deleteSession() { throw new Error('Unexpected deletion'); },
-		async restoreSession() {
+		async unarchiveSession() {
 			throw new Error('Session restoration is unavailable');
 		},
 	};

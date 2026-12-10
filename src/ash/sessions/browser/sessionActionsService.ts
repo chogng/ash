@@ -91,7 +91,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 		return async () => {
 			if (!restored) {
 				if (!this.sessionsOwner.sessions.some(session => session.sessionId === id && session.status === 'archived')) return;
-				await this.sessionsOwner.restoreSession(id);
+				await this.sessionsOwner.unarchiveSession(id);
 				restored = true;
 			}
 			if (group && this.groups.groups.some(candidate => candidate.sectionId === group.sectionId)
@@ -100,7 +100,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 			}
 		};
 	}
-	restoreSession(id: string): Promise<void> { return this.sessionsOwner.restoreSession(id); }
+	restoreSession(id: string): Promise<void> { return this.sessionsOwner.unarchiveSession(id); }
 	renameSession(id: string, title: string): Promise<void> { return this.sessionsOwner.renameSession(id, title); }
 	deleteSession(id: string): Promise<void> { return this.sessionsOwner.deleteSession(id); }
 

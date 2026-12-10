@@ -1,12 +1,14 @@
 import type { ISessionFileChange } from '../../../services/sessions/common/session.js';
 import type { TurnChangeFile, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { StorageScope, type IStorageService } from '../../../../platform/storage/common/storage.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { getMultiDiffEditorFileListViewMode, setMultiDiffEditorFileListViewMode } from '../../multiDiffEditor/common/multiDiffEditor.js';
 
 // Layout and accessibility consumers use identities without loading contribution registrations.
 export const CHANGES_VIEW_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.changesContainer';
 export const CHANGES_VIEW_ID = 'sessions.changes';
 export const VIEW_SESSION_CHANGES_COMMAND_ID = 'workbench.agentSessions.action.viewChanges';
+export const CreatePullRequestFocusedContext = new RawContextKey<boolean>('sessions.createPullRequestFocused', false);
 
 export const enum ChangesViewMode {
 	List = 'list',

@@ -1,8 +1,8 @@
 import { constObservable } from '../../../base/common/observable.js';
 import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from '../../services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
-import { IChangesViewService } from '../../contrib/changes/common/changesViewService.js';
+import { IChangesViewService } from '../../../workbench/contrib/sessions/common/changesViewService.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import { ChangesViewService } from '../../contrib/changes/browser/changesViewService.js';
+import { ChangesViewService } from '../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { ISessionChangesService } from '../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../contrib/changes/browser/sessionChangesService.js';
 import { SessionChangesEditorInput } from '../../contrib/changes/browser/sessionChangesEditorInput.js';
@@ -48,11 +48,11 @@ import { isDiffEditorInput } from '../../../workbench/common/editor/diffEditorIn
 import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
 import { ChangesViewPane } from '../../contrib/changes/browser/changesView.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../services/sessions/browser/sessionGitActionsService.js';
-import { setNlsMessages, resetNlsResolver } from '../../../nls.js';
+import { localize, setNlsMessages, resetNlsResolver } from '../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '../../browser/turnMultiDiffSource.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
-import { CHANGES_VIEW_ID } from '../../contrib/changes/common/changes.js';
+import { CHANGES_VIEW_ID } from '../../../workbench/contrib/sessions/common/changes.js';
 import '../../contrib/changes/browser/changes.contribution.js';
 import { IGitHubService as ISessionGitHubService } from '../../contrib/github/browser/githubService.js';
 import { IGitHubService as IGitHubApi } from '../../../platform/github/common/githubService.js';
@@ -158,13 +158,13 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		await settle();
 		const repositoryLabel = locale === 'zh-CN' ? 'source（feature/topic）' : 'source (feature/topic)';
 		assert.match(view.getAccessibleContent(), /feature\/topic/u);
-		const agentPicker = view.element.querySelectorAll<HTMLSelectElement>('select')[1]!;
+		const agentPicker = view.element.querySelector<HTMLSelectElement>(`select[aria-label="${localize('sessions.changes.viewMode', 'Changes view mode')}"]`)!;
 		agentPicker.value = 'tree';
 		agentPicker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 		assert.ok(Array.from(view.element.querySelectorAll('.ash-sessions-changes-tree .ash-multi-diff-file-list-row')).some(row => row.textContent === repositoryLabel));
 		agentPicker.value = 'list';
 		agentPicker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
-		const initialPicker = view.element.querySelector<HTMLSelectElement>('select')!;
+		const initialPicker = view.element.querySelector<HTMLSelectElement>(`select[aria-label="${localize('sessions.changes.chooseTurn', 'Changes from Turn')}"]`)!;
 		initialPicker.value = details.summary.changeSetId;
 		initialPicker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 		await settle();
@@ -198,7 +198,7 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 		assert.equal(new URLSearchParams(diff.modified.resource.query).get('side'), 'after');
 		assert.deepEqual([diff.original.initialText, diff.modified.initialText, diff.original.readOnly, diff.modified.readOnly], ['before', 'after', true, true]);
 		assert.deepEqual(requests.find(request => typeof request === 'object' && request !== null && 'path' in request), { sessionId: 'current', threadId: 'current-thread', changeSetId: 'change-current', path: 'main.ts' });
-		const turnPicker = view.element.querySelector<HTMLSelectElement>('select')!;
+		const turnPicker = view.element.querySelector<HTMLSelectElement>(`select[aria-label="${localize('sessions.changes.chooseTurn', 'Changes from Turn')}"]`)!;
 		turnPicker.value = 'change-current';
 		turnPicker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 		view.element.querySelector<HTMLButtonElement>('.ash-sessions-changes button')!.click();
@@ -426,7 +426,7 @@ suite('Changes visibility lifecycle', () => {
 		using view = viewServices.createInstance(ChangesViewPane, browser.window.document.body, { id: CHANGES_VIEW_ID, title: 'Changes' });
 		view.setVisible(true);
 		await settle();
-		const picker = view.element.querySelector<HTMLSelectElement>('select')!;
+		const picker = view.element.querySelector<HTMLSelectElement>(`select[aria-label="${localize('sessions.changes.chooseTurn', 'Changes from Turn')}"]`)!;
 		picker.value = details.summary.changeSetId;
 		picker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 		await settle();
@@ -516,7 +516,7 @@ suite('Changes visibility lifecycle', () => {
 		assert.equal(listCalls.length, 2);
 		assert.match(view.getAccessibleContent(), /main.ts/u);
 
-		const picker = view.element.querySelector<HTMLSelectElement>('select')!;
+		const picker = view.element.querySelector<HTMLSelectElement>(`select[aria-label="${localize('sessions.changes.chooseTurn', 'Changes from Turn')}"]`)!;
 		picker.value = 'change-b';
 		picker.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
 		await settle();

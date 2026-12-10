@@ -1,3 +1,4 @@
+import { SEND_IN_BACKGROUND_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../services/workspace/browser/sessionFolderTrustRetryService.js';
 import { ISessionContext } from '../../services/sessions/browser/sessionContext.js';
@@ -1896,7 +1897,7 @@ for (const background of [false, true]) test(background
 			assert.ok(focused && input?.contains(focused));
 			assert.equal(editorServices.get(IChatWidgetService).lastFocusedWidget, widget);
 			const before = notifications.model.getNotifications();
-			await assert.rejects(commands.executeCommand('sessions.sendInBackground'), /Controlled background failure/);
+			await assert.rejects(commands.executeCommand(SEND_IN_BACKGROUND_COMMAND_ID), /Controlled background failure/);
 			assert.equal((await codeView.captureDraft())?.draft.text, 'Send this in background');
 			assert.deepEqual(notifications.model.getNotifications(), before);
 			assert.equal(sessions.sessions.length, 0);
@@ -1905,7 +1906,7 @@ for (const background of [false, true]) test(background
 			const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 			using locale = toDisposable(resetNlsResolver);
 			setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
-			await commands.executeCommand('sessions.sendInBackground');
+			await commands.executeCommand(SEND_IN_BACKGROUND_COMMAND_ID);
 			assert.equal(fake.createSessionRequests.length, 1);
 			assert.equal(fake.turnStartRequests.length, 2);
 			assert.equal(dom.window.document.activeElement, focused);

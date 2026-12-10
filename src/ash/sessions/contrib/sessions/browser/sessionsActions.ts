@@ -12,7 +12,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import type { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { CanGoBackContext, CanGoForwardContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
+import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { hasSelectedCodeWorkspace, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
@@ -22,7 +22,7 @@ import { runSessionsListMove } from './views/sessionsListChatMove.js';
 import { Menus } from '../../../browser/menus.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { AgentWindowModeContext, BotsPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, BotsPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext } from '../../../common/contextkeys.js';
 
 /** Binds history commands and draft-dependent tool availability to the window selection. */
 export function registerSessionSelectionActions(
@@ -35,7 +35,7 @@ export function registerSessionSelectionActions(
 	const disposables = new DisposableStore();
 	const backEnabled = CanGoBackContext.bindTo(contextKeys);
 	const forwardEnabled = CanGoForwardContext.bindTo(contextKeys);
-	const isNewSession = IsNewSessionContext.bindTo(contextKeys);
+	const isNewSession = IsNewChatSessionContext.bindTo(contextKeys);
 	const hasUsableWorkspace = NewSessionHasUsableWorkspaceContext.bindTo(contextKeys);
 	const updateContext = (): void => contextKeys.bufferChangeEvents(() => {
 		backEnabled.set(sessions.canNavigateBack);

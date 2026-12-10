@@ -52,9 +52,9 @@ class Provider extends Disposable implements ISessionsProvider {
 	}
 	async setModel() { this.calls.push('model'); }
 	async renameSession(session: ISession, title: string) { this.calls.push(`rename:${session.sessionId}`); return { ...session, title }; }
-	async archive(session: ISession) { this.calls.push(`archive:${session.sessionId}`); return { ...session, status: 'archived' as const }; }
-	async restore(session: ISession) { return { ...session, status: 'active' as const }; }
-	async stop(session: ISession) { return this.archive(session); }
+	async archiveSession(session: ISession) { this.calls.push(`archive:${session.sessionId}`); return { ...session, status: 'archived' as const }; }
+	async unarchiveSession(session: ISession) { return { ...session, status: 'active' as const }; }
+	async stop(session: ISession) { return this.archiveSession(session); }
 	async deleteSession(session: ISession) { this.calls.push(`delete:${session.sessionId}`); }
 	async interrupt(session: ISession, threadId: string) { this.calls.push(`interrupt:${session.sessionId}:${threadId}`); }
 }

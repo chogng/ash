@@ -34,6 +34,7 @@ suite('Changes window view state', () => {
 			assert.equal(getMultiDiffEditorFileListViewMode(storage), 'tree');
 			first.setChangesetId('capture', resource);
 			first.setChangesetId('peer-capture', peer);
+			first.setRepositoryId('repository', resource);
 			first.setDetailsViewState(resource.with({ fragment: 'capture' }), ChangesViewMode.Tree, snapshot);
 			first.setChangesetFilesReviewState([file], true);
 			assert.ok(storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE).includes('changesView.sessionViewState'));
@@ -46,11 +47,14 @@ suite('Changes window view state', () => {
 			using restored = new ChangesViewService(storage, context);
 			assert.equal(restored.getChangesetId(resource), 'capture');
 			assert.equal(restored.getChangesetId(peer), 'peer-capture');
+			assert.equal(restored.getRepositoryId(resource.with({ scheme: 'ash-session', fragment: 'capture' })), 'repository');
+			assert.equal(restored.getRepositoryId(peer), undefined);
 			assert.deepEqual(restored.getDetailsViewState(resource.with({ fragment: 'capture' }), ChangesViewMode.Tree), snapshot);
 			assert.deepEqual([...restored.reviewedFilesObs.get()], [file.toString()]);
 			assert.equal(restored.viewModeObs.get(), ChangesViewMode.Tree);
 			await storage.switchWorkspace('other');
 			assert.equal(restored.getChangesetId(resource), undefined);
+			assert.equal(restored.getRepositoryId(resource), undefined);
 			assert.deepEqual([...restored.reviewedFilesObs.get()], []);
 			assert.equal(restored.getDetailsViewState(resource.with({ fragment: 'capture' }), ChangesViewMode.Tree), undefined);
 		} finally { dom.window.close(); }
@@ -66,6 +70,7 @@ suite('Changes window view state', () => {
 			for (const value of [
 				'not JSON', { ...valid, version: 2 }, { ...valid, reviewed: ['file:///main.ts'] },
 				{ ...valid, changesets: [...valid.changesets, ...valid.changesets] },
+				{ ...valid, repositories: [[resource.toString(), '']] },
 				{ ...valid, changesets: Array.from({ length: 65 }, (_, index) => [`ash-session-changes:/session-${index}?thread=thread`, 'capture']) },
 				{ ...valid, details: [[`${resource}\nlist`, { focus: [], selection: [], expanded: {}, scrollTop: -1 }]] },
 				{ ...valid, reviewed: ['ash-turn-diff:/capture/main.ts?session=session&thread=thread&revision=wrong'] },

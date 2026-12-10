@@ -1,3 +1,4 @@
+import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../../browserView/common/sessionBrowserConfiguration.js';
 import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { SessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/browser/sessionEditorWorkingSetService.js';
@@ -99,7 +100,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 	test('the shared side panel command is scoped to conversation pages', async () => {
 		using fixture = new EntryFixture();
 		const commands = fixture.commands;
-		const id = 'workbench.action.agentToggleSidePanel';
+		const id = TOGGLE_SIDE_PANEL_COMMAND_ID;
 		using palette = new MenuService(commands, fixture.contextKeys).createMenu(MenuId.CommandPalette);
 		const paletteAction = () => palette.getActions().flatMap(([, actions]) => actions).find(action => action.id === id);
 		await fixture.service.openEntry(documentEntry);
@@ -120,7 +121,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 
 	test('Chat toggles its container independently of Code and retains browser and file tabs', async () => {
 		using fixture = new EntryFixture();
-		const command = 'workbench.action.agentToggleSidePanel';
+		const command = TOGGLE_SIDE_PANEL_COMMAND_ID;
 		const entry = { ...chatEntry, chatSource: 'desktop-chat' };
 		using palette = new MenuService(fixture.commands, fixture.contextKeys).createMenu(MenuId.CommandPalette);
 		const paletteShowsToggle = () => palette.getActions().some(([, actions]) => actions.some(action => action.id === command));
@@ -210,7 +211,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		await fixture.service.runOperation(async () => { });
 		assert.deepEqual(fixture.service.conversationEditors, [first]);
 		assert.equal(fixture.visible.get('editor'), true);
-		await fixture.commands.executeCommand('workbench.action.agentToggleSidePanel');
+		await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
 		await fixture.service.openEntry(documentEntry);
 		await fixture.service.openEntry(entry);
 		assert.equal(fixture.visible.get('editor'), false);

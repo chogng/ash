@@ -1,3 +1,4 @@
+import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
@@ -12,7 +13,7 @@ import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../../common/configuration.js';
-import { ChatConversationPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext } from '../../../common/contextkeys.js';
 import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.js';
 
 const editorVisibleContext = new RawContextKey<boolean>('sessions.editorContentVisible', false);
@@ -200,7 +201,7 @@ export function registerFilesEditorActions(
 						toggled: filesVisibleContext.isEqualTo(true),
 					},
 					when: ContextKeyExpr.and(codeWhen, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.or(
-						IsNewSessionContext.isEqualTo(false),
+						IsNewChatSessionContext.isEqualTo(false),
 						NewSessionHasUsableWorkspaceContext.isEqualTo(true),
 					)),
 					group: 'navigation',

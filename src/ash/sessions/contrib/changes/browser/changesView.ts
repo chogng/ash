@@ -25,9 +25,9 @@ import { autorun, derived, observableValue } from '../../../../base/common/obser
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ISessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
-import { IChangesViewService } from '../common/changesViewService.js';
+import { IChangesViewService } from '../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
-import { ChangesViewMode, type IChangesThreadFileItem } from '../common/changes.js';
+import { ChangesViewMode, type IChangesThreadFileItem } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 import { SessionChangesStatsCache } from '../../../../workbench/services/sessions/common/sessionChangesStatsCache.js';
 import { createSessionFileChange, matchesSessionFileChange, type IActiveSessionThread, type ISessionFileChange } from '../../../../workbench/services/sessions/common/session.js';

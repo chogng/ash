@@ -145,8 +145,8 @@ class MemoryProvider extends Disposable implements ISessionsProvider {
 	async setModel() { }
 	async renameSession(): Promise<never> { throw new Error('Unexpected rename'); }
 	async deleteSession(): Promise<void> { throw new Error('Unexpected deletion'); }
-	async archive(session: ISession): Promise<ISession> { return { ...session, status: 'archived' }; }
-	async restore(session: ISession): Promise<ISession> { return { ...session, status: 'active' }; }
+	async archiveSession(session: ISession): Promise<ISession> { return { ...session, status: 'archived' }; }
+	async unarchiveSession(session: ISession): Promise<ISession> { return { ...session, status: 'active' }; }
 	async stop(session: ISession) { return session; }
 	async interrupt() { }
 }

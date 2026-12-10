@@ -1,3 +1,4 @@
+import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2 } from '../../../../nls.js';
@@ -12,7 +13,7 @@ export function registerSidePaneToggleAction(toggle: () => Promise<void> | undef
 	return registerAction2(class ToggleSidePaneAction extends Action2 {
 		constructor() {
 			super({
-				id: 'workbench.action.agentToggleSidePanel',
+				id: TOGGLE_SIDE_PANEL_COMMAND_ID,
 				title: localize2({ bundle: 'ash', key: 'sessions.layout.toggleSidePane' }, 'Toggle Side Panel'),
 				icon: Lxicon.layoutSidebarRightOff,
 				toggled: { condition: EditorAreaVisibleContext.isEqualTo(true), icon: Lxicon.layoutSidebarRight },

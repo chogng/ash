@@ -816,13 +816,13 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	}
 	async stopSession(sessionId: SessionId): Promise<void> { await this.finishSession(sessionId, 'stopping'); }
 
-	async restoreSession(sessionId: SessionId): Promise<void> {
+	async unarchiveSession(sessionId: SessionId): Promise<void> {
 		await this.initialize();
 		const session = this._sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'archived');
 		if (!session) throw new Error(localize('chatSession.archived.missing', 'Archived session is unavailable: {0}', sessionId));
 		try {
 			const provider = this.owner(sessionId);
-			const result = await provider.restore(backendSession(session, this.defaultProviderId));
+			const result = await provider.unarchiveSession(backendSession(session, this.defaultProviderId));
 			// A catalog request that started before restore may still return the archived row.
 			while (this._state === 'loading' && this.initializePromise) {
 				const pending = this.initializePromise;
@@ -917,7 +917,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		try {
 			const provider = archiveOwner ?? this.owner(sessionId);
 			const target = backendSession(session, this.defaultProviderId);
-			const result = state === 'archiving' ? await provider.archive(target, reason) : await provider.stop(target);
+			const result = state === 'archiving' ? await provider.archiveSession(target, reason) : await provider.stop(target);
 			this.assertCurrentProvider(provider);
 			this.replaceSession(this.project(result, provider));
 			if (this._active?.session.sessionId === sessionId) this._active = this.firstActiveThread();

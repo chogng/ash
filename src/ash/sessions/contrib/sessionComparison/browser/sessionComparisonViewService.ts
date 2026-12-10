@@ -1,9 +1,8 @@
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { ISessionComparisonService, type SessionComparisonService } from '../../../services/sessions/browser/sessionComparisonService.js';
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
-import type { ComparisonThread } from '../../../services/sessions/common/sessionComparison.js';
+import { ISessionComparisonService, type ComparisonThread } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 export const ISessionComparisonViewService = createServiceIdentifier<ISessionComparisonViewService>('sessionComparisonViewService');
@@ -14,7 +13,7 @@ export interface ISessionComparisonViewService {
 
 export class SessionComparisonViewService implements ISessionComparisonViewService {
 	constructor(
-		@ISessionComparisonService private readonly comparisons: SessionComparisonService,
+		@ISessionComparisonService private readonly comparisons: ISessionComparisonService,
 		@ISessionGroupsService private readonly groups: ISessionGroupsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionsService private readonly views: ISessionsService,
@@ -26,7 +25,7 @@ export class SessionComparisonViewService implements ISessionComparisonViewServi
 		if (!group) return;
 
 		// Groups from before comparison records stored the attempts as ordinary members.
-		const attempts: readonly ComparisonThread[] = this.comparisons.get(comparisonId)?.attempts ?? group.sessionIds.flatMap(sessionId => {
+		const attempts: readonly ComparisonThread[] = this.comparisons.getComparison(comparisonId)?.attempts ?? group.sessionIds.flatMap(sessionId => {
 			const session = this.management.sessions.find(candidate => candidate.sessionId === sessionId && candidate.status === 'active');
 			const thread = session?.chats.find(chat => chat.status === 'active' && chat.origin.type === 'root')
 				?? session?.chats.find(chat => chat.status === 'active');

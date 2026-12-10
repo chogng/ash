@@ -29,9 +29,9 @@ import { BrowserContextMenuService } from '../../../../../../platform/contextvie
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
-import { IChangesViewService } from '../../../common/changesViewService.js';
+import { IChangesViewService } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
-import { ChangesViewService } from '../../../browser/changesViewService.js';
+import { ChangesViewService } from '../../../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { ISessionChangesService } from '../../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from '../../../browser/sessionChangesService.js';
 import { ISessionsManagementService } from '../../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -49,6 +49,7 @@ import { Disposable, DisposableStore, MutableDisposable } from '../../../../../.
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
+import { gitHubPullRequestDraft } from '../../../../../../workbench/services/github/common/githubConfiguration.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { createThreadChangeFileResource, IChatService, type ThreadUpdateEnvelope } from '../../../../../../workbench/services/chat/common/chatService.js';
 import type { ThreadChangesSummary, TurnChangeDetails, TurnChangesUpdate } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
@@ -93,7 +94,8 @@ import { IWorkspaceContextService } from '../../../../../../platform/workspace/c
 import { TestWorkspaceService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
 import { ISCMService } from '../../../../../../workbench/contrib/scm/common/scm.js';
 
-if (new URL(location.href).searchParams.get('locale') === 'zh-CN') { setNlsMessages('zh-CN', chineseCatalog.bundles); }
+const fixtureParams = new URL(location.href).searchParams;
+if (fixtureParams.get('locale') === 'zh-CN') { setNlsMessages('zh-CN', chineseCatalog.bundles); }
 await import('../../../../codeReview/browser/codeReview.contribution.js');
 
 const resources = new DisposableStore();
@@ -122,6 +124,7 @@ services.registerInstance(ISessionsManagementService, {
 services.registerInstance(IEditorGroupsService, { groups: [] } as unknown as IEditorGroupsService);
 const changed = resources.add(new Emitter<void>());
 const configuration = resources.add(new WorkbenchConfigurationService());
+if (fixtureParams.has('readyForReview')) { await configuration.updateValue(gitHubPullRequestDraft, false); }
 services.registerInstance(IConfigurationService, configuration);
 const commitPreview = new URL(location.href).searchParams.has('commitPreview');
 const contextKeys = resources.add(new ContextKeyService());
@@ -181,7 +184,6 @@ let ledger: readonly TurnChangeDetails[] = [details];
 function multipleTurns(): readonly TurnChangeDetails[] {
 	return [details, { ...details, summary: { ...details.summary, changeSetId: 'second', turnId: 'second-turn' }, files: [{ ...details.files[0]!, path: 'tests/main.test.ts' }] }];
 }
-const fixtureParams = new URL(location.href).searchParams;
 if (fixtureParams.has('multiple')) { ledger = multipleTurns(); }
 if (fixtureParams.has('large')) {
 	ledger = [...multipleTurns(), ...Array.from({ length: 98 }, (_, index) => ({

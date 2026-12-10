@@ -529,6 +529,7 @@ suite('changes browser component', () => {
 		await expect(page.locator('.ash-sessions-changes-summary')).toHaveText(locale === 'en' ? '2 files +7 −3' : '2 个文件 +7 −3');
 		await expect(repositories.locator('option').first()).toHaveText(locale === 'en' ? 'All repositories' : '所有仓库');
 		await picker.selectOption('second');
+		await expect(page.getByRole('treeitem')).toContainText('main.test.ts');
 		await repositories.selectOption('second');
 		await expect(picker).toHaveValue('');
 		await expect(page.getByRole('treeitem')).toHaveCount(1);
@@ -556,7 +557,7 @@ suite('changes browser component', () => {
 	test('Session information sends the prepared PR request to the initiating Thread and restores allowed form preferences', async function () {
 		const { page } = browserTests;
 
-		await page.goto('/changes.html');
+		await page.goto('/changes.html?readyForReview');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashChangesIntegration.openSessionRail());
 		const rail = page.getByRole('complementary', { name: 'Session information' });
@@ -578,7 +579,10 @@ suite('changes browser component', () => {
 		await page.getByRole('menuitemcheckbox', { name: 'Ask agent to create', exact: true }).click();
 		await expect(form).toBeHidden();
 		await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.agentRequests())).toEqual([{
-			action: 'start', request: expect.objectContaining({ sessionId: 'session', threadId: 'thread', expectedSequence: 7, text: expect.stringContaining('Title: Agent reviewed PR\nDescription:\nChanges to review') }),
+			action: 'start', request: expect.objectContaining({
+				sessionId: 'session', threadId: 'thread', expectedSequence: 7,
+				text: expect.stringContaining('Use this title: Agent reviewed PR\n\nUse this description:\nChanges to review'),
+			}),
 		}]);
 		expect(await page.evaluate(() => window.ashChangesIntegration.created())).toEqual([]);
 		await create.click();

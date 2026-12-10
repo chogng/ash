@@ -1,6 +1,4 @@
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
-
 import type { AgentMergePolicy } from '../../../../platform/automations/common/automation.js';
 
 export type SessionPullRequestMergeMethod = 'MERGE' | 'SQUASH' | 'REBASE';
@@ -22,13 +20,9 @@ export interface ISessionPullRequestOptions {
 	readonly expectedContext: ISessionPullRequestContext;
 }
 
-export interface ISessionPullRequestChatOptions {
-	readonly draft: boolean;
+export interface ISessionPullRequestChatOptions extends Omit<ISessionPullRequestOptions, 'title' | 'description'> {
 	readonly title?: string;
 	readonly description?: string;
-	readonly autoMergeMethod?: SessionPullRequestMergeMethod;
-	readonly agentMerge?: AgentMergePolicy['mergePullRequest'];
-	readonly expectedContext: ISessionPullRequestContext;
 }
 
 export interface ISessionPullRequestDetails {
@@ -51,5 +45,3 @@ export interface ISessionPullRequestCreation {
 	/** Rechecks the captured repository before handing an explicit request to the Turn owner. */
 	prepareChatRequest?(message: string, options: ISessionPullRequestChatOptions, commandId?: string): Promise<string>;
 }
-
-export const CreatePullRequestFocusedContext = new RawContextKey<boolean>('sessions.createPullRequestFocused', false);

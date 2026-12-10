@@ -9,8 +9,8 @@ import { SessionChangesEditor } from './sessionChangesEditor.js';
 
 import { getSessionsChangesAccessibilityProviders } from './sessionsChangesAccessibilityHelp.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
-import { IChangesViewService } from '../common/changesViewService.js';
-import { ChangesViewService } from './changesViewService.js';
+import { IChangesViewService } from '../../../../workbench/contrib/sessions/common/changesViewService.js';
+import { ChangesViewService } from '../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesService } from './sessionChangesService.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -18,7 +18,7 @@ import { SessionsCodeEditorContext } from '../../../../workbench/common/contextk
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { CHANGES_VIEW_CONTAINER_ID, CHANGES_VIEW_ID } from '../common/changes.js';
+import { CHANGES_VIEW_CONTAINER_ID, CHANGES_VIEW_ID } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { ChangesViewPane } from './changesView.js';
 
 registerSingleton(IChangesViewService, ChangesViewService, InstantiationType.Delayed);

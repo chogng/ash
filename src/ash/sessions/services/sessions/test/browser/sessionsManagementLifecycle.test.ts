@@ -46,9 +46,9 @@ class Provider extends Disposable implements ISessionsProvider {
 	async renameSession(value: ISession, title: string): Promise<ISession> { const renamed = { ...value, title }; this.items = this.items.map(item => item.sessionId === value.sessionId ? renamed : item); return renamed; }
 	async deleteSession(value: ISession): Promise<void> { this.items = this.items.filter(item => item.sessionId !== value.sessionId); }
 
-	async archive(value: ISession): Promise<ISession> { return { ...value, status: 'archived', agentTree: undefined }; }
-	async restore(value: ISession): Promise<ISession> { return { ...value, status: 'active', agentTree: undefined }; }
-	async stop(value: ISession): Promise<ISession> { return this.archive(value); }
+	async archiveSession(value: ISession): Promise<ISession> { return { ...value, status: 'archived', agentTree: undefined }; }
+	async unarchiveSession(value: ISession): Promise<ISession> { return { ...value, status: 'active', agentTree: undefined }; }
+	async stop(value: ISession): Promise<ISession> { return this.archiveSession(value); }
 	async interrupt(): Promise<void> { }
 }
 

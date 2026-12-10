@@ -9,10 +9,10 @@ import { ISessionProviderScopeService } from '../../../../workbench/contrib/sess
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import type { IModelEvaluationTools, ModelEvaluationCaller, ModelEvaluationOperation, ModelEvaluationSelection } from '../../../services/appTools/browser/appTools.js';
-import { comparisonAttemptTurn, ISessionComparisonService, type SessionComparisonService } from '../../../services/sessions/browser/sessionComparisonService.js';
+import { comparisonAttemptTurn } from '../../../services/sessions/browser/sessionComparisonService.js';
 import { ISessionGroupsService } from '../../../services/sessions/browser/sessionGroupsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { COMPARE_AGENTS_TOOLS_ENABLED_SETTING, type SessionComparison } from '../../../services/sessions/common/sessionComparison.js';
+import { ISessionComparisonService, COMPARE_AGENTS_TOOLS_ENABLED_SETTING, type ISessionComparison } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { readComparisonEvidence, startSessionComparison } from '../../chat/browser/agentHostDelegation.js';
 
@@ -24,7 +24,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		@ISessionsProvidersService private readonly providers: ISessionsProvidersService,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 		@ISessionGroupsService private readonly groups: ISessionGroupsService,
-		@ISessionComparisonService private readonly comparisons: SessionComparisonService,
+		@ISessionComparisonService private readonly comparisons: ISessionComparisonService,
 		@IChatService private readonly chat: IChatService,
 		@ILogService private readonly log: ILogService,
 	) { }
@@ -46,7 +46,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 				return this.list(comparisons, operation);
 			}
 			case 'readModelComparison': {
-				const comparison = this.comparisons.get(operation.comparisonId);
+				const comparison = this.comparisons.getComparison(operation.comparisonId);
 				if (!comparison || comparison.providerId !== providerId) {
 					throw new Error(localize('sessions.compare.tools.missing', 'This model comparison is unavailable on the current host.'));
 				}
@@ -142,7 +142,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		};
 	}
 
-	private list(comparisons: readonly SessionComparison[], options: Extract<ModelEvaluationOperation, { type: 'listModelComparisons'; }>) {
+	private list(comparisons: readonly ISessionComparison[], options: Extract<ModelEvaluationOperation, { type: 'listModelComparisons'; }>) {
 		const summaries = comparisons.map(comparison => this.summarize(comparison))
 			.filter(comparison => (options.includeArchived || !comparison.archived)
 				&& (options.workspace === null || options.workspace === comparison.workspace)
@@ -154,7 +154,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		return { comparisons: page, nextCursor: after.length > page.length ? page.at(-1)?.comparisonId : undefined };
 	}
 
-	private async read(comparison: SessionComparison) {
+	private async read(comparison: ISessionComparison) {
 		const reads = await Promise.all(comparison.attempts.map(attempt => this.chat.readThread(attempt.sessionId, attempt.threadId).catch(() => undefined)));
 		const attempts = comparison.attempts.map((attempt, index) => {
 			const read = reads[index];
@@ -181,7 +181,7 @@ export class ModelEvaluationToolContribution implements IModelEvaluationTools {
 		};
 	}
 
-	private summarize(comparison: SessionComparison) {
+	private summarize(comparison: ISessionComparison) {
 		const source = this.sessions.sessions.find(session => session.sessionId === comparison.source.sessionId);
 		const attemptSessions = comparison.attempts.map(attempt => this.sessions.sessions.find(session => session.sessionId === attempt.sessionId));
 		return {

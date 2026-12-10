@@ -9,7 +9,7 @@ import { GitHubError, GitHubErrorCode } from '../../../../../platform/github/com
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { createPullRequestMessage } from '../../browser/createPullRequestChatRequest.js';
 import { CreatePullRequestWidget, type ICreatePullRequestWidgetOptions } from '../../browser/createPullRequestWidget.js';
-import type { ISessionPullRequestDetails, ISessionPullRequestOptions } from '../../common/pullRequestCreation.js';
+import type { ISessionPullRequestDetails, ISessionPullRequestOptions } from '../../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
 import '../../browser/github.contribution.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextViewService, IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';

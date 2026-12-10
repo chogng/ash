@@ -1394,7 +1394,7 @@ test('restoring a Session preserves the foreground draft and only restores the c
 	const draft = service.createUntitledSession('Keep this draft');
 	service.selectUntitledSession(draft.untitledSessionId);
 	const active = service.active;
-	await service.restoreSession('first');
+	await service.unarchiveSession('first');
 	assert.deepEqual(fake.restoreRequests, [{ commandId: fake.restoreRequests[0]!.commandId, sessionId: 'first' }]);
 	const restored = service.sessions.find(session => session.sessionId === 'first')!;
 	assert.deepEqual({ status: restored.status, threads: restored.chats.map(chat => [chat.threadId, chat.status]), active: service.active, draft: service.activeUntitledSession }, { status: 'active', threads: [['root', 'active'], ['child', 'archived']], active, draft });
@@ -1407,10 +1407,10 @@ test('a failed Session restore retains its archived catalog entry and can retry'
 	await service.archiveSession('first');
 	const restore = fake.host.session.restore;
 	fake.host.session.restore = async () => { throw new Error('Synthetic restore failure'); };
-	await assert.rejects(service.restoreSession('first'), /Synthetic restore failure/u);
+	await assert.rejects(service.unarchiveSession('first'), /Synthetic restore failure/u);
 	assert.equal(service.sessions[0]?.status, 'archived');
 	fake.host.session.restore = restore;
-	await service.restoreSession('first');
+	await service.unarchiveSession('first');
 	assert.equal(service.sessions[0]?.status, 'active');
 });
 
@@ -1432,7 +1432,7 @@ test('a delayed archive read cannot replace a restored Session', async () => {
 	};
 	fake.emit({ method: 'session/changed', params: { sessionId: 'archived', agentTreeChanged: false } });
 	await reading.p;
-	await service.restoreSession('archived');
+	await service.unarchiveSession('archived');
 	const observed: string[] = [];
 	using listener = service.onDidChange(() => {
 		const updated = service.sessions.find(session => session.sessionId === 'archived');
@@ -1452,7 +1452,7 @@ for (const disposed of [false, true]) {
 		const listed = (await provider.list())[0]!;
 		const pending = new DeferredPromise<Awaited<ReturnType<IAgentSessionService['restore']>>>();
 		fake.host.session.restore = () => pending.p;
-		const restoring = provider.restore(listed);
+		const restoring = provider.unarchiveSession(listed);
 		const rejected = assert.rejects(restoring, isCancellationError);
 		if (disposed) provider.dispose(); else fake.setConnectionState('crashed');
 		await pending.complete({ session: { ...initial, status: 'active' }, agentTree: { roots: [] } });
@@ -1896,7 +1896,7 @@ test('closing while an archive releases its lease prevents publishing the old co
 	const detailed = await provider.subscribe(listed);
 	let release!: () => void;
 	fake.host.session.unsubscribe = () => new Promise(resolve => { release = resolve; });
-	const archiving = provider.archive(detailed);
+	const archiving = provider.archiveSession(detailed);
 	const rejected = assert.rejects(archiving, isCancellationError);
 	await waitFor(() => release !== undefined);
 	fake.setConnectionState('crashed');

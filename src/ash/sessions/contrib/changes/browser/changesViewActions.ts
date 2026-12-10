@@ -3,8 +3,8 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize2 } from '../../../../nls.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { ChangesViewMode } from '../common/changes.js';
-import { IChangesViewService } from '../common/changesViewService.js';
+import { ChangesViewMode } from '../../../../workbench/contrib/sessions/common/changes.js';
+import { IChangesViewService } from '../../../../workbench/contrib/sessions/common/changesViewService.js';
 
 class SetChangesListViewModeAction extends Action2 {
 	constructor() {

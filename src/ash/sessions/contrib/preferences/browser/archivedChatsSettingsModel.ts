@@ -150,7 +150,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	private updateRows(): void {
 		const rows = this.sessions.sessions.filter(session => session.status === 'archived' && session.kind === this.kind)
 			.map(session => this.row('local', session.sessionId, session.title,
-				() => this.sessions.restoreSession(session.sessionId),
+				() => this.sessions.unarchiveSession(session.sessionId),
 				() => this.commands.executeCommand('agentSession.delete', session.sessionId)));
 		const external = this.external;
 		for (const entry of this.remoteEntries) {

@@ -1,3 +1,4 @@
+import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
 import { getMultiDiffEditorFilesViewTitle, getToggleMultiDiffEditorFileListTitle, MultiDiffEditorFileIsBinaryContext, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, MultiDiffEditorFilesViewMenu, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -20,10 +21,9 @@ import { ChangesCanPreviewCommitContext, ChangesHasWorkspaceContext, ChangesScop
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { IsNewSessionContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.js';
-import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../common/changes.js';
+import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 
 registerDiffEditorViewMenu(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID));
@@ -186,7 +186,7 @@ export function registerChangesEditorActions(
 			id: toggleChangesId, title: localize2({ bundle: 'ash', key: 'sessions.changes.title' }, 'Changes'),
 			icon: Lxicon.diffChanges, toggled: changesVisibleContext.isEqualTo(true),
 		},
-		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewSessionContext.key)),
+		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewChatSessionContext.key)),
 		group: 'navigation', order: 4,
 	}));
 	return disposables;

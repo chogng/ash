@@ -15,7 +15,8 @@ import { IQuickInputService, QuickInputHideReason, type IQuickPick, type IQuickP
 import { IChatService, type StartTurnOptions } from '../../../../../workbench/services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
-import { ISessionComparisonService, SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
+import { SessionComparisonService } from '../../../../services/sessions/browser/sessionComparisonService.js';
+import { ISessionComparisonService } from '../../../../../workbench/contrib/sessions/common/sessionComparison.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { ISessionGroupsService } from '../../../../services/sessions/browser/sessionGroupsService.js';
@@ -203,7 +204,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	const evaluate = CommandsRegistry.getCommand('sessions.chat.evaluateComparison')!;
 	await services.invokeFunction(evaluate);
 	assert.deepEqual(failures, ['Alpha: Error: Pane unavailable']);
-	assert.equal(comparisons.get(group.sectionId)?.judge?.sessionId, 'judge-1');
+	assert.equal(comparisons.getComparison(group.sectionId)?.judge?.sessionId, 'judge-1');
 	assert.ok(!('mode' in submissions.at(-1)!));
 	assert.match(submissions.at(-1)?.text ?? '', /^\/ask /u);
 	assert.deepEqual(submissions.at(-1)?.model, model);
@@ -216,12 +217,12 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 		truncated: false,
 	});
 	await services.invokeFunction(evaluate);
-	assert.equal(comparisons.get(group.sectionId)?.judge?.sessionId, 'judge-2');
+	assert.equal(comparisons.getComparison(group.sectionId)?.judge?.sessionId, 'judge-2');
 	assert.deepEqual(submissions.at(-1)?.model, model);
 
 	judgeReply = JSON.stringify({ winner: 2, comparison: 'More complete', validation: 'Reported tests', quality: 'Clearer', solution: 'Prefer Beta' });
 	await services.invokeFunction(evaluate);
-	const saved = services.createInstance(SessionComparisonService).get(group.sectionId);
+	const saved = services.createInstance(SessionComparisonService).getComparison(group.sectionId);
 	assert.equal(saved?.verdict?.winner, 2);
 	assert.equal(saved?.synthesis?.sessionId, 'synthesis');
 	assert.ok(!('mode' in submissions.at(-1)!));

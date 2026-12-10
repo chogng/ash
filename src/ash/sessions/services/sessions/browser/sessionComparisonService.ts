@@ -1,14 +1,11 @@
 import type { Event } from '../../../../base/common/event.js';
 import { approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
 import { isRecord } from '../../../../base/common/types.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { Thread, Turn } from '../../../../workbench/services/chat/common/chatService.js';
-import type { ComparisonThread, ComparisonVerdict, SessionComparison } from '../common/sessionComparison.js';
+import type { ComparisonThread, ISessionComparisonVerdict, ISessionComparison, ISessionComparisonService, ISessionComparisonSynthesisDraft } from '../../../../workbench/contrib/sessions/common/sessionComparison.js';
 
-export const ISessionComparisonService = createServiceIdentifier<SessionComparisonService>('sessionComparisonService');
-
-export class SessionComparisonService {
+export class SessionComparisonService implements ISessionComparisonService {
 	private readonly running = new Set<string>();
 
 	readonly onDidChange: Event<void>;
@@ -19,7 +16,7 @@ export class SessionComparisonService {
 		});
 	}
 
-	get(id: string): SessionComparison | undefined {
+	getComparison(id: string): ISessionComparison | undefined {
 		try {
 			const value: unknown = JSON.parse(this.storage.get(this.key(id), StorageScope.PROFILE) ?? 'null');
 			if (!isRecord(value) || value.id !== id || typeof value.task !== 'string' || typeof value.isolated !== 'boolean'
@@ -35,26 +32,26 @@ export class SessionComparisonService {
 				|| (value.judge !== undefined && !isComparisonThread(value.judge))
 				|| (value.synthesis !== undefined && !isComparisonThread(value.synthesis))
 				|| (value.verdict !== undefined && !isVerdict(value.verdict, value.attempts.map(attempt => attempt.number)))) return undefined;
-			return value as unknown as SessionComparison;
+			return value as unknown as ISessionComparison;
 		} catch {
 			return undefined;
 		}
 	}
 
-	list(): readonly SessionComparison[] {
+	list(): readonly ISessionComparison[] {
 		const prefix = this.key('');
 		return this.storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE).flatMap(key => {
-			const comparison = key.startsWith(prefix) ? this.get(key.slice(prefix.length)) : undefined;
+			const comparison = key.startsWith(prefix) ? this.getComparison(key.slice(prefix.length)) : undefined;
 			return comparison ? [comparison] : [];
 		});
 	}
 
-	async save(comparison: SessionComparison): Promise<void> {
+	async save(comparison: ISessionComparison): Promise<void> {
 		this.storage.store(this.key(comparison.id), JSON.stringify(comparison), StorageScope.PROFILE, StorageTarget.MACHINE);
 		await this.storage.flush();
 	}
 
-	readSynthesisDraft(id: string): { readonly choices: readonly (number | null)[]; readonly instructions: string; } {
+	readSynthesisDraft(id: string): ISessionComparisonSynthesisDraft {
 		try {
 			const value: unknown = JSON.parse(this.storage.get(`sessions.comparisonDraft.${id}`, StorageScope.PROFILE) ?? 'null');
 			if (isRecord(value) && Array.isArray(value.choices) && value.choices.length <= 6
@@ -66,15 +63,15 @@ export class SessionComparisonService {
 		return { choices: [], instructions: '' };
 	}
 
-	saveSynthesisDraft(id: string, draft: ReturnType<SessionComparisonService['readSynthesisDraft']>): void {
+	saveSynthesisDraft(id: string, draft: ISessionComparisonSynthesisDraft): void {
 		this.storage.store(`sessions.comparisonDraft.${id}`, JSON.stringify(draft), StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
-	async runExclusive(id: string, run: (comparison: SessionComparison) => Promise<void>): Promise<void> {
+	async runExclusive(id: string, run: (comparison: ISessionComparison) => Promise<void>): Promise<void> {
 		if (this.running.has(id)) return;
 		this.running.add(id);
 		const readAndRun = async (): Promise<void> => {
-			const comparison = this.get(id);
+			const comparison = this.getComparison(id);
 			if (comparison) await run(comparison);
 		};
 		try {
@@ -122,13 +119,13 @@ export function comparisonTurn(thread: Thread, reference: ComparisonThread, ...p
 	return turn?.items.some(item => item.type === 'userMessage' && prompts.includes(item.text)) ? turn : undefined;
 }
 
-export function comparisonAttemptTurn(thread: Thread, comparison: SessionComparison, attempt: ComparisonThread): Turn | undefined {
+export function comparisonAttemptTurn(thread: Thread, comparison: ISessionComparison, attempt: ComparisonThread): Turn | undefined {
 	return comparison.isolated
 		? comparisonTurn(thread, attempt, comparison.task)
 		: comparisonTurn(thread, attempt, `/ask ${comparison.task}`, comparison.task);
 }
 
-export function parseComparisonVerdict(reply: string, attempts: readonly number[]): ComparisonVerdict | undefined {
+export function parseComparisonVerdict(reply: string, attempts: readonly number[]): ISessionComparisonVerdict | undefined {
 	if (reply.length > 16000) return undefined;
 	try {
 		const value: unknown = JSON.parse(reply.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/iu, '$1'));
@@ -137,7 +134,7 @@ export function parseComparisonVerdict(reply: string, attempts: readonly number[
 	return undefined;
 }
 
-function isVerdict(value: unknown, attempts: readonly number[]): value is ComparisonVerdict {
+function isVerdict(value: unknown, attempts: readonly number[]): value is ISessionComparisonVerdict {
 	return isRecord(value) && typeof value.winner === 'number' && attempts.includes(value.winner)
 		&& [value.comparison, value.validation, value.quality, value.solution].every(field => typeof field === 'string' && field.trim().length > 0 && field.length <= 1000)
 		&& (value.decisions === undefined || (Array.isArray(value.decisions) && value.decisions.length > 0 && value.decisions.length <= 6

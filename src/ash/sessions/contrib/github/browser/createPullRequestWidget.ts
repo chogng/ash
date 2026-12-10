@@ -13,9 +13,9 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { GitHubError, GitHubErrorCode } from '../../../../platform/github/common/githubService.js';
 import { agentMergeOptions } from './agentMerge.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
-import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions } from '../common/pullRequestCreation.js';
-import { CreatePullRequestFocusedContext } from '../common/pullRequestCreation.js';
-import { CreatePullRequestPreferences } from '../common/createPullRequestPreferences.js';
+import type { ISessionPullRequestChatOptions, ISessionPullRequestCreation, ISessionPullRequestDetails, ISessionPullRequestOptions } from '../../../../workbench/contrib/sessions/common/pullRequestCreation.js';
+import { CreatePullRequestFocusedContext } from '../../../../workbench/contrib/sessions/common/changes.js';
+import { CreatePullRequestPreferences } from '../../../../workbench/contrib/sessions/common/createPullRequestPreferences.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { CreatePullRequestChatRequest } from './createPullRequestChatRequest.js';

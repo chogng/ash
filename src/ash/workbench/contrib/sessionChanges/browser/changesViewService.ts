@@ -1,5 +1,5 @@
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { observableValue, type IReader } from '../../../../base/common/observable.js';
+import { observableValue, transaction, type IReader } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -14,6 +14,7 @@ const stateKey = 'changesView.sessionViewState';
 
 interface StoredChangesState {
 	readonly version: 1;
+	readonly repositories?: readonly (readonly [string, string])[];
 	readonly changesets: readonly (readonly [string, string])[];
 	readonly details: readonly (readonly [string, IChangesDetailsViewState])[];
 	readonly sections?: unknown;
@@ -25,6 +26,7 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 	private readonly mode = observableValue(this, ChangesViewMode.List);
 	private readonly reviewed = observableValue<ReadonlySet<string>>(this, new Set());
 	private readonly details = new Map<string, IChangesDetailsViewState>();
+	private readonly repositories = observableValue<ReadonlyMap<string, string>>(this, new Map());
 	private readonly changesetSelections = observableValue<ReadonlyMap<string, string>>(this, new Map());
 	public readonly viewModeObs = this.mode;
 	public readonly reviewedFilesObs = this.reviewed;
@@ -54,19 +56,36 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 	}
 
 	public getChangesetId(resource: URI | undefined, reader?: IReader): string | undefined {
-		const selections = reader ? this.changesetSelections.read(reader) : this.changesetSelections.get();
-		return resource ? selections.get(resource.with({ scheme: 'ash-session-changes', fragment: '' }).toString()) : undefined;
+		return this.getFilter(this.changesetSelections, resource, reader);
 	}
 
 	public setChangesetId(id: string | undefined, resource: URI): void {
+		this.setFilter(this.changesetSelections, id, resource);
+	}
+
+	public getRepositoryId(resource: URI | undefined, reader?: IReader): string | undefined {
+		return this.getFilter(this.repositories, resource, reader);
+	}
+
+	public setRepositoryId(id: string | undefined, resource: URI): void {
+		this.setFilter(this.repositories, id, resource);
+	}
+
+	private getFilter(filter: typeof this.changesetSelections, resource: URI | undefined, reader?: IReader): string | undefined {
+		// Views subscribe before their first Session and Thread resource is available.
+		const selections = filter.read(reader);
+		return resource ? selections.get(resource.with({ scheme: 'ash-session-changes', fragment: '' }).toString()) : undefined;
+	}
+
+	private setFilter(filter: typeof this.changesetSelections, id: string | undefined, resource: URI): void {
 		if (this.isDisposed) { return; }
 		const key = resource.with({ scheme: 'ash-session-changes', fragment: '' }).toString();
-		const selections = new Map(this.changesetSelections.get());
+		const selections = new Map(filter.get());
 		if (selections.get(key) === id && (id === undefined || [...selections.keys()].at(-1) === key)) { return; }
 		selections.delete(key);
 		if (id !== undefined) { selections.set(key, id); }
 		if (selections.size > 64) { selections.delete(selections.keys().next().value!); }
-		this.changesetSelections.set(selections);
+		filter.set(selections);
 		this.saveState();
 	}
 
@@ -99,7 +118,9 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 	private saveState(): void {
 		// Preserve the legacy Checks field until the GitHub contribution finishes migrating it.
 		const sections = parseStoredChangesState(this.storage.get(stateKey, StorageScope.WORKSPACE))?.sections;
+		const repositories = this.repositories.get();
 		const state: StoredChangesState = {
+			...(repositories.size > 0 && { repositories: [...repositories] }),
 			version: 1, changesets: [...this.changesetSelections.get()], details: [...this.details],
 			...(sections === undefined ? {} : { sections }), reviewed: [...this.reviewed.get()],
 		};
@@ -108,13 +129,16 @@ export class ChangesViewService extends Disposable implements IChangesViewServic
 
 	private restoreState(): void {
 		const stored = this.storage.get(stateKey, StorageScope.WORKSPACE);
-		const state = stored === undefined ? { version: 1 as const, changesets: [], details: [], reviewed: [] } : readChangesState(stored);
+		const state: StoredChangesState | undefined = stored === undefined ? { version: 1, changesets: [], details: [], reviewed: [] } : readChangesState(stored);
 		// Invalid cache data must not partially replace a valid live snapshot.
 		if (!state) { return; }
 		this.details.clear();
 		for (const [key, value] of state.details) { this.details.set(key, value); }
-		this.reviewed.set(new Set(state.reviewed));
-		this.changesetSelections.set(new Map(state.changesets));
+		transaction(tx => {
+			this.reviewed.set(new Set(state.reviewed), tx);
+			this.repositories.set(new Map(state.repositories), tx);
+			this.changesetSelections.set(new Map(state.changesets), tx);
+		});
 	}
 }
 
@@ -137,7 +161,8 @@ function readChangesState(stored: string): StoredChangesState | undefined {
 			return resource.scheme === 'ash-session-changes' && resource.path.startsWith('/') && resource.path.length > 1
 				&& (resource.path.startsWith('/draft/') || !!new URLSearchParams(resource.query).get('thread'));
 		};
-		if (!entries(value.changesets, key => validResource(key) && !URI.parse(key).fragment, entry => typeof entry === 'string' && entry.length > 0)
+		const validFilters = (filters: unknown) => entries(filters, key => validResource(key) && !URI.parse(key).fragment, entry => typeof entry === 'string' && entry.length > 0);
+		if (!validFilters(value.changesets) || (value.repositories !== undefined && !validFilters(value.repositories))
 			|| !entries(value.details, key => {
 				const delimiter = key.lastIndexOf('\n');
 				return delimiter > 0 && validResource(key.slice(0, delimiter)) && [ChangesViewMode.List, ChangesViewMode.Tree].includes(key.slice(delimiter + 1) as ChangesViewMode);
