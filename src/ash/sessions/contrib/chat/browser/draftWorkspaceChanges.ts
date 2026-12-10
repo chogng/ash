@@ -39,7 +39,7 @@ export class DraftWorkspaceChanges extends Disposable {
 			attributes: { type: 'button' },
 		});
 		this.button.hidden = true;
-		appendIcon(Lxicon.diff, this.button);
+		appendIcon(Lxicon.diffChanges, this.button);
 		this.label = h(document, 'span');
 		this.button.append(this.label);
 		container.append(this.button);

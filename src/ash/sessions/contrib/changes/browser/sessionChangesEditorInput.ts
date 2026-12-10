@@ -22,7 +22,7 @@ export class SessionChangesEditorInput extends DockedEditorInput {
 			: URI.from({ scheme: 'ash-session-changes', path: `/draft/${selection.session.untitledSessionId}` });
 	}
 	public get label(): string { return localize('sessions.changes.title', 'Changes'); }
-	public getIcon(): typeof Lxicon.diff { return Lxicon.diff; }
+	public getIcon(): typeof Lxicon.diffChanges { return Lxicon.diffChanges; }
 	public getLabelExtraClasses(): readonly string[] { return ['ash-session-changes-editor-label']; }
 	public get sessionResource(): URI { return this.resource.with({ scheme: 'ash-session' }); }
 }

@@ -31,7 +31,7 @@ export class ChatTextEditContentPart extends Disposable {
 		super();
 		const document = row.ownerDocument;
 		const label = localize('chat.turnChanges.previewFile', 'Preview changes for {0}', file.path);
-		this.button = this._register(new Button(actions, { ...defaultButtonStyles, label, title: label, icon: Lxicon.diff, iconOnly: true, presentation: 'quiet', size: 'small' }));
+		this.button = this._register(new Button(actions, { ...defaultButtonStyles, label, title: label, icon: Lxicon.diffChanges, iconOnly: true, presentation: 'quiet', size: 'small' }));
 		this.status = h(document, 'p', { className: 'ash-chat-edit-preview-status', attributes: { role: 'status' } });
 		this.host = h(document, 'div', { className: 'ash-chat-edit-preview-editor' });
 		this.panel = h(document, 'div', { className: 'ash-chat-edit-preview' }, this.status, this.host);

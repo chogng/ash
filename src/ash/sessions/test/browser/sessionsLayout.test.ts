@@ -2705,7 +2705,7 @@ suite('sessions browser component', () => {
 		await expect(project).toHaveText('Code project fixture');
 		await expect(recentProject).toHaveAttribute('aria-pressed', 'true');
 		const changes = card.getByRole('button', { name: chinese ? '未提交的更改（1）' : 'Uncommitted Changes (1)', exact: true });
-		const changesIcon = changes.locator('[data-ash-icon-id="diff"]');
+		const changesIcon = changes.locator('[data-ash-icon-id="diff-changes"]');
 		await expect(changesIcon).toBeVisible();
 		await expect(changesIcon).toHaveCSS('font-size', '18px');
 		await expect(changesIcon).toHaveCSS('width', '18px');

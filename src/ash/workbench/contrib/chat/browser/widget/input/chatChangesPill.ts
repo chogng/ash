@@ -48,7 +48,7 @@ export class ChatChangesPill extends Disposable {
 		this.button = this._register(createChatPillButton(this.actionsDomNode, {
 			size: 'standard',
 			label: '',
-			icon: Lxicon.diff,
+			icon: Lxicon.diffChanges,
 			onClick: openChanges,
 		}));
 		this.button.element.classList.add('ash-chat-changes-pill');

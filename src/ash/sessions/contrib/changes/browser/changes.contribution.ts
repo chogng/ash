@@ -26,7 +26,7 @@ registerSingleton(ISessionChangesService, SessionChangesService, InstantiationTy
 
 const localizationKey = { bundle: 'ash', key: 'sessions.changes.title' };
 SessionsViewRegistry.registerStaticViewContainer({
-	id: CHANGES_VIEW_CONTAINER_ID, title: 'Changes', localizationKey, icon: Lxicon.diff,
+	id: CHANGES_VIEW_CONTAINER_ID, title: 'Changes', localizationKey, icon: Lxicon.diffChanges,
 	location: ViewContainerLocation.AuxiliaryBar, hideIfEmpty: true,
 });
 SessionsViewRegistry.registerStaticViews(CHANGES_VIEW_CONTAINER_ID, [{

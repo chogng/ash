@@ -17,7 +17,7 @@ export class ChatEditStatsButton extends Disposable {
 
 	constructor(container: HTMLElement, @IInstantiationService instantiation: IInstantiationService) {
 		super();
-		this.button = this._register(createChatPillButton(container, { label: '', icon: Lxicon.diff, presentation: 'quiet' }));
+		this.button = this._register(createChatPillButton(container, { label: '', icon: Lxicon.diffChanges, presentation: 'quiet' }));
 		this.button.hidden = true;
 		const counts = h(container.ownerDocument, 'span', { className: 'ash-chat-edit-stats', attributes: { 'aria-hidden': 'true' } });
 		this.button.element.append(counts);

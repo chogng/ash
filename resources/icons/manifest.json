@@ -507,11 +507,6 @@
       "rendering": "symbolic"
     },
     {
-      "id": "diff",
-      "file": "diff.svg",
-      "rendering": "symbolic"
-    },
-    {
       "id": "diff-added",
       "file": "diff-added.svg",
       "rendering": "symbolic"
