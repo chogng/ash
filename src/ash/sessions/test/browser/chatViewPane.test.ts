@@ -4485,6 +4485,7 @@ for (const locale of ['en', 'zh-CN']) test(`Chat accessibility help follows Code
 		const focused = document.activeElement;
 		const provider = focusedChatHelp(fixture.services);
 		assert.match(provider.provideContent(), locale === 'en' ? /Chat input/ : /聊天输入/);
+		assert.match(provider.provideContent(), locale === 'en' ? /The model picker is on the right/u : /模型选择器位于卡片右侧/u);
 		assert.doesNotMatch(provider.provideContent(), /New worktree asks|新建 worktree/);
 		assert.doesNotMatch(provider.provideContent(), /Chat: Configure Tools|聊天：配置工具/);
 		assert.match(provider.provideContent(), locale === 'en' ? /\/side followed by a question/ : /输入 \/side 和问题/u);

@@ -2315,6 +2315,7 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 			const editor = new Editor(composer);
 			const send = composer.getByRole('button', { name: zh ? '发送' : 'Send', exact: true });
 			await card('Research').click();
+			await expect(composer.locator('.ash-chat-input-container .ash-chat-input-model-action')).toBeVisible();
 			await editor.input.focus();
 			await editor.waitForTypeInEditor('Research draft');
 			await page.evaluate(() => window.ashChatGPTIntegration.openProjects());

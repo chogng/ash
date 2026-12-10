@@ -1998,19 +1998,14 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 		.toBe(true);
 	const icons = navigation.locator('.ash-sessions-activity-item > .ash-button-content > .ash-icon-label-icon > .ash-icon');
 	const horizontal = await navigation.evaluate(element => element.classList.contains('horizontal'));
-	const labeled = await navigation.evaluate(element => element.classList.contains('labeled'));
 	const itemWidth = horizontal ? 24 : 36;
-	const itemHeight = labeled ? 32 : itemWidth;
 	const entries = navigation.locator('.ash-composite-bar-navigation-item > .ash-sessions-activity-item');
 	await expect(entries).not.toHaveCount(0);
 	for (const item of await entries.all()) {
 		await expect(item.locator('.ash-icon')).toHaveCount(1);
-		if (labeled) {
-			expect((await item.boundingBox())!.width).toBeGreaterThan(itemWidth);
-		} else {
-			await expect(item).toHaveCSS('width', `${itemWidth}px`);
-		}
-		await expect(item).toHaveCSS('height', `${itemHeight}px`);
+		await expect(item).toHaveClass(/\bicon-only\b/u);
+		await expect(item).toHaveCSS('width', `${itemWidth}px`);
+		await expect(item).toHaveCSS('height', `${itemWidth}px`);
 	}
 	const more = navigation.getByRole('button', { name: 'More', exact: true });
 	await expect(icons).toHaveCount((await entries.count()) + (await more.count()));
@@ -2039,9 +2034,7 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 				y: Math.abs(icon.y + icon.height / 2 - button.y - button.height / 2),
 			};
 		});
-		if (!labeled) {
-			expect(bounds.x).toBeLessThanOrEqual(1);
-		}
+		expect(bounds.x).toBeLessThanOrEqual(1);
 		expect(bounds.y).toBeLessThanOrEqual(1);
 	}
 }
@@ -2362,7 +2355,7 @@ test(
 test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } })(
 	'Electron Code Sessions Activity Bar follows its position setting with fixed sizes',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
-	async ({ application, target, workbench }) => {
+	async ({ application, target, workbench }, testInfo) => {
 		if (target.kind !== 'electron' || !('windows' in application)) return;
 		let page = await workbench.openAgentsWindow(target.kind);
 		const original = (await readUserSettings(page)).content;
@@ -2377,21 +2370,19 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
 			await expect(page.locator('.ash-workbench-activitybar, .ash-activity-bar-content')).toHaveCount(0);
 			let activityNavigation = page.locator('.ash-sessions-activity-content');
-			await expect(activityNavigation).toHaveClass(/\blabeled\b/u);
+			const sideNavigation = (window: Page) => window.locator('[data-part="sidebar"] > .ash-sessions-activity-host.side .ash-sessions-activity-content');
+			await expect(sideNavigation(page)).toBeVisible();
 			await expectActivityIconSize(activityNavigation, 18);
-			const modes = page.locator('.ash-window-mode-control');
-			const code = modes.getByRole('button', { name: 'Code', exact: true });
-			const chat = modes.getByRole('button', { name: 'Chat / Agents', exact: true });
+			const code = await new Workbench(page).switchAgentWindowMode('code');
+			const codeNavigation = sideNavigation(code);
+			await expectActivityIconSize(codeNavigation, 18);
+			await codeNavigation.getByRole('button', { name: 'More', exact: true }).click();
+			await expect(code.getByRole('menuitemradio', { name: 'Collab', exact: true })).toHaveCount(0);
+			await code.keyboard.press('Escape');
+			page = await new Workbench(code).switchAgentWindowMode('chat');
+			activityNavigation = page.locator('.ash-sessions-activity-content');
 			const more = activityNavigation.getByRole('button', { name: 'More', exact: true });
 			const collaboration = page.getByRole('menuitemradio', { name: 'Collab', exact: true });
-			await code.click();
-			await expect(code).toHaveAttribute('aria-pressed', 'true');
-			await expectActivityIconSize(activityNavigation, 18);
-			await more.click();
-			await expect(collaboration).toHaveCount(0);
-			await page.keyboard.press('Escape');
-			await chat.click();
-			await expect(chat).toHaveAttribute('aria-pressed', 'true');
 			await more.click();
 			await expect(collaboration.locator('[data-ash-icon-id="collab"]')).toBeVisible();
 			await collaboration.click();
@@ -2408,6 +2399,7 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			const newSession = activityNavigation.getByRole('button', { name: /^New (Chat|Session)$/u });
 			await newSession.click();
 			await expect(page.locator('.ash-sessions-list:visible')).toBeVisible();
+			await testInfo.attach('chat-side-navigation', { body: await page.screenshot(), contentType: 'image/png' });
 			const placementItems = await new Menus(page).inspect(application, () => newSession.click({ button: 'right' }));
 			expect(placementItems.map(item => item.label)).toContain('Navigation Dock');
 			await updateSettings('top');
@@ -2432,8 +2424,7 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			await expect(page.locator('.ash-sessions-activity-host.bottom').getByRole('button', { name: 'Accounts', exact: true })).toBeVisible();
 			await expect(titlebarAccounts).toHaveCount(0);
 			await updateSettings('default');
-			await expect(activityNavigation).toHaveClass(/\blabeled\b/u);
-			await expect(activityNavigation).toBeVisible();
+			await expect(sideNavigation(page)).toBeVisible();
 			await expectActivityIconSize(activityNavigation, 18);
 		} finally {
 			const snapshot = await readUserSettings(workbench.page);

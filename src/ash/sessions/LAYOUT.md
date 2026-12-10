@@ -150,7 +150,7 @@ items follow the entry context published by the Sessions entry service. Focusing
 `SidebarPart` places a `MenuWorkbenchToolBar` backed by `Menus.SidebarFooter`.
 Feature owners register custom action views with the window's
 `IActionViewItemService`. The same footer moves to the vertical Activity Bar in
-Floating. Accounts uses the title bar slot in Top.
+Side and Floating. Accounts uses the title bar slot in Top.
 Floating is the default. On Windows, macOS, and Linux under X11 or XWayland, it
 places the rail outside the main window's native bounds in an owned window
 that cannot take focus. The renderer reports the mounted toolbar's intrinsic

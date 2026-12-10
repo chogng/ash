@@ -1,13 +1,23 @@
-.ash-sessions-window[data-window-edge-activitybar] {
+.ash-sessions-window {
 	--ash-sessions-activity-rail-width: calc(
 		var(--ash-spacing-size360) + var(--ash-spacing-size160)
 	);
+}
+
+.ash-sessions-window[data-window-edge-activitybar] {
 	--ash-sessions-activity-rail-popup-width: min(
 		300px,
 		calc(
 			100vw - var(--ash-sessions-activity-rail-width) -
 				var(--ash-spacing-size120)
 		)
+	);
+}
+
+.ash-sessions-window:has(.ash-workbench-sidebar[data-side-activitybar]) {
+	--ash-sessions-activity-rail-popup-width: calc(
+		var(--ash-sessions-sidebar-width) -
+			var(--ash-sessions-activity-rail-width) - var(--ash-spacing-size120)
 	);
 }
 
@@ -238,23 +248,6 @@
 	right: 0;
 }
 
-.ash-sessions-activity-content.labeled {
-	align-items: stretch;
-	padding-inline: var(--ash-sessions-sidebar-row-inset);
-}
-
-.ash-sessions-activity-content.labeled > .ash-sessions-navigation {
-	--ash-actionBar-gap: var(--ash-spacing-size20);
-}
-
-.ash-sessions-activity-content.labeled
-	.ash-sessions-navigation
-	> .ash-action-view-item-separator {
-	width: 100%;
-	margin-block: var(--ash-spacing-size20);
-}
-
-.ash-sessions-activity-content.labeled .ash-sessions-activity-item,
 .ash-sessions-sidebar-footer
 	.ash-sessions-activity-bottom.labeled
 	> .ash-sessions-activity-item {

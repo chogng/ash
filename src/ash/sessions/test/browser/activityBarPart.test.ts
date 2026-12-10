@@ -152,7 +152,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		assert.deepEqual([...bar.domNode.querySelectorAll(':scope > [role="toolbar"]')].map(group =>
 			[...group.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent),
 		), [['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize', 'More']]);
-		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
+		assert.ok(buttons.every(button => button.classList.contains('icon-only')));
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item > button.ash-sessions-activity-item').length, 5);
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
@@ -177,7 +177,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		bar.domNode.querySelector<HTMLButtonElement>('button')!.focus();
 		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
 		assert.equal(navigationHost.contains(bar.domNode), true);
-		assert.equal(navigationHost.querySelector('button')!.classList.contains('icon-only'), false);
+		assert.equal(navigationHost.querySelector('button')!.classList.contains('icon-only'), true);
 		assert.equal(ownerDocument.activeElement, navigationHost.querySelector('button'), 'Changing placement retains navigation focus');
 		assert.equal(navigationHost.querySelector('button')!.getAttribute('aria-current'), 'page');
 		bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')[1]!.focus();

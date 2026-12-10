@@ -580,7 +580,8 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 	assert.equal(workspaceChangesReads, 0, 'The Chat composer must not ask Git for the window workspace');
 	assert.equal(coworkView.querySelector('.ash-chat-changes-pill:not([hidden])'), null);
 	assert.equal(coworkView.querySelector('[data-action-id="ash.chat.input.agent"]'), null);
-	assert.ok(coworkView.querySelector('.ash-chat-input-model-action'));
+	assert.ok(coworkView.querySelector('.ash-chat-input-container .ash-chat-input-model-action'));
+	assert.equal(coworkView.querySelector('.ash-chat-input-footer .ash-chat-input-model-action'), null);
 	assert.equal(coworkView.querySelector('.ash-chat'), null);
 	assert.deepEqual((await part.captureActiveDraft())?.draft, draft);
 	assert.equal(codeView, coworkView);

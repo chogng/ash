@@ -15,6 +15,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
+import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { IAgentSessionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
@@ -136,7 +137,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		}));
 		store.add(autorun(reader => {
 			const location = this.activityBarLocation.read(reader);
-			button.toggleClassName('ash-sessions-activity-item', location === 'auto');
+			button.toggleClassName('ash-sessions-activity-item', location === 'auto' || location === ActivityBarPosition.DEFAULT);
 			const count = this.inbox.attentionCount.read(reader);
 			dot.hidden = count === 0;
 			element.setAttribute('aria-label', count
@@ -159,7 +160,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		const button = trigger.element;
 		const footer = button.closest('.ash-sessions-sidebar-footer');
 		if (!footer) return;
-		const inRail = this.activityBarLocation.get() === 'auto';
+		const inRail = footer.parentElement?.classList.contains('side') === true;
 		const panel = h(button.ownerDocument, 'section', { className: 'ash-sessions-inbox' });
 		panel.classList.toggle('ash-sessions-inbox-rail', inRail);
 		panel.setAttribute('role', 'dialog');

@@ -164,13 +164,17 @@ test.describe('Bots with Side navigation', () => {
 	test('opening Bots preserves Side navigation and its Code actions', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const sidebar = page.locator('[data-part="sidebar"]');
-		const rail = sidebar.locator('.ash-sessions-activity-host.top.integrated');
+		const rail = sidebar.locator(':scope > .ash-sessions-activity-host.side');
 		const navigation = rail.locator('.ash-sessions-activity-content');
 		const actions = () => navigation.getByRole('button').evaluateAll(buttons => buttons.map(button => button.closest<HTMLElement>('[data-action-id]')?.dataset.actionId));
 		const bots = navigation.getByRole('button', { name: '机器人', exact: true });
 		const newConversation = navigation.locator('[data-action-id="sessions.newSession"]').getByRole('button');
 		const botsPage = page.locator('.ash-bots-page');
 		await expect(bots).toBeVisible();
+		await expect(bots).toHaveClass(/\bicon-only\b/u);
+		const railBounds = (await rail.boundingBox())!;
+		const listBounds = (await sidebar.locator('.ash-sessions-list:visible').boundingBox())!;
+		expect(railBounds.x + railBounds.width).toBeLessThanOrEqual(listBounds.x);
 		const order = await actions();
 		await bots.press('Enter');
 		await expect(botsPage).toBeVisible();
@@ -178,7 +182,7 @@ test.describe('Bots with Side navigation', () => {
 			.getByRole('button', { name: '代码', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await expect(bots).toHaveAttribute('aria-current', 'page');
 		await expect.poll(actions).toEqual(order);
-		await expect(sidebar.getByRole('button', { name: '账户', exact: true })).toBeVisible();
+		await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeVisible();
 		await testInfo.attach('bots-activity-bar-side', { body: await sidebar.screenshot(), contentType: 'image/png' });
 		await newConversation.press('Enter');
 		await expect(botsPage).toBeHidden();
@@ -195,7 +199,6 @@ test.describe('Window Edge Activity Bar', () => {
 		const projects = edge.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
 		const defaultProjects = sidebar.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
 		const hideSidebar = page.getByRole('button', { name: '隐藏侧边栏', exact: true });
-		const showSidebar = page.getByRole('button', { name: '显示侧边栏', exact: true });
 		await expect(edge).toBeHidden();
 		if (!('windows' in application)) throw new Error('Expected Electron');
 		const owner = await application.browserWindow(page);
@@ -240,24 +243,17 @@ test.describe('Window Edge Activity Bar', () => {
 		await page.keyboard.press('Escape');
 		await expect(accounts).toBeFocused();
 		await testInfo.attach('window-edge-with-sidebar-collapsed', { body: await page.screenshot(), contentType: 'image/png' });
-		await showSidebar.click();
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
-		const bots = edge.getByRole('button', { name: '机器人', exact: true });
-		await expect(bots).toBeVisible();
-		await hideSidebar.click();
-		await expect(sidebar).toBeHidden();
-		await expect(bots).toBeVisible();
 		const restored = await workbench.reopenAgentsWindow(application, page);
 		const restoredSidebar = restored.locator('[data-part="sidebar"]');
 		const restoredEdge = restored.locator('[data-part="window-edge-activitybar"]');
-		const restoredBots = restoredEdge.getByRole('button', { name: '机器人', exact: true });
+		const restoredProjects = restoredEdge.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
 		await expect(restoredSidebar).toBeHidden();
-		await expect(restoredBots).toBeVisible();
-		await new Menus(restored).select(application, () => restoredBots.press('Shift+F10'), ['侧边导航坞', '侧边']);
+		await expect(restoredProjects).toBeVisible();
+		await new Menus(restored).select(application, () => restoredProjects.press('Shift+F10'), ['侧边导航坞', '侧边']);
 		await expect(restoredEdge).toBeHidden();
 		await expect(restoredSidebar).toBeHidden();
 		await restored.getByRole('button', { name: '显示侧边栏', exact: true }).click();
-		await expect(restoredSidebar.getByRole('button', { name: '机器人', exact: true })).toBeVisible();
+		await expect(restoredSidebar.locator('[data-action-id="sessions.open.projects"]').getByRole('button')).toBeVisible();
 	});
 });
 

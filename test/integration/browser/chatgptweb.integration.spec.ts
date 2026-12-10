@@ -205,10 +205,10 @@ test('ChatGPT sidebar groups align rows and keep the selected background when sh
 	await expect(projectsHeader).toBeVisible();
 	await expect(sidebar.locator('[data-item="chatgpt:fixture-other"]')).toHaveCount(0);
 	const row = sidebar.locator('[data-item="chatgpt:fixture-chat"].ash-chat-navigation-row');
-	const sessionIcon = '[data-ash-icon-id="chat-session"]';
-	await expect(sidebar.locator('[data-item="chatgpt:fixture-pinned"]').locator(sessionIcon)).toBeVisible();
-	await expect(row.locator(sessionIcon)).toBeVisible();
-	await expect(row.locator('.ash-session-leading-icon button')).toHaveCSS('border-radius', '6px');
+	await expect(sidebar.getByRole('button', { name: '更换「整理本周的设计反馈」的图标' })).toBeVisible();
+	const iconPicker = row.getByRole('button', { name: '更换「侧栏分组与会话条目的交互设计」的图标' });
+	await expect(iconPicker).toBeVisible();
+	await expect(iconPicker).toHaveCSS('border-radius', '8px');
 	const conversationTreeRow = row.locator('xpath=ancestor::*[@role="treeitem"][1]');
 	const item = row.locator('.ash-chat-navigation-item');
 	const actions = row.locator('.ash-sessions-list-actions');
@@ -274,16 +274,16 @@ test('ChatGPT sidebar groups align rows and keep the selected background when sh
 	const navigationStyle = await item.evaluate(element => {
 		const document = element.ownerDocument;
 		const navigation = document.createElement('div');
-		navigation.className = 'ash-sessions-activity-content labeled ash-sessions-navigation';
+		navigation.className = 'ash-sessions-activity-content';
 		const button = document.createElement('button');
 		button.className = 'ash-sessions-activity-item selected';
 		navigation.append(button);
 		element.closest('.ash-sessions-window')!.append(navigation);
 		try {
 			const style = getComputedStyle(button);
-			const { backgroundColor, height, borderRadius } = style;
+			const { backgroundColor, borderRadius } = style;
 			button.style.backgroundColor = `color-mix(in srgb, ${backgroundColor} 50%, transparent)`;
-			return { backgroundColor, height, borderRadius, hoverBackground: style.backgroundColor };
+			return { backgroundColor, borderRadius, hoverBackground: style.backgroundColor };
 		} finally {
 			navigation.remove();
 		}
@@ -291,7 +291,7 @@ test('ChatGPT sidebar groups align rows and keep the selected background when sh
 	expect(selected).toBe(navigationStyle.backgroundColor);
 	expect(hovered).toBe(navigationStyle.hoverBackground);
 	expect(navigationStyle.borderRadius).toBe('6px');
-	await expect(item).toHaveCSS('height', navigationStyle.height);
+	await expect(item).toHaveCSS('height', '32px');
 	await expect(item).toHaveCSS('border-radius', navigationStyle.borderRadius);
 	await expect(item).toHaveCSS('background-color', transparent);
 	await expect.poll(() => conversationTreeRow.evaluate(element => {
@@ -309,7 +309,7 @@ test('ChatGPT sidebar groups align rows and keep the selected background when sh
 	await expect(actions.locator('[data-action-id]')).toHaveCount(2);
 	await expect(actions.getByRole('button').last()).toHaveAccessibleName('更多操作');
 	for (const button of await actions.getByRole('button').all()) {
-		await expect(button).toHaveCSS('border-radius', '6px');
+		await expect(button).toHaveCSS('border-radius', '8px');
 	}
 	await expect.poll(() => actions.evaluate(element => {
 		const centerY = (node: Element): number => {

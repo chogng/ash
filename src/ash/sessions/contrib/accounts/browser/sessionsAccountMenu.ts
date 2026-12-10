@@ -140,7 +140,7 @@ class AccountsActionViewItem extends ActionViewItem {
 
 	override render(container: HTMLElement): void {
 		const location = this.configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-		const inRail = location === 'auto';
+		const inRail = location === 'auto' || location === ActivityBarPosition.DEFAULT;
 		const anchorLifetime = new CancellationTokenSource();
 		const button = this.button = this.createButton(container, {
 			label: this.action.label,

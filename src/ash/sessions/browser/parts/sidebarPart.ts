@@ -28,6 +28,7 @@ import { Menus } from '../menus.js';
 /** Shared container host with Sessions Activity Bar placement and sizing. */
 export class SidebarPart extends WorkbenchSidebarPart {
 	private readonly topActivityBarHost: HTMLDivElement;
+	private readonly sideActivityBarHost: HTMLDivElement;
 	private readonly bottomActivityBarHost: HTMLDivElement;
 	private readonly bottomNavigationHost: HTMLDivElement;
 	private readonly updateStatus: HTMLDivElement;
@@ -63,6 +64,9 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this.topActivityBarHost.className = 'ash-sessions-activity-host top';
 		this.topActivityBarHost.hidden = true;
 		this.domNode.insertBefore(this.topActivityBarHost, this.titleDomNode);
+		this.sideActivityBarHost = h(container.ownerDocument, 'div', { className: 'ash-sessions-activity-host side' });
+		this.sideActivityBarHost.hidden = true;
+		this.domNode.insertBefore(this.sideActivityBarHost, this.titleDomNode);
 		this.bottomActivityBarHost = h(container.ownerDocument, 'div');
 		this.bottomActivityBarHost.className = 'ash-sessions-activity-host bottom';
 		this.bottomNavigationHost = h(container.ownerDocument, 'div');
@@ -133,21 +137,23 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		super.showComposite(id, focus);
 		this.contentDomNode.insertBefore(this.getComposite(id)!.element, this.updateStatus);
 	}
-	setNavigationLocation(location: SessionsActivityBarLocation, windowEdgeHost: HTMLElement): HTMLElement {
+	setNavigationLocation(location: SessionsActivityBarLocation, windowEdgeHost: HTMLElement, showRail: boolean): HTMLElement {
 		const atWindowEdge = location === 'auto';
-		const integrated = location === ActivityBarPosition.DEFAULT;
+		const atSide = location === ActivityBarPosition.DEFAULT;
+		const atTop = location === ActivityBarPosition.TOP;
 		const atBottom = location === ActivityBarPosition.BOTTOM;
 		const focused = this.footer.ownerDocument.activeElement;
-		this.topActivityBarHost.classList.toggle('integrated', integrated);
-		this.bottomActivityBarHost.classList.toggle('integrated', !atBottom);
-		this.topActivityBarHost.hidden = atBottom || atWindowEdge;
-		this.bottomActivityBarHost.hidden = atWindowEdge;
-		const footerHost = atWindowEdge ? windowEdgeHost : this.bottomActivityBarHost;
-		this.footerToolbar.setOrientation(atWindowEdge ? 'vertical' : 'horizontal');
+		this.topActivityBarHost.hidden = !atTop;
+		this.sideActivityBarHost.hidden = !atSide || !showRail;
+		this.bottomActivityBarHost.hidden = !atTop && !atBottom;
+		this.bottomActivityBarHost.classList.toggle('footer-only', atTop);
+		this.domNode.toggleAttribute('data-side-activitybar', atSide && showRail);
+		const footerHost = atWindowEdge ? windowEdgeHost : atSide ? this.sideActivityBarHost : this.bottomActivityBarHost;
+		this.footerToolbar.setOrientation(atWindowEdge || atSide ? 'vertical' : 'horizontal');
 		if (this.footer.parentElement !== footerHost) {
 			footerHost.append(this.footer);
 			if (isHTMLElement(focused) && this.footer.contains(focused)) focused.focus();
 		}
-		return atWindowEdge ? windowEdgeHost : atBottom ? this.bottomNavigationHost : this.topActivityBarHost;
+		return atTop ? this.topActivityBarHost : atBottom ? this.bottomNavigationHost : footerHost;
 	}
 }

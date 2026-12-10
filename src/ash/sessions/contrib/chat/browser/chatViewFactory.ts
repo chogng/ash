@@ -170,7 +170,6 @@ class CompactChatWidgetFactory {
 					(container: HTMLElement, delegate: ChatInputDelegate) => {
 						const input = inputFactory.create(container, delegate, model, {
 							inputLabel: options.inputLabel(),
-							modelPickerPosition: 'inline',
 							explicitModelSelection: options.explicitModelSelection,
 							useWorkbenchModelManagement: options.useWorkbenchModelManagement,
 							persistentDraftScope: options.persistentDraftScope,

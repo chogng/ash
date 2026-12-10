@@ -104,7 +104,6 @@ export class ActivityBar extends Disposable {
 	private menuActions: readonly ActivityAction[] = [];
 	private orderedActions: ActivityAction[] = [];
 	private draggedActionId: string | undefined;
-	private labeled = true;
 	private horizontal = false;
 
 	constructor(
@@ -117,7 +116,7 @@ export class ActivityBar extends Disposable {
 	) {
 		super();
 		this.domNode = h(container.ownerDocument, 'div');
-		this.domNode.className = 'ash-sessions-activity-content labeled';
+		this.domNode.className = 'ash-sessions-activity-content';
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
 		this.order = this.readOrder();
@@ -130,7 +129,7 @@ export class ActivityBar extends Disposable {
 			actionViewItemProvider: action => {
 				if (action === this.shortcutSeparator) return undefined;
 				if (action === this.moreAction) {
-					return new MoreActionViewItem(action, contextMenuService, () => this.menuActions, this.labeled, {
+					return new MoreActionViewItem(action, contextMenuService, () => this.menuActions, {
 						canPin: id => this.moreActionIds.has(id),
 						pins: this.pinnedActions,
 						setPinned: (id, pinned) => this.setActionPinned(id, pinned),
@@ -139,7 +138,6 @@ export class ActivityBar extends Disposable {
 				const options: ICompositeBarActionViewItemOptions = {
 					presentation: 'navigation',
 					navigationClassName: 'ash-sessions-activity-item',
-					navigationLabel: this.labeled ? 'visible' : 'hidden',
 					onDidChange: (action as ActivityAction).current.onDidChange,
 					hoverOptions: { position: () => this.getHoverPosition() },
 				};
@@ -216,19 +214,11 @@ export class ActivityBar extends Disposable {
 		const focusedId = focused?.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
 		const navigationTabStop = this.navigation.domNode.querySelector('[tabindex="0"]')?.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
 		const restoreFocus = focused && this.domNode.contains(focused);
-		const labeled = location === ActivityBarPosition.DEFAULT;
 		const horizontal = location === ActivityBarPosition.TOP || location === ActivityBarPosition.BOTTOM;
-		const presentationChanged = this.labeled !== labeled || this.horizontal !== horizontal;
-		this.labeled = labeled;
 		this.horizontal = horizontal;
 		if (this.domNode.parentElement !== host) host.prepend(this.domNode);
-		this.domNode.classList.toggle('labeled', labeled);
 		this.domNode.classList.toggle('horizontal', horizontal);
 		this.navigation.setOrientation(horizontal ? 'horizontal' : 'vertical');
-		if (presentationChanged) {
-			// The same actions retain order and selection while their button presentation changes.
-			this.navigation.setActions([]);
-		}
 		this.renderNavigation();
 		if (navigationTabStop) { this.restoreNavigationTabStop(navigationTabStop); }
 		if (restoreFocus && focusedId) {
@@ -459,7 +449,7 @@ export class ActivityBar extends Disposable {
 }
 
 class MoreActionViewItem extends DropdownMenuActionViewItem {
-	constructor(action: IAction, contextMenus: IContextMenuService, getActions: () => readonly IAction[], private readonly labeled: boolean, pinControls: {
+	constructor(action: IAction, contextMenus: IContextMenuService, getActions: () => readonly IAction[], pinControls: {
 		readonly canPin: (id: string) => boolean;
 		readonly pins: IObservable<ReadonlySet<string>>;
 		readonly setPinned: (id: string, pinned: boolean) => void;
@@ -477,7 +467,7 @@ class MoreActionViewItem extends DropdownMenuActionViewItem {
 	}
 
 	protected override createButton(container: HTMLElement, options: IButtonOptions): Button {
-		const button = super.createButton(container, { ...options, iconOnly: !this.labeled });
+		const button = super.createButton(container, { ...options, iconOnly: true });
 		button.element.classList.add('ash-sessions-activity-item', 'ash-sessions-activity-more');
 		return button;
 	}
