@@ -63,7 +63,6 @@
     "strikethrough": [1],
     "symbol-property": [0],
     "sync": [0],
-    "trash": [0],
     "trash-flat": [0],
     "verified": [0],
     "worktree": [0],
@@ -108,6 +107,7 @@
     "slides": [0],
     "symbol-method": [0, 1],
     "telescope": [1, 2, 3],
+    "trash": [0, 1, 2],
     "mosaic": [2, 4]
   },
   "outlineShapes": {

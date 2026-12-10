@@ -69,10 +69,6 @@ def sample_path(data):
 
 
 def centerlines(name, source_directory):
-    if name == "add":
-        # These two round-capped strokes reproduce add.svg's filled plus outline.
-        return [([(1.5, 7.5), (13.5, 7.5)], False),
-                ([(7.5, 1.5), (7.5, 13.5)], False)]
     result = []
     for element in ET.parse(source_directory / f"{name}.svg").getroot():
         tag = element.tag.rsplit("}", 1)[-1]

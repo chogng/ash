@@ -150,24 +150,35 @@ class SvgFontTests(unittest.TestCase):
             glyphs["hole"].draw(pen)
             self.assertAlmostEqual(abs(pen.value), (14 ** 2 - 8 ** 2) * (UPM / 16) ** 2)
 
-    def test_nearly_touching_artifacts_outlines_keep_both_card_interiors(self):
+    def test_nearly_touching_clipped_outlines_keep_both_card_interiors(self):
+        # This fixed geometry loses both holes when union runs at SVG scale.
+        source = Path(__file__).with_name("fixtures") / "near-touching-card-outlines.svg"
+        profile = {"strokeWidth": 1.25, "insetStrokes": {source.stem: [0]}}
+        self.assert_card_outlines(source, profile, (
+            (5.5, 9, False), (11, 6, False), (2.2, 9, True), (7.8, 2.5, True),
+        ))
+
+    def test_artifacts_font_preserves_both_card_outlines(self):
         source = ROOT / "resources/icons/artifacts.svg"
         profile = json.loads((ROOT / "resources/icons/font/sessions.json").read_text())
-        sessions = self.root / "artifacts.svg"
+        # Sample the hollow centers and the straight edges of the front and back cards.
+        self.assert_card_outlines(source, profile, (
+            (6, 10, False), (10, 4, False), (1.65, 11.15, True), (14.31, 7.29, True),
+        ))
+
+    def assert_card_outlines(self, source, profile, samples):
+        sessions = self.root / source.name
         sessions.write_text(prepare_svg(source, profile)[0])
         for variant, artwork in (("ide", source), ("sessions", sessions)):
             with self.subTest(variant=variant):
                 report = build(self.manifest([
-                    {"id": "artifacts", "unicode": "E001", "source": str(artwork)}
+                    {"id": source.stem, "unicode": "E001", "source": str(artwork)}
                 ]), self.root / variant)
                 with TTFont(report["woff2"]) as font:
                     glyphs = font.getGlyphSet()
-                    # Both card centers must stay hollow; their left borders
-                    # must still paint after clipping and same-color union.
-                    for x, y, filled in ((5.5, 9, False), (11, 6, False),
-                                         (2.2, 9, True), (7.8, 2.5, True)):
+                    for x, y, filled in samples:
                         pen = PointInsidePen(glyphs, (x * UPM / 16, (16 - y) * UPM / 16))
-                        glyphs["artifacts"].draw(pen)
+                        glyphs[source.stem].draw(pen)
                         self.assertEqual(pen.getResult(), filled, (x, y))
 
     def test_contour_order_and_start_points_do_not_change_font_bytes(self):
