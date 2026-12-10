@@ -143,7 +143,6 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 			disabled: button.disabled,
 		})), [
 			{ icon: 'new-chat-session', disabled: false },
-			{ icon: 'search', disabled: false },
 			{ icon: 'projects', disabled: false },
 			{ icon: 'artifacts', disabled: false },
 			{ icon: 'briefcase', disabled: false },
@@ -151,28 +150,28 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		]);
 		assert.deepEqual([...bar.domNode.querySelectorAll(':scope > [role="toolbar"]')].map(group =>
 			[...group.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent),
-		), [['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize', 'More']]);
+		), [['New Chat', 'Projects', 'Artifacts', 'Customize', 'More']]);
 		assert.ok(buttons.every(button => button.classList.contains('icon-only')));
-		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item > button.ash-sessions-activity-item').length, 5);
+		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item > button.ash-sessions-activity-item').length, 4);
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
 		assert.ok(buttons[0]?.classList.contains('selected'));
 		const contextKeys = services.get(IContextKeyService);
 		contextKeys.setContext('sessions.activity.newSessionDraftVisible', false);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
-		buttons[2]?.click();
-		assert.equal(buttons[2]?.getAttribute('aria-current'), 'page');
+		buttons[1]?.click();
+		assert.equal(buttons[1]?.getAttribute('aria-current'), 'page');
 		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
-		assert.equal(buttons[2]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'projects');
+		assert.equal(buttons[1]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'projects');
+		buttons[2]?.click();
+		assert.equal(buttons[2]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'artifacts');
 		buttons[3]?.click();
-		assert.equal(buttons[3]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'artifacts');
-		buttons[4]?.click();
-		assert.equal(buttons[4]?.getAttribute('aria-current'), 'page');
+		assert.equal(buttons[3]?.getAttribute('aria-current'), 'page');
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		buttons[0]?.click();
 		assert.deepEqual(selectedActions, ['chat', 'projects', 'artifacts', 'customize', 'chat']);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
-		assert.equal(buttons[4]?.getAttribute('aria-current'), null);
+		assert.equal(buttons[3]?.getAttribute('aria-current'), null);
 		const navigationHost = ownerDocument.body.appendChild(ownerDocument.createElement('div'));
 		bar.domNode.querySelector<HTMLButtonElement>('button')!.focus();
 		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
@@ -263,7 +262,7 @@ test('navigation order survives a new window and includes new menu contributions
 	using menuServices = registerMenus(services);
 	storage.store('sessions.activityBar.actionOrder', JSON.stringify(['sessions.open.chat', 'sessions.newSession', 'sessions.open.teams', 'sessions.open.projects', 'sessions.open.code', 'sessions.open.design']), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
-	assert.equal(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE), JSON.stringify(['sessions.newSession', 'sessions.search', 'sessions.open.projects', 'sessions.open.artifacts']));
+	assert.equal(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE), JSON.stringify(['sessions.newSession', 'sessions.open.projects', 'sessions.open.artifacts']));
 	setARIAContainer(document.body);
 	const buttons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];
 	const source = buttons[0]!.parentElement!;
@@ -281,14 +280,14 @@ test('navigation order survives a new window and includes new menu contributions
 	assert.equal(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE), savedBeforeDrag);
 	assert.equal(announcement(), announcementBeforeDrag);
 
-	buttons[3]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+	buttons[2]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	await shownActions[0]!.run();
-	assert.equal(bar.domNode.querySelectorAll('button.ash-sessions-activity-item')[2], buttons[3]);
+	assert.equal(bar.domNode.querySelectorAll('button.ash-sessions-activity-item')[1], buttons[2]);
 	await storage.flush();
 	using restored = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
-	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].slice(0, 5).map(button => button.textContent), ['New Chat', 'Search', 'Artifacts', 'Projects', 'Customize']);
+	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].slice(0, 4).map(button => button.textContent), ['New Chat', 'Artifacts', 'Projects', 'Customize']);
 	using contribution = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat2 }, order: 60 });
-	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Search', 'Artifacts', 'Projects', 'Customize', 'Test action', 'More']);
+	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Artifacts', 'Projects', 'Customize', 'Test action', 'More']);
 	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), 'page');
 });
 
@@ -355,14 +354,14 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-navigation .ash-sessions-activity-item')].map(button => button.textContent);
 	const divider = () => bar.domNode.querySelector('[role="separator"]');
-	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Search', 'Projects', 'Customize', 'Scheduled', 'More']);
+	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Projects', 'Customize', 'Scheduled', 'More']);
 	assert.equal(divider()?.previousElementSibling?.textContent, 'Scheduled');
 	assert.equal(divider()?.nextElementSibling?.textContent, 'More');
 	assert.equal(storage.get('sessions.activityBar.codeActionOrder', StorageScope.PROFILE), undefined);
-	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder, ...codeOrder.slice(1)]);
+	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder.filter(id => id !== 'sessions.search'), ...codeOrder.slice(1)]);
 	const newButton = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.newSession"] button')!;
 	contexts.setContext('sessions.agentWindowMode', 'code');
-	assert.deepEqual(labels(), ['New Session', 'Search', 'Customize', 'Bots', 'Symphony', 'More']);
+	assert.deepEqual(labels(), ['New Session', 'Customize', 'Bots', 'Symphony', 'More']);
 	assert.equal(divider()?.previousElementSibling?.textContent, 'Bots');
 	assert.equal(divider()?.nextElementSibling?.textContent, 'Symphony');
 	assert.equal(bar.domNode.querySelector('[data-action-id="sessions.newSession"] button'), newButton);
@@ -378,9 +377,9 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	setARIAContainer(document.body);
 	bar.domNode.querySelector('[data-action-id="sessions.open.customize"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
 	await shown[0]!.run();
-	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'Symphony', 'More']);
+	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Symphony', 'More']);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
-	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Customize', 'Projects', 'Search', 'Scheduled', 'More']);
+	assert.deepEqual(labels(), ['Artifacts', 'Customize', 'Projects', 'New Chat', 'Scheduled', 'More']);
 	assert.equal(divider()?.nextElementSibling?.textContent, 'More');
 	more.click();
 	assert.deepEqual(shown.map(action => action.label), ['Collab']);
@@ -389,7 +388,7 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	const symphony = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.open.symphony"] button')!;
 	const openOrderingMenu = (button: HTMLElement) => button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
 	using shortcut = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.pinnedCanvas', title: 'Pinned Canvas' }, group: 'pinned' });
-	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'Symphony', 'Pinned Canvas', 'More']);
+	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Symphony', 'Pinned Canvas', 'More']);
 	const bots = bar.domNode.querySelector<HTMLElement>('[data-action-id="sessions.open.bots"]')!;
 	bots.getBoundingClientRect = () => new browser.window.DOMRect(0, 36, 36, 36);
 	const dragStart = new browser.window.MouseEvent('dragstart', { bubbles: true });
@@ -401,7 +400,7 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	openOrderingMenu(symphony);
 	assert.equal(shown.find(action => action.id === 'sessions.activity.moveBefore')?.enabled, false);
 	await shown.find(action => action.id === 'sessions.activity.moveAfter')!.run();
-	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'Pinned Canvas', 'Symphony', 'More']);
+	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Pinned Canvas', 'Symphony', 'More']);
 
 	const navigation = bar.domNode.querySelector<HTMLElement>('.ash-sessions-navigation')!;
 	navigation.style.setProperty('--ash-spacing-size240', '24px');
@@ -412,19 +411,19 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	const buttons = () => [...navigation.querySelectorAll<HTMLButtonElement>('button')];
 	const actionIds = () => buttons().map(button => button.closest<HTMLElement>('[data-action-id]')!.dataset.actionId);
 	const wideIds = actionIds();
-	assert.deepEqual(wideIds.slice(4), ['test.pinnedCanvas', 'sessions.open.symphony', 'sessions.activity.more']);
+	assert.deepEqual(wideIds.slice(3), ['test.pinnedCanvas', 'sessions.open.symphony', 'sessions.activity.more']);
 	buttons().at(-2)!.focus();
-	width = 161;
+	width = 129;
 	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
-	assert.deepEqual(actionIds(), [...wideIds.slice(0, 4), 'sessions.activity.more']);
+	assert.deepEqual(actionIds(), [...wideIds.slice(0, 3), 'sessions.activity.more']);
 	assert.equal(divider()?.nextElementSibling?.getAttribute('data-action-id'), 'sessions.activity.more');
 	assert.equal(document.activeElement, buttons().at(-1));
 	buttons().at(-1)!.click();
 	assert.deepEqual(shown.map(action => action.label), ['Routines', 'Symphony', 'Pinned Canvas']);
 	hideMenu?.();
-	width = 152;
+	width = 120;
 	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
-	assert.deepEqual(actionIds(), [...wideIds.slice(0, 3), 'sessions.activity.more']);
+	assert.deepEqual(actionIds(), [...wideIds.slice(0, 2), 'sessions.activity.more']);
 	buttons().at(-1)!.click();
 	assert.deepEqual(shown.map(action => action.label), ['Bots', 'Routines', 'Symphony', 'Pinned Canvas']);
 	hideMenu?.();

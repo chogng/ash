@@ -432,9 +432,7 @@ export class ActivityBar extends Disposable {
 		const migrated = [...new Set([...chatOrder, ...read(oldCode)].map(id => {
 			if (id === 'sessions.open.chat') return 'sessions.newSession';
 			return id === 'sessions.open.design' ? 'sessions.open.artifacts' : id;
-		}).filter(id => id !== 'sessions.open.code' && id !== 'sessions.open.teams'))];
-		const newIndex = migrated.indexOf('sessions.newSession');
-		if (newIndex >= 0 && !migrated.includes('sessions.search')) migrated.splice(newIndex + 1, 0, 'sessions.search');
+		}).filter(id => id !== 'sessions.open.code' && id !== 'sessions.open.teams' && id !== 'sessions.search'))];
 		const serialized = JSON.stringify(migrated);
 		if (serialized !== saved) this.storage.store(actionOrderKey, serialized, StorageScope.PROFILE, StorageTarget.USER);
 		if (oldPages !== undefined) this.storage.remove(previousPageOrderKey, StorageScope.PROFILE);

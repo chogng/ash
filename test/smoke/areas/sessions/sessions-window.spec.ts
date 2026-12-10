@@ -2081,7 +2081,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 	await page.bringToFront();
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
-	const search = navigation.getByRole('button', { name: 'Search', exact: true });
+	const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
 	const selectionToken = '--ash-sessions-selectionBackground';
 	const hoverToken = '--ash-sessions-sidebar-hover-background';
 	const background = (token: string): Promise<string> => navigation.evaluate((element, token) => {
@@ -2100,19 +2100,19 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 		if (position === 'Side') {
 			await expect.poll(() => railHighlight(chat)).toBe(await background('--ash-modernActivityBarItem-activeBackground'));
-			await expect.poll(() => railHighlight(search)).toBe('rgba(0, 0, 0, 0)');
-			await search.hover();
-			await expect.poll(() => railHighlight(search)).toBe(await background('--ash-modernActivityBarItem-hoverBackground'));
+			await expect.poll(() => railHighlight(projects)).toBe('rgba(0, 0, 0, 0)');
+			await projects.hover();
+			await expect.poll(() => railHighlight(projects)).toBe(await background('--ash-modernActivityBarItem-hoverBackground'));
 			return;
 		}
 		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
 		await expect(chat).toHaveCSS('border-radius', '6px');
-		await expect(search).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(projects).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		const foreground = await chat.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
-		await expect(search.locator('.ash-icon')).toHaveCSS('color', foreground);
-		await search.hover();
-		await expect(search).toHaveCSS('background-color', await background(hoverToken));
-		await expect(search.locator('.ash-icon')).toHaveCSS('color', foreground);
+		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
+		await projects.hover();
+		await expect(projects).toHaveCSS('background-color', await background(hoverToken));
+		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
 	const setPosition = async (position: 'Side' | 'Top' | 'Bottom'): Promise<void> => {
@@ -2124,7 +2124,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 	};
 	await setPosition('Top');
 	await chat.click();
-	await expectActivityIconSize(navigation, 16);
+	await expectActivityIconSize(navigation, 18);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
 	const hoverVariables = ['--ash-toolbar-hoverBackground', selectionToken];
 	const previousHoverStyles = await navigation.evaluate((element, variables) => {
@@ -2153,7 +2153,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 	}
 	for (const position of ['Top', 'Bottom', 'Side'] as const) {
 		await setPosition(position);
-		await expectActivityIconSize(navigation, position === 'Side' ? 24 : 16);
+		await expectActivityIconSize(navigation, position === 'Side' ? 24 : 18);
 		await expectNavigationSkin(position);
 		await page.mouse.move(600, 400);
 		await chat.hover();
@@ -3631,7 +3631,7 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	const setPosition = (position: string): Promise<void> =>
 		menus.select(application, () => accounts.click(), ['Navigation Dock', position]);
 	await checkTooltip(newSession, 'New Chat', 'right');
-	for (const label of ['Search', 'Projects', 'Customize']) {
+	for (const label of ['Projects', 'Customize']) {
 		await checkTooltip(navigation.getByRole('button', { name: label, exact: true }), label, 'right');
 	}
 	await checkTooltip(accounts, 'Accounts', 'right', true);

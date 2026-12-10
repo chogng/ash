@@ -4,6 +4,24 @@
 	border-right-color: transparent;
 }
 
+.ash-sessions-window .ash-workbench-sidebar > .ash-pane-composite-title {
+	box-sizing: border-box;
+	padding-inline: var(--ash-sessions-sidebar-row-inset);
+
+	.ash-sidebar-title-label {
+		padding-inline: var(--ash-spacing-size80);
+	}
+
+	.ash-pane-composite-title-actions {
+		padding-inline: var(--ash-sessions-sidebar-item-inset);
+	}
+
+	/* A merged pane may host an empty Workbench toolbar beside its own actions. */
+	.ash-pane-composite-title-menu-actions[hidden] {
+		display: none;
+	}
+}
+
 .ash-sessions-window
 	.ash-workbench-sidebar
 	> .ash-workbench-part-content

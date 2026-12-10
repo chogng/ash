@@ -250,6 +250,7 @@ export class SessionsList extends DomWidget {
 	private readonly list: HTMLDivElement;
 	private readonly listToolbar: WorkbenchToolBar;
 	private readonly foldProjectsAction: Action;
+	private readonly projectSearchAction?: IAction;
 	private readonly filterAction: IAction;
 	private readonly createProjectAction: Action | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
@@ -415,12 +416,17 @@ export class SessionsList extends DomWidget {
 		this.foldProjectsAction = this._register(new Action('sessions.list.toggleProjectExpansion', '', '', true, () => this.toggleProjectExpansion()));
 		const filterLabel = this.projectsOnly ? localize('projects.filter', 'Filter projects') : localize('sessions.list.moreActions', 'More Sessions Actions');
 		this.filterAction = { id: 'sessions.list.filters', label: filterLabel, tooltip: filterLabel, icon: Lxicon.listFilter, enabled: true, run() { } };
+		const projectsView = this.projectsView;
+		if (projectsView) {
+			const label = localize('projects.search', 'Search projects');
+			this.projectSearchAction = { id: 'projects.search', label, tooltip: label, icon: Lxicon.search, enabled: true, run: projectsView.openSearch };
+		}
 		this.listToolbar = this._register(new WorkbenchToolBar(this.projectsView?.toolbarHost ?? h(ownerDocument, 'div'), contextMenus, {
 			ariaLabel: this.projectsOnly ? localize('projects.toolbar', 'Project actions') : localize('sessions.list.headerActions', 'Sessions List Actions'),
 			actionViewItemProvider: (action, options) => {
 				const iconOptions = { ...options, iconOnly: true };
 				if (action === this.createProjectAction) return new CreateProjectActionViewItem(action, iconOptions);
-				if (action === this.foldProjectsAction) return new ButtonActionViewItem(action, iconOptions);
+				if (action === this.foldProjectsAction || action === this.projectSearchAction) return new ButtonActionViewItem(action, iconOptions);
 				return new DropdownMenuActionViewItem(action, () => this.getFilterActions(), {
 					showContextMenu: delegate => contextMenus.showContextMenu({
 						...delegate,
@@ -572,7 +578,6 @@ export class SessionsList extends DomWidget {
 					sort('created', localize('projects.sortCreated', 'Date created')),
 					sort('name', localize('projects.sortName', 'Alphabetical')),
 				]),
-				{ id: 'projects.search', label: localize('projects.search', 'Search projects'), tooltip: '', enabled: true, run: this.projectsView.openSearch },
 			];
 		}
 		const model = this.listModel;
@@ -637,8 +642,9 @@ export class SessionsList extends DomWidget {
 		const create = this.createProjectAction;
 		if (create && this.projectsOnly) create.enabled = !this.projectPreferences.state.get().busy;
 		const showFold = projects.length > 0;
-		if (!this.listToolbar.getItemsLength() || showFold !== (this.listToolbar.getItemAction(0) === fold)) {
-			this.listToolbar.setActions([...(showFold ? [fold] : []), this.filterAction, ...(create ? [create] : [])]);
+		const search = this.projectSearchAction;
+		if (!this.listToolbar.getItemsLength() || showFold !== (this.listToolbar.getItemAction(search ? 1 : 0) === fold)) {
+			this.listToolbar.setActions([...(search ? [search] : []), ...(showFold ? [fold] : []), this.filterAction, ...(create ? [create] : [])]);
 		}
 	}
 
@@ -650,7 +656,7 @@ export class SessionsList extends DomWidget {
 		const document = this.domNode.ownerDocument;
 		const focused = document.activeElement;
 		this.tree.setChildrenCollapsed(this.projectsOnly ? undefined : 'section:projects', collapse);
-		if (focused && !focused.isConnected && document.activeElement === document.body) this.listToolbar.focus(0);
+		if (focused && !focused.isConnected && document.activeElement === document.body) this.listToolbar.focus(this.projectSearchAction ? 1 : 0);
 		status(collapse
 			? localize('sessions.list.projectsCollapsed', 'Projects collapsed.')
 			: localize('sessions.list.projectsExpanded', 'Projects expanded.'));
@@ -682,6 +688,8 @@ export class SessionsList extends DomWidget {
 		else if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
 		else this.domNode.focus();
 	}
+
+	openSearch(): void { this.search?.open(); }
 
 	focusCreateProject(): void {
 		if (this.createProjectAction?.enabled) this.listToolbar.focus(this.listToolbar.getItemsLength() - 1);

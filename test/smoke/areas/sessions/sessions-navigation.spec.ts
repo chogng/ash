@@ -127,12 +127,13 @@ sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity 
 
 	await expect(sessionsView).toHaveCount(0);
 	await expect(botsButton).toHaveAttribute('aria-current', 'page');
-	await expect(navigation.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+	await expect(navigation.getByRole('button', { name: 'Search', exact: true })).toHaveCount(0);
 	const navigationBounds = (await navigation.boundingBox())!;
 	expect((await tree.boundingBox())!.y).toBeGreaterThanOrEqual(navigationBounds.y + navigationBounds.height);
 	await expect(page.getByRole('toolbar', { name: 'Chat and Code', exact: true })).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	const titlebar = page.locator('[data-part="titlebar"]');
+	await expect(titlebar.getByRole('button', { name: 'Global Search', exact: true })).toBeVisible();
 	await titlebar.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 	await expect(sidebar).toBeHidden();
 	await expect(modeControl).toBeHidden();

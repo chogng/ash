@@ -48,9 +48,10 @@ export class SessionsListSearch extends Disposable {
 	}
 
 	open(): void {
-		if (!this.input) {
-			const active = getActiveElement(this.listRoot.ownerDocument);
-			this.previousFocus = isHTMLElement(active) && (this.listRoot.contains(active) || this.options?.toolbar.contains(active)) ? active : undefined;
+		const document = this.listRoot.ownerDocument;
+		const active = getActiveElement(document);
+		if (active !== this.input && isHTMLElement(active) && active !== document.body) {
+			this.previousFocus = active;
 		}
 		const input = this.ensureInput();
 		input.focus();

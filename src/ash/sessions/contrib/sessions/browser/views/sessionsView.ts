@@ -17,6 +17,9 @@ import { CREATE_PROJECT_COMMAND, type ChatProjectEdit } from '../../../projects/
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
 
 export const SESSIONS_NAVIGATION_CONTAINER_ID = 'sessions.navigation.chats';
 export const CODE_NAVIGATION_CONTAINER_ID = 'sessions.navigation.code';
@@ -45,6 +48,7 @@ export class SessionsView extends ViewPane {
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@ICommandService commands: ICommandService,
 		@IChatWorkspaceListModel chatCatalog: IChatWorkspaceListModel,
+		@IContextMenuService contextMenus: IContextMenuService,
 	) {
 		const embedded = typeof presentation !== 'string' && 'openCommand' in presentation;
 		super(parent, embedded ? { ...options, headerSize: 32, minimumBodySize: 0 } : options);
@@ -100,6 +104,16 @@ export class SessionsView extends ViewPane {
 		const lists = SessionsList.instantiateObservable(instantiation, this._store, h(this.contentElement.ownerDocument, 'div'), title, presentation);
 		this.list = lists.get();
 		this.contentElement.append(this.list.element);
+		if (!embedded) {
+			const label = localize({ bundle: 'ash.sessions', key: 'sessions.list.inlineSearch' }, 'Search sessions in the sidebar');
+			const toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, {
+				ariaLabel: localize('sessions.list.headerActions', 'Sessions List Actions'),
+			}));
+			toolbar.setActions([{
+				id: 'sessions.list.search', label, tooltip: label, icon: Lxicon.search, enabled: true,
+				run: () => this.list?.openSearch(),
+			}]);
+		}
 		const loading = this._register(new MutableDisposable());
 		const loadingListener = this._register(new MutableDisposable());
 		const watchLoading = (list: SessionsList): void => {

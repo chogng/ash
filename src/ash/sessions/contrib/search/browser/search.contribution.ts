@@ -88,10 +88,10 @@ registerAction2(
 		constructor() {
 			super({
 				id: 'sessions.search',
-				title: localize2('sessions.search.title', 'Search'),
+				title: localize2({ bundle: 'ash.sessions', key: 'sessions.search.global' }, 'Global Search'),
 				icon: Lxicon.search,
 				f1: true,
-				menu: { id: Menus.ActivityBar, group: 'navigation', order: 15 },
+				menu: { id: Menus.TitleBarLeftLayout, group: 'navigation', order: 3 },
 			});
 		}
 		override async run(accessor: ServicesAccessor): Promise<void> {

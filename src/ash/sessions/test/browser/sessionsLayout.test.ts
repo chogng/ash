@@ -444,11 +444,11 @@ suite('sessions browser component', () => {
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 		const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true });
 		const buttons = activityNavigation.locator('.ash-sessions-navigation .ash-sessions-activity-item');
-		const chatNavigation = ['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize', 'More'];
+		const chatNavigation = ['New Chat', 'Projects', 'Artifacts', 'Customize', 'More'];
 		await expect(buttons).toHaveText(chatNavigation);
 		await codeMode.click();
 		await expect(codeMode).toHaveAttribute('aria-pressed', 'true');
-		await expect(buttons).toHaveText(['New Session', 'Search', 'Bots', 'Customize', 'More']);
+		await expect(buttons).toHaveText(['New Session', 'Bots', 'Customize', 'More']);
 		await more.press('Enter');
 		await expect(page.getByRole('menuitemradio', { name: 'Symphony', exact: true })).toBeVisible();
 		await expect(collaboration).toHaveCount(0);
@@ -501,9 +501,9 @@ suite('sessions browser component', () => {
 
 	test('shows the selected activity and keyboard focus across themes', async () => {
 		const { page } = browserTests;
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'top'));
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
 		const projects = activityNavigation.getByRole('button', { name: 'Projects', exact: true });
-		const search = activityNavigation.getByRole('button', { name: 'Search', exact: true });
 		const chat = activityNavigation.getByRole('button', { name: 'New Chat', exact: true });
 		await expect(page.locator('.ash-sessions-list[data-mode="chat"]')).toBeVisible();
 		await expect(page.locator('.ash-sessions-list [data-item^="untitled:"]')).toHaveCount(0);
@@ -525,12 +525,11 @@ suite('sessions browser component', () => {
 			await expect(chat).toHaveCSS('background-color', selectedBackground);
 			await projects.hover();
 			await expect(projects).not.toHaveAttribute('aria-current');
-			await chat.press('ArrowDown');
-			await expect(search).toBeFocused();
+			await chat.press('ArrowRight');
+			await expect(projects).toBeFocused();
 			await expect(current).toHaveText('New Chat');
 			if (theme.includes('high-contrast')) {
 				await expect(projects).toHaveCSS('outline-style', 'solid');
-				await expect(search).toHaveCSS('outline-style', 'solid');
 			}
 			await projects.click();
 			await expect(page.locator('.ash-projects')).toBeVisible();
@@ -580,7 +579,12 @@ suite('sessions browser component', () => {
 		const { page, info } = browserTests;
 		const chinese = locale === 'zh-CN';
 		if (chinese) await page.goto('/sessions.html?catalog&locale=zh-CN');
-		const searchTrigger = page.locator('[data-action-id="sessions.search"] button');
+		const titlebar = page.locator('.ash-sessions-titlebar');
+		const searchTrigger = titlebar.getByRole('button', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const toggleSidebar = titlebar.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
+		await toggleSidebar.click();
+		await expect(sidebar).toBeHidden();
 		await searchTrigger.press('Enter');
 		const sidebarSearch = page.locator('.ash-sessions-search-dialog');
 		const searchPresentation = (field: Locator) => field.evaluate(element => {
@@ -597,6 +601,8 @@ suite('sessions browser component', () => {
 		const presentation = await searchPresentation(sidebarField);
 		await sidebarField.press('Escape');
 		await expect(searchTrigger).toBeFocused();
+		await toggleSidebar.click();
+		await expect(sidebar).toBeVisible();
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'bottom'));
 		const accounts = page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true });
 		const label = chinese ? '快捷键' : 'Keyboard Shortcuts';
