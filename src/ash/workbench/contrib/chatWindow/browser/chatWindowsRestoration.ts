@@ -10,14 +10,17 @@ export class ChatWindowsRestoration {
 	private pending: readonly IStoredChatWindow[];
 	private restoring: Promise<void> | undefined;
 
-	constructor(@IStorageService private readonly storage: IStorageService) {
-		this.pending = readChatWindowState(storage.get(storageKey, StorageScope.WORKSPACE));
+	private readonly key: string;
+
+	constructor(stateScope: string | undefined, @IStorageService private readonly storage: IStorageService) {
+		this.key = stateScope ? `${storageKey}.${stateScope}` : storageKey;
+		this.pending = readChatWindowState(storage.get(this.key, StorageScope.WORKSPACE));
 	}
 
 	get hasPendingWindows(): boolean { return this.pending.length > 0; }
 
 	save(windows: readonly IStoredChatWindow[]): void {
-		this.storage.store(storageKey, JSON.stringify({ version: 1, windows: [...windows, ...this.pending] }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storage.store(this.key, JSON.stringify({ version: 1, windows: [...windows, ...this.pending] }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	async restore<TWindow extends IChatWindow>(

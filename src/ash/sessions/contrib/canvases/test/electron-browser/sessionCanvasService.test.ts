@@ -1,4 +1,4 @@
-import { ISessionEditorWorkingSetService, SessionEditorWorkingSetService } from '../../../layout/common/sessionEditorWorkingSet.js';
+import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
@@ -43,7 +43,17 @@ suite('Sessions Canvas ownership', () => {
 		services.registerInstance(IEditorPart, { groups: [backgroundGroup, documentGroup], activeGroup: backgroundGroup } as unknown as IEditorPart);
 		services.registerInstance(IConfigurationService, configuration);
 		services.registerInstance(IAgentHostCanvasCollection, { createContext: (owner: ICanvasOwner) => ({ owner, canvases: constObservable([]) }) } as unknown as IAgentHostCanvasCollection);
-		services.registerInstance(ISessionEditorWorkingSetService, services.createInstance(SessionEditorWorkingSetService));
+		services.registerInstance(ISessionEditorWorkingSetService, {
+			restoreState: constObservable({ owner: undefined, restoring: false, applying: false }),
+			isRestoringEditors: false,
+			start: () => assert.fail('Canvas does not start working-set restoration'),
+			whenSettled: async () => { },
+			captureOutgoingEditors: async () => { },
+			checkpoint: async () => { },
+			checkpointEntry: async () => { },
+			registerEditorToRetain: () => Disposable.None,
+			shouldRetainEditor: () => false,
+		});
 		services.registerInstance(ILayoutService, { suppressEditorPartAutoVisibility: () => Disposable.None } as unknown as ILayoutService);
 		services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, state: 'loading', sessions: [] } as unknown as ISessionsManagementService);
 		services.registerInstance(IPinnedCanvasService, { entries: constObservable([]), selected: constObservable(undefined) } as unknown as IPinnedCanvasService);

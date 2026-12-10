@@ -68,6 +68,7 @@ import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../..
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { ICustomViewService } from '../../../../../services/customView/browser/customViewService.js';
+import { IAgentWindowService } from '../../../../../services/agentWindow/common/agentWindowService.js';
 import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';
 import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
 
@@ -112,7 +113,7 @@ services.registerInstance(ILogService, new NullLoggerService());
 services.registerInstance(ILayoutService, parameters.has('hosts') ? resources.add(new BrowserLayoutService({ root })) : { activeContainer: root } as ILayoutService);
 
 const contexts = resources.add(new ContextKeyService());
-contexts.setContext('sessions.workspaceMode', 'code');
+contexts.setContext('sessions.agentWindowMode', 'code');
 services.registerInstance(IContextKeyService, contexts);
 services.registerInstance(IChatWidgetService, resources.add(services.createInstance(ChatWidgetService)));
 
@@ -341,7 +342,7 @@ const management = {
 	},
 } as unknown as ISessionsManagementService;
 services.registerInstance(ISessionsManagementService, management);
-const sessions = resources.add(services.createInstance(SessionsService));
+const sessions = resources.add(services.createInstance(SessionsService, undefined));
 services.registerInstance(ISessionsListModelService, services.createInstance(SessionsListModelService));
 services.registerInstance(ISessionsService, sessions);
 await sessions.initialize();
@@ -397,6 +398,7 @@ resources.add(autorun(reader => {
 
 resources.add(addDisposableListener(window, 'resize', () => part.layout({ width: innerWidth, height: innerHeight })));
 
+services.registerInstance(IAgentWindowService, {} as IAgentWindowService);
 const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.automationsCustomView']));
 
 host.advance(WorkbenchPhase.BlockRestore);

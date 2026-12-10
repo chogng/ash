@@ -31,7 +31,7 @@ test('Compare Agents sends identical tasks in parallel from separate worktrees a
 	using services = new InstantiationService();
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'comparison-test' });
 	using contexts = new ContextKeyService();
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IStorageService, storage);
 	const comparisons = services.createInstance(SessionComparisonService);

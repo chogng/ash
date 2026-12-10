@@ -80,9 +80,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			materials: [{ kind: 'folder', name: basename(cwd), path: URI.file(cwd).toString() }],
 		});
 		await enableFixtureModel(workbench, model, 'en');
-		let page = await workbench.openAgentsWindow(target.kind);
-		const code = async () => page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await code();
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 		const workspace = () => active().locator('.ash-sessions-workspace-picker');
 		const worktreeToggle = () => page.getByRole('menuitemcheckbox', { name: 'New worktree', exact: true });
@@ -111,7 +109,7 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 			// The picker generates the branch name. Read the saved draft to inject failures at its exact Git ref.
 			let branch: string | undefined;
 			await expect.poll(async () => {
-				const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState'];
+				const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState.code'];
 				const state: ISessionGridState | undefined = stored && JSON.parse(stored.value);
 				branch = state?.drafts.find(draft => draft.untitledSessionId === id)?.branchName;
 				return branch;
@@ -124,7 +122,6 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		expect(first.branch).not.toBe(second.branch);
 		expect(await git('branch', '--list', first.branch, second.branch)).toBe('');
 		page = await workbench.reopenAgentsWindow(application, page);
-		await code();
 		const send = async ({ id, branch, marker }: Awaited<ReturnType<typeof draft>>) => {
 			await select(`untitled:${id}`);
 			await expect(active()).toHaveAttribute('data-untitled-session-id', id);
@@ -177,7 +174,6 @@ test('First sends bind independent named worktrees, preserve failed drafts and r
 		expect(inventory).toContain(`worktree ${rootA}\n`);
 		expect(inventory).toContain(`worktree ${rootB}\n`);
 		page = await workbench.reopenAgentsWindow(application, page);
-		await code();
 		for (const identity of [a, b]) {
 			await select(`session:${identity.sessionId}`);
 			await expect(active()).toHaveAttribute('data-thread-id', identity.threadId);
@@ -304,8 +300,7 @@ test('Changes labels managed worktrees with their source repository and branch',
 			sessions.push({ ...identity, branch });
 		}
 
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		for (const session of sessions) {
 			await page.locator(`.ash-sessions-list [data-item="session:${session.sessionId}"] .ash-sessions-list-item`).click();
 			await new QuickAccess(page).runCommand('workbench.sessions.auxiliaryBar.changesContainer');

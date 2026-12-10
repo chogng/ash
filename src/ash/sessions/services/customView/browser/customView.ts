@@ -12,8 +12,8 @@ interface ICustomViewOptions {
 	readonly sidebarContainerId?: string;
 	/** Temporarily hides the window-edge or sidebar-side Activity Bar. */
 	readonly hideActivityBarRail?: true;
-	/** Temporarily hides the window's workspace mode control. */
-	readonly hideWorkspaceModeControl?: true;
+	/** Temporarily hides the window mode control. */
+	readonly hideWindowModeControl?: true;
 	/** Returning to the covered visit reveals it without replaying its open operation. */
 	readonly preserveCoveredWorkspace?: true;
 	readonly confirmLeave?: () => boolean | Promise<boolean>;

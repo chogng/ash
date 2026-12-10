@@ -21,7 +21,7 @@ test('Agents Code reorders durable queued messages with the keyboard and by drag
 	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		const { client } = connection;
 		const address = server.address();
@@ -43,7 +43,6 @@ test('Agents Code reorders durable queued messages with the keyboard and by drag
 		const threadId = session.threads[0]!.threadId;
 		const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
 		const queue = async () => (await client.request(methods['queue/list'], { sessionId, threadId })).messages;
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Reorder queue fixture' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);
@@ -101,7 +100,7 @@ test('Agents Code sends Auto through the App Server and records the default fall
 	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		const { client } = connection;
 		const address = server.address();
@@ -122,7 +121,6 @@ test('Agents Code sends Auto through the App Server and records the default fall
 			executionTarget: { type: 'local', root: testWorkspace.directory }
 		});
 		const { sessionId, threads: [{ threadId }] } = created.session;
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Auto routing conversation' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);
@@ -174,7 +172,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 		let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 		try {
 			const agents = surface !== 'IDE';
-			const page = agents ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+			const page = agents ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 			const window = new Workbench(page);
 			connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 			const { client } = connection;
@@ -199,7 +197,6 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 			const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
 			const queued = async () => (await client.request(methods['queue/list'], { sessionId, threadId })).messages;
 			if (agents) {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 				await page.locator('.ash-sessions-list-item').filter({ hasText: 'Execution queue conversation' }).click();
 			} else {
 				const closeWelcome = page.getByRole('button', { name: 'Close Agent Sessions Welcome', exact: true });

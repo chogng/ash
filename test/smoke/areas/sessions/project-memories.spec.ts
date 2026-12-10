@@ -213,8 +213,7 @@ test('Code and Chat recall separate memories from the same project', { tag: ['@e
 		expect(record.source).toMatchObject({ model: { threadId: first.threadId } });
 		expect(record.body).toBe(note);
 
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const select = (identity: typeof first) => page.locator(`[data-item="session:${identity.sessionId}"] .ash-sessions-list-item`).click();
 		const active = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 		await select(first);

@@ -23,7 +23,8 @@ import '../workbench/browser/parts/panel/panelActions.js';
 // Register this renderer's Sessions colors before Workbench theme initialization.
 import './common/theme.js';
 import './services/configuration/common/editorConfiguration.js';
-import './contrib/layout/common/sessionsLayoutConfiguration.js';
+import './services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
+import './contrib/browserView/common/sessionBrowserConfiguration.js';
 import './browser/actions/devContainerActions.js';
 // The composer needs text input, completion, hover and paste. Text/diff panes
 // admit the complete editor on first use, including restored document tabs.
@@ -102,7 +103,8 @@ import './contrib/customize/browser/customize.contribution.js';
 import './contrib/symphony/browser/symphony.contribution.js';
 import './contrib/automations/browser/automations.contribution.js';
 import './contrib/sessions/browser/sessions.contribution.js';
-import './contrib/layout/browser/sessions.layout.contribution.js';
+import './services/editorWorkingSet/browser/sessionEditorWorkingSet.contribution.js';
+import './contrib/agentWindow/browser/agentWindow.contribution.js';
 import './contrib/pdf/browser/pdf.contribution.js';
 import '../workbench/contrib/codeEditor/browser/codeEditor.contribution.js';
 import '../workbench/contrib/documentEditor/browser/documentEditor.contribution.js';
@@ -127,7 +129,7 @@ import { ICommandService } from '../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
-import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, SessionsWorkspaceModeContext } from './common/contextkeys.js';
+import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext } from './common/contextkeys.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService } from './services/workspaceFolderLabel/browser/workspaceFolderLabelService.js';
 import { IWebWorkerService } from '../platform/webWorker/browser/webWorkerService.js';
@@ -138,8 +140,8 @@ registerSingleton(IWebWorkerService, WebWorkerService, InstantiationType.Delayed
 registerSingleton(IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService, InstantiationType.Delayed);
 
 for (const [title, when, toggled] of [
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code'), ChatNavigationSelectedContext.isEqualTo(true)],
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), SessionsWorkspaceModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code'), ChatNavigationSelectedContext.isEqualTo(true)],
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 		command: { id: 'sessions.newSession', title, icon: Lxicon.newChatSession, toggled },
@@ -149,7 +151,7 @@ for (const [title, when, toggled] of [
 
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 	command: { id: 'sessions.open.collaboration', title: localize2({ bundle: 'ash', key: 'collaboration.title' }, 'Collab'), icon: Lxicon.collab, toggled: ContextKeyExpr.has('sessions.activity.collaborationSelected') },
-	group: 'more', order: 30, when: ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code'),
+	group: 'more', order: 30, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code'),
 });
 
 activateEditorFeatures();

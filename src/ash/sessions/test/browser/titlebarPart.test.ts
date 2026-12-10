@@ -1,3 +1,4 @@
+import { registerSessionSelectionActions } from '../../contrib/sessions/browser/sessionsActions.js';
 import { constObservable } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
 import { registerTestTitlebarServices } from '../../../workbench/test/common/testTitlebarServices.js';
@@ -298,10 +299,12 @@ test('Sessions titlebar initializes localized actions and closes the application
 	const hosts = resources.add(createDesktopEditorTestServices(editorServices, {}, browser.window.document));
 	parts.set('editor', hosts.area);
 	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) });
-	using actions = registerLayoutActions(layout, sessions, contextKeys, hosts.editor, editorServices.get(IWorkspaceContextService), constObservable(false));
+	using actions = new DisposableStore();
+	actions.add(registerLayoutActions(layout, contextKeys, hosts.editor));
+	actions.add(registerSessionSelectionActions(sessions, contextKeys, layout, editorServices.get(IWorkspaceContextService), constObservable(false)));
 	const menuButton = (): HTMLButtonElement => titlebar.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.applicationMenu"] button')!;
 	const openMenus = (): number => browser.window.document.querySelectorAll('.ash-context-view [role="menu"]').length;
-	const modeHost = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-workspace-mode')!;
+	const modeHost = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-window-mode')!;
 	const chatMode = modeHost.querySelector<HTMLButtonElement>('button')!;
 	try {
 		const pageSlot = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-titlebar-page-content')!;
@@ -356,7 +359,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 		assert.equal(systemMenuTitlebar.domNode.querySelector('[data-action-id="ash.sessions.toggleSidebar"] button')!.getAttribute('aria-pressed'), 'false');
 		systemMenuTitlebar.dispose();
 		using collapsedTitlebar = registerTestComponentServices(services).createInstance(TitlebarPart, browser.window.document.body, 'actions-only');
-		assert.equal(collapsedTitlebar.domNode.querySelector<HTMLElement>('.ash-sessions-workspace-mode')!.hidden, true, 'A titlebar created with a collapsed sidebar starts without workspace controls');
+		assert.equal(collapsedTitlebar.domNode.querySelector<HTMLElement>('.ash-sessions-window-mode')!.hidden, true, 'A titlebar created with a collapsed sidebar starts without workspace controls');
 		collapsedTitlebar.dispose();
 		actions.dispose();
 		assert.equal(changed.hasListeners(), false);

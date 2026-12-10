@@ -10,8 +10,7 @@ test('Agent settings show model controls, role definitions and Teams together', 
 	const definitions = join(testWorkspace.directory, '.ash', 'agents');
 	await mkdir(definitions, { recursive: true });
 	await writeFile(join(definitions, 'team-checker.md'), '---\nname: team-checker\ndescription: Review synthetic changes\n---\n\nInspect the synthetic result.\n');
-	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	await expect(page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Agents', exact: true })).toHaveCount(0);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
 	const draft = 'Keep the draft while managing roles and teams';

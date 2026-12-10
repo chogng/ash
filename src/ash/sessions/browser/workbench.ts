@@ -159,7 +159,7 @@ import { IAppServerRemoteAgentService } from '../../workbench/services/remote/co
 import { AppServerRemoteAgentService } from '../../workbench/services/remote/browser/appServerRemoteAgentService.js';
 import { autorun, derived, observableFromEvent, observableSignalFromEvent, type IObservable } from '../../base/common/observable.js';
 import { CustomViewGridPart } from './parts/customViewGridPart.js';
-import { ICustomViewService } from '../services/customView/browser/customViewService.js';
+import { CustomViewService, ICustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewGridPartService } from '../services/customView/browser/customViewGridPartService.js';
 import { ISessionsProvidersService } from '../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import '../../workbench/contrib/sessions/browser/sessionsCoreServices.registration.js';
@@ -171,7 +171,7 @@ import '../../workbench/browser/style.js';
 import './media/style.css';
 import './media/workbench.css';
 import './media/notifications.css';
-import { SHOW_SESSIONS_PICKER_COMMAND_ID } from '../contrib/sessions/browser/sessionsActions.js';
+import { registerSessionSelectionActions, SHOW_SESSIONS_PICKER_COMMAND_ID } from '../contrib/sessions/browser/sessionsActions.js';
 import './actions/sessionsChatActions.js';
 import { NEW_SESSION_ACTION_ID } from '../../workbench/contrib/sessions/common/chatConstants.js';
 import './activityBarAccessibility.js';
@@ -194,7 +194,6 @@ import { localize, localize2 } from '../../nls.js';
 import { BrowserViewUri } from '../../platform/browserView/common/browserViewUri.js';
 import { IBrowserViewWorkbenchService } from '../../workbench/contrib/browserView/common/browserView.js';
 import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
-import type { EditorWorkingSet } from '../../workbench/services/editor/common/editorWorkingSet.js';
 import { MenusRegistry, MenuId } from '../../platform/actions/common/actions.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -216,8 +215,9 @@ import { TextResourcePropertiesService } from '../../workbench/services/textreso
 import { NativeChatPaneFactory } from '../contrib/chat/browser/nativeChatPaneFactory.js';
 import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
-import { ChatConversationPageContext, IsNewSessionContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, SessionsWorkspaceModeContext } from '../common/contextkeys.js';
+import { ChatConversationPageContext, IsNewSessionContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, AgentWindowModeContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
+import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
 import { readNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
@@ -284,7 +284,8 @@ import { EditorParts } from './parts/editorParts.js';
 import { type IEditorPartOptions } from '../../workbench/browser/parts/editor/editorPart.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
 import { IChatWindowService } from '../../workbench/contrib/chatWindow/browser/chatWindow.js';
-import { SessionsEntryService } from '../contrib/layout/browser/sessionsEntryService.js';
+import { ChatWindowService } from '../../workbench/contrib/chatWindow/browser/chatWindowService.js';
+import { AgentWindowService } from '../contrib/agentWindow/browser/agentWindowService.js';
 import { URI } from '../../base/common/uri.js';
 import { SessionsEditorService } from './sessionsEditorService.js';
 import { isImageResource } from '../../workbench/contrib/mediaPreview/common/mediaPreview.js';
@@ -369,7 +370,9 @@ import { getSessionsWindowColorOverrides } from '../common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService, SessionsService } from '../services/sessions/browser/sessionsService.js';
-import { ISessionsEntryService } from '../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type AgentWindowMode, type IAgentWindowHost } from '../services/agentWindow/common/agentWindowService.js';
+import { OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
+import { OPEN_CHAT_CREATION_COMMAND_ID } from '../common/sessionCommands.js';
 import { isRecord } from '../../base/common/types.js';
 import { handoffArtifactToCodeCommand, openLinkedArtifactCommand } from '../contrib/artifact/common/artifactWorkspace.js';
 import { IArtifactPins } from '../contrib/artifact/browser/artifactPins.js';
@@ -378,7 +381,9 @@ import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings
 import { registerLayoutActions } from './layoutActions.js';
 import { registerSessionsTerminalContribution } from '../contrib/terminal/browser/sessionsTerminalContribution.js';
 import { ITerminalProcessService } from '../../platform/terminal/common/terminal.js';
-import { ITerminalService } from '../../workbench/contrib/terminal/browser/terminal.js';
+import { ISessionEditorWorkingSetService } from '../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { restoreLegacyCodeBrowserEditors } from '../contrib/browserView/browser/sessionBrowserView.js';
+import { registerSideChatAction } from '../contrib/chat/browser/sideChatActions.js';
 import { installWorkbenchServiceContributions } from '../../workbench/browser/workbenchServiceContributions.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
 import { PanelPart } from '../../workbench/browser/parts/panel/panelPart.js';
@@ -395,6 +400,7 @@ import { ITitleService } from '../../workbench/services/title/browser/titleServi
 import { getSessionsTitlebarPart, type TitlebarPart } from './parts/titlebarPart.js';
 
 export interface IWorkbenchOptions {
+	readonly agentWindowHost?: IAgentWindowHost;
 	/** Host-owned services are borrowed before this window creates its consumers. */
 	readonly serviceCollection?: ServiceCollection;
 	readonly createAppToolsHost?: (services: IInstantiationService) => IDisposable;
@@ -442,7 +448,10 @@ export abstract class Workbench extends Disposable {
 	private lifecycleService!: ILifecycleService;
 	private sessionsView!: SessionsService;
 	private sessionsPart!: SessionsPart;
-	private showChat!: () => Promise<void>;
+	private agentWindowHost: IAgentWindowHost | undefined;
+	private showConversation!: () => Promise<void>;
+	private openAshChat!: (sessionId: string, threadId: string) => Promise<void>;
+	private openRequestedEntry!: (entry: NonNullable<AgentsWindowHandoff['entry']>) => Promise<void>;
 	private openLinkedArtifact!: (resource: string) => Promise<boolean>;
 	private _whenRestored!: Promise<void>;
 	/** Saved session layouts are restored before the host completes startup. */
@@ -479,6 +488,7 @@ export abstract class Workbench extends Disposable {
 		this.lifecycleService = lifecycleService;
 
 		this._domNode = this.createWorkbenchRoot(options.container);
+		if (options.agentWindowHost) this._domNode.dataset.agentWindowMode = options.agentWindowHost.mode;
 		const { layout, keybindingsReady } = this.registerWindowServices(services, options, layoutConstructor, ownerWindow);
 		this.layoutService = layout;
 
@@ -488,7 +498,33 @@ export abstract class Workbench extends Disposable {
 		const notifications = services.get(INotificationService);
 		this.registerConversationCommands(services);
 		const commandService = services.get(ICommandService);
-		this.showChat = () => commandService.executeCommand<void>('sessions.open.chat');
+		this.agentWindowHost = options.agentWindowHost;
+		this.openAshChat = async (sessionId, threadId) => {
+			const catalog = services.get(ISessionsManagementService);
+			const session = await catalog.readCatalog(sessionId);
+			if (session?.kind !== 'chat' || session.backendSessionId !== undefined || session.status !== 'active'
+				|| !session.chats.some(thread => thread.threadId === threadId && thread.status === 'active')) {
+				throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
+			}
+			await catalog.prepareThread(sessionId, threadId);
+			this.sessionsView.selectChatThread(sessionId, threadId);
+			await commandService.executeCommand(SHOW_ASH_CHAT_COMMAND);
+		};
+		this.openRequestedEntry = async entry => {
+			switch (entry.kind) {
+				case 'project': await commandService.executeCommand('sessions.open.projects', entry.id, 'search'); return;
+				case 'bot': await commandService.executeCommand('sessions.show.bot', entry.id); return;
+				case 'chatCreation': await commandService.executeCommand(OPEN_CHAT_CREATION_COMMAND_ID, entry.id); return;
+				case 'artifactDraft': await commandService.executeCommand(handoffArtifactToCodeCommand, { name: entry.name, content: entry.content }); return;
+				case 'externalChat':
+					if (!await commandService.executeCommand(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, 'chatgpt-web', entry.accountScope, entry.id)) {
+						throw new Error('External Chat conversation is unavailable');
+					}
+			}
+		};
+		this.showConversation = () => options.agentWindowHost?.mode === 'code'
+			? commandService.executeCommand('sessions.open.code', 'conversation')
+			: commandService.executeCommand(options.agentWindowHost && CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND) ? SHOW_CHAT_WORKSPACE_COMMAND : 'sessions.open.chat');
 		this.openLinkedArtifact = resource => commandService.executeCommand<boolean>(openLinkedArtifactCommand, resource);
 		const activitybar = this._register(services.createInstance(ActivityBarPart, this.domNode));
 		const setActivityBarLocation = this.createActivityBar(services, sidebar, activitybar, accountMenu, !!options.api.agentHosts, options.createExternalActivityBarHost);
@@ -517,22 +553,26 @@ export abstract class Workbench extends Disposable {
 
 	async acceptHandoff(options: AgentsWindowHandoff): Promise<void> {
 		await this.whenRestored;
+		if (options.mode && options.mode !== this.agentWindowHost?.mode) throw new Error('The handoff targets a different Agent Window');
 		if (options.artifact) {
 			if (!await this.openLinkedArtifact(options.artifact)) throw new Error(localize({ bundle: 'ash.artifacts', key: 'linkWorkspace' }, 'The artifact’s original workspace is unavailable.'));
 			return;
 		}
-		await this.showChat();
+		if (options.entry) return this.openRequestedEntry(options.entry);
+		if (options.conversation && this.agentWindowHost?.mode === 'chat') return this.openAshChat(options.conversation.sessionId, options.conversation.threadId);
+		await this.showConversation();
 		if (options.conversation) {
 			await this.sessionsView.openThread(options.conversation.sessionId, options.conversation.threadId);
-		}
-		else if (options.draft) {
+			const selected = this.sessionsView.activeSelection;
+			if (selected?.kind !== 'session' || selected.active.session.sessionId !== options.conversation.sessionId || selected.active.threadId !== options.conversation.threadId) throw canceled();
+		} else if (options.draft) {
 			const selected = this.sessionsView.activeSelection;
 			const workspace = this.workspaceSelection();
 			if (selected?.kind !== 'untitled' || !sameWorkspace(selected.session.workspace, workspace)) {
 				this.sessionsView.openNewSession(undefined, { workspace });
 			}
 		}
-		await this.showChat();
+		await this.showConversation();
 		if (options.draft) this.sessionsPart.restoreDraft(options.draft);
 	}
 
@@ -568,10 +608,12 @@ export abstract class Workbench extends Disposable {
 		}
 		// Load service descriptions before consumers so shared dependencies resolve in this window's scope.
 		for (const [id, descriptor] of getSingletonServiceDescriptors()) {
-			if (id !== ISessionsEntryService && !serviceCollection.has(id)) { serviceCollection.set(id, descriptor); }
+			if (id !== IAgentWindowService && !serviceCollection.has(id)) { serviceCollection.set(id, descriptor); }
 		}
 		const hostPolicies = new ServiceCollection(...[...serviceCollection.entries()].filter(([id]) => id === IPolicyService));
 		const windowServices = new ServiceCollection(...[...serviceCollection.entries()].filter(([id]) => id !== IPolicyService));
+		if (options.agentWindowHost) windowServices.set(ICustomViewService, new SyncDescriptor(CustomViewService, [options.agentWindowHost.mode], true));
+		if (options.agentWindowHost?.mode === 'chat') windowServices.set(IChatWindowService, new SyncDescriptor(ChatWindowService, ['chat'], true));
 		windowServices.set(IDiffEditorCommandsService, new SyncDescriptor(SessionsDiffEditorCommandsService, [], true));
 		// The scope's services can persist state while disposing; borrowed storage must outlive them.
 		this._register(storage);
@@ -766,7 +808,7 @@ export abstract class Workbench extends Disposable {
 		const sessions = this._register(services.createInstance(SessionsManagementService, provider.id));
 		services.registerInstance(ISessionsManagementService, sessions);
 		services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, services.get(IChatListCatalog)));
-		const view = this._register(services.createInstance(SessionsService));
+		const view = this._register(services.createInstance(SessionsService, options.agentWindowHost));
 		const windowUsage = services.createInstance(SessionsWindowUsageService);
 		this.logService.trace('sessions.navigation', 'Sessions window started', { count: windowUsage.windowOpenCount, hadPriorWindowOpen: windowUsage.hadPriorWindowOpen });
 		this._register(view.onDidFinishThreadOpen(result => this.logService.trace('sessions.navigation', 'Thread open finished', result)));
@@ -984,9 +1026,11 @@ export abstract class Workbench extends Disposable {
 
 		const contextKeys = this._register(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);
+		if (options.agentWindowHost) AgentWindowModeContext.bindTo(contextKeys).set(options.agentWindowHost.mode);
 		const layout = this._register(services.createInstance(layoutConstructor, this.domNode, {
 			focus: () => this.sessionsPart?.focus(),
 			auxiliaryWindows: services.get(IAuxiliaryWindowService),
+			agentWindowMode: options.agentWindowHost?.mode,
 		}));
 		services.registerInstance(IAgentWorkbenchLayoutService, layout);
 		const notificationService = this._register(services.createInstance(NotificationService));
@@ -1028,17 +1072,17 @@ export abstract class Workbench extends Disposable {
 		ChatContextKeys.imagePreviewPresentation.bindTo(contextKeys).set('popup');
 		// The command palette uses the window context. Each chat widget still supplies its own input context.
 		const replyOnlyInput = ChatContextKeys.replyOnlyInput.bindTo(contextKeys);
-		replyOnlyInput.set(contextKeys.getValue(SessionsWorkspaceModeContext.key) !== 'code');
+		replyOnlyInput.set(contextKeys.getValue(AgentWindowModeContext.key) !== 'code');
 		this._register(toDisposable(() => replyOnlyInput.reset()));
 		const workspaceFolderCount = WorkspaceFolderCountContext.bindTo(contextKeys);
 		workspaceFolderCount.set(workspace.getWorkspace().folders.length);
 		this._register(workspace.onDidChangeWorkspace(() => workspaceFolderCount.set(workspace.getWorkspace().folders.length)));
-		const workspaceModeKeys = new Set([SessionsWorkspaceModeContext.key]);
+		const agentWindowModeKeys = new Set([AgentWindowModeContext.key]);
 		this._register(contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(workspaceModeKeys)) {
-				const mode = contextKeys.getValue<'chat' | 'code'>(SessionsWorkspaceModeContext.key) ?? 'chat';
+			if (event.affectsSome(agentWindowModeKeys)) {
+				const mode = contextKeys.getValue<AgentWindowMode>(AgentWindowModeContext.key) ?? 'chat';
 				replyOnlyInput.set(mode === 'chat');
-				this.sessionsView.setWorkspaceMode(mode);
+				this.sessionsView.setAgentWindowMode(mode);
 			}
 		}));
 		// Locale changes resolve the host, which uses this window's context keys.
@@ -1091,10 +1135,10 @@ export abstract class Workbench extends Disposable {
 		const commandService = services.get(ICommandService);
 		this._register(registerExtensionManagementActions());
 		const preferences = this._register(services.createInstance(SessionsPreferences, this.domNode, async () => {
-			await commandService.executeCommand('sessions.open.code');
+			if (this.agentWindowHost?.mode !== 'chat') await commandService.executeCommand('sessions.open.code');
 			// Code may start with only its tab strip. An explicit Preferences handoff needs visible editor content.
 			this.layoutService.showPart('editor');
-		}, () => services.get(ISessionsEntryService).whenCustomViewReady()));
+		}, () => services.get(IAgentWindowService).whenCustomViewReady()));
 		services.registerInstance(ISessionsPreferences, preferences);
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(Promise.resolve(preferences.confirmClose()).then(confirmed => !confirmed), 'Sessions settings edits');
@@ -1153,7 +1197,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IViewDescriptorService, viewDescriptors);
 		services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
 		services.registerSingleton(IArtifactCanvasEditorService, () => services.createInstance(ArtifactCanvasEditorService));
-		this._register(registerSessionsNavigation());
+		this._register(registerSessionsNavigation(options.agentWindowHost?.mode));
 		const sidebar = this._register(services.createInstance(SidebarPart, this.domNode));
 		return { titlebar, sidebar, flatLayout };
 	}
@@ -1167,6 +1211,10 @@ export abstract class Workbench extends Disposable {
 			if (!accessor.get(IContextKeyService).getValue(AppServerAvailableContext.key)
 				|| this.configurationService.getValue<boolean>(ChatAIDisabledSettingId) === true) return;
 			const { name, content } = value;
+			if (this.agentWindowHost?.mode === 'chat') {
+				await this.agentWindowHost.open('code', { entry: { kind: 'artifactDraft', name, content } });
+				return;
+			}
 			const commands = accessor.get(ICommandService);
 			const management = accessor.get(ISessionsManagementService);
 			const target = await management.resolveNewSessionTarget();
@@ -1182,7 +1230,7 @@ export abstract class Workbench extends Disposable {
 				throw new TypeError('Invalid Design request');
 			}
 			const { content } = value;
-			await accessor.get(ISessionsEntryService).setConversationVisible(true);
+			await accessor.get(IAgentWindowService).setConversationVisible(true);
 			if (this.isDisposed) return;
 			this.sessionsPart.addContext({ id: 'design-source', name: 'design.html', kind: 'file', resolve: async () => ({ name: 'design.html', content }) });
 			this.sessionsPart.appendToDraft(localize('sessions.design.agentRequest', 'Update the attached Design HTML and return a runnable preview.'));
@@ -1190,7 +1238,7 @@ export abstract class Workbench extends Disposable {
 		}));
 		this._register(CommandsRegistry.register('sessions.addContextToAgent', async (_accessor, value) => {
 			const context = value as { readonly id: string; readonly name: string; readonly content: string; };
-			await services.get(ISessionsEntryService).setConversationVisible(true);
+			await services.get(IAgentWindowService).setConversationVisible(true);
 			this.sessionsPart.addContext({ id: context.id, name: context.name, kind: 'file', resolve: async () => ({ name: context.name, content: context.content }) });
 			this.sessionsPart.focus();
 		}));
@@ -1288,7 +1336,7 @@ export abstract class Workbench extends Disposable {
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsActivityBar,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.activity.sidebarHelp', 'The Side position shows navigation icons and names. Use Focus Activity Bar in the Command Palette to reach navigation. When the Activity Bar is outside, this opens a keyboard picker in the main window. In Chat, use Create project beside the Projects list heading. Open Scheduled to manage Chat tasks and their run history. Floating places Inbox and Accounts below navigation and keeps focus in the main window. If there is no room outside, the dock sits along the inside left edge. Floating keeps navigation visible when the sidebar is collapsed. In Top, Accounts is in the title bar. In Side and Bottom, Accounts is at the bottom of the sidebar. Use the title bar sidebar toggle to collapse or expand the sidebar and its controls. New Chat in Chat and New Session in Code open a draft and focus the message input. New Chat stays selected while viewing a Chat conversation or editing a draft. The sidebar shows Pinned, Projects and Recent conversations for the current mode. Enter or Space toggles a group, Left Arrow collapses it and Right Arrow expands it. Code subgroups use folder icons and their chat rows have leading icons. Use Up and Down Arrow, Home and End to move through visible rows. Right-click a chat or press Shift+F10 to pin or unpin it. Fork Conversation is available in the Command Palette. Input tips appear above the message input.') + ' ' + localize('sessions.list.menuHelp', 'Use Tab to reach the change icon button on a saved conversation. Hover or focus a chat to reveal More actions, or press Shift+F10. The menu offers pin, rename, archive, project and group actions, delete and open in new window. In the Copy submenu, copy a deep link, the conversation as Markdown, or its working directory when available. Rename selects the current name for editing in the row. Press Enter to confirm or Escape to cancel. Saved conversations can be moved to a project or removed from their current project. Dragging a pinned conversation to Recents unpins it and keeps its memberships. Organizing a chat preserves its draft and does not send a message. A separate Agent chat window keeps the same conversation and draft. Return to main window or close it to bring the chat back; Keep window on top pins the desktop window above others.') + ' ' + localize('sessions.list.automationFilterHelp', 'Open More Sessions Actions to find Group By, Sort By, and Show. The menu reads the current choices alongside their labels. Use Right Arrow to enter a submenu and Left Arrow to return. Sort By offers a sort field and direction. Show controls comparison groups and task run conversations. Scheduled and Routines keep their run history when these conversations are hidden.') + ' ' + localize('sessions.list.groupAppearanceHelp', 'Focus a group title and press Shift+F10 to change its icon or color. Select Default in the picker to reset it. Choose Pin to move it to Pinned or Unpin to return it to Projects. On a project row, press Tab to reach More project actions. The button and the context menu offer Edit in Code and Project settings in Chat. Use the project form to change the name. Archive and Delete are available when supported. Archive asks for confirmation and archives the project and its active conversations. Deleting a project also requires confirmation.') + ' ' + localize('sessions.list.workspaceProjectHelp', 'In the Code sidebar, focus a project row and press Tab to reach New conversation in this project. Press Enter to open the draft and focus the message input. Use Tab to reach Create project beside the Projects heading. Use Add folder to choose source folders. If you leave the project name blank, it uses the first source folder’s name. Use Change project appearance next to the name to choose an icon and color. Escape closes the picker and returns focus to its button. Right-click a folder group in Recents or press Shift+F10 to copy its path. Use the Command Palette to run Link Unassigned Code Conversations to Folder Projects and review the conversations to link.') + ' ' + localize('sessions.search.navigationHelp', 'Search in the sidebar opens a categorized search panel. Type a name to filter sessions, projects, tasks and bots. Use arrow keys to choose a result and Enter to open it. Escape closes Search and restores focus.') + ' ' + localize({ bundle: 'ash', key: 'windowMode.help' }, 'The title bar workspace mode control switches between Chat / Agents and Code in this window, retaining the current session and draft. The conversation sidebar and Activity Bar actions follow the selected mode. The workspace mode control is hidden when the sidebar is collapsed. New Chat in Chat and New Session in Code open a draft in the selected mode. On pages with the mode control, select the current mode again to return to its conversation. Use arrow keys, Home and End to focus a mode, then Enter or Space to switch pages. In narrow title bars, Back and Forward are available in the Go menu.') + ' ' + localize('sessions.activity.help', 'Sessions Activity Bar\nUse Tab and Shift+Tab to enter navigation and Accounts. Use arrow keys, Home and End to move between actions. Press Enter or Space to open the focused action. Drag icons within their group to reorder them, or choose Move earlier and Move later with the Context Menu key or Shift+F10. Navigation order is saved across restarts and Activity Bar positions. In Top and Bottom, More shows actions that do not fit, starting with pinned shortcuts. Open Accounts and use Right Arrow on Navigation Dock to choose Floating, Side, Top, or Bottom. The current position is checked. The conversation sidebar groups conversations by project, workspace or connected Agent host. In a new Code conversation, use the Run on menu to choose its host before sending. Use arrow keys and Enter to choose, or Escape to close the menu. Each draft keeps its chosen host when switching conversations. Code custom group headings organize tasks; use Tab to reach a task and Enter to open it. Application tools can create, rename and remove groups without deleting tasks. Conversations retain their history, unsent text and attachments when you switch pages. Each session restores its editor tabs. Toggle details, Hide editor and Show editor change the side panel. Use the side panel button at the right edge of the title bar to show or hide the current mode’s panel while keeping its tabs open. Chat and Code remember their panel visibility separately. Files opens the file tree in its editor group. Closing the last tab closes the side panel. Use arrow keys on separators to resize. Collab opens the channel preview and Calls in the sidebar. Settings > Agents manages roles and teams. Use Left and Right to move between its tabs, then Enter or Space to open a view. Projects and Artifacts are product pages selected from the Activity Bar. Projects retains its search and selected project. Materials are organized inside each project. Artifacts opens seven workspaces. Artifacts home returns to the mode list. Each workspace retains its document, selection and viewport. Code retains its own file and comparison tabs when you leave the page. Accounts opens Settings, Account, Navigation Dock, Open IDE and Shortcuts. On Desktop, Open IDE opens or focuses the IDE while keeping the Agents window and its unsent drafts open. Use arrow keys to move through the menu, Enter to choose an action and Escape to close it and return focus to Accounts.') + ' ' + localize('sessions.browser.tabsHelp', 'On Desktop, open a link in Chat to view it in a browser tab beside the conversation. To open a blank browser tab, show the side panel and choose Browser from Add Tab.') + ' ' + localize('sessions.layout.partHelp', 'In Code, use Add Tab in the editor header to open Files, open Changes, or create a terminal tab in the current group. Press Enter to open the menu, use the arrow keys to choose an action, and press Escape to return to the button. In Chat and Code, when the side panel is open, use Maximize Side Panel at the right edge of the window title bar to hide the conversation. Use Restore Side Panel Size in the same place to bring it back. When several tools are open, use Hide tool in a tool header to hide that tool and retain its tabs. Closing a tab leaves other tools open. Open Sources in a project to browse and open its files. Artifact page controls close the whole editor area and return focus to the conversation.') + ' ' + localize('sessions.update.help', 'After an update finishes downloading, Restart to Update appears at the bottom of the sidebar. Tab to the button and press Enter or Space to install the update and restart.') + ' ' + localize('sessions.activity.moreHelp', 'Open More for Collab in Chat, or Routines and Symphony in Code when available. Use Up or Down Arrow to browse, Enter to open an item, or Escape to return to More. Press Right Arrow and Enter to pin or unpin a focused item. Pinned items appear before More and remain available in its menu. You can also unpin an item from its Activity Bar context menu.') + ' ' + localize('customize.activityHelp', 'Customize opens a sidebar with Discover, installed plugins and skills, and Connections. Select an item to open it in the main area.') + ' ' + localize('automations.activityHelp', 'Routines opens Code plans and run history. Create or edit a plan, run it now, pause future runs, or open a result in its conversation.') + ' ' + localize('symphony.activityHelp', 'Symphony schedules tasks inside Ash. The monitor shows conversation messages, status, cumulative tokens and runtime.') + ' ' + localize('pinnedCanvas.activityHelp', 'Use Add Canvas to Sidebar from a Canvas tab menu or the Command Palette to keep a registered Canvas in navigation. Choose its sidebar item to open the full page without switching conversations. Selecting an unavailable Canvas tries to reopen its saved instance. Its page header and sidebar context menu offer Go to Chat, Reconnect Canvas, Remove from Sidebar and Close Canvas. Removing a pin keeps its page in the conversation. Up to five Canvases can be pinned.') + ' ' + localize('agentTrace.activityHelp', 'View Execution Trace opens saved execution from the conversation menu or Command Palette.') + (hasAgentHosts ? ' ' + localize({ bundle: 'ash.workbench', key: 'agentHosts.help' }, 'Use Agents: Manage Connected Hosts in the Command Palette. In Remote Environments, use Tab to reach the connection actions and Escape to close the dialog.') : ''),
+					() => localize('sessions.activity.sidebarHelp', 'The Side position shows navigation icons and names. Use Focus Activity Bar in the Command Palette to reach navigation. When the Activity Bar is outside, this opens a keyboard picker in the main window. In Chat, use Create project beside the Projects list heading. Open Scheduled to manage Chat tasks and their run history. Floating places Inbox and Accounts below navigation and keeps focus in the main window. If there is no room outside, the dock sits along the inside left edge. Floating keeps navigation visible when the sidebar is collapsed. In Top, Accounts is in the title bar. In Side and Bottom, Accounts is at the bottom of the sidebar. Use the title bar sidebar toggle to collapse or expand the sidebar and its controls. New Chat in Chat and New Session in Code open a draft and focus the message input. New Chat stays selected while viewing a Chat conversation or editing a draft. The sidebar shows Pinned, Projects and Recent conversations for the current mode. Enter or Space toggles a group, Left Arrow collapses it and Right Arrow expands it. Code subgroups use folder icons and their chat rows have leading icons. Use Up and Down Arrow, Home and End to move through visible rows. Right-click a chat or press Shift+F10 to pin or unpin it. Fork Conversation is available in the Command Palette. Input tips appear above the message input.') + ' ' + localize('sessions.list.menuHelp', 'Use Tab to reach the change icon button on a saved conversation. Hover or focus a chat to reveal More actions, or press Shift+F10. The menu offers pin, rename, archive, project and group actions, delete and open in new window. In the Copy submenu, copy a deep link, the conversation as Markdown, or its working directory when available. Rename selects the current name for editing in the row. Press Enter to confirm or Escape to cancel. Saved conversations can be moved to a project or removed from their current project. Dragging a pinned conversation to Recents unpins it and keeps its memberships. Organizing a chat preserves its draft and does not send a message. A separate Agent chat window keeps the same conversation and draft. Return to main window or close it to bring the chat back; Keep window on top pins the desktop window above others.') + ' ' + localize('sessions.list.automationFilterHelp', 'Open More Sessions Actions to find Group By, Sort By, and Show. The menu reads the current choices alongside their labels. Use Right Arrow to enter a submenu and Left Arrow to return. Sort By offers a sort field and direction. Show controls comparison groups and task run conversations. Scheduled and Routines keep their run history when these conversations are hidden.') + ' ' + localize('sessions.list.groupAppearanceHelp', 'Focus a group title and press Shift+F10 to change its icon or color. Select Default in the picker to reset it. Choose Pin to move it to Pinned or Unpin to return it to Projects. On a project row, press Tab to reach More project actions. The button and the context menu offer Edit in Code and Project settings in Chat. Use the project form to change the name. Archive and Delete are available when supported. Archive asks for confirmation and archives the project and its active conversations. Deleting a project also requires confirmation.') + ' ' + localize('sessions.list.workspaceProjectHelp', 'In the Code sidebar, focus a project row and press Tab to reach New conversation in this project. Press Enter to open the draft and focus the message input. Use Tab to reach Create project beside the Projects heading. Use Add folder to choose source folders. If you leave the project name blank, it uses the first source folder’s name. Use Change project appearance next to the name to choose an icon and color. Escape closes the picker and returns focus to its button. Right-click a folder group in Recents or press Shift+F10 to copy its path. Use the Command Palette to run Link Unassigned Code Conversations to Folder Projects and review the conversations to link.') + ' ' + localize('sessions.search.navigationHelp', 'Search in the sidebar opens a categorized search panel. Type a name to filter sessions, projects, tasks and bots. Use arrow keys to choose a result and Enter to open it. Escape closes Search and restores focus.') + ' ' + (this.agentWindowHost ? localize({ bundle: 'ash', key: 'windowMode.separateWindowsHelp' }, 'Choose Chat / Agents or Code in the title bar to open or focus that window. Each window retains its drafts and editor tabs. The window control is hidden when the sidebar is collapsed. Choose the current window again to return to its conversation. Use the arrow keys, Home and End to focus a choice, then press Enter or Space to activate it. In narrow title bars, Back and Forward are available in the Go menu.') : localize({ bundle: 'ash', key: 'windowMode.help' }, 'The title bar workspace mode control switches between Chat / Agents and Code in this window, retaining the current session and draft. The conversation sidebar and Activity Bar actions follow the selected mode. The workspace mode control is hidden when the sidebar is collapsed. New Chat in Chat and New Session in Code open a draft in the selected mode. On pages with the mode control, select the current mode again to return to its conversation. Use arrow keys, Home and End to focus a mode, then Enter or Space to switch pages. In narrow title bars, Back and Forward are available in the Go menu.')) + ' ' + localize('sessions.activity.help', 'Sessions Activity Bar\nUse Tab and Shift+Tab to enter navigation and Accounts. Use arrow keys, Home and End to move between actions. Press Enter or Space to open the focused action. Drag icons within their group to reorder them, or choose Move earlier and Move later with the Context Menu key or Shift+F10. Navigation order is saved across restarts and Activity Bar positions. In Top and Bottom, More shows actions that do not fit, starting with pinned shortcuts. Open Accounts and use Right Arrow on Navigation Dock to choose Floating, Side, Top, or Bottom. The current position is checked. The conversation sidebar groups conversations by project, workspace or connected Agent host. In a new Code conversation, use the Run on menu to choose its host before sending. Use arrow keys and Enter to choose, or Escape to close the menu. Each draft keeps its chosen host when switching conversations. Code custom group headings organize tasks; use Tab to reach a task and Enter to open it. Application tools can create, rename and remove groups without deleting tasks. Conversations retain their history, unsent text and attachments when you switch pages. Each session restores its editor tabs. Toggle details, Hide editor and Show editor change the side panel. Use the side panel button at the right edge of the title bar to show or hide the current mode’s panel while keeping its tabs open. Chat and Code remember their panel visibility separately. Files opens the file tree in its editor group. Closing the last tab closes the side panel. Use arrow keys on separators to resize. Collab opens the channel preview and Calls in the sidebar. Settings > Agents manages roles and teams. Use Left and Right to move between its tabs, then Enter or Space to open a view. Projects and Artifacts are product pages selected from the Activity Bar. Projects retains its search and selected project. Materials are organized inside each project. Artifacts opens seven workspaces. Artifacts home returns to the mode list. Each workspace retains its document, selection and viewport. Code retains its own file and comparison tabs when you leave the page. Accounts opens Settings, Account, Navigation Dock, Open IDE and Shortcuts. On Desktop, Open IDE opens or focuses the IDE while keeping the Agents window and its unsent drafts open. Use arrow keys to move through the menu, Enter to choose an action and Escape to close it and return focus to Accounts.') + ' ' + localize('sessions.browser.tabsHelp', 'On Desktop, open a link in Chat to view it in a browser tab beside the conversation. To open a blank browser tab, show the side panel and choose Browser from Add Tab.') + ' ' + localize('sessions.layout.partHelp', 'In Code, use Add Tab in the editor header to open Files, open Changes, or create a terminal tab in the current group. Press Enter to open the menu, use the arrow keys to choose an action, and press Escape to return to the button. In Chat and Code, when the side panel is open, use Maximize Side Panel at the right edge of the window title bar to hide the conversation. Use Restore Side Panel Size in the same place to bring it back. When several tools are open, use Hide tool in a tool header to hide that tool and retain its tabs. Closing a tab leaves other tools open. Open Sources in a project to browse and open its files. Artifact page controls close the whole editor area and return focus to the conversation.') + ' ' + localize('sessions.update.help', 'After an update finishes downloading, Restart to Update appears at the bottom of the sidebar. Tab to the button and press Enter or Space to install the update and restart.') + ' ' + localize('sessions.activity.moreHelp', 'Open More for Collab in Chat, or Routines and Symphony in Code when available. Use Up or Down Arrow to browse, Enter to open an item, or Escape to return to More. Press Right Arrow and Enter to pin or unpin a focused item. Pinned items appear before More and remain available in its menu. You can also unpin an item from its Activity Bar context menu.') + ' ' + localize('customize.activityHelp', 'Customize opens a sidebar with Discover, installed plugins and skills, and Connections. Select an item to open it in the main area.') + ' ' + localize('automations.activityHelp', 'Routines opens Code plans and run history. Create or edit a plan, run it now, pause future runs, or open a result in its conversation.') + ' ' + localize('symphony.activityHelp', 'Symphony schedules tasks inside Ash. The monitor shows conversation messages, status, cumulative tokens and runtime.') + ' ' + localize('pinnedCanvas.activityHelp', 'Use Add Canvas to Sidebar from a Canvas tab menu or the Command Palette to keep a registered Canvas in navigation. Choose its sidebar item to open the full page without switching conversations. Selecting an unavailable Canvas tries to reopen its saved instance. Its page header and sidebar context menu offer Go to Chat, Reconnect Canvas, Remove from Sidebar and Close Canvas. Removing a pin keeps its page in the conversation. Up to five Canvases can be pinned.') + ' ' + localize('agentTrace.activityHelp', 'View Execution Trace opens saved execution from the conversation menu or Command Palette.') + (hasAgentHosts ? ' ' + localize({ bundle: 'ash.workbench', key: 'agentHosts.help' }, 'Use Agents: Manage Connected Hosts in the Command Palette. In Remote Environments, use Tab to reach the connection actions and Escape to close the dialog.') : ''),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsActivityBar,
 				);
@@ -1325,6 +1373,7 @@ export abstract class Workbench extends Disposable {
 		const nativeChat = this._register(services.createInstance(NativeChatPaneFactory));
 		const sessionsPart = this._register(
 			services.createInstance(SessionsPart, this.domNode, {
+				compactChatOnly: this.agentWindowHost?.mode === 'chat',
 				newDraftVisible,
 				createComparisonControls: container => services.createInstance(SessionComparisonControls, container),
 				createSessionActivityBar: (container, hasDesktopChatSource) => services.createInstance(
@@ -1360,6 +1409,7 @@ export abstract class Workbench extends Disposable {
 		const notificationService = services.get(INotificationService);
 		const providerScopes = services.get(ISessionProviderScopeService);
 		const sessionsPart = this.sessionsPart;
+		const compactChat = this.agentWindowHost?.mode === 'chat';
 		const isAgentSessionVisible = () => layout.isPartVisible('sessions') && !sessionsPart.hasDesktopChatSource.get();
 		this._register(autorun(reader => {
 			const { visibleSelections, activeSelection } = view.getSelection(reader);
@@ -1387,8 +1437,8 @@ export abstract class Workbench extends Disposable {
 					if (target.type === 'sessionTarget') {
 						await scope.services.chat.readThread(target.sessionId, target.threadId);
 						assertCurrent();
-						await view.openThread(scope.identity(target.sessionId), scope.identity(target.threadId), options);
-						if (!signal.aborted && !isAgentSessionVisible()) await this.showChat();
+						await view.openThread(scope.identity(target.sessionId), scope.identity(target.threadId), compactChat ? { reveal: 'code' } : options);
+						if (!compactChat && !signal.aborted && !isAgentSessionVisible()) await this.showConversation();
 					} else {
 						const store = services.get(ISessionsProvidersService).getProvider(scope.providerId)?.automations;
 						if (!store?.getAutomationByBackendId) throw new Error(localize('chat.tool.resultUnavailable', 'This result is unavailable on its originating host.'));
@@ -1401,7 +1451,11 @@ export abstract class Workbench extends Disposable {
 				} finally { listener.dispose(); }
 			},
 			createNewConversation: async options => {
-				if (!options) { await commandService.executeCommand('sessions.newSession'); return true; }
+				if (!options || compactChat) {
+					if (options?.providerId || options?.agent) return false;
+					await commandService.executeCommand('sessions.newSession');
+					return true;
+				}
 				// Select the Agent presentation before creating its mode-scoped draft.
 				if (options?.focus) await commandService.executeCommand('sessions.open.code');
 				const created = await commandService.executeCommand<IUntitledChatSession | undefined>(NEW_SESSION_ACTION_ID, options.providerId);
@@ -1416,10 +1470,11 @@ export abstract class Workbench extends Disposable {
 			prepareConversationLink: (sessionId, threadId) => conversationLinks.prepare(sessionId, threadId),
 			prepareConversation: (sessionId, threadId) => conversationLinks.prepareConversation(sessionId, threadId),
 			openConversationLink: async (address, options) => {
-				const { sessionId, threadId } = await conversationLinks.open(address, view, options);
+				const { sessionId, threadId } = await conversationLinks.open(address, view, { ...options, reveal: compactChat ? 'code' : undefined });
+				if (compactChat) return;
 				const selected = view.activeSelection;
 				if (selected?.kind !== 'session' || selected.active.session.sessionId !== sessionId || selected.active.threadId !== threadId) return;
-				if (!isAgentSessionVisible()) await this.showChat();
+				if (!isAgentSessionVisible()) await this.showConversation();
 				focusConversation(sessionId, threadId);
 			},
 			getActiveConversation: () => {
@@ -1438,7 +1493,7 @@ export abstract class Workbench extends Disposable {
 					updatedAt: chat.updatedAt?.getTime(),
 				}))),
 			appendToActiveDraft: text => {
-				void this.showChat().then(() => {
+				void this.showConversation().then(() => {
 					sessionsPart.appendToDraft(text);
 					sessionsPart.focus();
 				}).catch(error => notificationService.error(String(error)));
@@ -1449,13 +1504,19 @@ export abstract class Workbench extends Disposable {
 					sessionId = sessionIdentity(providerId, sessionId, primaryProviderId);
 					threadId = sessionIdentity(providerId, threadId, primaryProviderId);
 				}
+				if (compactChat) {
+					const session = await sessions.readCatalog(sessionId);
+					if (session?.kind === 'chat' && session.backendSessionId === undefined) await this.openAshChat(sessionId, threadId);
+					else await view.openThread(sessionId, threadId, { reveal: 'code' });
+					return;
+				}
 				// Visible Code and Chat panes keep their current composition and draft owner.
-				if (!isAgentSessionVisible()) await this.showChat();
+				if (!isAgentSessionVisible()) await this.showConversation();
 				await view.openThread(sessionId, threadId);
 				focusConversation(sessionId, threadId);
 			},
 			openSideConversation: async (sessionId, threadId) => {
-				if (!isAgentSessionVisible()) await this.showChat();
+				if (!isAgentSessionVisible()) await this.showConversation();
 				await view.openThread(sessionId, threadId, { sideBySide: true });
 				focusConversation(sessionId, threadId);
 			},
@@ -1499,7 +1560,7 @@ export abstract class Workbench extends Disposable {
 			dialogService: services.get(IDialogService),
 			fileDialogService,
 			saveAsResource: defaultName => fileDialogService.pickFileToSave(URI.file(`/${defaultName}`)),
-			replaceEditorResource: (source, input, replacement) => services.get(ISessionsEntryService).replaceEditorResource(source.id, input, replacement),
+			replaceEditorResource: (source, input, replacement) => services.get(IAgentWindowService).replaceEditorResource(source.id, input, replacement),
 			titleActions: { menuService: menus, contextMenuProvider: contextMenus },
 		};
 		return this._register(services.createInstance(EditorParts, this.domNode, editorOptions));
@@ -1520,8 +1581,8 @@ export abstract class Workbench extends Disposable {
 		const editors = this._register(services.createInstance(SessionsEditorService, editor));
 		documentServices.registerInstance(IEditorService, editors);
 		documentServices.registerInstance(IEditorGroupsService, editors);
-		if (!services.has(ISessionsEntryService)) {
-			services.registerSingleton(ISessionsEntryService, () => documentServices.createInstance(SessionsEntryService));
+		if (!services.has(IAgentWindowService)) {
+			services.registerSingleton(IAgentWindowService, () => documentServices.createInstance(AgentWindowService, options.agentWindowHost));
 		}
 		services.registerInstance(IEditorPartsService, editor);
 		services.registerInstance(IEditorPart, editor);
@@ -1561,15 +1622,16 @@ export abstract class Workbench extends Disposable {
 		options: IWorkbenchOptions,
 		sidebar: SidebarPart,
 		serviceContributionReady: Promise<void>[],
-	): { auxiliarybar: AuxiliaryBarPart; panel: PanelPart; customViewPart: CustomViewGridPart; } {
+	): { auxiliarybar: AuxiliaryBarPart; panel: PanelPart | undefined; customViewPart: CustomViewGridPart; } {
 		const auxiliarybar = this._register(services.createInstance(AuxiliaryBarPart, this.domNode, { id: 'auxiliarybar' }));
-		const panel = this._register(services.createInstance(PanelPart, this.domNode));
+		const panel = options.agentWindowHost?.mode === 'chat' ? undefined : this._register(services.createInstance(PanelPart, this.domNode));
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
-		const panes = this._register(services.createInstance(PaneCompositePartService, new Map<ViewContainerLocation, PaneCompositePart>([
+		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
 			[ViewContainerLocation.Sidebar, sidebar],
 			[ViewContainerLocation.AuxiliaryBar, auxiliarybar],
-			[ViewContainerLocation.Panel, panel],
-		])));
+		]);
+		if (panel) paneParts.set(ViewContainerLocation.Panel, panel);
+		const panes = this._register(services.createInstance(PaneCompositePartService, paneParts));
 		services.registerInstance(IPaneCompositePartService, panes);
 		const views = this._register(services.createInstance(ViewsService));
 		services.registerInstance(IViewsService, views);
@@ -1588,7 +1650,7 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchLayout(
 		services: InstantiationService,
 		editor: EditorParts,
-		{ titlebar, sidebar, activitybar, auxiliarybar, panel, customview }: { titlebar: TitlebarPart; sidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; panel: Part; customview: Part; },
+		{ titlebar, sidebar, activitybar, auxiliarybar, panel, customview }: { titlebar: TitlebarPart; sidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; panel?: Part; customview: Part; },
 	): void {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
@@ -1599,9 +1661,9 @@ export abstract class Workbench extends Disposable {
 			['sessions', this.sessionsPart],
 			['editor', editor.area],
 			['auxiliarybar', auxiliarybar],
-			['panel', panel],
 			['customview', customview],
 		]);
+		if (panel) parts.set('panel', panel);
 		layout.createWorkbenchLayout(parts, editor);
 		const auxiliaryBarVisible = AuxiliaryBarVisibleContext.bindTo(contextKeys);
 		const editorAreaVisible = EditorAreaVisibleContext.bindTo(contextKeys);
@@ -1634,9 +1696,7 @@ export abstract class Workbench extends Disposable {
 		this._register(CommandsRegistry.register('ash.sessions.toggleBrowser', async () => {
 			if (contextKeys.getValue(SessionsCodeEditorContext.key) !== true) return;
 			if (!await editor.toggleToolEditors(input => input.resource.scheme === BrowserViewUri.scheme)) {
-				const retained = browsers.getKnownBrowserViews().values().next().value;
-				if (retained) await editors.openEditor(retained, { pinned: true });
-				else await openBlankBrowser();
+				await openBlankBrowser();
 			}
 			updateBrowserContext();
 		}));
@@ -1646,14 +1706,8 @@ export abstract class Workbench extends Disposable {
 				await browsers.createBrowserView({ initialUrl, owner: { type: 'user' } }, undefined, { target: editor.resolveAddTabTarget(address) });
 				return true;
 			}
-			let opened = false;
-			if (contextKeys.getValue(ChatConversationPageContext.key) === true) {
-				await services.get(ISessionsEntryService).openConversationBrowser(async target => {
-					await browsers.createBrowserView({ initialUrl, owner: { type: 'user' } }, undefined, { target });
-					opened = true;
-				});
-			}
-			return opened;
+			if (contextKeys.getValue(ChatConversationPageContext.key) !== true) return false;
+			return openChatBrowserTab(initialUrl, services.get(IAgentWindowService), browsers, editors);
 		}));
 		const browserTool = {
 			command: {
@@ -1703,14 +1757,14 @@ export abstract class Workbench extends Disposable {
 		const customViews = services.get(ICustomViewService);
 		const getActivityBarLocation = () => configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
 		// Capture focus before the layout observer covers any of the existing Parts.
-		services.get(ISessionsEntryService);
+		services.get(IAgentWindowService);
 		this._register(autorun(reader => {
 			const opening = customViews.activeCustomViewOpen.read(reader);
 			const descriptor = opening?.descriptor;
 			customViewPart.setView(descriptor?.ctor ? descriptor : undefined);
 			layout.updateParts(() => {
 				layout.setCustomViewVisible(!!opening, descriptor?.editorInput ? 'editor' : 'customView');
-				titlebar.setWorkspaceModeControlHidden(descriptor?.hideWorkspaceModeControl === true);
+				titlebar.setWindowModeControlHidden(descriptor?.hideWindowModeControl === true);
 				setActivityBarLocation(getActivityBarLocation(), descriptor?.hideActivityBarRail);
 			});
 			if (opening?.source === 'explicit') customViewPart.focusActiveView();
@@ -1736,7 +1790,7 @@ export abstract class Workbench extends Disposable {
 		services: InstantiationService,
 		options: IWorkbenchOptions,
 		editor: EditorParts,
-	): { contributions: WorkbenchContributionHost; terminalContribution: ReturnType<typeof registerSessionsTerminalContribution>; } {
+	): { contributions: WorkbenchContributionHost; terminalContribution: ReturnType<typeof registerSessionsTerminalContribution> | undefined; } {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
 		const configurationService = this.configurationService;
@@ -1744,9 +1798,11 @@ export abstract class Workbench extends Disposable {
 		if (options.createAppToolsHost) this._register(options.createAppToolsHost(services));
 		services.get(IArtifactPins);
 		this._register(new SessionsModernUIContribution(this.domNode, configurationService));
-		this._register(registerLayoutActions(layout, this.sessionsView, contextKeys, editor, configurationService, this.sessionsPart.hasDesktopChatSource));
+		this._register(registerLayoutActions(layout, contextKeys, editor));
+		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.hasDesktopChatSource));
+		if (options.agentWindowHost?.mode !== 'chat') this._register(registerSideChatAction(editor, contextKeys));
 		this._register(registerAddFileAsContextAction(this.sessionsPart));
-		const terminalContribution = this._register(registerSessionsTerminalContribution(layout, contextKeys, editor));
+		const terminalContribution = options.agentWindowHost?.mode === 'chat' ? undefined : this._register(registerSessionsTerminalContribution(layout, contextKeys, editor));
 		const timeline = this.domNode.ownerDocument.defaultView!.performance;
 		const contributions = this._register(
 			WorkbenchContributionsRegistry.createHost(services, undefined, options.contributionIds, measureWorkbenchContributions(timeline)),
@@ -1766,7 +1822,7 @@ export abstract class Workbench extends Disposable {
 		editor: EditorParts,
 		startup: {
 			contributions: WorkbenchContributionHost;
-			terminalContribution: ReturnType<typeof registerSessionsTerminalContribution>;
+			terminalContribution: ReturnType<typeof registerSessionsTerminalContribution> | undefined;
 
 			workspaceProjectionReady: DeferredPromise<void>;
 			hasBrowser: boolean;
@@ -1777,15 +1833,15 @@ export abstract class Workbench extends Disposable {
 		const view = this.sessionsView;
 		const storage = services.get(IStorageService);
 		const sessions = services.get(ISessionsManagementService);
-		const entryLayout = services.get(ISessionsEntryService);
+		const agentWindow = services.get(IAgentWindowService);
 		// Stop layout persistence before Parts are released; the service scope otherwise outlives their editor grids.
-		this._register(toDisposable(() => entryLayout.dispose()));
+		this._register(toDisposable(() => agentWindow.dispose()));
 		this.lifecycleService.phase = LifecyclePhase.Ready;
 		// Configuration initialization above owns its first load and reports unavailable workspace settings.
 		// Re-reading all workspace files here would turn a disconnected backend into a fatal startup error.
 		const whenRestored = Promise.all(ready).then(async () => {
 			if (!this.isDisposed && options.initialWorkspaceReady) this.configurationService.updateWorkspace(options.workspace());
-			await this.restoreSession(entryLayout, contributions, () => {
+			await this.restoreSession(agentWindow, contributions, () => {
 				// Terminal editors can wait on PTY recovery during layout restore. Publish the
 				// selected execution directory first, including when the catalog is still hydrating.
 				const selection = view.activeSelection;
@@ -1799,7 +1855,7 @@ export abstract class Workbench extends Disposable {
 				void workspaceProjectionReady.complete();
 			});
 			if (this.isDisposed) return;
-			await this.restoreEditorWorkingSet(services, editor, entryLayout, terminalContribution, workspaceProjectionReady.p, hasBrowser);
+			if (terminalContribution) await this.restoreEditorToolTabs(services, editor, terminalContribution, workspaceProjectionReady.p, hasBrowser);
 			if (!this.isDisposed && options.nativeHostApi) {
 				await services.get(IChatWindowService).restoreWindows();
 			}
@@ -1809,10 +1865,9 @@ export abstract class Workbench extends Disposable {
 		return whenRestored;
 	}
 
-	private async restoreEditorWorkingSet(
+	private async restoreEditorToolTabs(
 		services: InstantiationService,
 		editor: EditorParts,
-		entryLayout: ISessionsEntryService,
 		terminalContribution: ReturnType<typeof registerSessionsTerminalContribution>,
 		workspaceProjectionReady: Promise<void>,
 		hasBrowser: boolean,
@@ -1823,18 +1878,12 @@ export abstract class Workbench extends Disposable {
 		using suppression = this.layoutService.suppressEditorPartAutoVisibility();
 		const previousGroups = new Set(editor.groups.map(group => group.id));
 		const previousActive = editor.activeGroup;
-		const legacyBrowser = hasBrowser && services.get(IStorageService).get('sessions.browser.editorState', StorageScope.WORKSPACE);
 		try {
-			if (legacyBrowser && !editor.groups.some(group => group.inputs.some(input => input.resource.scheme === BrowserViewUri.scheme))) {
-				await editor.applyWorkingSet(JSON.parse(legacyBrowser) as EditorWorkingSet, { preserveFocus: true, preserveGroups: [...previousGroups] });
+			if (hasBrowser) await restoreLegacyCodeBrowserEditors(editor, services.get(IStorageService));
+			if (appServer.isAvailable && !this.isDisposed) {
+				await services.invokeFunction(terminalContribution.startRestoringTabs, workspaceProjectionReady);
 			}
-			if (appServer.isAvailable) {
-				const terminals = services.get(ITerminalService);
-				await terminals.whenConnected;
-				await workspaceProjectionReady;
-				if (!this.isDisposed) await services.invokeFunction(terminalContribution.startRestoringTabs);
-			}
-			await entryLayout.checkpointEditorLayout();
+			await services.get(ISessionEditorWorkingSetService).checkpoint();
 		} catch (error) { notifications.error(getErrorMessage(error)); }
 		if (!contextKeys.getValue(SessionsCodeEditorContext.key)) {
 			for (const group of editor.groups) if (!previousGroups.has(group.id)) editor.setGroupVisible(group.id, false);
@@ -1843,7 +1892,7 @@ export abstract class Workbench extends Disposable {
 	}
 
 	private async restoreSession(
-		entryLayout: ISessionsEntryService,
+		agentWindow: IAgentWindowService,
 		contributions: WorkbenchContributionHost,
 
 		publishWorkspaceReady: () => void,
@@ -1852,9 +1901,9 @@ export abstract class Workbench extends Disposable {
 		if (this.isDisposed) return;
 		await view.initialize();
 		if (this.isDisposed) return;
-		if (!view.activeSelection) view.openNewSession(undefined, { source: 'restore' });
+		if (!view.activeSelection && this.agentWindowHost?.mode !== 'chat') view.openNewSession(undefined, { source: 'restore' });
 		publishWorkspaceReady();
-		await entryLayout.restore();
+		await agentWindow.restore();
 		if (this.isDisposed) return;
 		const revision = view.navigationRevision;
 		void this.sessionsPart.didActiveCodeHistoryFail().then(failed => {

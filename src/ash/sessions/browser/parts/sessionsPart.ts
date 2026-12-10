@@ -41,6 +41,7 @@ import type {
 } from '../../services/sessions/common/sessionsConversation.js';
 
 export interface SessionsPartOptions {
+	readonly compactChatOnly?: boolean;
 	readonly newDraftVisible: IObservable<boolean>;
 	readonly createChatPane: (
 		container: HTMLElement,
@@ -378,7 +379,7 @@ export class SessionsPart extends Part implements ISessionsConversationService {
 		const active = source ?? [...this.entries].find(([, view]) => view === this.activeAgentView)?.[0] ?? 'empty';
 		this.splitActive.set(this.agentViewsVisible && entries.length > 1 && this.activeGridId !== undefined);
 		this.content.classList.toggle('single-chat', entries.length === 1);
-		this.grid.reconcile(entries.length ? entries : [{ id: 'empty', view: this.empty }], active, desktopChat === undefined);
+		this.grid.reconcile(entries.length ? entries : [{ id: 'empty', view: this.empty }], active, desktopChat === undefined && !this.options.compactChatOnly);
 		this.updateInfoContext();
 	}
 

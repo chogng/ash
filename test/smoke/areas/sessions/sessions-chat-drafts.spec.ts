@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -12,35 +13,51 @@ import { connectProfile } from './sessionProfileFixture.js';
 
 test.use({ video: 'on' });
 
-test('Agents switches a Sessions conversation from Chat to Code with the same automatically saved input', { tag: ['@electron-app-server'] }, async ({ application, workbench }) => {
-	const page = await workbench.openAgentsWindow('electron');
-	// Exercise the shared Sessions conversation, whose Chat and Code panes have the same draft identity.
-	await seedStorageOnNextLoad(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }, {
-		'sessions.layout.activeEntry': { value: 'sessions.open.chat', target: StorageTarget.MACHINE },
+test.extend({ openWorkspace: false })('Chat and Code restore their own drafts and window sizes together', { tag: ['@electron-app-server'] }, async ({ application, workbench, reloadWorkbench }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const chatPage = await workbench.openAgentsWindow('electron');
+	await seedStorageOnNextLoad(application, chatPage, { scope: StorageScope.WORKSPACE, id: 'sessions' }, {
+		'sessions.layout.activeEntry.chat': { value: 'sessions.show.ashChat', target: StorageTarget.MACHINE },
 	});
-	await workbench.reloadWindow(page);
-	const slot = page.locator('.ash-sessions-chat-slot.active:visible');
-	const editor = new Editor(slot);
-	const composer = slot.locator('[data-untitled-session-id]');
-	await expect(slot).toHaveAttribute('data-conversation-kind', 'chat');
-	await expect(composer).toHaveAttribute('data-untitled-session-id', /.+/);
-	const identity = (await composer.getAttribute('data-untitled-session-id'))!;
-	await editor.waitForEditorFocus();
-	await editor.waitForTypeInEditor('Keep this input when switching to Code');
-	const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-	await code.click();
-	await expect(code).toHaveAttribute('aria-pressed', 'true');
-	await expect(slot).toHaveAttribute('data-conversation-kind', 'code');
-	await expect(composer).toHaveAttribute('data-untitled-session-id', identity);
-	await editor.waitForEditorContents(text => text === 'Keep this input when switching to Code');
+	await workbench.reloadWindow(chatPage);
+	const chatDraft = (page: Page) => page.locator('.ash-native-chat-widget .ash-chat[data-untitled-session-id]');
+	const codeDraft = (page: Page) => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat[data-untitled-session-id]');
+	const chat = new Editor(chatDraft(chatPage));
+	await chat.input.focus();
+	await chat.waitForTypeInEditor('Unsent Chat draft');
+	const codePage = await new Workbench(chatPage).switchAgentWindowMode('code');
+	expect(codePage).not.toBe(chatPage);
+	const code = new Editor(codeDraft(codePage));
+	await code.input.focus();
+	await code.waitForTypeInEditor('Unsent Code draft');
+	expect(await chatDraft(chatPage).getAttribute('data-untitled-session-id')).not.toBe(await codeDraft(codePage).getAttribute('data-untitled-session-id'));
+	await chat.waitForEditorContents(text => text === 'Unsent Chat draft');
+	for (const [page, width] of [[chatPage, 1_010], [codePage, 1_170]] as const) {
+		const nativeWindow = await application.browserWindow(page);
+		await nativeWindow.evaluate((window, width) => window.setBounds({ width }), width);
+		await expect.poll(() => nativeWindow.evaluate(window => window.getBounds().width)).toBe(width);
+		await nativeWindow.dispose();
+	}
+	const restarted = await reloadWorkbench('quit');
+	if (!('windows' in restarted.application)) throw new Error('Expected Electron');
+	const restored = restarted.application;
+	await expect.poll(() => restored.windows().filter(page => page.url().endsWith('/sessions/electron-browser/sessions.html')).length).toBe(2);
+	const restoredChat = await restarted.workbench.openAgentsWindow('electron', 'chat');
+	const restoredCode = await restarted.workbench.openAgentsWindow('electron', 'code');
+	await new Editor(chatDraft(restoredChat)).waitForEditorContents(text => text === 'Unsent Chat draft');
+	await new Editor(codeDraft(restoredCode)).waitForEditorContents(text => text === 'Unsent Code draft');
+	for (const [page, width] of [[restoredChat, 1_010], [restoredCode, 1_170]] as const) {
+		const nativeWindow = await restored.browserWindow(page);
+		expect(await nativeWindow.evaluate(window => window.getBounds().width)).toBe(width);
+		await nativeWindow.dispose();
+	}
 });
 
 test('Sessions sidebar hides blank drafts and restores parked content drafts', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
-	let page = await workbench.openAgentsWindow(target.kind);
+	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	if (target.kind === 'browser') {
 		await expect.poll(() => page.evaluate(() => globalThis.ashWebWorkbenchHost?.api.appServer.getConnectionState())).toBe('ready');
 	}
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	const active = () => page.locator('.ash-sessions-chat-slot.active:visible :is(.ash-chat,.ash-native-chat):visible');
 	const drafts = () => page.locator('.ash-sessions-list:visible [data-item^="untitled:"]');
 	const draftRow = () => drafts().getByRole('button', { name: 'New Chat (draft)', exact: true });
@@ -73,11 +90,10 @@ test('Sessions sidebar hides blank drafts and restores parked content drafts', {
 	await expect(draftRow()).toHaveText('New Chat (draft)');
 	await expect(active()).toHaveAttribute('data-untitled-session-id', identity!);
 	await new Editor(active()).waitForEditorContents(text => text === 'Keep this unsent sidebar draft');
-	const modes = page.locator('.ash-window-mode-control');
-	await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	const chatPage = await new Workbench(page).switchAgentWindowMode('chat');
 	if (target.kind === 'electron') {
-		await expect(page.locator('.ash-chat-navigation-list')).toBeVisible();
-		await modes.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(chatPage.locator('.ash-chat-navigation-list')).toBeVisible();
+		expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 	}
 	await expect(drafts()).toHaveCount(1);
 	editor = new Editor(active());
@@ -140,8 +156,7 @@ for (const locale of ['en', 'zh-CN']) {
 			if (!await enabled.isChecked()) await enabled.press('Space');
 			await expect(enabled).toBeChecked();
 			await workbench.page.locator('.ash-modal-editor-close').click();
-			let page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: copy.code, exact: true }).click();
+			let page = await workbench.openAgentsWindow(target.kind, 'code');
 			await page.locator('[data-action-id="sessions.newSession"] button').click();
 			const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');

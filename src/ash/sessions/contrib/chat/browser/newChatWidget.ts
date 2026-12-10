@@ -17,7 +17,7 @@ import { IChatWidgetService, type ChatMessagePresentation } from '../../../../wo
 import { ChatConfiguration } from '../../../../workbench/contrib/chat/common/constants.js';
 import { ChatWidget } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ChatInputTipPresenter } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputTipPresenter.js';
 import { IVoiceModeOnboardingService } from '../../../../workbench/contrib/agentsVoice/browser/voiceModeOnboarding.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
@@ -81,7 +81,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		const replyOnly = input?.replyOnly === true;
 		const turnChanges = instantiationService.createInstance(SessionsChatResponseFileChangesProvider, model);
 		const codePresentation = observableFromEvent('Code presentation', contextKeys.onDidChangeContext,
-			() => contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code');
+			() => contextKeys.getValue(AgentWindowModeContext.key) === 'code');
 		super(container, panelId, model, createNewSession, contextMenus, contextViews, commands, accessibleViews, notifications,
 			undefined, editors, undefined,
 			(inputContainer, delegate) => {

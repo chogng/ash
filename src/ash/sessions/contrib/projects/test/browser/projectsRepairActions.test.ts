@@ -90,7 +90,7 @@ class Fixture extends Disposable {
 	}
 
 	async run(id: string) {
-		this.contexts.setContext('sessions.workspaceMode', 'code');
+		this.contexts.setContext('sessions.agentWindowMode', 'code');
 		return this.services.invokeFunction(CommandsRegistry.getCommand(id)!);
 	}
 

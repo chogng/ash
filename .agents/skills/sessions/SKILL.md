@@ -28,7 +28,7 @@ Start with `src/ash/sessions/README.md`, then read only the specifications relev
 | Session/chat model, services, provider contract, core data flow | `src/ash/sessions/SESSIONS.md` |
 | Automations ownership, routing, migration, persistence, and run lifecycle | `src/ash/sessions/AUTOMATIONS.md` |
 | Workbench parts, grid, title bar, editor presentation | `src/ash/sessions/LAYOUT.md` |
-| Session-aware layout state and restoration | `src/ash/sessions/LAYOUT_CONTROLLER.md` |
+| Code editor working-set state and restoration | `src/ash/sessions/EDITOR_WORKING_SETS.md` |
 | Single-pane behavior and expected compositions | `src/ash/sessions/SINGLE_PANE_SCENARIOS.md` |
 | Sessions sidebar list, grouping, filtering, and persistence | `src/ash/sessions/SESSIONS_LIST.md` |
 | Phone layout and mobile components | `src/ash/sessions/MOBILE.md` |

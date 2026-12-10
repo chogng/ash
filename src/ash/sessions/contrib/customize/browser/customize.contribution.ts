@@ -16,7 +16,7 @@ import { EditorInputCapabilities } from '../../../../workbench/common/editor.js'
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW, CustomizeEditorPane } from './customizeEditor.js';
 import { CustomizeView } from './views/customizeView.js';
 
@@ -43,10 +43,10 @@ registerAction2(class OpenCustomize extends Action2 {
 		});
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
-		const entries = accessor.get(ISessionsEntryService);
+		const entries = accessor.get(IAgentWindowService);
 		const editors = accessor.get(IEditorPart);
 		await entries.openEntry({
-			id: 'customize', workspaceMode: 'current', activityContext: 'sessions.activity.customizeSelected', content: 'editor', showEditorTabs: false,
+			id: 'customize', agentWindowMode: 'current', activityContext: 'sessions.activity.customizeSelected', content: 'editor', showEditorTabs: false,
 			sidebarContainerId: CUSTOMIZE_NAVIGATION_CONTAINER,
 			restoreCommand: 'sessions.open.customize', focus: 'editor',
 			editorInput: {

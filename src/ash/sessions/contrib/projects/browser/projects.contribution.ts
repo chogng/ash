@@ -21,10 +21,10 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { CREATE_PROJECT_COMMAND } from './projectsActions.js';
-import { ProjectsEditorPane } from './projectsEditor.js';
+import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService, ProjectsViewService, projectsViewContainerId, projectsViewId } from './projectsViewService.js';
 import { IProjectMaterialFileService, ProjectMaterialFileService } from './projectMaterialFileService.js';
 import { IProjectDialogService } from './projectDialogService.js';
@@ -58,13 +58,13 @@ registerEditorPane({
 	id: 'sessions.editor.projects',
 	name: localize('projects.title', 'Projects'),
 	canOpen: input => (input.resource.scheme === 'ash-projects' ? EditorPaneMatch.Default : EditorPaneMatch.None),
-	create: options => options.instantiationService!.createInstance(ProjectsEditorPane),
+	create: options => options.instantiationService!.createInstance(ProjectsEditor),
 });
 
 CommandsRegistry.register(CREATE_PROJECT_COMMAND, async accessor => {
 	const contextKeys = accessor.get(IContextKeyService);
 	const views = accessor.get(IViewsService);
-	const inCode = () => contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code';
+	const inCode = () => contextKeys.getValue(AgentWindowModeContext.key) === 'code';
 	if (inCode()) {
 		const dialogs = accessor.get(IProjectDialogService);
 		const target = await revealCodeProjectCreationTarget(views);

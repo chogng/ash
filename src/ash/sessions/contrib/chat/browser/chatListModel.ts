@@ -12,7 +12,7 @@ import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -84,12 +84,12 @@ export interface ChatListEntry extends SessionListOrganization {
 	readonly getActions?: (signal: AbortSignal, sidebarContainerId?: string) => readonly IAction[] | Promise<readonly IAction[]>;
 }
 
-export async function showChatListConversation(commands: ICommandService, layout: ISessionsEntryService, command: string,
+export async function showChatListConversation(commands: ICommandService, agentWindow: IAgentWindowService, command: string,
 	signal: AbortSignal, sidebarContainerId?: string): Promise<boolean> {
 	if (signal.aborted) return false;
 	if (sidebarContainerId === undefined) return await commands.executeCommand(command) !== false && !signal.aborted;
-	const entry = await commands.executeCommand<ISessionsEntry>(command, CHAT_WORKSPACE_ENTRY_REQUEST);
-	return layout.openSidebarConversation(entry, sidebarContainerId, signal);
+	const entry = await commands.executeCommand<IAgentWindowEntry>(command, CHAT_WORKSPACE_ENTRY_REQUEST);
+	return agentWindow.openSidebarConversation(entry, sidebarContainerId, signal);
 }
 
 export function getChatListEntryProject(
@@ -325,7 +325,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		@ISessionsListModelService list: ISessionsListModelService,
 		@ISessionGroupsService groups: ISessionGroupsService,
 		@ICommandService commands: ICommandService,
-		@ISessionsEntryService layout: ISessionsEntryService,
+		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@ISessionsSearchService search: ISessionsSearchService,
 		@ISessionsManagementService management: ISessionsManagementService,
@@ -363,7 +363,12 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				}
 			}
 			const openThread = async (signal: AbortSignal, sessionId: string, threadId: string, sidebarContainerId?: string) => {
-				if (await showChatListConversation(commands, layout, SHOW_ASH_CHAT_COMMAND, signal, sidebarContainerId)) {
+				if (agentWindow.hostMode === 'code') {
+					signal.throwIfAborted();
+					await agentWindow.open('chat', { conversation: { sessionId, threadId } });
+					return;
+				}
+				if (await showChatListConversation(commands, agentWindow, SHOW_ASH_CHAT_COMMAND, signal, sidebarContainerId)) {
 					view.selectChatThread(sessionId, threadId);
 				}
 			};

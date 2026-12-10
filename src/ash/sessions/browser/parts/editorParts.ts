@@ -1,6 +1,7 @@
 import './media/editorPart.css';
 import { isEditorPaneWithSelection } from '../../../workbench/common/editor.js';
 import { isEditorPaneWithViewState } from '../../../workbench/browser/parts/editor/editorWithViewState.js';
+import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { TextEditorSelectionSource } from '../../../platform/editor/common/editor.js';
 import { SessionSideChatEditorInput } from '../../contrib/chat/browser/sessionSideChatEditorInput.js';
 import { Emitter } from '../../../base/common/event.js';
@@ -139,6 +140,13 @@ export class EditorParts extends WorkbenchEditorParts {
 	private readonly revealed = this._register(new Emitter<void>());
 	public readonly onDidRevealActiveEditor = this.revealed.event;
 	private inWorkingSet: (id: number) => boolean = () => true;
+	private isEntryToolGroup: (id: number) => boolean = () => false;
+	private readonly retainedDocumentGroups = new Map<string, readonly number[]>();
+	private activeDocumentWorkingSet: string | undefined;
+	private documentGroupsVisible = true;
+	private coveredDocumentLayout: EditorWorkingSet | undefined;
+	private coveredActiveGroup: number | undefined;
+	private readonly pendingGroupOpens = new Map<number, number>();
 	private applying = false;
 	private waitForWorkingSet = () => Promise.resolve();
 	private readonly hosts: ReadonlyMap<DesktopEditorTool, EditorPart>;
@@ -299,8 +307,9 @@ export class EditorParts extends WorkbenchEditorParts {
 		return this.filesPart.fileGroups.some(group => group.inputs.length > 0 && this.filesPart.isGroupVisible(group.id));
 	}
 
-	public setGroupScope(contains: (id: number) => boolean, supportsFilesDetails: () => boolean = () => true): IDisposable {
+	public setGroupScope(contains: (id: number) => boolean, supportsFilesDetails: () => boolean = () => true, isEntryToolGroup: (id: number) => boolean = () => false): IDisposable {
 		this.inWorkingSet = contains;
+		this.isEntryToolGroup = isEntryToolGroup;
 		const filesScope = this.filesPart.setGroupScope(contains, supportsFilesDetails);
 		for (const part of this.hosts.values()) {
 			if (part instanceof DesktopToolEditorPart) { part.setGroupScope(contains); }
@@ -308,9 +317,176 @@ export class EditorParts extends WorkbenchEditorParts {
 		return toDisposable(() => {
 			filesScope.dispose();
 			this.inWorkingSet = () => true;
+			this.isEntryToolGroup = () => false;
 			for (const part of this.hosts.values()) {
 				if (part instanceof DesktopToolEditorPart) { part.setGroupScope(() => true); }
 			}
+		});
+	}
+
+	public get documentGroups(): readonly IEditorGroupView[] {
+		const inactiveGroups = new Set([...this.retainedDocumentGroups]
+			.filter(([key]) => key !== this.activeDocumentWorkingSet).flatMap(([, ids]) => ids));
+		return this.mainWindowGroups.filter(group => group.id !== this.pageGroupId
+			&& !this.isEntryToolGroup(group.id) && !inactiveGroups.has(group.id));
+	}
+
+	public get hasDocumentEditors(): boolean {
+		return this.documentGroups.some(group => group.inputs.some(input => !(input instanceof DockedEditorInput)));
+	}
+
+	/** Keep Code's geometry while another entry covers its editor groups. */
+	public setDocumentGroupsVisible(visible: boolean): void {
+		if (this.documentGroupsVisible === visible) return;
+		if (!visible) {
+			this.coveredActiveGroup = this.activeGroup.id;
+			this.coveredDocumentLayout = this.saveWorkingSet('code-entry', this.groups.filter(group => this.isEntryToolGroup(group.id)).map(group => group.id));
+		}
+		this.documentGroupsVisible = visible;
+		if (visible && this.coveredDocumentLayout) {
+			this.restoreWorkingSetLayout(this.coveredDocumentLayout, new Map(this.mainWindowGroups.map(group => [group.id, group.id])));
+		}
+		const documents = this.documentGroups;
+		for (const group of this.mainWindowGroups) {
+			if (group.id === this.pageGroupId || this.isEntryToolGroup(group.id)) continue;
+			if (!visible || !documents.includes(group)) this.setGroupVisible(group.id, false);
+			else if (!this.coveredDocumentLayout) this.setGroupVisible(group.id, true);
+		}
+		if (visible) {
+			const active = this.coveredActiveGroup;
+			if (active !== undefined && documents.some(group => group.id === active) && this.isGroupVisible(active)) this.activateGroup(active);
+			this.coveredDocumentLayout = undefined;
+		}
+	}
+
+	public saveDocumentWorkingSet(key: string): EditorWorkingSet {
+		// A newly selected scope can adopt the current group composition.
+		if (this.activeDocumentWorkingSet && this.activeDocumentWorkingSet !== key) {
+			this.retainedDocumentGroups.delete(this.activeDocumentWorkingSet);
+		}
+		this.activeDocumentWorkingSet = key;
+		const groups = this.documentGroups;
+		this.retainedDocumentGroups.set(key, groups.map(group => group.id));
+		const snapshot = this.saveWorkingSet(key, this.mainWindowGroups.filter(group => !groups.includes(group)).map(group => group.id));
+		return !this.documentGroupsVisible && this.coveredDocumentLayout
+			? this.withWorkingSetLayout(snapshot, this.coveredDocumentLayout, this.coveredActiveGroup)
+			: snapshot;
+	}
+
+	/** Restore group membership and geometry, preserving live editors in the outgoing set. */
+	public async restoreDocumentWorkingSet(saved: EditorWorkingSetTarget, key: string): Promise<readonly string[]> {
+		if (saved !== 'empty') saved = this.migrateWorkingSet(saved);
+		const previous = new Set(this.mainWindowGroups.map(group => group.id));
+		let incoming: readonly number[] | undefined = this.retainedDocumentGroups.get(key)?.filter(id => previous.has(id));
+		if (!incoming?.length && saved !== 'empty' && this.activeDocumentWorkingSet) {
+			incoming = this.matchEmptyWorkingSetGroups(saved, this.retainedDocumentGroups.get(this.activeDocumentWorkingSet) ?? []);
+		}
+		const reused = !!incoming?.length;
+		if (!incoming?.length) {
+			await this.applyWorkingSet(saved, { preserveFocus: true, preserveGroups: [...previous] });
+			incoming = this.mainWindowGroups.filter(group => !previous.has(group.id)).map(group => group.id);
+		}
+		if (this.isDisposed) return [];
+		this.retainedDocumentGroups.set(key, incoming);
+		this.activeDocumentWorkingSet = key;
+		const released = await this.releaseEmptyDocumentWorkingSets(previous);
+		if (this.isDisposed) return [];
+		if (saved !== 'empty' && reused) {
+			const mapping = new Map<number, number>();
+			for (const [index, group] of saved.groups.entries()) {
+				const id = incoming[index];
+				if (group.id !== undefined && id !== undefined) mapping.set(group.id, id);
+			}
+			this.restoreWorkingSetLayout(saved, mapping);
+		}
+		for (const group of this.mainWindowGroups) {
+			if (!incoming.includes(group.id)) this.setGroupVisible(group.id, false);
+		}
+		if (!this.documentGroupsVisible) {
+			this.coveredDocumentLayout = this.saveWorkingSet('code-entry');
+			for (const id of incoming) this.setGroupVisible(id, false);
+		}
+		const active = !reused && incoming.includes(this.activeGroup.id)
+			? this.activeGroup.id
+			: incoming[saved === 'empty' ? 0 : saved.activeGroupIndex] ?? incoming[0];
+		if (active !== undefined) {
+			if (!this.documentGroupsVisible) this.coveredActiveGroup = active;
+			this.activateGroup(active);
+		}
+		return released;
+	}
+
+	private async releaseEmptyDocumentWorkingSets(previous: ReadonlySet<number>): Promise<readonly string[]> {
+		const groups = this.mainWindowGroups;
+		const existing = new Set(groups.map(group => group.id));
+		const released: string[] = [];
+		for (const [key, ids] of this.retainedDocumentGroups) {
+			// A live or opening editor keeps its group's geometry available for the next switch.
+			if (key !== this.activeDocumentWorkingSet && ids.every(id => !existing.has(id) || this.isGroupEmpty(id))) {
+				this.retainedDocumentGroups.delete(key);
+				released.push(key);
+			}
+		}
+		const owned = new Set([...this.retainedDocumentGroups.values()].flat());
+		for (const group of groups) {
+			if (this.isDisposed) break;
+			if (previous.has(group.id) && !owned.has(group.id) && group.id !== this.pageGroupId
+				&& !this.isEntryToolGroup(group.id) && this.isGroupEmpty(group.id)) {
+				await this.removeGroup(group);
+			}
+		}
+		return released;
+	}
+
+	public renameDocumentWorkingSet(from: string, to: string): void {
+		const groups = this.retainedDocumentGroups.get(from);
+		if (groups) {
+			this.retainedDocumentGroups.delete(from);
+			this.retainedDocumentGroups.set(to, groups);
+		}
+		if (this.activeDocumentWorkingSet === from) this.activeDocumentWorkingSet = to;
+	}
+
+	public forgetDocumentWorkingSet(key: string): void {
+		// Editors remain live after their persisted owner is removed.
+		this.retainedDocumentGroups.delete(key);
+		if (this.activeDocumentWorkingSet === key) this.activeDocumentWorkingSet = undefined;
+	}
+
+	public activateDocumentGroup(): void {
+		const groups = this.documentGroups;
+		if (groups[0] && !groups.includes(this.activeGroup)) this.activateGroup(groups[0].id);
+	}
+
+	public focusDocuments(): void {
+		if (this.filesDetailsVisible && !this.filesPart.isEditorVisible) this.filesPart.auxiliaryBar.focus();
+		else this.focus();
+	}
+
+	public showDocumentEditors(): boolean {
+		const groups = this.documentGroups;
+		if (!groups.some(group => group.inputs.length > 0)) {
+			this.showEmptyGroup();
+			return false;
+		}
+		if (this.filesDetailsOpen) this.filesPart.setEditorVisible(true);
+		if (!groups.includes(this.activeGroup) || !this.isGroupVisible(this.activeGroup.id)) {
+			const group = groups.find(group => this.isGroupVisible(group.id)) ?? groups[0]!;
+			this.setGroupVisible(group.id, true);
+			this.activateGroup(group.id);
+		}
+		return true;
+	}
+
+	/** Hide the editor after its last tool closes, returning focus only if the close lost it. */
+	public onDidCloseLastDocumentEditor(canHide: () => boolean, hide: (restoreFocus: boolean) => void): IDisposable {
+		return this.onDidChangeEditors(event => {
+			if (event.kind !== 'groupChanged' || event.event.kind !== 'editorClosed' || !canHide()) return;
+			const groups = this.documentGroups;
+			const closed = groups.find(group => group.id === event.groupId);
+			if (!closed || groups.some(group => group.inputs.length > 0 && this.isGroupVisible(group.id))) return;
+			const { activeElement, body } = closed.domNode.ownerDocument;
+			hide(event.event.reason === 'close' && event.event.editor.isActive && activeElement === body);
 		});
 	}
 
@@ -345,10 +521,21 @@ export class EditorParts extends WorkbenchEditorParts {
 	}
 
 	public isGroupEmpty(id: number): boolean {
+		if (this.pendingGroupOpens.has(id)) return false;
 		for (const part of this.hosts.values()) {
 			if (part.isGroupEmpty(id)) return true;
 		}
 		return false;
+	}
+
+	/** An asynchronous tool open reserves its group until the editor can start opening. */
+	public retainGroupWhileOpening(id: number): IDisposable {
+		this.pendingGroupOpens.set(id, (this.pendingGroupOpens.get(id) ?? 0) + 1);
+		return toDisposable(() => {
+			const pending = this.pendingGroupOpens.get(id)! - 1;
+			if (pending) this.pendingGroupOpens.set(id, pending);
+			else this.pendingGroupOpens.delete(id);
+		});
 	}
 
 	public override setGroupVisible(id: number, visible: boolean): void {
@@ -390,6 +577,15 @@ export class EditorParts extends WorkbenchEditorParts {
 		const group = this.mainWindowGroups.find(group => group.id === context.groupId && group.id !== this.pageGroupId);
 		if (!group || !group.inputs.length || !this.inWorkingSet(group.id) || !this.isGroupVisible(group.id)) return undefined;
 		return { groupId: group.id };
+	}
+
+	public resolveBrowserEditorTarget(): { readonly groupId: number; } {
+		const group = (this.hosts.get('browser') as DesktopToolEditorPart).resolveDefaultGroup();
+		return { groupId: group.id };
+	}
+
+	public isWorkingSetGroup(groupId: number): boolean {
+		return groupId !== this.pageGroupId && this.inWorkingSet(groupId);
 	}
 
 	public override async openEditor(input: IResourceEditorInput, options: EditorOpenOptions = {}, target?: EditorOpenTarget): Promise<IEditorPane> {
@@ -790,7 +986,7 @@ export class EditorParts extends WorkbenchEditorParts {
 			const group = groups[0];
 			if (state.groups.length !== 1 || state.layout?.type !== 'leaf' || state.layout.visible
 				|| groups.length !== 1 || !group || group.isLocked || part.isGroupVisible(group.id)
-				|| part.isModalEditorVisible || !part.isGroupEmpty(group.id)) {
+				|| part.isModalEditorVisible || !this.isGroupEmpty(group.id)) {
 				return undefined;
 			}
 			ids.set(state.groups[0]!, group.id);

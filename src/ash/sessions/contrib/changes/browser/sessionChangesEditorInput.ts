@@ -5,6 +5,7 @@ import type { SessionsViewSelection } from '../../../services/sessions/browser/s
 import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { EditorInputSerializers, requireRecord, requireString } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { ISessionChangesEditorOptions } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
+import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import './media/sessionChangesEditorInput.css';
 
 /** Session identity persists independently of the resolved diff documents. */
@@ -24,6 +25,30 @@ export class SessionChangesEditorInput extends DockedEditorInput {
 	public getIcon(): typeof Lxicon.diff { return Lxicon.diff; }
 	public getLabelExtraClasses(): readonly string[] { return ['ash-session-changes-editor-label']; }
 	public get sessionResource(): URI { return this.resource.with({ scheme: 'ash-session' }); }
+}
+
+/** Update open Changes tabs to the selected Thread without creating a tab in empty groups. */
+export async function retargetSessionChangesEditors(
+	selection: SessionsViewSelection,
+	groups: readonly IEditorGroupView[],
+	isCurrent: (group: IEditorGroupView) => boolean,
+): Promise<boolean> {
+	const replacement = new SessionChangesEditorInput(selection);
+	const resource = replacement.resource.toString();
+	for (const group of groups) {
+		if (!isCurrent(group)) return false;
+		for (const input of [...group.inputs]) {
+			if (input.resource.scheme !== replacement.resource.scheme || input.resource.toString() === resource) continue;
+			try {
+				await group.replaceEditor(input, replacement);
+			} catch (error) {
+				if (!isCurrent(group)) return false;
+				throw error;
+			}
+			if (!isCurrent(group)) return false;
+		}
+	}
+	return true;
 }
 
 EditorInputSerializers.registerStatic({

@@ -14,7 +14,7 @@ import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { SessionsRunCodeReviewCommandId, sessionsCodeReviewDelivery } from '../../../common/configuration.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChangesHasWorkspaceContext, SessionChangesEditor } from '../../changes/browser/sessionChangesEditor.js';
@@ -22,7 +22,7 @@ import { CodeReviewService, ICodeReviewService } from './codeReviewService.js';
 
 registerSingleton(ICodeReviewService, CodeReviewService, InstantiationType.Delayed);
 
-const canReviewChanges = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
+const canReviewChanges = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const canRunCodeReview = ContextKeyExpr.and(canReviewChanges, ContextKeyExpr.notEquals(`config.${ChatAIDisabledSettingId}`, true));
 
 registerAction2(class RunSessionCodeReviewAction extends Action2 {

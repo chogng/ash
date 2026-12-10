@@ -16,8 +16,7 @@ test('Inbox triage keeps keyboard focus near the handled notification', { tag: [
 	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 	const address = server.address();
 	if (!address || typeof address === 'string') throw new Error('Missing Inbox fixture address');
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const foreground = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	let foregroundId: string;

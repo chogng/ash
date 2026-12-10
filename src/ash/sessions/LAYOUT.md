@@ -4,31 +4,31 @@
 
 ## Scope
 
-The Agents Window uses a Sessions-owned workbench layout optimized for agent work. This specification defines stable part ownership, composition, and presentation modes. Per-session capture and restoration are owned by [LAYOUT_CONTROLLER.md](LAYOUT_CONTROLLER.md).
+The Agents Window uses a Sessions-owned workbench layout optimized for agent work. This specification defines stable part ownership, composition, and presentation modes. Per-session capture and restoration are owned by [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md).
 
 Exact dimensions, styling, action placement, and regression behavior belong in code, design tokens, component fixtures, and focused tests.
 
 ## Shared Parts and mode content
 
-Desktop modes select view content in the shared `SidebarPart`; pages without a dedicated container retain the current workspace's conversation sidebar. Cold restoration and workspace changes use the registered default container; Desktop's ChatGPT contribution supplies the Chat default. Projects opens its own sidebar and a retained EditorPane for the selected project or an empty state. Each mode supplies content to the shared window Parts; a product-page name does not justify a new Part or another window grid.
+Desktop Chat and Code each have their own window, renderer, editor parts and default conversation sidebar. Both windows compose content through the same Workbench part classes. Pages without a dedicated sidebar retain the window's conversation sidebar. The embedded browser Workbench composes Chat and Code in one page.
 
-Chat and Code are workspace shells selected by the titlebar switcher. Entry descriptors declare their workspace; `ISessionsEntryService` derives the active workspace from the selected entry and publishes its context for navigation. The Activity Bar evaluates each contributed entry in the active workspace context. Navigation order and pins use shared profile preferences. Desktop Chat and Code select separate retained conversation sidebar views in the same SidebarPart. New opens a draft in the selected mode. Shared pages and overlays retain that mode. A Custom View can declare the entry command that supplies its underlying workspace; opening and restoring that view preserves the overlay while applying the declared entry. Custom Views retain the workspace sidebar's current expansion state. Navigation order is saved in the profile UI state store. The selected workspace is reconstructed from the restored entry.
+The titlebar switcher calls `IAgentWindowService.open(mode)` to open or focus the desktop window. Main assigns each renderer its role. `sessions.agentWindowMode` exposes that role to menus, keybindings and the Activity Bar. In the embedded Workbench, the active entry supplies the role. Feature pages use `openEntry(descriptor)` to compose their content within a window. New opens a draft in that window. Navigation order and pins use profile preferences. Each window restores its own entry, sidebar and Custom Views.
 
 | Surface                           | Shared host        | Mode-owned content                                                                       |
 | --------------------------------- | ------------------ | ---------------------------------------------------------------------------------------- |
 | Workspace and connection status   | Title bar actions  | Sessions workspace contribution projects the existing permission and connection services |
 | Left navigation and tools         | `SidebarPart`      | Registered `ViewContainer`, its `ViewPaneContainer` and `ViewPane` contributions         |
-| Agent conversations               | `SessionsPart`     | One conversation grid with retained session views                                        |
+| Agent conversations               | `SessionsPart`     | Compact Chat view or Code conversation grid                                              |
 | Editing and central product pages | `EditorPart`       | `EditorInput` and `EditorPane` opened through `IEditorService`                           |
 | Right properties and detail views | `AuxiliaryBarPart` | Registered view containers and views for the current mode or editor                      |
 
 The Agents Window has no Banner Part or reserved notice row. Restricted Mode and its Workspace Trust editor belong to the regular IDE. Agents restores a folder only if it has development permissions and otherwise starts with an empty workspace. Explicit folder selection can ask for development permissions. The Sessions workspace contribution shows authorization retries for explicit selections and connection recovery through title bar actions. These controls read the owning services and do not own another permission or connection model. A terminal connection failure offers a sticky global notification with the existing Reload Window action; startup failures retain the host's recovery surface. Status changes do not move the content or enter saved session layouts. The regular IDE retains its Banner Part and notice producers.
 
-`ViewContainer` is the sidebar, auxiliary-bar and panel registration mechanism. Central editor pages use the editor input/pane mechanism rather than a separate mode container. An `EditorPane` can render a canvas, a browsing page or another rich interface; it is not limited to a text editor. Mode implementations own their documents, commands and content while the shared Parts own placement, resizing, focus and hosting lifecycle. Mode changes retain the same Sessions service and selection ownership.
+`ViewContainer` registers sidebar, auxiliary-bar and panel content. Central pages use editor inputs and panes for documents, canvases and browsing. Features own their documents and commands. Workbench Parts own placement, resizing, focus and the hosting lifecycle.
 
 Compact Chat opens transcript web links in a retained browser editor group beside SessionsPart. Each Chat entry owns and restores its group independently of Code session working sets. Opening or focusing its browser keeps the Chat entry, source, selection and draft. Entry switches hide the group while retaining live pages; closing its last tab hides the editor area and returns focus to Chat. Main remains the owner of browser page state and storage.
 
-Desktop Chat and Code use the same `SessionsPart`, session grid, `SessionView` and `ChatView`. The entry selects the model source. The factory binds that source to the shared `ChatWidget` with the available composer and transcript capabilities. Desktop Chat uses one slot, and the grid preserves the geometry of the Agent session arrangement while Chat is active. ChatGPT's window-scoped service owns selection, messages, drafts, models and in-flight operations, and its Electron adapter keeps credentials, HTTP streaming and verification in Main. Artifacts and Projects open their own navigation in the shared SidebarPart. Projects keeps its sidebar when a project conversation becomes the primary content in `SessionsPart`. Selecting the project in the sidebar returns to its retained details in `EditorPart`. A conversation selects its existing source and focuses the Chat view. Switching to Chat restores its sidebar and collapsed groups. The sidebar can initialize its catalog independently of the Chat view.
+Each render process owns its `SessionsPart` and selection. Chat uses its compact source view. Code uses the retained session grid. The view factory binds each source to the shared `ChatWidget` with its composer and transcript capabilities. Both windows read durable conversation data from the same App Server. ChatGPT's window-scoped service owns its active conversation, drafts and operations. The Electron adapter handles credentials, streaming and verification in Main.
 
 Layout variants arrange these shared hosts differently. Desktop-specific editor/detail docking and phone navigation may require separate layout implementations; they do not justify `ProjectsPart`, `ArtifactsPart` or another Part for each page. Conversation-grid ownership remains governed by the Sessions model and its own composition contract, independently of document editing.
 
@@ -46,9 +46,9 @@ Artifacts uses a sidebar ViewContainer for type navigation in its home and edito
 
 Customize opens a dedicated sidebar ViewContainer for discovery, installed plugins and skills, and connections. Its retained editor owns the catalog and details in the main area, including the optional Academy paper editor. Switching back restores the workspace navigation with its collapsed groups. When the sidebar is hidden, the catalog exposes its category and collection controls. General Docs are built into the Agent Window. IDE editor extension discovery and management open in the standalone IDE with the requested filters. The originating Sessions window stays open.
 
-Artifact details use the same desktop composition from left to right: SidebarPart for Artifacts navigation, SessionsPart for conversation and EditorPart for the artifact. EditorPart is the primary surface. When an entry contributes a details ViewContainer, DesktopMainEditorPart docks the existing AuxiliaryBarPart on the editor's right edge below its tabs, using the same sash as Files details. The window layout owns the requested visibility and width. The editor owns the dock's effective size and temporarily hides it when the editor and details cannot both fit. Artifact editors reuse the ordinary Chat view beside the artifact, with the same source, conversation and draft. Opening an artifact from Code or restoring an artifact resolves the ordinary Chat entry without navigating away from the editor. Design's Build with Agent keeps its editor visible and prepares an unsent conversation with the preview HTML attached.
+Artifact details use SidebarPart for Artifacts navigation, SessionsPart for conversation and EditorPart for the artifact. When an entry supplies a details ViewContainer, DesktopMainEditorPart docks it to the editor's right edge. Window layout owns the requested width and visibility. The editor hides details when they cannot fit. Build with Agent uses the Chat view beside the Design editor. Handoff to Ash Code creates a Code draft with the artifact attached and keeps the artifact open in Chat.
 
-Feature entry descriptors must express the retained product editor and conversation visibility independently. ISessionsEntryService applies that composition without switches over Artifacts workspace names; the concrete desktop layout owns placement, resizing and focus geometry. Showing or focusing the conversation keeps Artifacts selected in the Activity Bar and keeps its EditorPane active. This is a composition of the existing Parts, not another window Grid or a new Part per workspace.
+Feature entry descriptors must express the retained product editor and conversation visibility independently. IAgentWindowService applies that composition without switches over Artifacts workspace names; the concrete desktop layout owns placement, resizing and focus geometry. Showing or focusing the conversation keeps Artifacts selected in the Activity Bar and keeps its EditorPane active. This is a composition of the existing Parts, not another window Grid or a new Part per workspace.
 
 Maximizing an artifact temporarily hides SessionsPart and leaves the sidebar and editor's dock in place. Restoring the split uses the remembered conversation width. Closing the artifact area switches back to the workspace's conversation entry and keeps the product editor available to reopen.
 
@@ -65,13 +65,13 @@ Sessions uses the same view-container activation mechanism as the regular VS Cod
 ```text
 Activity Bar icon
   -> feature entry command
-  -> ISessionsEntryService.openEntry(descriptor)
+  -> IAgentWindowService.openEntry(descriptor)
      -> IViewsService: open registered sidebar and details container IDs
      -> IEditorService: open the feature's EditorInput / EditorPane
      -> Workbench layout: apply shared host visibility
 ```
 
-A Sessions sidebar destination opens one `ViewContainer` with one `ViewPane`. The sidebar merges the view's title and actions into the container title row. Destinations such as Collab compose their content regions within that pane. A feature supplies its container IDs and central content to `ISessionsEntryService`, which opens the containers through `IViewsService` and central editors through `IEditorService`. Shared container activation stays feature-neutral. Features own Artifacts workspaces and project selection.
+A Sessions sidebar destination opens one `ViewContainer` with one `ViewPane`. The sidebar merges the view's title and actions into the container title row. Destinations such as Collab compose their content regions within that pane. A feature supplies its container IDs and central content to `IAgentWindowService`, which opens the containers through `IViewsService` and central editors through `IEditorService`. Shared container activation stays feature-neutral. Features own Artifacts workspaces and project selection.
 
 Activity Bar owns its icons, activation commands and selected-state display. It does not own editor inputs, documents, Part geometry or another selection store. The layout service publishes the feature's contributed context key after opening its entry. Ordinary View focus or Project selection changes do not select another window entry.
 
@@ -98,7 +98,7 @@ Feature commands supply central content and optional sidebar and auxiliary ViewC
 
 Part widths, editor-group geometry and user visibility preferences belong to their layout owners and survive mode changes. Session working-set restoration applies only to session document groups; retained product-page tabs and SessionsPart must remain alive. Editor group capability stays available rather than being disabled to enforce the former window split.
 
-The implementation uses the existing `browser/workbench.ts`, `browser/desktopWorkbench.ts`, `browser/parts/sidebarPart.ts`, the retained Parts under `browser/parts/`, Artifacts and Projects page modules, and the layout controller. Shared editor-group hosting changes belong to the existing Workbench editor and editor-service modules. Contribution registries own mode content; shared Parts must not import Sessions or product contributions. SessionsPart is a permanent base Part because Agent conversations have a distinct identity and lifecycle from document editors. Behavior tests cover mode commands, tab activation, retained drafts/documents, containers, default side widths and resizing in Web and Electron.
+The implementation uses the existing `browser/workbench.ts`, `browser/desktopWorkbench.ts`, `browser/parts/sidebarPart.ts`, the retained Parts under `browser/parts/`, Artifacts and Projects page modules, and the editor working-set service. Shared editor-group hosting changes belong to the existing Workbench editor and editor-service modules. Contribution registries own mode content; shared Parts must not import Sessions or product contributions. SessionsPart is a permanent base Part because Agent conversations have a distinct identity and lifecycle from document editors. Behavior tests cover mode commands, tab activation, retained drafts/documents, containers, default side widths and resizing in Web and Electron.
 
 ## Layout implementation boundary
 
@@ -110,7 +110,7 @@ Sessions supports multiple intended layout families over the shared Parts. Share
 | `browser/workbenchFactory.ts`     | Prepare window resources and select a supported concrete workbench at startup                          |
 | Concrete workbench and layout     | Own the selected layout's Part containment, grid geometry, visibility mapping and persisted dimensions |
 | `browser/layoutPolicy.ts`         | Supply shared appearance metrics and initial sizes                                                     |
-| `ISessionsEntryService`           | Apply feature-supplied entry descriptors and remember host visibility                                  |
+| `IAgentWindowService`             | Select product content, apply feature entries and restore the active entry                             |
 | Layout controllers and strategies | Restore session document working sets and coordinate Code Editor/Details behavior                      |
 | Sessions services and Parts       | Own conversation identity, selection and content independently of the selected window layout           |
 
@@ -166,7 +166,7 @@ offers all four positions through the shared Sessions setting.
 
 Both workbenches open, hide and focus view containers through
 `IPaneCompositePartService`. Sidebar and Auxiliary Bar retain their
-`PaneComposite` instances. Feature contributions supply the surrounding Part composition to the Sessions entry service. `DesktopLayoutController` restores session documents and coordinates Editor/Details behavior.
+`PaneComposite` instances. Feature contributions supply entry composition to `AgentWindowService`. `SessionEditorWorkingSetService` restores Code document groups and `DesktopMainEditorPart` owns docked Details.
 The Sessions EditorPart retains a product-page group independently of the session document groups. `ISessionsService` owns a
 single conversation selection, visible arrangement and navigation history;
 changing the surrounding layout never creates a second conversation or composer.
@@ -180,7 +180,7 @@ changing the surrounding layout never creates a second conversation or composer.
 | Auxiliary Bar    | Properties and detail Views for the active product editor          |
 | Custom View Grid | Full-surface contributed views that replace session content        |
 
-Artifact detail entries declare `conversation: 'visible'` and provide `detailsContainerId` when they have a details view. ISessionsEntryService applies the [Artifacts composition](#artifacts-conversation-and-editor-composition) and DesktopWorkbenchLayout remembers the supporting conversation width. Projects pairs its sidebar with its retained EditorPane for the selected project. Switching content keeps workspaces alive; the existing working-copy and shutdown services still check save/discard/cancel for hidden dirty documents. Product-page groups are excluded from per-session Code working sets.
+Artifact detail entries declare `conversation: 'visible'` and provide `detailsContainerId` when they have a details view. IAgentWindowService applies the [Artifacts composition](#artifacts-conversation-and-editor-composition) and DesktopWorkbenchLayout remembers the supporting conversation width. Projects pairs its sidebar with its retained EditorPane for the selected project. Switching content keeps workspaces alive; the existing working-copy and shutdown services still check save/discard/cancel for hidden dirty documents. Product-page groups are excluded from per-session Code working sets.
 
 SessionsPart hosts live conversation views in its own SessionGridLayout. These views are independent of document editor groups and of the chats inside an individual session.
 
@@ -228,7 +228,7 @@ resolve pending Sessions; explicit navigation can supersede that restoration.
 Maximization remains an intended extension described by this specification;
 current implementation limits are listed in the README.
 
-Session geometry does not determine Editor, Details, or other side-pane visibility policy. That policy remains with the layout controllers.
+DesktopWorkbenchLayout applies Part visibility. DesktopMainEditorPart applies Files Details visibility inside the editor area.
 
 ## Editor presentation
 
@@ -266,7 +266,7 @@ DesktopMainEditorPart owns and lazily creates DesktopAuxiliaryBarPart, its docke
 
 Session working sets serialize documents once, plus each Part's group membership, the outer tool Grid and the closed cards' relative positions. The tool Grid remembers manual card placement. Older working sets without this record adopt vertical placement when they restore two side-by-side tools and both fit vertically. Session switches retain live groups and panes, and entry switches temporarily hide them. Restoration partitions legacy mixed groups by tool and combines each tool's old groups into one tab group, preserving the selected tab and tool visibility. Group IDs are window-wide so restored groups coexist with retained sessions and the locked product-page group. BrowserView initializes before restoration, and the terminal service owns the terminal models. SessionsPart owns the conversation grid.
 
-The durable state and transition catalog lives in [DESKTOP.md](DESKTOP.md). Implementation behavior is covered by the layout-controller and desktop strategy tests.
+The durable state and transition catalog lives in [DESKTOP.md](DESKTOP.md). Working-set restoration and Part behavior are covered by the tests linked in [Editor working sets](EDITOR_WORKING_SETS.md#tests).
 
 Code documents must be opened through `IEditorService`. Sessions-specific presentation must not bypass editor service behavior by opening directly on an editor group.
 
@@ -292,25 +292,21 @@ Explicit session and chat open actions dismiss the active custom view. Reactive 
 
 ## Part lifecycle
 
-The Workbench chat-window service registers each popup's chat, editor and terminal parts with the editor-group coordinator. The Sessions provider resolves tab resources against retained views. `SessionsPart` owns those views and their grid placeholders. The Sessions working-set controller changes groups in the main window independently of popup groups. Returning a popup selects its active chat, waits for the destination working set, then moves its editors and live terminal tabs. Desktop startup restores chat resources and editor working sets from workspace storage after the session catalog is ready.
+The Workbench chat-window service registers each popup's chat, editor and terminal parts with the editor-group coordinator. The Sessions provider resolves tab resources against retained views. `SessionsPart` owns those views and their grid placeholders. `SessionEditorWorkingSetService` restores the main window’s editor working set. EditorParts keeps popup groups independently. Returning a popup selects its active chat, waits for the destination working set, then moves its editors and live terminal tabs. Desktop startup restores chat resources and editor working sets from workspace storage after the session catalog is ready.
 
 The workbench:
 
 1. creates the fixed grid and part instances;
 2. restores persisted workbench part sizes and visibility;
-3. starts the applicable layout controller;
+3. starts editor working-set restoration for Code and the embedded workbench;
 4. reacts to visible-session, editor, and contributed-view state;
 5. persists state through the owning services during shutdown.
 
 Part instances and listeners are disposables. Repeatedly created per-session or per-view state is owned by a scoped disposable store.
 
-## Layout-controller boundary
+## Editor working sets
 
-Layout controllers translate session activation into part capture and restoration. They do not own session identity or the visible-session model.
-
-Mobile and desktop presentations intentionally use different strategies where their compositions differ. Shared behavior belongs in the base controller; presentation-specific behavior stays in the relevant controller or strategy.
-
-See [LAYOUT_CONTROLLER.md](LAYOUT_CONTROLLER.md) for rule tags, persistence, and test ownership.
+SessionEditorWorkingSetService restores editor state for the active Session or Thread. EditorParts owns live group bindings and tool geometry. DesktopWorkbenchLayout arranges the window Parts. See [Editor working sets](EDITOR_WORKING_SETS.md) for persistence and test coverage.
 
 ## Mobile boundary
 
@@ -335,5 +331,5 @@ Update this specification only when part ownership, grid topology, presentation 
 
 - [Documentation index](README.md)
 - [Sessions architecture](SESSIONS.md)
-- [Layout controllers](LAYOUT_CONTROLLER.md)
+- [Editor working sets](EDITOR_WORKING_SETS.md)
 - [Desktop scenarios](DESKTOP.md)

@@ -20,7 +20,7 @@ import { SessionsCodeEditorContext } from '../../../../workbench/common/contextk
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { chatExecutionWorkspace, sessionWorkspaceUri } from '../../../../workbench/services/sessions/common/session.js';
 import { ChatConversationPageContext } from '../../../common/contextkeys.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService, type SessionsViewSelection } from '../../../services/sessions/browser/sessionsService.js';
 import { referenceForSelection, referenceKey } from '../../../services/sessions/browser/visibleSessions.js';
 
@@ -46,7 +46,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 
 	constructor(
 		@ISessionsService private readonly sessions: ISessionsService,
-		@ISessionsEntryService private readonly entries: ISessionsEntryService,
+		@IAgentWindowService private readonly entries: IAgentWindowService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IUriIdentityService private readonly uriIdentity: IUriIdentityService,

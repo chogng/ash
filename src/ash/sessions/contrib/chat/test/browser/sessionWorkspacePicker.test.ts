@@ -31,7 +31,7 @@ import { IWorkspacesService, type IRecent } from '../../../../../platform/worksp
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IProjectService, type Project } from '../../../../../platform/projects/common/projectService.js';
-import { SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import type { IChatWidgetModel } from '../../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import { ISessionFolderAuthorizationService } from '../../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
@@ -53,7 +53,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	const folderTrustRetry = new SessionFolderTrustRetryService();
 	services.registerInstance(ISessionFolderTrustRetryService, folderTrustRetry);
 	const contextKeys = lifetime.add(new ContextKeyService());
-	SessionsWorkspaceModeContext.bindTo(contextKeys).set(project ? 'code' : 'chat');
+	AgentWindowModeContext.bindTo(contextKeys).set(project ? 'code' : 'chat');
 	services.registerInstance(IContextKeyService, contextKeys);
 	const configuration = lifetime.add(new TestConfigurationService());
 	services.registerInstance(IConfigurationService, configuration);

@@ -7,6 +7,7 @@ import { isModelReasoningEffort, type ModelRef, type ModelReasoningEffort } from
 import { type IUntitledChatSession, type SessionEnvironmentSelection, isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { visibilityKey, type SessionsViewReference } from './visibleSessions.js';
+import { agentWindowStateKey, type AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
 
 const storageKey = 'sessions.viewState';
 const chatSelectionKey = 'sessions.chat.ashSelection';
@@ -43,22 +44,30 @@ export function saveChatSelection(storage: IStorageService, selection: StoredCha
 	storage.store(chatSelectionKey, JSON.stringify(selection), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
-export function loadSessionGridState(storage: IStorageService): ISessionGridState | undefined {
-	const raw = storage.get(storageKey, StorageScope.WORKSPACE);
+export function loadSessionGridState(storage: IStorageService, mode?: AgentWindowMode): ISessionGridState | undefined {
+	const saved = storage.get(agentWindowStateKey(storageKey, mode), StorageScope.WORKSPACE);
+	const raw = saved ?? storage.get(storageKey, StorageScope.WORKSPACE);
 	if (raw === undefined) {
 		return undefined;
 	}
-	const preferCode = storage.get('sessions.activityBar.activePage', StorageScope.WORKSPACE) === 'code';
-	return parseStoredSessionsViewState(JSON.parse(raw), preferCode);
+	const preferCode = mode === 'code' || storage.get('sessions.activityBar.activePage', StorageScope.WORKSPACE) === 'code';
+	const restored = parseStoredSessionsViewState(JSON.parse(raw), preferCode);
+	if (saved !== undefined || !mode) return restored;
+	const selection = loadChatSelection(storage);
+	const compactDraftId = selection?.kind === 'draft' ? selection.id : undefined;
+	if (mode === 'chat') return { ...restored, drafts: restored.drafts.filter(draft => draft.untitledSessionId === compactDraftId), visible: [], active: -1 };
+	const visible = restored.visible.filter(reference => reference.kind === 'session' || reference.session.untitledSessionId !== compactDraftId);
+	const active = visible.indexOf(restored.visible[restored.active]!);
+	return { ...restored, drafts: restored.drafts.filter(draft => draft.untitledSessionId !== compactDraftId), visible, active: active < 0 && visible.length ? 0 : active };
 }
 
-export function saveSessionGridState(storage: IStorageService, snapshot: { readonly references: readonly SessionsViewReference[]; readonly active: number; }, drafts: readonly IUntitledChatSession[]): void {
+export function saveSessionGridState(storage: IStorageService, snapshot: { readonly references: readonly SessionsViewReference[]; readonly active: number; }, drafts: readonly IUntitledChatSession[], mode?: AgentWindowMode): void {
 	const visible = snapshot.references.map(reference => reference.kind === 'session' ? reference : {
 		kind: 'untitled' as const,
 		session: drafts.find(draft => draft.untitledSessionId === reference.untitledSessionId)!,
 	});
 	const state: ISessionGridState = { version: 2, drafts, visible, active: snapshot.active };
-	storage.store(storageKey, JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	storage.store(agentWindowStateKey(storageKey, mode), JSON.stringify(state), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 }
 
 type StoredSessionsViewReference = Extract<SessionsViewReference, { kind: 'session'; }> | { readonly kind: 'untitled'; readonly session: IUntitledChatSession; };

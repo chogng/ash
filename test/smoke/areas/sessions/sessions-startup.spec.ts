@@ -23,7 +23,12 @@ test('Agents starts its connection before loading the page and reconnects on rel
 			return launch.call(this);
 		};
 		const created = (_event: unknown, window: Electron.BrowserWindow): void => {
-			window.webContents.once('did-start-navigation', () => events.push('page-loading'));
+			const started = (_event: unknown, url: string, inPlace: boolean, mainFrame: boolean): void => {
+				if (!mainFrame || inPlace || !new URL(url).pathname.endsWith('/sessions/electron-browser/sessions.html')) return;
+				events.push('page-loading');
+				window.webContents.off('did-start-navigation', started);
+			};
+			window.webContents.on('did-start-navigation', started);
 		};
 		app.on('browser-window-created', created);
 		(app as StartupProbeApp).sessionsStartupProbe = {
@@ -32,10 +37,7 @@ test('Agents starts its connection before loading the page and reconnects on rel
 		};
 	}, mainRoot);
 	try {
-		const opened = application.waitForEvent('window');
-		await workbench.page.locator("[data-action-id='workbench.action.chat.openAgentsWindow.titleBar'] button").click();
-		const agents = await opened;
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const agents = await workbench.openAgentsWindow(target.kind, 'code');
 		const input = agents.getByRole('textbox', { name: 'Chat message', exact: true });
 		await expect(input).toBeEditable();
 		const editor = new Editor(agents.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first());
@@ -44,7 +46,7 @@ test('Agents starts its connection before loading the page and reconnects on rel
 		await editor.waitForEditorContents(value => value === 'Keep this draft after reload');
 		expect(await application.evaluate(({ app }) => (app as StartupProbeApp).sessionsStartupProbe.events)).toEqual(['connection-started', 'page-loading']);
 		await agents.reload();
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(agents.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', 'code');
 		await expect(input).toBeEditable();
 		await editor.waitForEditorFocus();
 		await agents.keyboard.press('ControlOrMeta+A');

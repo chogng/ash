@@ -10,7 +10,7 @@ import { compareInboxNotifications, compareInboxNotificationsByRecency, InboxNot
 import { sessionResource } from '../../../browser/chatHistoryModel.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { linkKey } from '../../../../workbench/contrib/sessions/common/sessionLinks.js';
 import type { SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
@@ -99,10 +99,10 @@ export class InboxNotificationsService extends Disposable implements IInboxNotif
 		const window = getWindow(document);
 		const codeVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
 		const sidebarVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sidebar'));
-		const modeKey = new Set([SessionsWorkspaceModeContext.key]);
+		const modeKey = new Set([AgentWindowModeContext.key]);
 		const mode = this.mode = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(modeKey)) listener(event);
-		}), () => contextKeys.getValue<InboxMode>(SessionsWorkspaceModeContext.key) ?? 'chat');
+		}), () => contextKeys.getValue<InboxMode>(AgentWindowModeContext.key) ?? 'chat');
 		const focused = observableFromEvent(this, listener => combinedDisposable(
 			addDisposableListener(window, 'focus', listener),
 			addDisposableListener(window, 'blur', listener),

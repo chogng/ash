@@ -1,5 +1,6 @@
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
 import { autorun, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { IAgentHostConnectionsService, type IAgentHostConnectionInfo } from '../../../../platform/agentHost/common/agentHostConnectionsService.js';
@@ -46,6 +47,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@ILogService private readonly log: ILogService,
 		@IContextKeyService private readonly contexts: IContextKeyService,
+		@IAgentWindowService entries: IAgentWindowService,
 	) {
 		super();
 		const resolver: IBrowserViewNetworkResolver = {
@@ -62,10 +64,10 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 		};
 		this._register(browsers.registerNetworkResolver(resolver));
 		this._register(browsers.registerOpenHandler({
-			shouldOpenEditor: () => true,
-			onWillCreateBrowserView: (owner, _id, replaces) => {
+			onWillCreateBrowserView: (owner, _id, replaces, target) => {
 				const selection = sessions.activeSelection;
-				if (replaces || owner.type !== 'user' || this.contexts.getValue(SessionsWorkspaceModeContext.key) === 'chat'
+				if (replaces || owner.type !== 'user' || this.contexts.getValue(AgentWindowModeContext.key) === 'chat'
+					|| (typeof target === 'object' && entries.isConversationBrowserGroup(target.groupId))
 					|| selection?.kind !== 'untitled') { return undefined; }
 				const draftId = selection.session.untitledSessionId;
 				return input => {
@@ -97,7 +99,7 @@ export class SessionBrowserNetworkContribution extends Disposable implements IWo
 			const session = resolveBrowserOwnerSession(this.management, owner.sessionId);
 			return session ? this.sessionContext(session, owner.sessionId) : null;
 		}
-		if (this.contexts.getValue(SessionsWorkspaceModeContext.key) === 'chat') return undefined;
+		if (this.contexts.getValue(AgentWindowModeContext.key) === 'chat') return undefined;
 		const selected = this.sessions.activeSelection;
 		return selected?.kind === 'session' ? this.sessionContext(selected.active.session, selected.active.threadId)
 			: selected?.kind === 'untitled' ? this.draftContext(selected.session.workspace, selected.session.providerId) : undefined;

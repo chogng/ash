@@ -258,10 +258,8 @@ test('Chat input grows upward with wrapped text and retains keyboard focus', { t
 
 for (const host of ['IDE', 'Agents Window'] as const) {
 	test(`Local slash commands run in ${host}`, { tag: ['@electron-ui'] }, async ({ workbench, target }) => {
-		const page = host === 'IDE' ? workbench.page : await workbench.openAgentsWindow(target.kind);
-		if (host === 'Agents Window') {
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		} else if (!await page.locator('.ash-chat-view-pane').isVisible()) {
+		const page = host === 'IDE' ? workbench.page : await workbench.openAgentsWindow(target.kind, 'code');
+		if (host === 'IDE' && !await page.locator('.ash-chat-view-pane').isVisible()) {
 			await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 		}
 		const composer = page.locator(host === 'IDE' ? '.ash-chat-view-pane:visible .ash-chat-input-part' : '.ash-sessions-chat-slot.active:visible .ash-chat-input-part').first();
@@ -319,8 +317,7 @@ test('Desktop Code composers share the same slash command catalog', { tag: ['@el
 	await quickChat.getByRole('button', { name: 'Close', exact: true }).click();
 	await expect(quickChat).toBeHidden();
 
-	const agents = await workbench.openAgentsWindow(target.kind);
-	await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const agents = await workbench.openAgentsWindow(target.kind, 'code');
 	expect(await readCommands(agents.locator('.ash-sessions-chat-slot.active:visible .ash-chat-input-part').first(), '/develop')).toEqual(ideCommands);
 });
 

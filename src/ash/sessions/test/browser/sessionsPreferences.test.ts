@@ -428,7 +428,7 @@ test('Sessions preferences reuses Workbench owners and preserves navigation, sea
 	services.registerInstance(IChatSessionNavigationService, { createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
 	using storage = new BrowserStorageService({ ownerWindow: window as unknown as Window, workspaceId: 'sessions-preferences', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
-	using views = new CustomViewService(new NullLoggerService(), storage);
+	using views = new CustomViewService(undefined, new NullLoggerService(), storage);
 	services.registerInstance(ICustomViewService, views);
 	const { ITrustedDomainService } = await import('../../../workbench/contrib/url/common/trustedDomainService.js');
 	const { TrustedDomainService } = await import('../../../workbench/contrib/url/browser/trustedDomainService.js');

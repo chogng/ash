@@ -40,9 +40,12 @@ export interface IBrowserViewNetworkResolver {
 }
 
 export interface IBrowserViewOpenHandler {
+	/** Select the editor group before page creation yields. */
+	resolveOpenTarget?(owner: IBrowserViewOwner, target: EditorOpenTarget | undefined): EditorOpenTarget | undefined;
 	/** Capture context before asynchronous creation. The callback receives the opened tab, or undefined on failure. */
-	onWillCreateBrowserView?(owner: IBrowserViewOwner, id: string, replaces?: BrowserEditorInput): ((input: BrowserEditorInput | undefined) => void) | undefined;
-	shouldOpenEditor(input: BrowserEditorInput, owner: IBrowserViewOwner, editorOptions: EditorOpenOptions): boolean;
+	onWillCreateBrowserView?(owner: IBrowserViewOwner, id: string, replaces?: BrowserEditorInput, target?: EditorOpenTarget): ((input: BrowserEditorInput | undefined) => void) | undefined;
+	/** Adjust presentation for the destination or decline to attach the page. */
+	resolveEditorOpenOptions?(input: BrowserEditorInput, owner: IBrowserViewOwner, options: EditorOpenOptions, target?: EditorOpenTarget): EditorOpenOptions | false | undefined;
 }
 
 export interface IBrowserViewWorkbenchCreateOptions extends Omit<IBrowserViewCreateOptions, 'session'> {

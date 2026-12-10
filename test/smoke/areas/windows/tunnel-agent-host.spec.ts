@@ -63,8 +63,7 @@ test('Tunnel connects a real published Session through an HTTP forward, reconnec
 		const endpoint = `http://127.0.0.1:${(forward.address() as { port: number; }).port}/`;
 		web = await startWeb({ port: 0, origin: new URL(endpoint).origin, assets: join(resolve('.'), '.build/desktop/renderer/ash'), environment, preparedBackend: true });
 		destination = new URL(web.info.endpoint);
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const commands = new QuickAccess(page);
 		await commands.runCommand('sessions.action.connectTunnelAgentHost');
 		const link = new URL(endpoint); link.hash = new URLSearchParams({ 'ash-ticket': web.info.ticket }).toString();

@@ -13,10 +13,10 @@ import { sessionResource } from '../../../browser/chatHistoryModel.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
-import { SessionsMenuActiveConversationContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { SessionsMenuActiveConversationContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
-const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
+const canShowSessionDetails = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ChatContextKeys.enabled.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const detailsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.details.editorTitle' }, 'Session Details');
 
 function formatSessionDetails(catalog: readonly ISession[]): string {

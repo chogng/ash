@@ -46,7 +46,7 @@ import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, parseCod
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { agentHostTurnDirectory } from '../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsWorkspaceModeContext } from '../common/contextkeys.js';
+import { AgentWindowModeContext } from '../common/contextkeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../base/common/platform.js';
 import { getChatCreationContext } from '../common/chatCreation.js';
@@ -210,7 +210,7 @@ export class ChatWidgetModel extends Disposable {
 		this.requests = requestHandler;
 		this.observeSessionArtifacts();
 		if (contextKeys) {
-			const keys = new Set([SessionsWorkspaceModeContext.key]);
+			const keys = new Set([AgentWindowModeContext.key]);
 			this._register(contextKeys.onDidChangeContext(event => {
 				if (event.affectsSome(keys)) {
 					this._onDidChange.fire();
@@ -318,7 +318,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private get requiresWorkspaceSelection(): boolean {
-		if (this.selection.kind === 'session' || this.requestHandler || !this.isCodeConversation || this.contextKeys?.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
+		if (this.selection.kind === 'session' || this.requestHandler || !this.isCodeConversation || this.contextKeys?.getValue(AgentWindowModeContext.key) !== 'code') return false;
 		const { forkSource } = this.selection.session;
 		if (forkSource) {
 			const session = this.sessionService.sessions.find(candidate => candidate.sessionId === forkSource.sessionId);

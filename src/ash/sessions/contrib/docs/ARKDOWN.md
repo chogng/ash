@@ -40,4 +40,4 @@ Docs 评论由同一个 Markdown 工作副本持有。UUID 形式的 `<span data
 
 `IBufferCollabService` 按 `TextModel` 持有会话与工作副本，多个视图复用同一会话，切换或关闭标签页后继续同步，离开房间或关闭窗口时释放。`arkdownRuntime.ts` 将 WASM 缓冲区适配到共享 `CollabBuffer` 契约，`arkdownCollabProfile.ts` 持有编码和限额预检。快照上限为 4 MiB，事务上限为 1 MiB，编码与解码使用相同限额。空闲时每 15 秒只读取版本元数据，发现缺口或重连时交换完整状态。永久拒绝停止自动重试，离线按退避重连，新房间 epoch 用于区分重建后的确认状态。
 
-Arkdown 编辑窗格加载正文快捷键。Docs 通过 `DOCS_ARKDOWN_EDITOR_ID` 注册 `DocsEditorPane`。持久化编辑器 ID 为 `sessions.editor.docs.markdown`。Docs 入口通过 `artifactDetailEntry.workspaceMode` 进入 Chat。Markdown 语言标识、MIME 和协作载荷表达文件格式与协议。
+Arkdown 编辑窗格加载正文快捷键。Docs 通过 `DOCS_ARKDOWN_EDITOR_ID` 注册 `DocsEditorPane`。持久化编辑器 ID 为 `sessions.editor.docs.markdown`。Docs 入口通过 `artifactDetailEntry.agentWindowMode` 进入 Chat。Markdown 语言标识、MIME 和协作载荷表达文件格式与协议。

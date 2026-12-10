@@ -33,7 +33,7 @@ import { createConversationCopyMenu, createSessionItemActions, createSessionWork
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
 import { getSessionWorkspaceDisplayInfo } from '../../../../workbench/services/sessions/common/sessionWorkspaceDisplay.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
@@ -98,7 +98,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const element = this.element = h(layout.mainContainer.ownerDocument, 'div', { className: 'ash-sessions-titlebar-widget' });
 		const titleContainer = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-title' });
 		element.append(titleContainer);
-		const modeKey = SessionsWorkspaceModeContext.key;
+		const modeKey = AgentWindowModeContext.key;
 		const modeKeys = new Set([modeKey]);
 		const mode = observableFromEvent<'chat' | 'code'>(this, listener => contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(modeKeys)) listener(event);

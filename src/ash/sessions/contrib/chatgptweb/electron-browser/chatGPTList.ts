@@ -17,10 +17,10 @@ import { IClipboardService } from '../../../../platform/clipboard/common/clipboa
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import type { ISessionStatusIcon } from '../../../browser/sessionStatusIcon.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_LAST_BACKEND_KEY } from '../../../common/chatWorkspace.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { showChatListConversation, type CatalogProjectDetails, type ChatListEntry, type ChatListForkReference, type ChatListProject, type ChatListSnapshot, type ChatListSource } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { toPortableMarkdown } from '../../../../workbench/contrib/chat/browser/widget/chatClipboard.js';
@@ -70,7 +70,7 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 	constructor(
 		@IChatGPTService private readonly chat: IChatGPTService,
 		@ICommandService private readonly commands: ICommandService,
-		@ISessionsEntryService private readonly layout: ISessionsEntryService,
+		@IAgentWindowService private readonly agentWindow: IAgentWindowService,
 		@ISessionsConversationService private readonly conversation: ISessionsConversationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IClipboardService private readonly clipboard: IClipboardService,
@@ -129,13 +129,13 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 		this._register(autorun(reader => {
 			chat.setHistoryNotificationsVisible?.(this.nativeSelected.read(reader) === !!chat.native);
 		}));
-		const context = new Set([ASH_CHAT_SELECTED_CONTEXT, SessionsWorkspaceModeContext.key]);
+		const context = new Set([ASH_CHAT_SELECTED_CONTEXT, AgentWindowModeContext.key]);
 		const chatSelected = observableFromEvent(this,
 			listener => contextKeys.onDidChangeContext(event => {
 				if (event.affectsSome(context)) listener(event);
 			}),
 			() => contextKeys.getValue(ASH_CHAT_SELECTED_CONTEXT) !== true
-				&& contextKeys.getValue(SessionsWorkspaceModeContext.key) !== 'code');
+				&& contextKeys.getValue(AgentWindowModeContext.key) !== 'code');
 		this.snapshot = derived<ChatListSnapshot>(reader => {
 			if (this.nativeSelected.read(reader) !== !!chat.native) return { entries: [] };
 			const state = chat.state.read(reader);
@@ -422,8 +422,16 @@ export class ChatGPTList extends Disposable implements ChatListSource {
 	}
 
 	private async open(id: string, signal: AbortSignal, sidebarContainerId?: string): Promise<void> {
+		if (this.agentWindow.hostMode === 'code') {
+			signal.throwIfAborted();
+			const accountScope = this.chat.state.get().catalogScope;
+			if (accountScope && /^[A-Za-z0-9_-]{1,240}$/u.test(id)) {
+				await this.agentWindow.open('chat', { entry: { kind: 'externalChat', id, accountScope } });
+			}
+			return;
+		}
 		const command = this.chat.native ? SHOW_EXPERIMENTAL_CHATGPT : 'sessions.show.chatgpt';
-		if (!await showChatListConversation(this.commands, this.layout, command, signal, sidebarContainerId)) return;
+		if (!await showChatListConversation(this.commands, this.agentWindow, command, signal, sidebarContainerId)) return;
 		await this.chat.select(id);
 		if (!signal.aborted) this.conversation.focus();
 	}

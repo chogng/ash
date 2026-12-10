@@ -284,7 +284,7 @@ export const test = base.extend<PlaywrightFixtures>({
 		}
 	}, { timeout: 75_000 }],
 	driver: async ({ runningApplication }, use) => { await use(runningApplication.driver); },
-	reloadWorkbench: async ({ runningApplication }, use) => { await use(() => runningApplication.reload()); },
+	reloadWorkbench: async ({ runningApplication }, use) => { await use(reason => runningApplication.reload(reason)); },
 	restartWorkbench: async ({ runningApplication }, use) => { await use(() => runningApplication.restart()); },
 	deferRestart: async ({ runningApplication }, use) => { await use(() => runningApplication.deferRestart()); },
 	restartMessage: async ({ runningApplication }, use) => { await use(() => runningApplication.restartMessage()); },

@@ -33,7 +33,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ICustomViewService } from '../../../services/customView/browser/customViewService.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -86,7 +86,7 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 	const instantiation = accessor.get(IInstantiationService);
 	const resources = new DisposableStore();
 	const nativeChatShare = new Lazy(() => resources.add(instantiation.createInstance(NativeChatShare)));
-	const modeKey = SessionsWorkspaceModeContext.key;
+	const modeKey = AgentWindowModeContext.key;
 	const modeKeys = new Set([modeKey]);
 	const mode = observableFromEvent(resources, listener => contextKeys.onDidChangeContext(event => {
 		if (event.affectsSome(modeKeys)) listener(event);

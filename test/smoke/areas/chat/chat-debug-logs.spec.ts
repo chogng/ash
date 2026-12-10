@@ -103,9 +103,8 @@ async function exportBundle(window: Workbench, application: PlaywrightApplicatio
 for (const surface of ['IDE', 'Agent Window'] as const) {
 	test(`${surface} exports debug logs for the active session from the Command Palette`, { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, webAppServer, workbench, testWorkspace }, testInfo) => {
 		const agents = surface === 'Agent Window';
-		const page = agents ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+		const page = agents ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 		await page.bringToFront();
-		if (agents) await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const window = new Workbench(page);
 		const connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		try {

@@ -60,17 +60,15 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 
 		const fault = await installCatalogFault(application, { method: 'session/catalog/subscribe', kind: 'disconnect' });
 
-		const enterCode = (window: Page) => window.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		let page = await test.step('Reconnect and retry the pending folder migration', async () => {
 			// Renderer readiness waits on the catalog, so release the startup fault concurrently.
-			const [window] = await Promise.all([workbench.openAgentsWindow(target.kind), (async () => {
+			const [window] = await Promise.all([workbench.openAgentsWindow(target.kind, 'code'), (async () => {
 				try {
 					await expect.poll(fault.read).toEqual({ interrupted: 1, state: 'crashed' });
 					expect((await projects()).map(value => value.projectId)).toEqual([project.projectId]);
 					expect(await statuses(member, migration)).toEqual(['active', 'active']);
 				} finally { await fault.release(); }
 			})()]);
-			await enterCode(window);
 			await expect.poll(fault.read).toEqual({ interrupted: 1, state: 'ready' });
 			await expect(window.getByRole('button', { name: 'Migration fixture', exact: true })).toBeVisible();
 			const migrated = (await projects()).find(value => value.name === 'Migration fixture');
@@ -78,7 +76,6 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 			expect((await read(migrated!.projectId)).sessionIds).toEqual([migration]);
 			return window;
 		});
-		const showCode = () => enterCode(page);
 
 		await test.step('Project removal fails on the interrupted catalog and succeeds on retry', async () => {
 			const before = await read(project.projectId);
@@ -128,7 +125,6 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 			await apply();
 			await expect.poll(() => statuses(archivedSelected, archivedUnselected)).toEqual(['archived', 'active']);
 
-			await showCode();
 			await pick('projects.repairCodeFolders', 'Select Code conversations to link', 'Folder repair selected', 'Folder repair unselected');
 			const archivedTarget = (await request().request(APP_SERVER_METHODS['project/archive'], {
 				commandId: randomUUID(), projectId: folder.projectId, expectedRevision: folder.revision,
@@ -159,8 +155,7 @@ test('Project history survives an interrupted catalog, repair and Desktop restar
 			if (!('windows' in restarted.application)) throw new Error('Expected restarted Electron');
 			expect(await restarted.application.evaluate(() => process.pid)).not.toBe(version.pid);
 			connection = await connectProfile(restarted.application, undefined, root, restarted.workbench.page);
-			page = await restarted.workbench.openAgentsWindow(target.kind);
-			await showCode();
+			page = await restarted.workbench.openAgentsWindow(target.kind, 'code');
 			await expect(page.locator(`[data-item="session:${folderUnselected}"]`).first()).toBeVisible();
 			const backendAfter = await backendIdentity(restarted.application);
 			expect(backendAfter.instanceId).not.toBe(backendBefore.instanceId);
@@ -219,8 +214,7 @@ test('Project archive and repair preserve a matching Session through SSH reconne
 		const definition = { name, host: ssh.host, workspace: remoteRoot };
 		await workbench.page.evaluate(connection => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:remote:connection:save', { connection }), definition);
 		const fault = await installCatalogFault(desktop.application);
-		const page = await workbench.openAgentsWindow('electron');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow('electron', 'code');
 		await new QuickAccess(page).runCommand('sessions.action.manageAgentHosts');
 		const hosts = page.getByRole('dialog', { name: 'Remote Environments' });
 		await hosts.getByRole('button', { name: `Connect: ${name}`, exact: true }).click();

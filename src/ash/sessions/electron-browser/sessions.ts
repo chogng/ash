@@ -21,9 +21,9 @@ try {
 	document.documentElement.lang = catalog.locale;
 	await invoke<void>(NLS_ACTIVATE_CHANNEL, catalog);
 	canShowSplash = false;
-	await import('../sessions.desktop.main.js');
+	const { registerDesktopChatWorkspace } = await import('../sessions.desktop.main.js');
 	const { main } = await import('./sessions.main.js');
-	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile));
+	await main(createSessionsProfile(import.meta.env.ASH_SESSIONS_PROFILE as SessionsProfile), registerDesktopChatWorkspace);
 } catch (error) {
 	canShowSplash = false;
 	console.error('Unable to start Ash Sessions', error);

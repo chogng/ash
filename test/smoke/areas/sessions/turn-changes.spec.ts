@@ -15,8 +15,7 @@ const run = promisify(execFile);
 test.use({ gitRepository: true });
 
 test('Changes explains the review and commit preview workflow before files arrive', async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 	const changes = page.locator('.ash-sessions-changes-editor:visible');
 	await expect(changes.getByRole('tree')).toHaveCount(0);
@@ -130,8 +129,7 @@ test('Turn file selection commits a reviewed file and keeps another Session sepa
 		await writeFile(join(testWorkspace.directory, 'external.txt'), 'unstaged local\n');
 		await writeFile(join(testWorkspace.directory, 'untracked.txt'), 'untracked local\n');
 		const localState = await git('status', '--porcelain');
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const open = async (sessionId: string): Promise<void> => {
 			await page.locator(`.ash-sessions-list [data-item="session:${sessionId}"] .ash-sessions-list-item`).click();
 			await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');

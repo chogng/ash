@@ -1,5 +1,6 @@
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
+import { Workbench } from '../../../automation/workbench.js';
 import type { Page } from '@playwright/test';
 
 async function openCollaboration(page: Page): Promise<void> {
@@ -73,7 +74,7 @@ test('Chat input toolbar and help use the Chinese display language', async ({ ta
 	await editor.waitForEditorFocus();
 });
 
-test('Chat and Code retain separate editors while transferring the selected draft and attachments', async ({ application, target, workbench }) => {
+test('Chat retains its draft and attachments when visiting Code and reopening', async ({ application, target, workbench }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	await openCollaboration(page);
 	const conversation = page.locator('[data-part="sessions"]');
@@ -93,20 +94,23 @@ test('Chat and Code retain separate editors while transferring the selected draf
 	await upload.setFiles({ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Presentation brief') });
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
 	const identity = await conversation.locator('.ash-native-chat').getAttribute('data-untitled-session-id');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await expect(conversation.locator('.ash-chat')).toBeVisible();
-	await expect(conversation.locator('.ash-native-chat')).toHaveCount(0);
-	await expect(conversation.locator('.ash-chat')).toHaveAttribute('data-untitled-session-id', identity!);
-	await expect(editor.lines).toContainText('Prepare a presentation');
-	await expect(conversation.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
-	expect(await editor.input.evaluate((input, previous) => input === previous, chatInput)).toBe(false);
+	const codePage = await new Workbench(page).switchAgentWindowMode('code');
+	const code = codePage.locator('[data-part="sessions"] .ash-chat[data-untitled-session-id]');
+	await expect(code).toBeVisible();
+	if (target.kind === 'electron') {
+		await expect(code).not.toHaveAttribute('data-untitled-session-id', identity!);
+		await expect(codePage.locator('.ash-chat-code-reference')).toHaveCount(0);
+	} else {
+		await expect(code).toHaveAttribute('data-untitled-session-id', identity!);
+		await expect(conversation.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
+	}
+	expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
+	await openCollaboration(page);
+	await expect(conversation.locator('.ash-native-chat')).toBeVisible();
 	await editor.input.focus();
 	await page.keyboard.press('End');
 	await page.keyboard.insertText(' with speaker notes');
 	await expect(editor.lines).toContainText('with speaker notes');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-	await openCollaboration(page);
-	await expect(conversation.locator('.ash-native-chat')).toBeVisible();
 	await expect(editor.lines).toContainText('Prepare a presentation');
 	await expect(editor.lines).toContainText('with speaker notes');
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('brief.txt');

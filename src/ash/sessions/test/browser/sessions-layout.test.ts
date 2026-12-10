@@ -1,4 +1,3 @@
-import { ISessionEditorWorkingSetService, SessionEditorWorkingSetService } from '../../contrib/layout/common/sessionEditorWorkingSet.js';
 import { createDesktopEditorTestServices, registerDesktopDetailsTestServices } from './desktopEditorTestServices.js';
 import { Orientation } from '../../../base/browser/ui/sash/sash.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
@@ -43,7 +42,6 @@ const { BrowserStorageService } = await import('../../../workbench/services/stor
 const { IStorageService, WillSaveStateReason, StorageScope } = await import('../../../platform/storage/common/storage.js');
 const { InstantiationService } = await import('../../../platform/instantiation/common/instantiationService.js');
 const { ILayoutService } = await import('../../../platform/layout/browser/layoutService.js');
-const { DesktopExistingSessionStrategy } = await import('../../contrib/layout/browser/desktop/desktopExistingSessionStrategy.js');
 const { DesktopMainEditorPart } = await import('../../browser/parts/desktopEditorPart.js');
 const { EmptyFileEditor } = await import('../../contrib/editor/browser/emptyFileEditor.js');
 await import('../../contrib/editor/browser/emptyFileEditor.contribution.js');
@@ -1352,23 +1350,8 @@ function registerAuxiliaryViewServices(services: import('../../../platform/insta
 
 test('session working sets reuse live groups and preserve hidden entry geometry without crossing session scope', async () => {
 	const { URI } = await import('../../../base/common/uri.js');
-	const { DOCS_ARKDOWN_EDITOR_ID } = await import('../../contrib/docs/common/docs.js');
-	const { observableValue } = await import('../../../base/common/observable.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
 	const { EditorPane, EditorPaneMatch } = await import('../../../workbench/browser/parts/editor/editorPane.js');
-	const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
-	const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
-	const { ISessionsService } = await import('../../services/sessions/browser/sessionsService.js');
-	const { ISessionsManagementService } = await import('../../../workbench/contrib/sessions/common/sessionsManagement.js');
-	const { ISessionChangesService } = await import('../../../workbench/services/sessions/common/sessionChangesService.js');
-	const { IPaneCompositePartService } = await import('../../../workbench/services/panecomposite/browser/panecomposite.js');
-	const { ILifecycleService } = await import('../../../workbench/services/lifecycle/common/lifecycle.js');
-	const { DesktopLayoutController } = await import('../../contrib/layout/browser/desktopLayoutController.js');
-	type WorkingSet = import('../../../workbench/services/editor/common/editorWorkingSet.js').EditorWorkingSet;
-	class Controller extends DesktopLayoutController {
-		capture(key: string): WorkingSet { return this.getWorkingSet(key); }
-		restore(saved: WorkingSet | 'empty', key: string): Promise<void> { return this.applyWorkingSet(saved, key); }
-	}
 	using services = registerTestComponentServices(createTestEditorServices(), browserEnvironment.window.document);
 	using registry = new EditorPaneRegistry();
 	let created = 0;
@@ -1381,63 +1364,36 @@ test('session working sets reuse live groups and preserve hidden entry geometry 
 	using hosts = createDesktopEditorTestServices(services, { registry });
 	const { editor, area } = hosts;
 	editor.layout(new Dimension(1200, 900));
-	services.registerInstance(ISessionEditorWorkingSetService, services.createInstance(SessionEditorWorkingSetService));
-	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorService, {} as import('../../../workbench/services/editor/common/editorService.js').IEditorService);
-	services.registerInstance(ISessionsService, { activeSelection: undefined, getSelection: () => ({ activeSelection: undefined }) } as unknown as import('../../services/sessions/browser/sessionsService.js').ISessionsService);
-	services.registerInstance(ISessionsManagementService, {} as import('../../../workbench/contrib/sessions/common/sessionsManagement.js').ISessionsManagementService);
-	services.registerInstance(ISessionChangesService, {} as import('../../../workbench/services/sessions/common/sessionChangesService.js').ISessionChangesService);
-	services.registerInstance(IPaneCompositePartService, {} as import('../../../workbench/services/panecomposite/browser/panecomposite.js').IPaneCompositePartService);
-	services.registerInstance(ILifecycleService, {} as import('../../../workbench/services/lifecycle/common/lifecycle.js').ILifecycleService);
-	services.registerInstance(ILayoutService, {} as import('../../browser/workbench.js').IAgentWorkbenchLayoutService);
-	using notifications = new TestNotificationService();
-	services.registerInstance(INotificationService, notifications);
-	using controller = services.createInstance(Controller, editor.pageGroupId, { isSessionContent: true, sessionEditorRestorationEnabled: observableValue('restoreEditors', true), isDocumentContent: true, documentContent: observableValue('Code', true), isChangingContent: false, isDraftMounted: () => false, isConversationEditorGroup: () => false, runOperation: (operation: () => Promise<void>) => operation() });
+	using scope = editor.setGroupScope(id => editor.documentGroups.some(group => group.id === id));
 	const file = { resource: URI.file('/fixture/a.txt') };
 	await editor.openEditor(file, { pinned: true });
 	const first = editor.activeGroup, firstPane = first.activePane;
-	const savedA = controller.capture('session:a');
-	await controller.restore('empty', 'session:b');
+	const savedA = editor.saveDocumentWorkingSet('session:a');
+	await editor.restoreDocumentWorkingSet('empty', 'session:b');
 	await editor.openEditor({ resource: URI.parse('ash-browser:/fixture/b') }, { pinned: true });
 	const second = editor.activeGroup, secondPane = second.activePane;
-	const savedB = controller.capture('session:b');
-	await controller.restore(savedA, 'session:a');
+	const savedB = editor.saveDocumentWorkingSet('session:b');
+	await editor.restoreDocumentWorkingSet(savedA, 'session:a');
 	assert.equal(editor.activeGroup, first);
 	assert.equal(first.activePane, firstPane);
 	assert.equal(editor.isGroupVisible(second.id), false);
-	controller.setDocumentGroupsVisible(false);
-	await controller.restore(savedB, 'session:b');
+	editor.setDocumentGroupsVisible(false);
+	await editor.restoreDocumentWorkingSet(savedB, 'session:b');
 	assert.equal(editor.groups.some(group => editor.isGroupVisible(group.id)), false);
-	const hiddenSnapshot = controller.capture('session:b');
+	const hiddenSnapshot = editor.saveDocumentWorkingSet('session:b');
 	assert.deepEqual((hiddenSnapshot as import('../../browser/parts/editorParts.js').DesktopEditorWorkingSet).toolParts, (savedB as import('../../browser/parts/editorParts.js').DesktopEditorWorkingSet).toolParts);
-	controller.setDocumentGroupsVisible(true);
+	editor.setDocumentGroupsVisible(true);
 	assert.equal(editor.activeGroup, second);
 	assert.equal(second.activePane, secondPane);
 	assert.equal(editor.isGroupVisible(first.id), false);
 	const before = area.saveLayout();
-	controller.setDocumentGroupsVisible(false);
-	controller.setDocumentGroupsVisible(true);
+	editor.setDocumentGroupsVisible(false);
+	editor.setDocumentGroupsVisible(true);
 	assert.deepEqual(area.saveLayout(), before);
 	await editor.openEditor(file, { pinned: true });
 	assert.notEqual(editor.activeGroup, first, "opening a resource must not activate another session's cached group");
 	assert.notEqual(editor.activeGroup, second, 'Files uses its own group beside the retained Browser');
 	assert.equal(created, 3);
-
-	const workingSetInput = (resource: string, editorId?: string) => ({
-		typeId: 'workbench.editorInput.resource', value: { resource, editorId },
-	});
-	const source = 'file:///fixture/README.md';
-	await controller.restore({
-		id: 'legacy-docs', activeGroupIndex: 0, groups: [{
-			id: 1, size: 600, activeEditorIndex: 1, editors: [
-				{ input: workingSetInput('file:///fixture/studio-launch.md', DOCS_ARKDOWN_EDITOR_ID), preview: false },
-				{ input: workingSetInput(source), paneId: 'test.cached', preview: false },
-				{ input: workingSetInput('file:///fixture/studio-notes.md'), paneId: DOCS_ARKDOWN_EDITOR_ID, preview: false },
-			],
-		}]
-	}, 'session:legacy-docs');
-	assert.deepEqual(editor.activeGroup.inputs.map(input => input.resource.toString()), [source]);
-	assert.equal(editor.activeGroup.activeInput?.resource.toString(), source);
 });
 
 test('Agent Window terminal panel follows Code visibility and ignores legacy panel state', async () => {

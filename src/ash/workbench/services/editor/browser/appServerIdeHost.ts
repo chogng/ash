@@ -50,7 +50,7 @@ export class AppServerIdeHost extends Disposable {
 				case 'openConversation':
 					// The window service waits for Sessions to load the exact durable identity.
 					// It carries no prompt, draft or permission changes into the receiving window.
-					await this.windowHost.openAgentsWindow({ conversation: { sessionId: params.sessionId, threadId: params.threadId } });
+					await this.windowHost.openAgentsWindow({ mode: 'code', conversation: { sessionId: params.sessionId, threadId: params.threadId } });
 					break;
 				case 'context': return { type: 'context', context: this.capture(params.roots) };
 				case 'openFile': {

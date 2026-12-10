@@ -363,8 +363,7 @@ test.describe('Settings in Simplified Chinese', () => {
 });
 
 test('Sessions Memory guards unsaved changes at Settings return controls', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const quickAccess = new QuickAccess(page);
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	const memory = settings.locator('.ash-memories');
@@ -409,8 +408,7 @@ test('Sessions Memory guards unsaved changes at Settings return controls', { tag
 test.describe('Sessions Memory in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 	test('Sessions Memory keeps a new draft when the localized discard prompt is cancelled', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await new QuickAccess(page).runCommand('ash.memories.open');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		const body = settings.getByRole('textbox', { name: '记忆内容', exact: true });
@@ -834,7 +832,7 @@ test('Sessions shared shortcut editor retains the profile after reopening', asyn
 		await expect(page.locator('.ash-keybindings-editor')).toBeVisible();
 	};
 	await openShortcuts();
-	await expect(page.getByRole('toolbar', { name: 'Workspace mode' }).getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('toolbar', { name: 'Chat and Code' }).getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	let shortcuts = page.locator('.ash-keybindings-editor');
 	await shortcuts.getByRole('searchbox').fill('workbench.action.openSettings');
 	const userRows = () => shortcuts.locator('.ash-keybindings-row').filter({ has: page.locator('.ash-keybindings-source', { hasText: /^User$/u }) });

@@ -11,22 +11,22 @@ import { EditorInputCapabilities } from '../../../../workbench/common/editor.js'
 import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/browser/views/sessionsView.js';
-import { ProjectsEditorPane } from './projectsEditor.js';
+import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService, projectsViewContainerId, projectsViewId } from './projectsViewService.js';
 import { ProjectsViewPane } from './views/projectsViewPane.js';
 
-export const ProjectsInChatContext = ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code');
+export const ProjectsInChatContext = ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code');
 const showProjectsCommand = 'sessions.show.projects';
 
 CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
-	accessor.get(ISessionsEntryService).openEntry(
+	accessor.get(IAgentWindowService).openEntry(
 		{
 			id: 'projects',
-			workspaceMode: 'chat',
+			agentWindowMode: 'chat',
 			activityContext: 'sessions.activity.projectsSelected',
 			content: 'editor',
 			sidebarContainerId: projectsViewContainerId,
@@ -46,12 +46,12 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 	),
 );
 
-async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditorPane | undefined> {
-	if (!(editor.activePane instanceof ProjectsEditorPane) || !editor.activePane.isVisible()) {
+async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditor | undefined> {
+	if (!(editor.activePane instanceof ProjectsEditor) || !editor.activePane.isVisible()) {
 		await commands.executeCommand(showProjectsCommand);
 	}
 	const pane = editor.activePane;
-	return pane instanceof ProjectsEditorPane && pane.isVisible() ? pane : undefined;
+	return pane instanceof ProjectsEditor && pane.isVisible() ? pane : undefined;
 }
 
 /** Resolves the visible Projects surface that can restore focus after the form closes. */
@@ -59,7 +59,7 @@ export async function revealChatProjectCreationTarget(
 	editor: IEditorPart,
 	commands: ICommandService,
 	views: IViewsService,
-): Promise<ProjectsViewPane | ProjectsEditorPane | undefined> {
+): Promise<ProjectsViewPane | ProjectsEditor | undefined> {
 	const pane = await revealProjectsEditor(editor, commands);
 	if (!pane) return;
 	const view = views.isViewVisible(projectsViewId) ? views.getViewWithId(projectsViewId) : undefined;
@@ -84,16 +84,20 @@ class OpenProjects extends Action2 {
 	}
 
 	override async run(accessor: ServicesAccessor, projectId?: unknown, source?: unknown): Promise<void> {
+		if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
+			throw new TypeError(localize('projects.invalidId', 'Choose a valid project.'));
+		}
+		const agentWindow = accessor.get(IAgentWindowService);
+		if (agentWindow.hostMode === 'code' && (source === 'search' || projectId !== undefined)) {
+			return agentWindow.open('chat', { entry: { kind: 'project', id: projectId } });
+		}
 		const projects = accessor.get(IProjectsViewService);
 		const commands = accessor.get(ICommandService);
 		if (projectId === undefined) {
-			if (source !== 'search' && accessor.get(IContextKeyService).getValue(SessionsWorkspaceModeContext.key) !== 'chat') return;
+			if (source !== 'search' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
 			const { selectedId, conversationProjectId } = projects.state.get();
 			if (selectedId !== undefined || conversationProjectId !== undefined) projects.showProjects();
 		} else {
-			if (typeof projectId !== 'string' || !projectId.trim()) {
-				throw new TypeError(localize('projects.invalidId', 'Choose a valid project.'));
-			}
 			const groups = groupChatList(accessor.get(IChatListCatalog).sources.map(source => source.snapshot.get()), 'projects');
 			if (!projects.state.get().projects.some(project => project.id === projectId) && groups.some(group => group.key === projectId)) {
 				projects.openConversationProject(projectId);
@@ -111,12 +115,12 @@ class ToggleArchivedProjects extends Action2 {
 			id: 'sessions.toggleArchivedProjects',
 			title: localize2('projects.toggleArchived', 'Toggle Archived Projects'),
 			f1: true,
-			precondition: SessionsWorkspaceModeContext.isEqualTo('chat'),
+			precondition: AgentWindowModeContext.isEqualTo('chat'),
 		});
 	}
 
 	override async run(accessor: ServicesAccessor): Promise<void> {
-		if (accessor.get(IContextKeyService).getValue(SessionsWorkspaceModeContext.key) !== 'chat') return;
+		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
 		const commands = accessor.get(ICommandService);
 		const editor = accessor.get(IEditorPart);
 		const layout = accessor.get(IWorkbenchLayoutService);

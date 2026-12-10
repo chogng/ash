@@ -1,22 +1,23 @@
 # Sessions：布局、工作集与 Changes
 
-Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifacts 聚合各贡献的创作入口；Library 是统一的分类文件和素材仓库，其分类、收藏、集合和搜索属于库内浏览状态。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。DesktopLayoutController 负责会话文档恢复及 Editor／Details 行为。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
+Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifacts 聚合各贡献的创作入口；Library 是统一的分类文件和素材仓库，其分类、收藏、集合和搜索属于库内浏览状态。各功能向 Sessions 布局服务提供容器 ID 和中央内容，窗口布局负责共享宿主的尺寸与显隐。SessionEditorWorkingSetService 恢复工作集，EditorParts 管理编辑器组，DesktopMainEditorPart 管理 Files Details。窗口始终保留 SessionsPart，用于 Agent 对话和会话分屏。
 
-本文概括边界。完整契约见 [LAYOUT.md](../src/ash/sessions/LAYOUT.md)，会话工作集和入口存储见 [LAYOUT_CONTROLLER.md](../src/ash/sessions/LAYOUT_CONTROLLER.md)。
+本文概括边界。完整契约见 [LAYOUT.md](../src/ash/sessions/LAYOUT.md)，会话工作集和入口存储见 [EDITOR_WORKING_SETS.md](../src/ash/sessions/EDITOR_WORKING_SETS.md)。
 
 ## 职责与目录
 
-| 负责方         | 文件                                                                                                | 契约                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| 窗口装配       | [workbench.ts](../src/ash/sessions/browser/workbench.ts)                                            | 创建服务、保留 Parts，管理窗口生命周期                                                             |
-| 桌面布局       | [desktopWorkbench.ts](../src/ash/sessions/browser/desktopWorkbench.ts)                              | 拥有窗口 Grid、Part 位置、显隐映射、尺寸和存储                                                     |
-| 入口布局       | [sessionsEntryService.ts](../src/ash/sessions/contrib/layout/browser/sessionsEntryService.ts)       | 接收功能提供的容器和中央内容，串行打开并保存布局偏好，不按产品名字分支                             |
-| 会话文档与详情 | [desktopLayoutController.ts](../src/ash/sessions/contrib/layout/browser/desktopLayoutController.ts) | 恢复会话工作集，管理 Editor／Details 操作                                                          |
-| 对话区域       | [sessionsPart.ts](../src/ash/sessions/browser/parts/sessionsPart.ts)                                | SessionsPart 拥有独立 SessionGridLayout，每个会话由 SessionView 承载；Chat/Code 共用容器和分屏几何 |
-| 编辑区域       | [parts/editor/](../src/ash/sessions/browser/parts/editor)                                           | 复用 Workbench EditorPart，保留产品页面编辑组；会话文档组独立恢复                                  |
-| 底部工具       | [parts/panel/](../src/ash/sessions/browser/parts/panel)                                             | 使用共享 PanelPart 和工具 ViewContainer                                                            |
-| 左侧区域       | [parts/sidebar/](../src/ash/sessions/browser/parts/sidebar)                                         | 使用共享 SidebarPart，挂载会话、团队、Library、Artifacts 的 ViewContainer                          |
-| 会话身份       | [sessionsService.ts](../src/ash/sessions/services/sessions/browser/sessionsService.ts)              | 窗口唯一的活动会话、可见排列和导航历史                                                             |
+| 负责方         | 文件                                                                                                                                               | 契约                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 窗口装配       | [workbench.ts](../src/ash/sessions/browser/workbench.ts)                                                                                           | 创建服务、保留 Parts，管理窗口生命周期                                                             |
+| 桌面布局       | [desktopWorkbench.ts](../src/ash/sessions/browser/desktopWorkbench.ts)                                                                             | 拥有窗口 Grid、Part 位置、显隐映射、尺寸和存储                                                     |
+| 窗口内容       | [agentWindowService.ts](../src/ash/sessions/contrib/agentWindow/browser/agentWindowService.ts)                                                     | 在当前窗口打开 Chat 或 Code，应用并恢复功能页面                                                    |
+| 工作集恢复     | [SessionEditorWorkingSetService](../src/ash/sessions/services/editorWorkingSet/browser/sessionEditorWorkingSetService.ts)                          | 按 Session 或 Thread 保存和恢复 Code 编辑器工作集                                                  |
+| 编辑器组与详情 | [EditorParts](../src/ash/sessions/browser/parts/editorParts.ts) 和 [DesktopMainEditorPart](../src/ash/sessions/browser/parts/desktopEditorPart.ts) | 保留编辑器组及几何，显示 Code 内容与 Files Details                                                 |
+| 对话区域       | [sessionsPart.ts](../src/ash/sessions/browser/parts/sessionsPart.ts)                                                                               | SessionsPart 拥有独立 SessionGridLayout，每个会话由 SessionView 承载；Chat/Code 共用容器和分屏几何 |
+| 编辑区域       | [parts/editor/](../src/ash/sessions/browser/parts/editor)                                                                                          | 复用 Workbench EditorPart，保留产品页面编辑组；会话文档组独立恢复                                  |
+| 底部工具       | [parts/panel/](../src/ash/sessions/browser/parts/panel)                                                                                            | 使用共享 PanelPart 和工具 ViewContainer                                                            |
+| 左侧区域       | [parts/sidebar/](../src/ash/sessions/browser/parts/sidebar)                                                                                        | 使用共享 SidebarPart，挂载会话、团队、Library、Artifacts 的 ViewContainer                          |
+| 会话身份       | [sessionsService.ts](../src/ash/sessions/services/sessions/browser/sessionsService.ts)                                                             | 窗口唯一的活动会话、可见排列和导航历史                                                             |
 
 组件和样式跟随所属 Part；会话宿主位于 browser/parts，样式位于相邻 media。模式页面放在 contrib，由 EditorInput / EditorPane 或 ViewPane 注册提供内容；页面名不产生新的窗口 Part。Workbench 和更低层不依赖 Sessions。
 
@@ -45,25 +46,25 @@ ArtifactEditorView 拥有工作空间实例，文档内容和工作副本仍由�
 
 ## 共享契约与调用链
 
-| common 文件                       | 底层契约与生产调用链                                                                                                                          | 状态 owner                                                           |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `sessionCommands.ts`              | Files 命令注册、Add tab 菜单、布局操作队列共用公开命令标识                                                                                    | 命令注册表与布局控制器                                               |
-| `sessionLinks.ts`                 | GitHubService 合并发现和保存的 PR；比较键与原始打开 URL 分开                                                                                  | GitHubService                                                        |
-| `categories.ts`                   | ICommandAction.category → 命令注册 → Command Palette 的中文标题与英文搜索别名                                                                 | 命令注册表                                                           |
-| `chatLayout.ts`                   | 配置/手机状态 → 生命周期内稳定的 presentation/owner 快照 → 既有布局队列                                                                       | BaseLayoutController                                                 |
-| `sessionConfig.ts`                | 单一 IConfigurationRegistry 设置 → Sessions Appearance → 按 Session / Chat 保存文档及可见性                                                   | 共享配置服务与既有布局存储                                           |
-| `dockedEditorInput.ts`            | Files/Changes 输入 → ExcludeFromEditorLimit → EditorGroupModel 与 GroupView 共用替换选择                                                      | EditorGroupModel；内容资源由 pane 释放                               |
-| `sessionApplication.ts`           | Session 领域描述 → App Server 目录 adapter → Chat History 应用标签                                                                            | Session 目录来源；当前表示服务目录的 Ash 应用                        |
-| `workspaceSelection.ts`           | 选择来源/历史状态快照 → 可取消的 WorkspaceSelection Quick Pick → 草稿执行目标                                                                 | 单个 picker 生命周期；历史仍由 IWorkspacesService 拥有               |
-| `agentHostSessionsProvider.ts`    | 连接状态领域契约 → AppServerSessionsProvider → SessionsManagementService 的 loading/error/reload                                              | App Server 连接与 Provider                                           |
-| `agentHostSessionWorkspace.ts`    | 本地/SSH/Provider 目标与 hydrated Thread directory → workspace 领域快照和无歧义缓存键                                                         | Session/Thread 后端目录事实                                          |
-| `devContainerAgentHostService.ts` | Sessions 命令 → 可取消领域 service → 生成 RPC adapter → profile Provider → Docker/Dev Container CLI → managed gateway → 容器内共享 App Server | Docker 拥有容器；Provider 拥有启动策略；核心拥有授权、路由及连接释放 |
-| `sizes.ts`                        | 浮动面板间距 → 现有 layoutPolicy                                                                                                              | 单个实际尺寸常量                                                     |
-| `welcome.ts`                      | durable 目录 → profile welcome-complete 标记 → empty view；草稿不标记完成                                                                     | 既有 profile storage                                                 |
-| `sessionsTelemetry.ts`            | 返回 Workbench 的实际操作 → host telemetry policy → 分类事件                                                                                  | 原有 ITelemetryService；不启用新的采集目的地                         |
-| `contextkeys.ts`                  | 导航历史菜单条件                                                                                                                              | Sessions 服务；保留原实现                                            |
-| `layoutConstants.ts`              | Part 标识与侧栏尺寸                                                                                                                           | 既有布局；保留原实现                                                 |
-| `theme.ts`                        | Sessions 专属颜色注册                                                                                                                         | 主题服务；保留原实现                                                 |
+| common 文件                               | 底层契约与生产调用链                                                                                                                          | 状态 owner                                                           |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `sessionCommands.ts`                      | Files 命令和 Add Tab 菜单共用公开命令标识                                                                                                     | 命令注册表                                                           |
+| `sessionLinks.ts`                         | GitHubService 合并发现和保存的 PR；比较键与原始打开 URL 分开                                                                                  | GitHubService                                                        |
+| `categories.ts`                           | ICommandAction.category → 命令注册 → Command Palette 的中文标题与英文搜索别名                                                                 | 命令注册表                                                           |
+| `sessionEditorWorkingSetConfiguration.ts` | 配置决定工作集按 Session 或 Thread 保存，以及是否恢复各 Thread 的面板显隐                                                                     | SessionEditorWorkingSetService                                       |
+| `sessionConfig.ts`                        | 单一 IConfigurationRegistry 设置 → Sessions Appearance → 按 Session / Chat 保存文档及可见性                                                   | 共享配置服务与既有布局存储                                           |
+| `dockedEditorInput.ts`                    | Files/Changes 输入 → ExcludeFromEditorLimit → EditorGroupModel 与 GroupView 共用替换选择                                                      | EditorGroupModel；内容资源由 pane 释放                               |
+| `sessionApplication.ts`                   | Session 领域描述 → App Server 目录 adapter → Chat History 应用标签                                                                            | Session 目录来源；当前表示服务目录的 Ash 应用                        |
+| `workspaceSelection.ts`                   | 选择来源/历史状态快照 → 可取消的 WorkspaceSelection Quick Pick → 草稿执行目标                                                                 | 单个 picker 生命周期；历史仍由 IWorkspacesService 拥有               |
+| `agentHostSessionsProvider.ts`            | 连接状态领域契约 → AppServerSessionsProvider → SessionsManagementService 的 loading/error/reload                                              | App Server 连接与 Provider                                           |
+| `agentHostSessionWorkspace.ts`            | 本地/SSH/Provider 目标与 hydrated Thread directory → workspace 领域快照和无歧义缓存键                                                         | Session/Thread 后端目录事实                                          |
+| `devContainerAgentHostService.ts`         | Sessions 命令 → 可取消领域 service → 生成 RPC adapter → profile Provider → Docker/Dev Container CLI → managed gateway → 容器内共享 App Server | Docker 拥有容器；Provider 拥有启动策略；核心拥有授权、路由及连接释放 |
+| `sizes.ts`                                | 浮动面板间距 → 现有 layoutPolicy                                                                                                              | 单个实际尺寸常量                                                     |
+| `welcome.ts`                              | durable 目录 → profile welcome-complete 标记 → empty view；草稿不标记完成                                                                     | 既有 profile storage                                                 |
+| `sessionsTelemetry.ts`                    | 返回 Workbench 的实际操作 → host telemetry policy → 分类事件                                                                                  | 原有 ITelemetryService；不启用新的采集目的地                         |
+| `contextkeys.ts`                          | 导航历史菜单条件                                                                                                                              | Sessions 服务；保留原实现                                            |
+| `layoutConstants.ts`                      | Part 标识与侧栏尺寸                                                                                                                           | 既有布局；保留原实现                                                 |
+| `theme.ts`                                | Sessions 专属颜色注册                                                                                                                         | 主题服务；保留原实现                                                 |
 
 ### 环境选择器
 
@@ -110,16 +111,14 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 
 ## 职责与调用链
 
-| 用户入口                          | 当前调用链与唯一 owner                                                                                                                                                                           | 对齐问题                                                                                |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| 点击 Add tab 中的 Files / Changes | `SessionsLayoutService` 创建并持有 `EditorTitleMenuBridgeContribution`；`registerAddTabActions` 注册 Files / Changes 命令和菜单；回调通过现有队列调用布局控制器及 `DesktopDockedTabsCoordinator` | 已迁回 `addTabActions.ts` 和 `editor.contribution.ts`；布局状态仍只有原 owner           |
-| 切换文件或比较标签                | `IEditorService` / `EditorGroup` 管理活动输入；各工具的 `EditorPart` 管理内部组；`DesktopAuxiliaryBarPart` 承载 Files 详情，Changes 使用独立 Part 内的编辑器输入                                 | 活动编辑器和 Files Details 分别由原 owner 管理，不新增平行状态                          |
-| 在 Files 树中打开文件             | Sessions Files contribution → `SessionsExplorerView` → Workbench `ExplorerView` → `IEditorService`                                                                                               | Files 目录路径集合一致；此结论不代表整个 Explorer API 已审计                            |
-| 切换会话                          | `ISessionsService` 选择 → `BaseLayoutController` 恢复工作集 → 桌面控制器协调标签及 Details                                                                                                       | 页面组与会话文档组必须继续分离；当前 Ash 替换会话策略不同于上游 transient / pinned 策略 |
-| 拖动 Details 分隔线、隐藏编辑器   | `DesktopMainEditorPart` 管理 `DesktopAuxiliaryBarPart` 的停靠矩形、sash 和编辑器 inset；外层工具 Grid 管理各 Part 的位置和显隐                                                                   | 多个 EditorPart 各自管理内部组；Files Details 属于 Files Part，窗口属性侧栏保留独立实例 |
-| Changes 展示和提交                | `SessionChangesEditor` / `ChangesViewPane` → 共享 Chat 服务的 Turn ledger                                                                                                                        | 保留 Ash 后端账本语义；PR checks、同步和创建 PR 已接入，边界见下方功能表                |
-
-点击 Add tab → 编辑器 contribution 与命令注册 → 既有布局操作队列、标签协调器及 `IEditorService` → 打开对应标签并显示正确 Details。原控制器退出命令、菜单和 context key 注册，继续拥有布局操作及会话恢复。窗口布局服务创建和释放两个 owner。
+| 用户入口                           | 当前调用链与唯一 owner                                                                                                                                           | 对齐问题                                                                                |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 点击 Add Tab 中的 Files 或 Changes | Files 或 Changes 注册命令与菜单，使用当前入口队列打开标签                                                                                                        | Files Details 由 DesktopMainEditorPart 管理，Changes 输入由 Changes 管理                |
+| 切换文件或比较标签                 | `IEditorService` / `EditorGroup` 管理活动输入；各工具的 `EditorPart` 管理内部组；`DesktopAuxiliaryBarPart` 承载 Files 详情，Changes 使用独立 Part 内的编辑器输入 | 活动编辑器和 Files Details 分别由原 owner 管理，不新增平行状态                          |
+| 在 Files 树中打开文件              | Sessions Files contribution → `SessionsExplorerView` → Workbench `ExplorerView` → `IEditorService`                                                               | Files 目录路径集合一致；此结论不代表整个 Explorer API 已审计                            |
+| 切换会话                           | SessionsService 更新选择，WorkspaceFolderManagementContribution 投影目录，SessionEditorWorkingSetService 恢复编辑器工作集                                        | EditorParts 恢复活动组及工具几何，保留页面组和未保存文件                                |
+| 拖动 Details 分隔线、隐藏编辑器    | `DesktopMainEditorPart` 管理 `DesktopAuxiliaryBarPart` 的停靠矩形、sash 和编辑器 inset；外层工具 Grid 管理各 Part 的位置和显隐                                   | 多个 EditorPart 各自管理内部组；Files Details 属于 Files Part，窗口属性侧栏保留独立实例 |
+| Changes 展示和提交                 | `SessionChangesEditor` / `ChangesViewPane` → 共享 Chat 服务的 Turn ledger                                                                                        | 保留 Ash 后端账本语义；PR checks、同步和创建 PR 已接入，边界见下方功能表                |
 
 `registerAddTabActions` 的回调契约保留 Ash 既有命令 ID 和窗口生命周期，不伪造上游 `Action2` 类或宣称公开 API 已完全一致；后续 API 对齐须独立核对使用方和生命周期。
 

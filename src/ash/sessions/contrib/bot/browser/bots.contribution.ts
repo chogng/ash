@@ -24,9 +24,10 @@ import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workb
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { BotsPageContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { BotsPageContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
 import { botsResource, botsTitle } from './bot.js';
@@ -38,8 +39,8 @@ import './media/bots.css';
 
 const botsNavigationId = 'sessions.navigation.bots';
 const viewId = botsNavigationId + '.view';
-const botsEntry: ISessionsEntry = {
-	id: 'bots', workspaceMode: 'code', activityContext: BotsPageContext.key,
+const botsEntry: IAgentWindowEntry = {
+	id: 'bots', agentWindowMode: 'code', activityContext: BotsPageContext.key,
 	content: 'editor', sidebarContainerId: botsNavigationId, showEditorTabs: false,
 	restoreCommand: 'sessions.open.bots', focus: 'sidebar',
 	editorInput: { resource: botsResource, label: botsTitle.value, readOnly: true, showBreadcrumbs: false },
@@ -63,30 +64,37 @@ registerAction2(class OpenBots extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.open.bots', title: botsTitle, icon: Lxicon.bot, f1: true,
-			precondition: SessionsWorkspaceModeContext.isEqualTo('code'),
+			precondition: AgentWindowModeContext.isEqualTo('code'),
 			toggled: BotsPageContext.isEqualTo(true),
-			menu: { id: Menus.ActivityBar, group: 'navigation', order: 25, when: SessionsWorkspaceModeContext.isEqualTo('code') },
+			menu: { id: Menus.ActivityBar, group: 'navigation', order: 25, when: AgentWindowModeContext.isEqualTo('code') },
 		});
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
-		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(SessionsWorkspaceModeContext.key) !== 'code') return;
-		await accessor.get(ISessionsEntryService).openEntry(botsEntry, undefined, source === 'restore' ? { source } : undefined);
+		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'code') return;
+		await accessor.get(IAgentWindowService).openEntry(botsEntry, undefined, source === 'restore' ? { source } : undefined);
 	}
+});
+
+CommandsRegistry.register('sessions.show.bot', (accessor, id: unknown) => {
+	if (typeof id !== 'string' || !id.trim()) throw new TypeError('Invalid bot identity');
+	const agentWindow = accessor.get(IAgentWindowService);
+	if (agentWindow.hostMode === 'chat') return agentWindow.open('code', { entry: { kind: 'bot', id } });
+	const bots = accessor.get(IBotsViewState);
+	return agentWindow.openEntry(botsEntry, () => {
+		bots.activeBot.set(bots.entries.get().some(entry => entry.id === id) ? id : 'user', undefined);
+		return botsEntry;
+	});
 });
 
 registerWorkbenchContribution('sessions.contrib.botsSearch', WorkbenchPhase.BlockRestore, accessor => {
 	const bots = accessor.get(IBotsViewState);
-	const layout = accessor.get(ISessionsEntryService);
+	const commands = accessor.get(ICommandService);
 	const log = accessor.get(ILogService);
 	const results = bots.entries.map<readonly SearchResult[]>(entries => entries.map(bot => ({
 		id: `bot:${bot.id}`, category: 'bots', title: bot.title, description: bot.id.startsWith('user:') ? bot.description : undefined, icon: bot.icon,
 		target: {
 			kind: 'contributed',
-			// An accepted result is an explicit handoff from the current mode to the Bots entry.
-			open: () => layout.openEntry(botsEntry, () => {
-				bots.activeBot.set(bots.entries.get().some(entry => entry.id === bot.id) ? bot.id : 'user', undefined);
-				return botsEntry;
-			}),
+			open: () => commands.executeCommand('sessions.show.bot', bot.id),
 		},
 	})));
 	return accessor.get(ISessionsSearchService).registerSource(results, () => bots.refreshRoles().catch(error => {

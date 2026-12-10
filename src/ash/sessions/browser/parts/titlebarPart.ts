@@ -6,7 +6,6 @@ import './titlebar/media/menubarControl.css';
 import { addDisposableListener, h, isEditableElement, isElement, type IDimension } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../base/browser/scheduler.js';
-import { environment } from '../../../base/common/platform.js';
 import { localize } from '../../../nls.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../platform/actions/browser/toolbar.js';
 import { WebTitlebarPart, type ITitlebarPart } from '../../../workbench/browser/parts/titlebar/titlebarPart.js';
@@ -16,12 +15,12 @@ import { activityBarPositionCommandPrefix, Menus } from '../menus.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { WindowModeControl } from './titlebar/windowModeControl.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { autorun, observableFromEvent } from '../../../base/common/observable.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
-import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../common/chatWorkspace.js';
+import type { AgentWindowMode } from '../../services/agentWindow/common/agentWindowService.js';
 import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
 
 export function getSessionsTitlebarPart(titleService: ITitleService, container: HTMLElement): TitlebarPart {
@@ -50,7 +49,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private hostedTabWidth = 0;
 	private readonly editorRegionSpaceChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeEditorRegionSpace = this.editorRegionSpaceChanged.event;
-	public readonly setWorkspaceModeControlHidden: (hidden: boolean) => void;
+	public readonly setWindowModeControlHidden: (hidden: boolean) => void;
 	private readonly relayoutActions: AnimationFrameScheduler;
 
 	/** Intrinsic left controls, their gaps and the sidebar-aligned outer insets. */
@@ -103,33 +102,30 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			titlebarMenuId: Menus.TitleBarLeftLayout,
 		}));
 		menubar.domNode.classList.add('ash-sessions-titlebar-actions', 'ash-titlebar-interactive-region');
-		const modeKeys = new Set([SessionsWorkspaceModeContext.key]);
+		const modeKeys = new Set([AgentWindowModeContext.key]);
 		const modeChanged: Event<unknown> = listener => contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(modeKeys)) listener(event);
 		});
-		const activeMode = observableFromEvent(this, modeChanged, () =>
-			contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code' ? 'code' as const : 'agents' as const);
+		const activeMode = observableFromEvent(this, modeChanged, (): AgentWindowMode =>
+			contextKeys.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat');
 		this._register(autorun(reader => {
 			this.domNode.classList.toggle('ash-sessions-titlebar-code', activeMode.read(reader) === 'code');
 		}));
 		const modeHost = h(container.ownerDocument, 'div');
-		modeHost.className = 'ash-sessions-workspace-mode';
+		modeHost.className = 'ash-sessions-window-mode';
 		left.append(modeHost);
-		this._register(instantiationService.createInstance(WindowModeControl, modeHost, activeMode, {
-			agents: environment.runtime === 'electron' ? SHOW_CHAT_WORKSPACE_COMMAND : 'sessions.open.chat',
-			code: 'sessions.open.code',
-		}));
-		let workspaceModeControlHidden = false;
+		this._register(instantiationService.createInstance(WindowModeControl, modeHost, activeMode));
+		let windowModeControlHidden = false;
 		const updateModeVisibility = (): void => {
-			const visible = !workspaceModeControlHidden && contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false;
+			const visible = !windowModeControlHidden && contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false;
 			if (!visible && modeHost.contains(container.ownerDocument.activeElement)) {
 				menubar.domNode.querySelector<HTMLElement>('[data-action-id="ash.sessions.toggleSidebar"] button')?.focus();
 			}
 			modeHost.hidden = !visible;
 		};
-		this.setWorkspaceModeControlHidden = hidden => {
-			if (workspaceModeControlHidden === hidden) return;
-			workspaceModeControlHidden = hidden;
+		this.setWindowModeControlHidden = hidden => {
+			if (windowModeControlHidden === hidden) return;
+			windowModeControlHidden = hidden;
 			updateModeVisibility();
 		};
 		const modeVisibilityKeys = new Set([SideBarVisibleContext.key]);

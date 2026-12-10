@@ -17,7 +17,11 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import type { IMemoriesService, Memory, MemoryScope, MemorySummary } from '../../../../platform/memories/common/memoriesService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import type { CatalogProjectMemoryEditor } from '../../chat/browser/chatListModel.js';
+import type { CatalogProjectDetails, CatalogProjectMemoryEditor } from '../../chat/browser/chatListModel.js';
+
+export type ProjectMemoryTarget =
+	| { readonly localProjectId: string; }
+	| { readonly editMemory: CatalogProjectDetails['editMemory']; };
 
 type ProjectMemorySource =
 	| { readonly scope: MemoryScope; readonly memories: IMemoriesService; }
@@ -25,6 +29,7 @@ type ProjectMemorySource =
 
 /** Edits local memory records or a project memory document supplied by the catalog. */
 export class ProjectMemoryDialog extends Disposable {
+	private readonly source: ProjectMemorySource | undefined;
 	private readonly dialog: Dialog;
 	private readonly pickerRow: HTMLElement;
 	private readonly picker: SelectBox;
@@ -51,11 +56,15 @@ export class ProjectMemoryDialog extends Disposable {
 	private saving = false;
 	private commandId = generateUuid();
 
-	constructor(owner: HTMLElement, private readonly source: ProjectMemorySource | undefined,
+	constructor(owner: HTMLElement, target: ProjectMemoryTarget, memories: IMemoriesService | undefined,
 		@IModelService models: IModelService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
+		const hasLocalMemories = 'localProjectId' in target && memories !== undefined;
+		this.source = 'localProjectId' in target
+			? (memories ? { scope: { type: 'chatProject', projectId: target.localProjectId }, memories } : undefined)
+			: (target.editMemory ? { open: target.editMemory } : undefined);
 		const document = owner.ownerDocument;
 		const form = h(document, 'form', { className: 'ash-projects-form' });
 		form.id = generateUuid();
@@ -101,7 +110,7 @@ export class ProjectMemoryDialog extends Disposable {
 		}));
 		const titleLabel = h(document, 'label', {}, localize('projects.textTitle', 'Title'));
 		const titleField = h(document, 'div', { className: 'ash-project-form-field' }, titleLabel);
-		titleField.hidden = !source || !('memories' in source);
+		titleField.hidden = !hasLocalMemories;
 		this.title = this._register(new InputBox(titleField, { presentation: 'field', inputBoxStyles: defaultInputBoxStyles }));
 		this.title.inputElement.id = titleLabel.htmlFor = generateUuid();
 		this.initialTitle = this.title.value = localize('projects.projectMemories', 'Project memory');
@@ -164,7 +173,7 @@ export class ProjectMemoryDialog extends Disposable {
 		};
 		this._register(this.title.onDidChange(edited));
 		this._register(this.bodyModel.onDidChangeContent(edited));
-		if (source && 'memories' in source) void source.memories.readModelMemoryEnabled().then(({ chat: enabled }) => {
+		if (hasLocalMemories) void memories.readModelMemoryEnabled().then(({ chat: enabled }) => {
 			if (this.isDisposed || enabled === undefined) return;
 			statusText.textContent = enabled ? localize('projects.memoryOn', 'Memory is on') : localize('projects.memoryOff', 'Memory is off');
 			memoryStatus.hidden = false;

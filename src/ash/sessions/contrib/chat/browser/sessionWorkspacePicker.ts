@@ -44,7 +44,7 @@ import { sessionWorkspaceUri, type IUntitledChatSession } from '../../../../work
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionFolderTrustRetryService } from '../../../services/workspace/browser/sessionFolderTrustRetryService.js';
 
 const MAX_NEW_PICKER_RECENT_WORKSPACES = 10;
@@ -175,7 +175,7 @@ export class SessionWorkspacePicker extends Disposable {
 			void this.refreshProjectChoices();
 		}));
 		this._register(contextKeys.onDidChangeContext(event => {
-			if (event.affectsSome(new Set([SessionsWorkspaceModeContext.key]))) {
+			if (event.affectsSome(new Set([AgentWindowModeContext.key]))) {
 				this.picker.hide();
 				this.pending.clear();
 				this.trustRetry.clear();
@@ -189,7 +189,7 @@ export class SessionWorkspacePicker extends Disposable {
 		return this.sessions.untitledSessions.find(draft => draft.untitledSessionId === this.model.untitledSessionId);
 	}
 
-	private get isCode(): boolean { return this.contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code'; }
+	private get isCode(): boolean { return this.contextKeys.getValue(AgentWindowModeContext.key) === 'code'; }
 
 	private usesLocalProjects(draft: IUntitledChatSession): boolean {
 		return this.isCode && (!draft.providerId || draft.providerId === LOCAL_AGENT_HOST_PROVIDER_ID);

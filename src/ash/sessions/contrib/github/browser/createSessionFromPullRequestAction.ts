@@ -18,14 +18,14 @@ import { getPullRequestContext } from '../../../../workbench/contrib/sessions/br
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { IExtensionService } from '../../../../workbench/services/extensions/common/extensionService.js';
 import { ISessionProviderScopeService } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { pickPullRequest, pickPullRequestRepository } from './pullRequestPicker.js';
 import { createAndOpenPullRequestSession } from './pullRequestSessionCreation.js';
 
-const when = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
+const when = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const title = localize2({ bundle: 'ash.sessions', key: 'sessions.github.newFromPullRequest' }, 'New Session from Pull Request');
 
 registerAction2(class NewSessionFromPullRequestAction extends Action2 {

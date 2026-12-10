@@ -1,7 +1,7 @@
 import type { ISessionsListTools } from '../../../services/appTools/browser/appTools.js';
 import { ISessionGroupsService, type SessionGroup } from '../../../services/sessions/browser/sessionGroupsService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsListModelService } from '../../../services/sessions/browser/sessionsListModelService.js';
 
 /** App tools operate on the same section model as the Sessions sidebar. */
@@ -13,7 +13,7 @@ export class SessionsListTools implements ISessionsListTools {
 	) { }
 
 	readTree(): ReturnType<ISessionsListTools['readTree']> {
-		const mode = this.contexts.getValue(SessionsWorkspaceModeContext.key) === 'code' ? 'code' : 'chat';
+		const mode = this.contexts.getValue(AgentWindowModeContext.key) === 'code' ? 'code' : 'chat';
 		const sections = this.list.readTree(mode);
 		if (sections) return { mode, sort: this.list.getSort(mode).field, automationSessions: this.list.automationSessionsMode, sections };
 		return undefined;

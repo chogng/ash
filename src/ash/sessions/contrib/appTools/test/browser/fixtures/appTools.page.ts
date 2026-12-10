@@ -223,7 +223,7 @@ const terminalProcesses: ITerminalProcessService = {
 	resize: async () => { }, close: async options => { closedTerminals.push(options.terminalId); },
 };
 const contexts = resources.add(new ContextKeyService());
-contexts.setContext('sessions.workspaceMode', 'code');
+contexts.setContext('sessions.agentWindowMode', 'code');
 services.registerInstance(IContextKeyService, contexts);
 const renderer = createDisconnectedRendererApi();
 registerTestWorkbenchHostServices(services, { ...renderer,  appServer: { ...renderer.appServer, operatingSystem: executionOS , isAvailable: true } });

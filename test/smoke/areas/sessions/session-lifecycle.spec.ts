@@ -9,6 +9,7 @@ import { Workbench } from '../../../automation/workbench.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { APP_SERVER_METHODS, type ModelRef } from '../../../../.build/protocol/typescript/index.js';
+import { TerminalCommandId } from '../../../../src/ash/workbench/contrib/terminal/common/terminal.js';
 import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
 
 test('Open Conversation in IDE opens the selected Code thread in its working folder', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
@@ -30,8 +31,7 @@ test('Open Conversation in IDE opens the selected Code thread in its working fol
 		const thread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: session.sessionId, threadId });
 		if (thread.directory?.type !== 'local') throw new Error('Expected a local working directory for the branch');
 		await writeFile(join(thread.directory.root, 'conversation-worktree.txt'), 'This file belongs to the selected thread.');
-		const agents = await workbench.openAgentsWindow(target.kind);
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const agents = await workbench.openAgentsWindow(target.kind, 'code');
 		const sessionRow = agents.locator(`[data-item="session:${session.sessionId}"] > .ash-sessions-list-item`);
 		await sessionRow.press('ArrowRight');
 		await agents.locator('.ash-sessions-list').getByRole('treeitem', { name: /^Thread to open in IDE\b/u }).locator('.ash-sessions-list-item').click();
@@ -128,13 +128,12 @@ test('Agents reload restores the live terminal for the selected session', { tag:
 			commandId: 'agents-terminal-reload', kind: 'code', title: 'Terminal reload fixture', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.locator(`[data-item="session:${session.sessionId}"] > .ash-sessions-list-item`).click();
 		const active = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(active).toHaveAttribute('data-thread-id', session.threads[0]!.threadId);
 		const commands = new QuickAccess(page);
-		await commands.runCommand('ash.sessions.togglePanel');
+		await commands.runCommand(TerminalCommandId.CreateTerminalEditor);
 		const terminal = page.locator('.ash-terminal-editor:visible');
 		const input = terminal.locator('.xterm-helper-textarea');
 		const rows = terminal.locator('.xterm-rows');
@@ -352,8 +351,7 @@ test('Agents title bar replaces the first-message preview and /recap saves a con
 			commandId: 'title-models', expectedRevision: configured.revision, model, threadTitleModel: titleModel, threadRecapModel: recapModel,
 		});
 
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
 		await chooseWorkspaceProject(page, projectName);
 		const active = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');

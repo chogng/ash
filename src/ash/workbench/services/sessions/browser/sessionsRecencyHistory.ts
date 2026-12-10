@@ -28,7 +28,7 @@ export class SessionsRecencyHistory {
 	private history: readonly RecentVisit[];
 	private readonly viewedChanged;
 
-	constructor(private readonly storage: IStorageService) {
+	constructor(private readonly storage: IStorageService, private readonly stateScope?: string) {
 		this.history = this.load();
 		this.viewedChanged = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(viewedPrefix)) listener(event);
@@ -46,7 +46,7 @@ export class SessionsRecencyHistory {
 			return;
 		}
 		this.history = [entry, ...this.history.filter(candidate => visitKey(candidate) !== key)].slice(0, limit);
-		this.storage.store(storageKey, JSON.stringify(this.history), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storage.store(this.key, JSON.stringify(this.history), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 
 	markViewed(entry: SessionRecencyEntry, timestamp = Date.now()): void {
@@ -61,9 +61,11 @@ export class SessionsRecencyHistory {
 		return typeof timestamp === 'number' && Number.isFinite(timestamp) && timestamp > 0 ? timestamp : undefined;
 	}
 
+	private get key(): string { return this.stateScope ? `${storageKey}.${this.stateScope}` : storageKey; }
+
 	private load(): readonly RecentVisit[] {
 		try {
-			const value: unknown = JSON.parse(this.storage.get(storageKey, StorageScope.WORKSPACE) ?? '[]');
+			const value: unknown = JSON.parse(this.storage.get(this.key, StorageScope.WORKSPACE) ?? this.storage.get(storageKey, StorageScope.WORKSPACE) ?? '[]');
 			if (!Array.isArray(value)) {
 				return [];
 			}

@@ -323,9 +323,9 @@ suite('Browser Workbench page lifecycle', () => {
 		using f = fixture();
 		const calls: string[] = [];
 		using handler = f.views.registerOpenHandler({
-			shouldOpenEditor: (_input, owner) => {
+			resolveEditorOpenOptions: (_input, owner) => {
 				calls.push(owner.type === 'agent' ? owner.sessionId : 'user');
-				return owner.type === 'user';
+				return owner.type === 'user' ? undefined : false;
 			},
 		});
 		const input = await f.views.createBrowserView({
@@ -341,7 +341,7 @@ suite('Browser Workbench page lifecycle', () => {
 		using f = fixture();
 		await f.views.initialize();
 		const evaluated = promiseWithResolvers<void>();
-		const handler = f.views.registerOpenHandler({ shouldOpenEditor: () => { evaluated.resolve(); return false; } });
+		const handler = f.views.registerOpenHandler({ resolveEditorOpenOptions: () => { evaluated.resolve(); return false; } });
 		const targetId = 'browser_target_123e4567-e89b-12d3-a456-426614174001';
 		f.events.fire({ type: 'created', info: { ...info, id: targetId, state: { ...info.state, targetId } } });
 		await evaluated.promise;

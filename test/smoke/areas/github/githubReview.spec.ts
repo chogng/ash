@@ -186,8 +186,7 @@ test('Session Issue associations persist through reopen and expose keyboard acti
 		for (const number of [11, 12, 11]) {
 			await connection.client.request(APP_SERVER_METHODS['github/session/issue/attach'], { sessionId, reference: { repository: { host: 'github.com', owner: 'ash-fixture', name: 'issues' }, number } });
 		}
-		let page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Issue associations' }).click();
 		let summary = page.locator('.ash-session-chat-input-issue-summary');
 		await expect(summary).toHaveAccessibleName('2 issues · 0 open · 0 closed · 2 unavailable');

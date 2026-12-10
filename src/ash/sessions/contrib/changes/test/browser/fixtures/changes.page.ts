@@ -101,7 +101,7 @@ const services = resources.add(new InstantiationService());
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'changes-integration', flushInterval: 0 })));
 registerTestComponentServices(services);
 services.registerInstance(ILogService, new NullLoggerService());
-services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService));
+services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService, undefined));
 services.registerSingleton(IDecorationsService, () => services.createInstance(DecorationsService, document));
 services.registerSingleton(IChangesViewService, () => resources.add(services.createInstance(ChangesViewService)));
 services.registerSingleton(ISessionChangesService, () => services.createInstance(SessionChangesService));
@@ -126,7 +126,7 @@ services.registerInstance(IConfigurationService, configuration);
 const commitPreview = new URL(location.href).searchParams.has('commitPreview');
 const contextKeys = resources.add(new ContextKeyService());
 contextKeys.setContext('isSessionsWindow', true);
-contextKeys.setContext('sessions.workspaceMode', 'code');
+contextKeys.setContext('sessions.agentWindowMode', 'code');
 services.registerInstance(IContextKeyService, contextKeys);
 services.registerSingleton(IAccessibilityService, accessor => new AccessibilityService({
 	root: document.body,
@@ -501,7 +501,7 @@ window.ashChangesIntegration = {
 		if (mode === 'code') {
 			services.registerInstance(IEditorPart, { groups: [{ id: 1, activeInput: { resource } }] } as unknown as IEditorPart);
 		}
-		contextKeys.setContext('sessions.workspaceMode', mode);
+		contextKeys.setContext('sessions.agentWindowMode', mode);
 		contextKeys.setContext(SessionsCodeEditorContext.key, true);
 		contextKeys.setContext(ActiveEditorContext.key, SessionChangesEditor.ID);
 		contextKeys.setContext(ChangesHasWorkspaceContext.key, true);

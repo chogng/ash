@@ -400,10 +400,10 @@ test('SessionsPart remains owned by the Sessions product layer', async () => {
 			code: { visible: [], active: -1 },
 		}
 	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	const customViews = resources.add(services.createInstance(CustomViewService));
+	const customViews = resources.add(services.createInstance(CustomViewService, undefined));
 	services.registerInstance(ICustomViewService, customViews);
 	services.registerInstance(ICommandService, commandService);
-	using viewService = services.createInstance(SessionsService);
+	using viewService = services.createInstance(SessionsService, undefined);
 	services.registerInstance(ISessionsService, viewService);
 	services.registerSingleton(ISessionGitActionsService, () => services.createInstance(SessionGitActionsService));
 	await viewService.initialize();

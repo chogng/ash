@@ -1,3 +1,5 @@
+import { registerSessionSelectionActions } from '../../contrib/sessions/browser/sessionsActions.js';
+import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
 import { DesktopMainEditorPart } from '../../browser/parts/desktopEditorPart.js';
@@ -32,7 +34,7 @@ import { registerSessionsTerminalContribution } from '../../contrib/terminal/bro
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { IsNewSessionContext, SessionsEditorPageHasConversationContext, SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { IsNewSessionContext, SessionsEditorPageHasConversationContext, AgentWindowModeContext } from '../../common/contextkeys.js';
 import { PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../services/sessions/browser/sessionsService.js';
@@ -108,7 +110,10 @@ test('Sessions layout commands update menu state from their owners and release w
 		async openNextSession() { historyIndex = 1; changed.fire(); },
 	};
 	const hasDesktopChatSource = observableValue('Chat view is active', false);
-	using actions = registerLayoutActions(layout, sessions, contextKeys, hosts.editor, editorServices.get(IWorkspaceContextService), hasDesktopChatSource);
+	using sideChat = registerSideChatAction(hosts.editor, contextKeys);
+	using actions = new DisposableStore();
+	actions.add(registerLayoutActions(layout, contextKeys, hosts.editor));
+	actions.add(registerSessionSelectionActions(sessions, contextKeys, layout, editorServices.get(IWorkspaceContextService), hasDesktopChatSource));
 	using terminal = registerSessionsTerminalContribution(layout, contextKeys, hosts.editor);
 	using menu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarLeftLayout);
 	using layoutMenu = new MenuService(commands, contextKeys).createMenu(Menus.TitleBarRightLayout);
@@ -158,7 +163,7 @@ test('Sessions layout commands update menu state from their owners and release w
 		using openCode = CommandsRegistry.register('sessions.open.code', () => { opened.push('code'); });
 		contextKeys.setContext('sessions.activity.projectsSelected', true);
 		for (const mode of ['chat', 'code']) {
-			contextKeys.setContext(SessionsWorkspaceModeContext.key, mode);
+			contextKeys.setContext(AgentWindowModeContext.key, mode);
 			layout.hidePart('sidebar');
 			await commands.executeCommand('ash.sessions.toggleSidebar');
 			assert.equal(layout.isPartVisible('sidebar'), true);
@@ -221,6 +226,7 @@ test('Sessions layout commands update menu state from their owners and release w
 		assert.deepEqual(navigationState(), [false, false]);
 		assert.deepEqual(menu.getActions(), []);
 		assert.equal(CommandsRegistry.getCommand('ash.sessions.toggleSidebar'), undefined);
+		sideChat.dispose();
 		assert.equal(CommandsRegistry.getCommand('ash.sessions.openSideChat'), undefined);
 		assert.deepEqual(fileTools(), []);
 		assert.equal(changed.hasListeners(), false);

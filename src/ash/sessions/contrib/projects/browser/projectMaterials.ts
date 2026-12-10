@@ -17,7 +17,7 @@ import { isValidBasename } from '../../../../base/common/extpath.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { autorun, derived, observableFromEvent, observableValue, type IReader, type ISettableObservable } from '../../../../base/common/observable.js';
+import { autorun, derived, observableValue, type IReader, type ISettableObservable } from '../../../../base/common/observable.js';
 import { extname } from '../../../../base/common/path.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -28,7 +28,6 @@ import { localize } from '../../../../nls.js';
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { getPathForFile } from '../../../../platform/dnd/browser/dnd.js';
@@ -36,13 +35,12 @@ import { ByteSize, FileKind, IFileService } from '../../../../platform/files/com
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { projectMaterialFilesLocation, projectMaterialFilesRoot, projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
+import { projectMaterialFilesScheme } from '../../../../platform/projects/common/projectMaterialFiles.js';
 import type { Project, ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ChatInputAttachMenu } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputAttachMenu.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { IWorkbenchEnvironmentService } from '../../../../workbench/services/environment/common/environmentService.js';
 import type { CatalogProjectDetails, ProjectMaterialRow } from '../../chat/browser/chatListModel.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { IProjectMaterialFileService } from './projectMaterialFileService.js';
@@ -99,8 +97,6 @@ export class ProjectMaterials extends Disposable {
 		@IEditorService private readonly editors: IEditorService,
 		@IHoverService private readonly hover: IHoverService,
 		@IFileService private readonly fileService: IFileService,
-		@IConfigurationService configuration: IConfigurationService,
-		@IWorkbenchEnvironmentService environment: IWorkbenchEnvironmentService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -114,20 +110,14 @@ export class ProjectMaterials extends Disposable {
 		super();
 		this.fileActions = this.instantiation.createInstance(ProjectFileActions);
 		this._register(toDisposable(() => this.selectedFiles.clear()));
-		this.fileRoot = observableFromEvent(this, listener => configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(projectMaterialFilesLocation)) listener(event);
-		}), () => {
-			const profile = environment.userRoamingDataHome;
-			return profile && fileService.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))
-				? projectMaterialFilesRoot(profile, configuration.getValue<string>(projectMaterialFilesLocation)) : undefined;
-		});
+		this.fileRoot = projectFiles.fileRoot;
 	}
 
 	setProject(key: string | undefined, root: URI | undefined): void {
 		const scope = key !== undefined && root ? JSON.stringify([key, root.toString()]) : undefined;
 		if (scope === this.fileScope) return;
 		this.fileScope = scope;
-		this.localFiles.value = key !== undefined && root ? new ProjectMaterialFiles(this.fileService, root, key) : undefined;
+		this.localFiles.value = key !== undefined && root ? this.projectFiles.copies(key, root) : undefined;
 	}
 
 	renderCatalog(target: HTMLElement, key: string,

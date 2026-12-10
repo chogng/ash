@@ -47,7 +47,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 });`);
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.setViewportSize({ width: 1100, height: 900 });
 		connection = await connectProfile(application, undefined, testWorkspace.directory, page);
 		const { client } = connection;
@@ -66,7 +66,6 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 		const sessionId = created.session.sessionId; const threadId = created.session.threads[0]!.threadId;
 		const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
 		await client.request(methods['automation/write'], { commandId: 'presentation-automation', id: automationId, expectedRevision: 0, status: 'paused', definition: { title: 'Fixture automation', prompt: 'Keep this fixture disabled.', directory: testWorkspace.directory, session: { type: 'continue', sessionId, threadId }, schedule: { type: 'interval', anchor: Date.now() + 3_600_000, minutes: 60 } } });
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Rich presentation source' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await client.request(methods['session/request'], { commandId: 'presentation-turn', sessionId, request: { type: 'startTurn', threadId, expectedSequence: (await read()).sequence, approvalMode: 'manual', model, input: [{ type: 'text', text: 'Review the five fixture actions.' }] } });

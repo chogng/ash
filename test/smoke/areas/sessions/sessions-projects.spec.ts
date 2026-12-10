@@ -642,8 +642,7 @@ test.describe('Code folder projects in Simplified Chinese', () => {
 					return { canceled: false, filePaths: paths };
 				};
 			}, [folder, secondFolder, directory]);
-			const page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			const page = await workbench.openAgentsWindow(target.kind, 'code');
 			const previous = page.locator(`[data-item="session:${session.sessionId}"] > button.ash-sessions-list-item`);
 			await previous.click();
 			const active = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');

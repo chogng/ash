@@ -1,3 +1,4 @@
+import { AGENT_WINDOW_CONTRIBUTION_ID } from '../../../services/agentWindow/common/agentWindowService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -74,7 +75,7 @@ const workbench = resources.add(
 		},
 		returnToWorkbench: () => { },
 		openIdeExtensions: () => { },
-		contributionIds: ['sessions.contrib.filesView', 'workbench.contrib.sessions.editorTitleMenuBridge', 'workbench.contrib.sessionsLayout', 'sessions.contrib.sharedChatInputComposer', 'workbench.contrib.workspaceFolderManagement', 'sessions.contrib.inboxOne'],
+		contributionIds: ['sessions.contrib.filesView', 'workbench.contrib.sessions.editorTitleMenuBridge', AGENT_WINDOW_CONTRIBUTION_ID, 'sessions.contrib.sharedChatInputComposer', 'workbench.contrib.workspaceFolderManagement', 'sessions.contrib.inboxOne'],
 	}),
 );
 await workbench.whenRestored;

@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import type { IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 
 export const handoffArtifactToCodeCommand = 'sessions.artifacts.handoffToCode';
 export const openLinkedArtifactCommand = 'sessions.artifacts.openLinked';
@@ -12,7 +12,7 @@ export function isArtifactName(value: unknown): value is string {
 }
 
 export const artifactDetailEntry = {
-	workspaceMode: 'chat',
+	agentWindowMode: 'chat',
 	activityContext: 'sessions.activity.artifactsSelected',
 	content: 'editor',
 	sidebarContainerId: artifactNavigationContainerId,
@@ -20,7 +20,7 @@ export const artifactDetailEntry = {
 	showEditorTabs: false,
 	showDetailsByDefault: false,
 	focus: 'editor',
-} as const satisfies Partial<ISessionsEntry>;
+} as const satisfies Partial<IAgentWindowEntry>;
 
 export enum ArtifactWorkspaceId {
 	Design = 'design',

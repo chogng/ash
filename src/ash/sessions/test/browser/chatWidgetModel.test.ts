@@ -5,7 +5,7 @@ import { ChatRequestQueueKind } from '../../../workbench/services/chat/common/ch
 import { observableFromEvent, observableValue } from '../../../base/common/observable.js';
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { ContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import type { IStorageService } from '../../../platform/storage/common/storage.js';
 import assert from 'node:assert/strict';
@@ -126,7 +126,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	} as unknown as IStorageService;
 	const commands = { executeCommand: async () => { throw new Error('Unexpected command in this fixture'); } } as unknown as ICommandService;
 	const contextKeys = resources.add(new ContextKeyService());
-	SessionsWorkspaceModeContext.bindTo(contextKeys).set(kind === 'Code' ? 'code' : 'chat');
+	AgentWindowModeContext.bindTo(contextKeys).set(kind === 'Code' ? 'code' : 'chat');
 	const model = resources.add(kind === 'Code' ? new ChatWidgetModel(routedChat, { selection }, sessions, prompts, models, execution, configuration, storage, commands, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, commands, undefined, preferences));
 	return { resources, model, configuration, storage, commands, artifacts, contextKeys, chat, routedChat, models, prompts, executionSettings: execution, threadApi, turnApi, changeApi, changeUpdates, modelApi, execution, starts, queues, steers, consults, compacts, historyRequests, updates, transcripts, offers, session, sessions, reconnect: () => { generation++; connection.fire('ready'); } };
 }
@@ -1295,7 +1295,7 @@ test('Ash Chat can continue a directoryless conversation using the shared compos
 	const f = fixture('Code');
 	using resources = f.resources;
 	using contextKeys = new ContextKeyService();
-	const mode = SessionsWorkspaceModeContext.bindTo(contextKeys);
+	const mode = AgentWindowModeContext.bindTo(contextKeys);
 	const session = { ...f.session, workspace: null };
 	const active = { session, threadId: 'A' };
 	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'session', active } }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, contextKeys);

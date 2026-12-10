@@ -18,7 +18,7 @@ import { IChatSessionNavigationService, type IPreparedChatConversation } from '.
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { IAppServerRemoteAgentService } from '../../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID, sshAgentHostProviderId } from '../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
 import type { ISession, ISessionWorkspace } from '../../../workbench/services/sessions/common/session.js';
 import { sessionProviderAuthority } from '../../../workbench/contrib/sessions/common/sessionIdentity.js';
@@ -77,7 +77,7 @@ suite('Open IDE connection routing', () => {
 		const hosts: IRemoteAgentHostConnectionInfo[] = [];
 		let prepare = async (_sessionId: string, _threadId: string): Promise<OpenSessionLink> => link;
 		services.registerSingleton(IContextKeyService, () => new ContextKeyService());
-		const mode = SessionsWorkspaceModeContext.bindTo(services.get(IContextKeyService));
+		const mode = AgentWindowModeContext.bindTo(services.get(IContextKeyService));
 		mode.set('code');
 		services.registerInstance(ISessionsService, {
 			get activeSelection() { return state.selection; },

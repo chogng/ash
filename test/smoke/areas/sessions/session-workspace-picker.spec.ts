@@ -14,8 +14,7 @@ test('Independent conversation workspace choices preserve drafts and defer workt
 	const cwd = testWorkspace.directory;
 	const checkout = join(cwd, '.git', 'picker-review');
 	await run('git', ['worktree', 'add', '-b', 'picker-review', checkout, 'HEAD'], { cwd });
-	const page = workbench.page;
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.switchAgentWindowMode('code');
 	const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 	const workspace = () => active().locator('.ash-sessions-workspace-picker');
 	await expect(active()).toHaveAttribute('data-untitled-session-id', /.+/u);
@@ -75,8 +74,7 @@ test('Clone Repository selects a real checkout for the initiating draft', { tag:
 		await application.evaluate(({ dialog }, folder) => {
 			dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
 		}, destination);
-		const page = workbench.page;
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.switchAgentWindowMode('code');
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
 		const active = page.locator('.ash-sessions-chat-slot.active:visible');
 		const workspace = active.locator('.ash-sessions-workspace-picker');

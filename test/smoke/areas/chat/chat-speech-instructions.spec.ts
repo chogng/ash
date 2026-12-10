@@ -10,9 +10,8 @@ for (const surface of ['IDE', 'Agent Window']) {
 		const profile = await application.evaluate(() => process.env.ASH_HOME);
 		if (!profile) throw new Error('Missing isolated speech Profile');
 		await expect(workbench.page.getByRole('tab', { name: /Welcome/u }).first()).toBeVisible();
-		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 		await page.bringToFront();
-		if (surface === 'Agent Window') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const commands = new QuickAccess(page);
 		await commands.runCommand('workbench.action.chat.newChat');
 		const chat = page.locator(surface === 'Agent Window' ? '.ash-sessions-chat-slot.active:visible .ash-chat' : '.ash-chat-view-pane .ash-chat:visible').first();

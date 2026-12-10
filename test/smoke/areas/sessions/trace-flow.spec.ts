@@ -262,8 +262,7 @@ test('Execution Trace follows a controlled model through real tools, parallel ch
 });
 
 test('Chat widget updates delegated agents in place and opens the child beside the parent', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, traceModelFixture }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const connection = await connectTraceAppServer(application, page, testWorkspace.directory);
 	const { client } = connection;
 	traceModelFixture.holdChildren();
@@ -300,8 +299,7 @@ test('Chat widget updates delegated agents in place and opens the child beside t
 });
 
 test('Chat widget routes a real provider usage limit to the model picker', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const connection = await connectTraceAppServer(application, page, testWorkspace.directory);
 	const { client } = connection;
 	try {
@@ -377,7 +375,7 @@ test('Execution Trace retains real model failure and cancellation during concurr
 for (const outcome of ['continued', 'denied', 'failed', 'cancelled'] as const) {
 	test(`Hook outcomes reach Chat and Execution Trace through real scripts and survive reopening (${outcome})`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
 		test.setTimeout(180_000);
-		let page = await workbench.openAgentsWindow(target.kind);
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		let connection: Awaited<ReturnType<typeof connectTraceAppServer>> | undefined = await connectTraceAppServer(application, page, testWorkspace.directory);
 		const { client } = connection;
 		try {
@@ -401,7 +399,6 @@ for (const outcome of ['continued', 'denied', 'failed', 'cancelled'] as const) {
 			const threadId = created.session.threads[0].threadId;
 			const thread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId });
 			await client.request(APP_SERVER_METHODS['session/request'], { commandId: `hook-start-${outcome}`, sessionId, request: { type: 'startTurn', threadId, expectedSequence: thread.thread.sequence, input: [{ type: 'text', text: 'hook-trace-fixture' }], model: { provider: 'custom-trace-fixture', model: 'gpt-6.1-sol' }, approvalMode: 'bypassPermissions', toolMode: 'direct' } });
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-list-item').filter({ hasText: `Hook ${outcome}` }).click();
 			await expect.poll(() => readFile(marker, 'utf8').catch(error => {
 				if (error.code === 'ENOENT') { return undefined; }
@@ -480,7 +477,6 @@ for (const outcome of ['continued', 'denied', 'failed', 'cancelled'] as const) {
 			await connection.close();
 			connection = undefined;
 			page = await workbench.reopenAgentsWindow(application, page);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await page.locator('.ash-sessions-list-item').filter({ hasText: `Hook ${outcome}` }).click();
 			const restored = transcript().locator('.ash-chat-hook');
 			await expect(restored).toHaveAttribute('data-status', outcome);

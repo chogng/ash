@@ -334,7 +334,7 @@ function fixture(saved?: string, initial: readonly ICanvas[] | null = Array.from
 	lifetime.add(setARIAContainer(dom.window.document.body));
 	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'pins', flushInterval: 0 }));
 	if (saved) { storage.store('sessions.pinnedCanvases', saved, StorageScope.PROFILE, StorageTarget.USER); }
-	const views = lifetime.add(new CustomViewService(new NullLoggerService(), storage));
+	const views = lifetime.add(new CustomViewService(undefined, new NullLoggerService(), storage));
 	const catalog = lifetime.add(new Emitter<void>());
 	const configurationChanges = lifetime.add(new Emitter<unknown>());
 	let enabled = true;

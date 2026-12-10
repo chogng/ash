@@ -49,8 +49,8 @@ import { IProjectService, type ProjectSummary } from '../../../../../platform/pr
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { ARCHIVE_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, showSidebarProjectMenu } from '../../../projects/browser/projectsActions.js';
-import { readCatalogProjectEdit, type ChatProjectEdit, type ProjectMemoryTarget } from '../../../projects/browser/projectDialogService.js';
+import type { ProjectMemoryTarget } from '../../../projects/browser/projectMemoryDialog.js';
+import { ARCHIVE_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
 import { IProjectsViewService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsViewService.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';

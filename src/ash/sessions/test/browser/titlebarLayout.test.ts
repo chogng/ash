@@ -651,14 +651,14 @@ suite('Sessions native titlebar layout', () => {
 				await page.evaluate(left => window.ashSessionsTitlebarFixture.setInsets(left, 0), leftInset);
 				await expect.poll(() =>
 					page.locator('.ash-sessions-titlebar-left').evaluate(element => {
-						const mode = element.querySelector('.ash-sessions-workspace-mode')!.getBoundingClientRect();
+						const mode = element.querySelector('.ash-sessions-window-mode')!.getBoundingClientRect();
 						const inset = Number.parseFloat(getComputedStyle(element).paddingRight);
 						return Math.ceil(mode.right + inset) - window.ashSessionsTitlebarFixture.minimumSidebarWidth;
 					}),
 				).toBe(0);
 				await page.evaluate(() => window.ashSessionsTitlebarFixture.setSidebarWidth(window.ashSessionsTitlebarFixture.minimumSidebarWidth));
 				const navigation = (await page.locator('.ash-titlebar-left-actions.ash-sessions-titlebar-actions').boundingBox())!;
-				const mode = (await page.locator('.ash-sessions-workspace-mode').boundingBox())!;
+				const mode = (await page.locator('.ash-sessions-window-mode').boundingBox())!;
 				expect(navigation.x).toBe(navigationX);
 				expect(mode.x).toBeGreaterThanOrEqual(navigation.x + navigation.width);
 			}
@@ -682,7 +682,7 @@ suite('Sessions native titlebar layout', () => {
 						expect(bounds.x).toBeGreaterThanOrEqual(leftInset);
 						expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - rightInset);
 					}
-					const mode = (await page.locator('.ash-sessions-workspace-mode').boundingBox())!;
+					const mode = (await page.locator('.ash-sessions-window-mode').boundingBox())!;
 					expect(mode.x + mode.width).toBeLessThanOrEqual(260);
 					await expect(page.locator('.ash-sessions-titlebar-right')).toHaveCSS('-webkit-app-region', 'no-drag');
 					const bounds = (await button.boundingBox())!;

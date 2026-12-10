@@ -1,3 +1,5 @@
+import { AGENT_WINDOW_CONTRIBUTION_ID } from '../services/agentWindow/common/agentWindowService.js';
+import { isAgentWindowMode, type AgentWindowMode } from '../../platform/native/common/nativeHost.js';
 import { IBrowserDownloadService, BrowserDownloadsChannel } from '../../platform/browserView/common/browserDownloads.js';
 import '../../workbench/services/imageResize/electron-browser/imageResizeService.js';
 import { CancellationError, isCancellationError } from '../../base/common/errors.js';
@@ -81,7 +83,7 @@ import { SessionsApplicationBadge } from '../contrib/sessions/electron-browser/s
 import { SessionsWindowNotifier } from '../contrib/sessions/browser/sessionsWindowNotifier.js';
 
 /** Starts the Code-specific Electron Sessions page. */
-export async function main(profile: SessionsProfile): Promise<IDisposable> {
+export async function main(profile: SessionsProfile, registerChatWorkspace: (mode: AgentWindowMode) => void): Promise<IDisposable> {
 	installBaseUiStyles();
 	const container = document.querySelector<HTMLElement>('#app');
 	if (!container) throw new Error('Sessions renderer requires an #app container');
@@ -141,16 +143,18 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 	let api: Awaited<ReturnType<typeof createElectronRendererApi>>;
 	let documentClient: AppServerProtocolClient | undefined;
 	let localBrowserClient: AppServerProtocolClient | undefined;
+	let mode: AgentWindowMode;
 	let restoreEntry: boolean;
 	let promptForWorkspaceTrust: boolean;
 	try {
 		const windowId = await invoke<unknown>('ash:ipc:window-id');
 		if (!Number.isSafeInteger(windowId) || (windowId as number) <= 0) { throw new TypeError('Invalid Main IPC window ID'); }
-		const startupIntent = await invoke<{ restoreEntry?: unknown; promptForWorkspaceTrust?: unknown; } | undefined>(AGENTS_WINDOW_STARTUP_INTENT_CHANNEL);
-		if (typeof startupIntent?.restoreEntry !== 'boolean' || typeof startupIntent.promptForWorkspaceTrust !== 'boolean') {
+		const startupIntent = await invoke<{ mode?: unknown; restoreEntry?: unknown; promptForWorkspaceTrust?: unknown; } | undefined>(AGENTS_WINDOW_STARTUP_INTENT_CHANNEL);
+		if (!isAgentWindowMode(startupIntent?.mode) || typeof startupIntent.restoreEntry !== 'boolean' || typeof startupIntent.promptForWorkspaceTrust !== 'boolean') {
 			throw new TypeError('Invalid Agents startup intent');
 		}
-		({ restoreEntry, promptForWorkspaceTrust } = startupIntent);
+		({ mode, restoreEntry, promptForWorkspaceTrust } = startupIntent);
+		registerChatWorkspace(mode);
 		// Release automation dependencies before their Main IPC connection during window shutdown.
 		profileServices.registerSingleton(IMainProcessService, () => profileServices.createInstance(ElectronIPCMainProcessService, windowId as number));
 		const mainProcessService = profileServices.get(IMainProcessService);
@@ -277,6 +281,7 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 		workbench = sessions.add(
 			await createSessionsWorkbench({
 				serviceCollection,
+				agentWindowHost: { mode, open: (destination, target) => api.nativeHost.openAgentsWindow({ ...target, mode: destination }) },
 				createAppToolsHost: documentClient
 					? services =>
 						new AppServerAppToolsHost(
@@ -332,8 +337,6 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'workbench.contrib.opener',
 					'chatResponseResourceWorkbenchContribution',
 					'workbench.contrib.chatSpeechInstructions',
-					'terminalAutoReplies',
-					'terminalTelemetry',
 					'workbench.contrib.settingsChangeRelauncher',
 					'sessions.contrib.splash',
 					'workbench.contrib.preferences',
@@ -341,9 +344,8 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'workbench.contrib.snippets',
 					'workbench.contrib.defaultFormatter',
 					'workbench.contrib.sessions.editorTitleMenuBridge',
-					'workbench.contrib.sessionsLayout',
+					AGENT_WINDOW_CONTRIBUTION_ID,
 					'sessions.contrib.filesView',
-					'terminal.native',
 					'workbench.contrib.call',
 					'workbench.contrib.memories',
 					'sessions.contrib.multiDiffSource',
@@ -356,10 +358,8 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'sessions.contrib.automationsCustomView',
 					'sessions.contrib.titleBarWidget',
 					'sessions.contrib.titleBarShare',
-					'sessions.contrib.firstWorkspaceNotice',
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',
-					'sessions.contrib.codeReview.replies',
 					'workbench.contrib.sessionsMouseNavigation',
 					'sessions.automationSessionsListing',
 					SessionsApplicationBadge.ID,
@@ -399,12 +399,11 @@ export async function main(profile: SessionsProfile): Promise<IDisposable> {
 					'sessions.contrib.remoteCanvases',
 					'workbench.contrib.browserView.windowZoomSynchronizer',
 					'workbench.contrib.browserView.autoReload',
-					'workbench.contrib.sessionBrowserViewController',
 					'workbench.contrib.sessionBrowserNetwork',
-					'sessions.contrib.browserTabs',
-					'sessions.chatgpt.web',
-					'sessions.chatgpt.experimental',
-					'sessions.chatWorkspace',
+					...(mode === 'chat' ? ['sessions.contrib.browserTabs', 'sessions.chatgpt.web', 'sessions.chatgpt.experimental', 'sessions.chatWorkspace'] : [
+						'terminal.native', 'terminalAutoReplies', 'terminalTelemetry', 'workbench.contrib.sessionBrowserViewController',
+						'sessions.contrib.firstWorkspaceNotice', 'sessions.contrib.codeReview.replies',
+					]),
 					'workbench.contrib.browserView.restore',
 					'workbench.contrib.chatAccessibilitySignals',
 					'workbench.contrib.speechAccessibilitySignal',

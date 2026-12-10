@@ -7,22 +7,39 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
-import type { ChatProjectEdit } from './projectDialogService.js';
-import { IProjectsViewService } from './projectsViewService.js';
+import { IProjectsViewService, type CatalogProjectAppearance } from './projectsViewService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IContextMenuMenuDelegate, IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
 export const ARCHIVE_PROJECT_COMMAND = 'projects.archive';
 export const REMOVE_CODE_PROJECT_COMMAND = 'projects.removeCode';
+
+export type ChatProjectEdit =
+	| (({ readonly project: Project; } | { readonly conversation: ConversationProjectEditor; readonly appearance?: CatalogProjectAppearance; }) & { readonly instructionsOnly?: boolean; })
+	| { readonly title: string; readonly appearance: CatalogProjectAppearance; };
+
+export async function readCatalogProjectEdit(
+	title: string, appearance: CatalogProjectAppearance | undefined,
+	read: ((signal: AbortSignal) => Promise<ConversationProjectEditor>) | undefined, signal: AbortSignal,
+): Promise<ChatProjectEdit> {
+	if (read) {
+		try {
+			return { conversation: await read(signal), appearance };
+		} catch (error) {
+			if (!appearance || signal.aborted || isCancellationError(error)) throw error;
+		}
+	}
+	return { title, appearance: appearance! };
+}
 
 export const SidebarProjectIsCodeContext = new RawContextKey<boolean>('sidebarProject.isCode', false);
 export const SidebarProjectPinStateContext = new RawContextKey<'unpinned' | 'pinned' | 'busy'>('sidebarProject.pinState', 'unpinned');
@@ -124,7 +141,7 @@ CommandsRegistry.register(REMOVE_CODE_PROJECT_COMMAND, async (accessor, id: unkn
 
 async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: string, scope: 'chat' | 'code'): Promise<boolean> {
 	const codeContext = scope === 'code' ? accessor.get(IContextKeyService) : undefined;
-	if (codeContext && codeContext.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
+	if (codeContext && codeContext.getValue(AgentWindowModeContext.key) !== 'code') return false;
 	const dialogs = accessor.get(IDialogService);
 	const projects = accessor.get(IProjectService);
 	const view = scope === 'chat' ? accessor.get(IProjectsViewService) : undefined;
@@ -133,7 +150,7 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 	const project = await projects.read(id, scope);
 	const action = scope === 'code' ? 'remove' : 'archive';
 	if (project.archived || !await confirmProjectAction(dialogs, project.name, action)) return false;
-	if (codeContext && codeContext.getValue(SessionsWorkspaceModeContext.key) !== 'code') return false;
+	if (codeContext && codeContext.getValue(AgentWindowModeContext.key) !== 'code') return false;
 	return finishProjectAction(project.name, action, async () => {
 		const current = await projects.read(id, scope);
 		if (current.archived) return action === 'archive';

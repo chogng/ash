@@ -334,6 +334,6 @@ Do not mirror observable state with events or use storage and provider internals
 - [Documentation index](README.md)
 - [Layer rules](LAYERS.md)
 - [Layout](LAYOUT.md)
-- [Layout controller](LAYOUT_CONTROLLER.md)
+- [Editor working sets](EDITOR_WORKING_SETS.md)
 - [Sessions list](SESSIONS_LIST.md)
 - [Mobile](MOBILE.md)

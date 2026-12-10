@@ -46,8 +46,7 @@ test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves c
 	const hookLog = join(testWorkspace.directory, 'symphony-hooks.log');
 	const quotedLog = `'${hookLog.replaceAll("'", "'\\''")}'`;
 	await writeFile(workflow, `---\ntracker:\n  kind: local\nworkspace:\n  root: ${JSON.stringify(workspaceRoot)}\nagent:\n  max_concurrent_agents: 2\nhooks:\n  after_create: printf 'after_create\\n' >> ${quotedLog}\n  before_run: printf 'before_run\\n' >> ${quotedLog}\n  after_run: printf 'after_run\\n' >> ${quotedLog}\n  before_remove: printf 'before_remove\\n' >> ${quotedLog}\n---\n{{ issue.description }}\n`);
-	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
 	let tasks = page.locator('.ash-symphony-tasks');
@@ -130,8 +129,7 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await language.click(); await workbench.page.keyboard.press('End'); await workbench.page.keyboard.press('Enter');
 	await expect(language).toHaveText('简体中文');
 	({ application, workbench } = await restartWorkbench());
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
 	const tasks = page.locator('.ash-symphony-tasks');

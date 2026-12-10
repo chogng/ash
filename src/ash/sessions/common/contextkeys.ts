@@ -1,19 +1,20 @@
 import { ContextKeyExpr, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
 import type { ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
+import type { AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
 import type { SessionsActivityBarLocation } from './configuration.js';
 
 /** The artifact owning a toolbar or context menu, scoped to its editor rather than global focus. */
 export const ArtifactKindContext = new RawContextKey<ChatCreationKind | undefined>('sessions.artifacts.kind', undefined);
 
-/** The product workspace owning the current page and its sidebar navigation. */
-export const SessionsWorkspaceModeContext = new RawContextKey<'chat' | 'code'>('sessions.workspaceMode', 'chat');
+/** The desktop window's fixed role, or the active role in an embedded Workbench. */
+export const AgentWindowModeContext = new RawContextKey<AgentWindowMode>('sessions.agentWindowMode', 'chat');
 
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
 /** The active product editor entry supports a conversation beside it. */
 export const SessionsEditorPageHasConversationContext = new RawContextKey<boolean>('sessions.editorPageHasConversation', false);
 
 export const BotsPageContext = new RawContextKey<boolean>('sessions.activity.botsSelected', false);
-/** The Code conversation page is active. Other pages can share its workspace mode. */
+/** The Code conversation page is active. Other pages can use Code window mode. */
 export const CodeConversationPageContext = new RawContextKey<boolean>('sessions.activity.codeSelected', false);
 export const ChatConversationPageContext = new RawContextKey<boolean>('sessions.chatConversationPage', false);
 /** The ordinary Chat page owns the Activity Bar selection for both saved conversations and drafts. */

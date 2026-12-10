@@ -43,9 +43,9 @@ export class DesktopToolEditorPart extends EditorPart {
 			},
 		};
 	}
-	public resolveDefaultGroup(input: IResourceEditorInput) {
+	public resolveDefaultGroup(input?: IResourceEditorInput) {
 		const groups = this.groups.filter(group => this.inWorkingSet(group.id));
-		return groups.find(group => group.inputs.some(candidate => candidate.resource.toString() === input.resource.toString()))
+		return (input && groups.find(group => group.inputs.some(candidate => candidate.resource.toString() === input.resource.toString())))
 			?? groups.find(group => group === this.activeGroup) ?? groups[0] ?? this.insertGroup(this.activeGroup, Direction.Right).group;
 	}
 

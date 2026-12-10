@@ -74,9 +74,9 @@ import type { SettingWidgetOptions } from '../../../../workbench/contrib/prefere
 import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, sessionsCodeReviewDelivery } from '../../../common/configuration.js';
-import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../common/chatLayout.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../layout/common/sessionsLayoutConfiguration.js';
+import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { AccountSettings } from './accountSettings.js';
 import { AgentsSettingsWidget } from './agentsSettingsWidget.js';
@@ -246,7 +246,7 @@ export class SessionsPreferences extends Disposable {
 			},
 			sidebarContainerId: settingsNavigationContainer,
 			hideActivityBarRail: true,
-			hideWorkspaceModeControl: true,
+			hideWindowModeControl: true,
 			preserveCoveredWorkspace: true,
 			confirmLeave: () => this.page.value?.canClose() ?? true,
 		}, { restore: false }));
@@ -581,7 +581,7 @@ export class SessionsPreferences extends Disposable {
 			}], localize({ bundle: 'ash', key: 'sessions.browser.historyHelp' }, 'Use Manage beside Browsing history to search and clear visits in the current browser storage session. Clear data asks for confirmation before removing built-in browser data. Download history is managed separately in Downloads.')));
 		}
 		memoryContent = resources.add(contentServices.createInstance(MemorySettingsRenderer, list,
-			() => this.contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'chat' ? 'chat' : 'code', closeSettings, this.showEditor));
+			() => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code', closeSettings, this.showEditor));
 		management.set(MEMORY_SETTINGS_CATEGORY, memoryContent);
 		const codeDefaults = resources.add(contentServices.createInstance(CodeConversationDefaultsEntry, content));
 		const sessions = this.instantiationService.invokeFunction(accessor => accessor.get(ISessionsService));
@@ -592,8 +592,7 @@ export class SessionsPreferences extends Disposable {
 		const agents = resources.add(contentServices.createInstance(AgentsSettingsWidget, list,
 			async () => { if (await closeSettings()) await this.showEditor(); },
 			(run: TeamRun) => handoff(async () => {
-				await runCommand('sessions.open.code');
-				await sessions.openThread(run.sessionId, run.coordinatorThreadId);
+				await sessions.openThread(run.sessionId, run.coordinatorThreadId, { reveal: 'code' });
 			}, false),
 			(error: unknown) => notifications.error(localize({ bundle: 'ash.settings', key: 'roles.openFailed' }, 'Could not open Agent definition: {0}', String(error))),
 		));

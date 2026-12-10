@@ -100,9 +100,13 @@ for (const id of [BrowserViewCommandId.CloseAll, BrowserViewCommandId.CloseAllIn
 		constructor() { super({ id, title: id === BrowserViewCommandId.CloseAll ? localize2({ bundle: 'ash.workbench', key: 'browser.closeAllCommand' }, 'Browser: Close All Tabs') : localize2({ bundle: 'ash.workbench', key: 'browser.closeGroupCommand' }, 'Browser: Close Tabs in Group'), f1: true }); }
 		override async run(accessor: ServicesAccessor): Promise<void> {
 			const part = accessor.get(IEditorPart);
-			const groups = id === BrowserViewCommandId.CloseAllInGroup ? [part.activeGroup] : [...part.groups];
+			const allInScope = id === BrowserViewCommandId.CloseAll;
+			const groups = allInScope ? [...part.groups] : [part.activeGroup];
+			const scopedTabs = allInScope ? accessor.get(IBrowserViewWorkbenchService).getContextualBrowserViews() : undefined;
 			for (const group of groups) {
-				for (const input of [...group.inputs]) { if (input instanceof BrowserEditorInput) { await group.closeEditor(input); } }
+				for (const input of [...group.inputs]) {
+					if (input instanceof BrowserEditorInput && (!scopedTabs || scopedTabs.has(input.id))) await group.closeEditor(input);
+				}
 			}
 		}
 	});

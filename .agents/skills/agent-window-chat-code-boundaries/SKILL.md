@@ -10,7 +10,7 @@ Review both directions for a general audit. For a reported control, start with i
 ## Determine the owner
 
 - Trace the action to the service, object, and state it reads or changes. Classify it as Chat, Code, shared, or an explicit handoff. Use the current product behavior and the owning contract as evidence. Shared widgets, `chat.*` command IDs, and model providers can serve both modes.
-- Distinguish the active workspace mode, the visible page, the focused widget, and the target record. `SessionsWorkspaceModeContext` identifies the workspace mode. `CodeConversationPageContext` identifies the Code conversation page. `SessionsCodeEditorContext` identifies the Code document-tool surface. `ChatContextKeys.replyOnlyInput` describes composer capability, and `messageActionSurface` describes transcript presentation. A Chat Thread opened through Continue in Code has the Code presentation and keeps its Chat identity.
+- Distinguish the active window mode, the visible page, the focused widget, and the target record. `AgentWindowModeContext` identifies the window mode. `CodeConversationPageContext` identifies the Code conversation page. `SessionsCodeEditorContext` identifies the Code document-tool surface. `ChatContextKeys.replyOnlyInput` describes composer capability, and `messageActionSurface` describes transcript presentation. A Chat Thread opened through Continue in Code has the Code presentation and keeps its Chat identity.
 - Preserve explicit mode switches, handoffs, deep links, and restoration through their owning routes. Check shared actions against their intended target in each mode. For example, a history picker opened in Chat should select the Chat conversation through its owner. Continue in Code should open the selected Thread in Code.
 
 ## Trace the entry points
@@ -33,6 +33,6 @@ Start with [Sessions context keys](../../../src/ash/sessions/common/contextkeys.
 
 ## Verify and report
 
-- For each changed action, check that it appears and works in its owning mode, and that the other mode neither exposes it nor executes it through an affected command or shortcut. Assert the actual result, such as the selected Thread, unchanged draft, terminal count, or active workspace mode. Include a mode switch with the original conversation retained when retained state is relevant.
+- For each changed action, check that it appears and works in its owning mode, and that the other mode neither exposes it nor executes it through an affected command or shortcut. Assert the actual result, such as the selected Thread, unchanged draft, terminal count, or active window mode. Include a mode switch with the original conversation retained when retained state is relevant.
 - Use focused fixtures for owner routing and stale targets. Use the existing [Sessions navigation smoke test](../../../test/smoke/areas/sessions/sessions-navigation.spec.ts) for window-level palette and keyboard wiring, including a custom key exercised in both modes. Use the [smoke test workflow](../smoke-tests/SKILL.md) when the behavior depends on the Desktop host or its keybinding dispatch.
 - Report confirmed leaks by surface and direction, how they were triggered, and what the fix and regression checks covered. Identify any entry point or host left unverified.

@@ -225,8 +225,7 @@ exports.activate = context => {
 		await expect(page.getByRole('tab', { name: 'Updated board', exact: true })).toHaveCount(1);
 		await expect(page.locator('.ash-browser-editor')).toHaveCount(0);
 		await testInfo.attach('registered-canvas', { body: await page.screenshot(), contentType: 'image/png' });
-		let agents = await workbench.openAgentsWindow('electron');
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		let agents = await workbench.openAgentsWindow('electron', 'code');
 		await agents.locator('.ash-sessions-list-item').filter({ hasText: source.title }).first().click();
 		await expect(agents.locator(`[data-thread-id="${source.threads[0]!.threadId}"]:visible`).first()).toBeVisible();
 		let agentCommands = new QuickAccess(agents);

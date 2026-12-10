@@ -13,7 +13,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { Menus } from '../../../browser/menus.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG } from '../../../common/configuration.js';
-import { ActivityBarItemContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { registerChatGPTAccessibility } from './chatGPTAccessibility.js';
 import { registerChatGPTResponseActions } from './chatGPTResponseActions.js';
 import { IChatGPTNativeTransport, IChatGPTTransport } from '../common/chatGPTTransport.js';
@@ -32,6 +32,7 @@ import { canUseAshModels } from './chatGPTWidgetModel.js';
 import { OPEN_ASH_CHAT_WITH_MODEL_COMMAND, OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID } from '../../../common/chatWorkspace.js';
 import { openAshChatWithModel } from '../../chat/electron-browser/actions/newChatModelAction.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 
 export const chatGPTWorkspaceSource = {
 	catalog: new SyncDescriptor(ChatGPTList),
@@ -110,6 +111,11 @@ CommandsRegistry.register(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, async (acc
 		|| typeof accountScope !== 'string' || !/^[a-f0-9]{64}$/u.test(accountScope)) {
 		throw new TypeError('Invalid ChatGPT conversation reference');
 	}
+	const window = accessor.get(IAgentWindowService);
+	if (window.hostMode === 'code') {
+		await window.open('chat', { entry: { kind: 'externalChat', id, accountScope } });
+		return true;
+	}
 	const commands = accessor.get(ICommandService);
 	const conversation = accessor.get(ISessionsConversationService);
 	const backends = [
@@ -139,7 +145,7 @@ CommandsRegistry.register(OPEN_ASH_CHAT_WITH_MODEL_COMMAND, async (accessor, mod
 	const configuration = accessor.get(IConfigurationService);
 	const experimental = contextKeys.getValue(experimentalChatGPTSelected) === true;
 	const selectedContext = experimental ? experimentalChatGPTSelected : chatGPTSelectedContext;
-	const canOpen = () => contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'chat'
+	const canOpen = () => contextKeys.getValue(AgentWindowModeContext.key) === 'chat'
 		&& contextKeys.getValue(selectedContext) === true
 		&& !configuration.getValue<boolean>('chat.disableAIFeatures');
 	if (!canOpen()) return;
@@ -154,7 +160,7 @@ CommandsRegistry.register(OPEN_ASH_CHAT_WITH_MODEL_COMMAND, async (accessor, mod
 	});
 });
 
-const chatWorkspace = SessionsWorkspaceModeContext.isEqualTo('chat');
+const chatWorkspace = AgentWindowModeContext.isEqualTo('chat');
 const experimentalChatAvailable = ContextKeyExpr.and(chatWorkspace, ContextKeyExpr.not('config.chat.disableAIFeatures'));
 const chatNewSessionMenu = ContextKeyExpr.and(
 	ActivityBarItemContext.isEqualTo('sessions.newSession'),

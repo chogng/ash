@@ -11,7 +11,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { localize } from '../../../../nls.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
 import { createArkdownDocsInput } from './docsEditorInput.js';
 
@@ -35,7 +35,7 @@ export function newDocsResource(name: string): URI {
 
 export function createDocsOpener(accessor: ServicesAccessor) {
 	const storage = accessor.get(IStorageService);
-	const layout = accessor.get(ISessionsEntryService);
+	const agentWindow = accessor.get(IAgentWindowService);
 	const instantiation = accessor.get(IInstantiationService);
 	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	return async (resource: URI, options: { source?: 'restore'; label?: string; initialText?: string; } = {}) => {
@@ -66,7 +66,7 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 				if (storage.get(activeDocsKey, StorageScope.WORKSPACE) === previous.resource.toString()) remember(replacement.resource);
 			},
 		} as const;
-		await layout.openEntry(entry, () => {
+		await agentWindow.openEntry(entry, () => {
 			remember(input.resource);
 			return entry;
 		}, { source: options.source });

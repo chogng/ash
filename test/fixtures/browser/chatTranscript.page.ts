@@ -126,7 +126,7 @@ import { IContextViewService, IContextMenuService } from '../../../src/ash/platf
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
 import { IsSessionsWindowContext } from '../../../src/ash/workbench/common/contextkeys.js';
-import { SessionsWorkspaceModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
 import '../../../src/ash/sessions/contrib/chat/browser/chatRunAnotherVersionActions.js';
 import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { ISpeechService, SpeechToTextStatus, type ISpeechToTextEvent } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
@@ -1385,7 +1385,7 @@ window.ashChatTranscriptIntegration = {
 			const chatContext = chatServices.get(IContextKeyService);
 			IsSessionsWindowContext.bindTo(chatContext).set(true);
 			ChatContextKeys.imagePreviewPresentation.bindTo(chatContext).set('popup');
-			SessionsWorkspaceModeContext.bindTo(chatContext).set('code');
+			AgentWindowModeContext.bindTo(chatContext).set('code');
 		}
 		chatServices.registerInstance(IAccessibleViewService, accessibleView);
 		chatServices.registerInstance(ILanguageModelsService, { onDidChangeModels: Event.None, isModelVisible: () => true } as unknown as ILanguageModelsService);

@@ -59,7 +59,7 @@ SidebarPart | EditorPart | AuxiliaryBarPart
 
 `IWorkingCopyService` 只登记工作副本，不自动合并同一 URI 的内容，也不提供共享撤销。内容领域需要按资源取得和释放模型引用；同一资源的多个编辑器使用同一模型及保存状态。现有文本模型引用服务绑定 TextModel，空间文档不能直接冒用该类型。
 
-当前 ArtifactEditorPane 已在共享 EditorPart 的保留产品编辑组中承载 ArtifactEditorView，各模式工作空间与其文档保持原有独立生命周期。图层与属性使用左右 ViewContainer；会话工作集恢复保留产品编辑组。按网站文件身份打开多个编辑器、共享同一网站文档模型和资源恢复仍属于 Sites 的目标能力。涉及的窗口契约见 [LAYOUT.md](LAYOUT.md) 和 [LAYOUT_CONTROLLER.md](LAYOUT_CONTROLLER.md)。
+当前 ArtifactEditorPane 已在共享 EditorPart 的保留产品编辑组中承载 ArtifactEditorView，各模式工作空间与其文档保持原有独立生命周期。图层与属性使用左右 ViewContainer；会话工作集恢复保留产品编辑组。按网站文件身份打开多个编辑器、共享同一网站文档模型和资源恢复仍属于 Sites 的目标能力。涉及的窗口契约见 [LAYOUT.md](LAYOUT.md) 和 [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md)。
 
 ## 职责与数据归属
 
@@ -143,7 +143,7 @@ sessions/contrib/
 └─ prototype/
 ```
 
-布局、外观、交互等完整编辑能力也按职责平级归属。Sessions 已有 `contrib/layout` 拥有窗口布局；网站内容布局与它职责不同，实施时需使用明确的领域名称。能力自己的公共契约跟随拥有方，只有窗口核心或共享服务也需要消费的契约才放进相应共享层。
+布局、外观、交互等完整编辑能力也按职责平级归属。Sessions 的 `DesktopWorkbenchLayout` 管理窗口布局，Sites 管理网站内容布局。能力自己的公共契约跟随拥有方，只有窗口核心或共享服务也需要消费的契约才放进相应共享层。
 
 [`artifact`](contrib/artifact/README.md) 提供共享编辑器和工作区装配，各模式在同级贡献中注册。编辑器通过 [`canvas`](contrib/canvas/README.md) 获得空间编辑机制，网站模式拥有排版与定位规则。
 

@@ -285,7 +285,7 @@ function selected(id: string, worktree = false): SessionsViewSelection {
 function registerChecksServices(services: InstantiationService, document: Document): void {
 	services.registerSingleton(IWorkspaceFolderLabelService, () => services.createInstance(SessionsWorkspaceFolderLabelService));
 	services.registerInstance(ILogService, new NullLoggerService());
-	services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService));
+	services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService, undefined));
 	services.registerInstance(ISessionProviderScopeService, {
 		onDidChangeScopes: Event.None,
 		getScope: () => ({

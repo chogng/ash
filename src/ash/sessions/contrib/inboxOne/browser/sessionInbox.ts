@@ -19,7 +19,8 @@ import { IAgentSessionsService } from '../../../../workbench/contrib/chat/browse
 import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import './media/sessionInbox.css';
@@ -70,10 +71,10 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			if (event.affectsConfiguration(SessionsConfiguration.activityBarLocation)) listener(event);
 		}), () => configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation));
 		const sidebarVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sidebar'));
-		const modeKey = new Set([SessionsWorkspaceModeContext.key]);
+		const modeKey = new Set([AgentWindowModeContext.key]);
 		const mode = this.mode = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
 			if (event.affectsSome(modeKey)) listener(event);
-		}), () => contextKeys.getValue<'chat' | 'code'>(SessionsWorkspaceModeContext.key) ?? 'chat');
+		}), () => contextKeys.getValue<AgentWindowMode>(AgentWindowModeContext.key) ?? 'chat');
 		const attentionDemand = this._register(new MutableDisposable<IDisposable>());
 		this._register(autorun(reader => {
 			if (sidebarVisible.read(reader)) {

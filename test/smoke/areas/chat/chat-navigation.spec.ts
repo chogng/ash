@@ -26,7 +26,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 		let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 		try {
 			const agents = surface !== 'IDE';
-			const page = agents ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+			const page = agents ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 			const window = new Workbench(page);
 			connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 			const { client } = connection;
@@ -61,7 +61,6 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 				await expect.poll(async () => (await read()).turns.at(-1)?.status).toBe('completed');
 			}
 			if (agents) {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 				await page.locator('.ash-sessions-list-item').filter({ hasText: 'Navigation conversation' }).click();
 			} else {
 				await window.quickaccess.runCommand('workbench.action.chat.open');

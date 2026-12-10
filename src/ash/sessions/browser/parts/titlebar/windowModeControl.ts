@@ -7,30 +7,30 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
+import { OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 
-/** Projects the active workspace page without owning its selection or content. */
+/** Opens Chat or Code and marks the role of the current window. */
 export class WindowModeControl extends Disposable {
 	constructor(
 		container: HTMLElement,
-		active: IObservable<'agents' | 'code'>,
-		switchCommands: Readonly<Record<'agents' | 'code', string>>,
+		active: IObservable<AgentWindowMode>,
 		@ICommandService commands: ICommandService,
 		@IHoverService hovers: IHoverService,
 	) {
 		super();
 		const modes = [
-			{ id: 'agents', label: localize({ bundle: 'ash', key: 'windowMode.agents' }, 'Chat / Agents'), icon: Lxicon.chat },
+			{ id: 'chat', label: localize({ bundle: 'ash', key: 'windowMode.agents' }, 'Chat / Agents'), icon: Lxicon.chat },
 			{ id: 'code', label: localize({ bundle: 'ash', key: 'windowMode.code' }, 'Code'), icon: Lxicon.code },
 		] as const;
 		const control = this._register(new SegmentedControl(container, {
-			ariaLabel: localize({ bundle: 'ash', key: 'windowMode.label' }, 'Workspace mode'),
+			ariaLabel: localize({ bundle: 'ash', key: 'windowMode.label' }, 'Chat and Code'),
 			items: modes,
 			selectedId: active.get(),
 			presentation: 'icon',
 			hoverDelegate: hovers,
 			onActivate: mode => {
 				// Reactivating the current workspace also returns from one of its child pages.
-				void commands.executeCommand(switchCommands[mode]).catch(onUnexpectedError);
+				void commands.executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, mode).catch(onUnexpectedError);
 			},
 		}));
 		control.domNode.classList.add('ash-window-mode-control', 'ash-titlebar-interactive-region');

@@ -101,8 +101,7 @@ test('Sessions automatically judges a comparison and supports retry and synthesi
 			executionTarget: { type: 'local', root: testWorkspace.directory },
 		});
 
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Comparison source' }).click({ button: 'right' });
 		const compare = page.getByRole('menuitem', { name: 'Compare Agents…', exact: true });
 		await expect(compare).toBeVisible();

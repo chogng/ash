@@ -18,13 +18,13 @@ import { IsSessionsWindowContext } from '../../../../workbench/common/contextkey
 import { ChatResponseActionContext } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { codeReviewRequestPrefix, ICodeReviewService } from './codeReviewService.js';
 import { ReviewComparisonEditor, reviewComparisonFocusedContext } from './reviewComparisonEditor.js';
 import { reviewComparisonResource, reviewComparisonScheme } from './reviewComparisonInput.js';
 
-const canReviewChanges = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
+const canReviewChanges = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
 const title = localize2('sessions.codeReview.reviewChanges', 'Review Changes');
 
 registerEditorPane({

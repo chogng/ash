@@ -36,7 +36,7 @@ import { ASH_CHAT_SELECTED_CONTEXT, CHAT_NAVIGATION_FOCUS_CONTEXT, CHAT_WORKSPAC
 import { ChatListCatalog, IChatListCatalog, NativeChatCatalogSource, type ChatListSource } from '../browser/chatListModel.js';
 import { SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import type { SessionsCatalogAccessibility } from '../../sessions/browser/views/sessionsCatalogList.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { DocumentConversation, documentConversationStorageKeys } from '../browser/documentConversation.js';
@@ -145,15 +145,16 @@ export function registerChatWorkspace(source: {
 	readonly accessibility: Omit<SessionsCatalogAccessibility, 'focusContext'>;
 	readonly resumeCommand: (lastBackend: string | undefined) => string;
 	readonly createDraft: (commands: ICommandService, origin: unknown) => Promise<void>;
-}): void {
-	registerAshChatAccessibility();
-	registerChatEntityDetails();
+}, mode: 'chat' | 'code' = 'chat'): void {
 	registerSingleton(IChatListCatalog, new SyncDescriptor(ChatListCatalog, [[
 		source.catalog,
 		...(source.additionalCatalog ? [source.additionalCatalog] : []),
 		new SyncDescriptor(NativeChatCatalogSource),
 	]], true));
+	if (mode === 'code') return;
 
+	registerAshChatAccessibility();
+	registerChatEntityDetails();
 	registerChatWorkspaceNavigation(source.accessibility);
 	CommandsRegistry.register('sessions.open.new', (accessor, origin) => source.createDraft(accessor.get(ICommandService), origin));
 
@@ -184,7 +185,7 @@ export class ChatWorkspaceContribution extends Disposable {
 	constructor(
 		resumeContributedChat: (lastBackend: string | undefined) => string,
 		draftModels: SyncDescriptor<ChatDraftModelSource>,
-		@ISessionsEntryService layout: ISessionsEntryService,
+		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IStorageService storage: IStorageService,
 		@ISessionsService view: ISessionsService,
 		@ISessionsManagementService sessions: ISessionsManagementService,
@@ -193,12 +194,13 @@ export class ChatWorkspaceContribution extends Disposable {
 	) {
 		super();
 		const chatSource = 'ashChat';
+		const promotedDraftId = (sessionId: string, threadId: string, reader: IReader) => [...sessions.materializedSessions.read(reader)]
+			.find(([, session]) => session.sessionId === sessionId && session.threadId === threadId)?.[0];
 		const documents = this._register(new DocumentConversation(documentConversationStorageKeys.ash, derived(reader => {
 			const selection = view.chatSelection.read(reader);
 			if (!selection) return undefined;
-			const materialized = sessions.materializedSessions.read(reader);
 			const draftId = selection.kind === 'thread'
-				? [...materialized].find(([, session]) => session.sessionId === selection.sessionId && session.threadId === selection.threadId)?.[0] : selection.id;
+				? promotedDraftId(selection.sessionId, selection.threadId, reader) : selection.id;
 			return {
 				scope: 'ash', identity: draftId ?? (selection.kind === 'thread' ? JSON.stringify([selection.sessionId, selection.threadId]) : selection.id),
 				reference: selection.kind === 'draft' ? { kind: 'draft' as const, id: selection.id }
@@ -223,17 +225,22 @@ export class ChatWorkspaceContribution extends Disposable {
 		}, storage));
 		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [draftModels]) }));
 		const newDraft = view.chatSelection.map(current => current?.kind === 'draft');
-		const entry: ISessionsEntry = {
-			id: chatSource, workspaceMode: 'chat', activityContext: ASH_CHAT_SELECTED_CONTEXT,
+		const entry: IAgentWindowEntry = {
+			id: chatSource, agentWindowMode: 'chat', activityContext: ASH_CHAT_SELECTED_CONTEXT,
 			content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
-			browserContext: view.chatSelection.map(selection => selection?.kind === 'thread'
-				? JSON.stringify([selection.sessionId, selection.threadId]) : selection?.id ?? 'draft'),
+			browserContext: derived(reader => {
+				const selection = view.chatSelection.read(reader);
+				return selection?.kind === 'thread' ? {
+					id: JSON.stringify([selection.sessionId, selection.threadId]),
+					draftId: promotedDraftId(selection.sessionId, selection.threadId, reader),
+				} : { id: selection?.id ?? 'draft' };
+			}),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
 			restoreCommand: SHOW_ASH_CHAT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft, focus: 'conversation',
 		};
 		const openAshChat = async (source?: unknown): Promise<void> => {
 			if (this.isDisposed) throw canceled();
-			await layout.openEntry(entry, undefined, source === 'restore' ? { source } : undefined);
+			await agentWindow.openEntry(entry, undefined, source === 'restore' ? { source } : undefined);
 			storage.store(CHAT_WORKSPACE_LAST_BACKEND_KEY, 'ash', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		};
 		this._register(CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, async (_accessor, source) => {
@@ -255,17 +262,17 @@ export class ChatWorkspaceContribution extends Disposable {
 				try { address = parseOpenSessionLinkUri(resource); }
 				catch { return false; }
 				const previous = view.chatSelection.get();
-				const entryCommand = layout.newSessionCommand;
+				const entryCommand = agentWindow.newSessionCommand;
 				const session = await sessions.readCatalog(address.sessionId);
 				if (session?.kind !== 'chat' || session.backendSessionId !== undefined) return false;
-				if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== layout.newSessionCommand) throw canceled();
+				if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
 				if (session.status !== 'active' || !session.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active')) {
 					throw new Error(localize('chat.sessionLink.missing', 'This conversation is unavailable on this connection.'));
 				}
 				if (!sessions.sessions.some(candidate => candidate.sessionId === address.sessionId
 					&& candidate.status === 'active' && candidate.chats.some(thread => thread.threadId === address.threadId && thread.status === 'active'))) {
 					await sessions.prepareThread(address.sessionId, address.threadId);
-					if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== layout.newSessionCommand) throw canceled();
+					if (this.isDisposed || previous !== view.chatSelection.get() || entryCommand !== agentWindow.newSessionCommand) throw canceled();
 				}
 				// The Chat view needs a selection during construction. An explicit link supplies its own.
 				view.selectChatThread(address.sessionId, address.threadId);

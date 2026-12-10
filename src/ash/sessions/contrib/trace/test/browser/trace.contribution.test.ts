@@ -5,24 +5,24 @@ import { suite, test } from 'mocha';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../browser/menus.js';
 import '../../browser/trace.contribution.js';
 
-function registerHosts(services: InstantiationService, opened: ISessionsEntry[], stored: Map<string, string>): void {
+function registerHosts(services: InstantiationService, opened: IAgentWindowEntry[], stored: Map<string, string>): void {
 	services.registerInstance(IContextKeyService, new ContextKeyService());
 	services.registerInstance(IStorageService, { get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService);
-	services.registerInstance(ISessionsEntryService, { openEntry: async (entry: ISessionsEntry) => { opened.push(entry); } } as unknown as ISessionsEntryService);
+	services.registerInstance(IAgentWindowService, { openEntry: async (entry: IAgentWindowEntry) => { opened.push(entry); } } as unknown as IAgentWindowService);
 }
 
 suite('Sessions Execution Trace entry', () => {
 	for (const turnId of ['child-turn', undefined]) {
 		test(`opens the active child Thread at its recorded Turn ${String(turnId)}`, async () => {
 			using services = new InstantiationService();
-			const opened: ISessionsEntry[] = [];
+			const opened: IAgentWindowEntry[] = [];
 			const stored = new Map([['agentTrace.lastResource', 'ash-agent-trace:/previous']]);
 			registerHosts(services, opened, stored);
 			services.registerInstance(ISessionsService, { activeSelection: { kind: 'session', active: { threadId: 'child', session: { sessionId: 'session', agentTree: [{ threadId: 'root', currentTurnId: 'root-turn', children: [{ threadId: 'child', currentTurnId: turnId, children: [] }] }] } } } } as unknown as ISessionsService);
@@ -36,7 +36,7 @@ suite('Sessions Execution Trace entry', () => {
 
 	test('keeps the offline import entry when there is no active Session', async () => {
 		using services = new InstantiationService();
-		const opened: ISessionsEntry[] = [];
+		const opened: IAgentWindowEntry[] = [];
 		registerHosts(services, opened, new Map());
 		services.registerInstance(ISessionsService, { activeSelection: undefined } as unknown as ISessionsService);
 		await services.invokeFunction(CommandsRegistry.getCommand('sessions.trace.open')!);
@@ -51,7 +51,7 @@ suite('Sessions Trace commands', () => {
 	for (const saved of [undefined, 'ash-agent-trace:/previous?threadId=old-thread&turnId=old-turn', 'https://example.test/invalid']) {
 		test(`opens a retained Trace entry instead of the conversation ${String(saved)}`, async () => {
 			using services = new InstantiationService();
-			const opened: ISessionsEntry[] = [];
+			const opened: IAgentWindowEntry[] = [];
 			const stored = new Map<string, string>(saved ? [['agentTrace.lastResource', saved]] : []);
 			registerHosts(services, opened, stored);
 			services.registerInstance(ISessionsService, { activeSelection: { kind: 'session', active: { threadId: 'current', session: { sessionId: 'current-session', agentTree: [{ threadId: 'current', currentTurnId: 'current-turn', children: [] }] } } } } as unknown as ISessionsService);
@@ -64,7 +64,7 @@ suite('Sessions Trace commands', () => {
 
 	test('opens the offline page without reusing a saved live conversation', async () => {
 		using services = new InstantiationService();
-		const opened: ISessionsEntry[] = [];
+		const opened: IAgentWindowEntry[] = [];
 		const stored = new Map([['agentTrace.lastResource', 'ash-agent-trace:/previous']]);
 		registerHosts(services, opened, stored);
 		await services.invokeFunction(CommandsRegistry.getCommand('sessions.trace.import')!);

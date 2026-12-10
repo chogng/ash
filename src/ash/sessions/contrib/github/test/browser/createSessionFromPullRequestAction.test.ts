@@ -54,7 +54,7 @@ test('New Session from Pull Request prepares the selected commit and opens the s
 		let created = false;
 		const contextKeys = resources.add(new ContextKeyService());
 		contextKeys.setContext('isSessionsWindow', true);
-		contextKeys.setContext('sessions.workspaceMode', 'code');
+		contextKeys.setContext('sessions.agentWindowMode', 'code');
 		const services = new Map<unknown, unknown>([
 			[IContextKeyService, contextKeys],
 			[IConfigurationService, resources.add(new TestConfigurationService())],

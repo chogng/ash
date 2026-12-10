@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { test as browserTest } from '@playwright/test';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
 import { readUserSettings } from '../../../automation/settings.js';
 import type { IBrowserViewInfo } from '../../../../src/ash/platform/browserView/common/browserView.js';
@@ -15,9 +16,8 @@ const focusTest = test.extend({ electronWindowMode: process.platform === 'darwin
 
 focusTest('opens an SVG from Agent Window Files in the shared image preview', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace }) => {
 	await writeFile(join(testWorkspace.directory, 'preview.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="green"/></svg>');
-	const page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-	await code.click();
 	await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 	const files = page.locator('.ash-desktop-auxiliarybar:visible');
 	const tree = files.getByRole('tree');
@@ -36,9 +36,8 @@ focusTest('opens an SVG from Agent Window Files in the shared image preview', { 
 });
 
 test('Code Sessions consumes the shared JSON extension for settings completion, hover, formatting and diagnostics', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await installMainChannelTestClient(page);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	const commands = new QuickAccess(page);
 	await commands.runCommand('workbench.action.openSettingsJson');
 	const content = page.locator('[data-part="editor"] .ash-editor-group:visible > .ash-editor-group-content');
@@ -82,8 +81,7 @@ test.extend({ openWorkspace: false })('Code offers New Session from Pull Request
 	await language.fill('简体中文');
 	await language.press('Enter');
 	({ workbench } = await restartWorkbench());
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const commands = new QuickAccess(page);
 	await commands.open('>sessions.newSessionFromPullRequest');
 	await expect(commands.items.filter({ hasText: '从拉取请求新建会话' })).toHaveCount(1);
@@ -102,14 +100,16 @@ for (const locale of ['en', 'zh-CN']) {
 		const copy = locale === 'zh-CN'
 			? { code: '代码', browser: '浏览器', tabs: '浏览器标签页', newTab: '打开新的浏览器标签页', openAddress: '打开地址…', history: '历史记录' }
 			: { code: 'Code', browser: 'Browser', tabs: 'Browser tabs', newTab: 'Open new browser tab', openAddress: 'Open Address…', history: 'History' };
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: copy.code, exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await installMainChannelTestClient(page);
 		const commands = new QuickAccess(page);
 		const tabs = page.getByRole('tab', { name: copy.browser, exact: true });
 		const readPages = () => page.evaluate(() => globalThis.ashTestMainProcess.call<readonly IBrowserViewInfo[]>('browserView', 'getBrowserViews', []));
 		await commands.runCommand('workbench.action.browser.open');
 		await expect(tabs).toHaveCount(1);
+		await commands.runCommand('workbench.action.showAllEditors');
+		await expect(commands.items.filter({ hasText: copy.browser })).toHaveCount(1);
+		await commands.close();
 		const browser = page.locator('[data-editor-tool="browser"]');
 		const titleTabs = page.locator('[data-part="titlebar"]').getByRole('tab', { name: copy.browser, exact: true });
 		await expect(titleTabs).toHaveCount(1);
@@ -166,8 +166,7 @@ for (const locale of ['en', 'zh-CN']) {
 
 test('Code Search runs from the editor group toolbar and restores query focus after help', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace }) => {
 	await writeFile(join(testWorkspace.directory, 'toolbar-search.txt'), 'line before\ncode_search_toolbar_fixture\nline after\n');
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await new QuickAccess(page).runCommand('search.action.openNewEditor');
 	const search = page.locator('[data-editor-tool="search"]');
 	const toolbar = search.locator('.ash-editor-group-header > .ash-editor-pane-toolbar-host');
@@ -195,8 +194,7 @@ test('Code Search runs from the editor group toolbar and restores query focus af
 });
 
 test('Code Sessions runs Quick Diff commands through its editor services', async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const commands = new QuickAccess(page);
 	await commands.runCommand('workbench.action.files.newUntitledFile');
 	const content = page.locator('[data-part="editor"] .ash-editor-group:visible > .ash-editor-group-content');
@@ -217,8 +215,7 @@ test('Code Sessions runs Quick Diff commands through its editor services', async
 test('Sessions waits for the unsaved-file decision across the native reload deadline', { tag: ['@electron-ui'] }, async ({ application, workbench }, testInfo) => {
 	test.setTimeout(90_000);
 	if (!('windows' in application)) throw new Error('Electron is required');
-	const page = await workbench.openAgentsWindow('electron');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow('electron', 'code');
 	await new QuickAccess(page).runCommand('workbench.action.files.newUntitledFile');
 	const input = page.locator('[data-part="editor"] .stanza-editor-input');
 	await input.focus();
@@ -247,8 +244,7 @@ test('Sessions waits for the unsaved-file decision across the native reload dead
 });
 
 test('Code Sessions starts with dialog dependencies and confirms closing a dirty editor', async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const commands = new QuickAccess(page);
 	await commands.runCommand('workbench.action.files.newUntitledFile');
 	const editors = page.locator('[data-part="editor"]');
@@ -271,13 +267,13 @@ test('Code Sessions starts with dialog dependencies and confirms closing a dirty
 });
 
 test('Code sessions restore editor tabs through Back, Forward and reopening without focusing the editor', async ({ application, target, workbench }) => {
-	let page = await workbench.openAgentsWindow(target.kind);
+	const chat = await workbench.openAgentsWindow(target.kind);
+	let page = await new Workbench(chat).switchAgentWindowMode('code');
 	const code = () => page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 	const draft = () => page.locator('[data-part="sessions"] .ash-sessions-chat-slot.active[data-conversation-kind="code"] [data-untitled-session-id]');
 	const firstTab = () => page.getByRole('tab', { name: 'Untitled-1', exact: true });
 	const secondTab = () => page.getByRole('tab', { name: 'Untitled-2', exact: true });
 	const editorFocus = () => page.locator('[data-editor-tool="files"]:focus-within');
-	await code().click();
 	await expect(code()).toHaveAttribute('aria-pressed', 'true');
 	await expect(draft().locator('.stanza-editor-input')).toBeFocused();
 	const firstDraft = (await draft().getAttribute('data-untitled-session-id'))!;
@@ -311,22 +307,20 @@ test('Code sessions restore editor tabs through Back, Forward and reopening with
 });
 
 test('Output does not reveal the Agent Window terminal panel', async ({ application, target, workbench }) => {
-	let page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const commands = new QuickAccess(page);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await commands.runCommand('workbench.action.output.show');
 	await expect(page.locator('[data-part="panel"]')).toBeHidden();
 	await expect(page.locator('[data-part="panel"]').getByRole('tab', { name: 'Output', exact: true, includeHidden: true })).toHaveCount(0);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-	await commands.runCommand('workbench.action.output.show');
-	await expect(page.locator('[data-part="panel"]')).toBeHidden();
-	page = await workbench.reopenAgentsWindow(application, page);
-	await expect(page.locator('[data-part="panel"]')).toBeHidden();
+	const chatPage = await new Workbench(page).switchAgentWindowMode('chat');
+	await new QuickAccess(chatPage).runCommand('workbench.action.output.show');
+	await expect(chatPage.locator('[data-part="panel"]')).toBeHidden();
+	const reopened = await workbench.reopenAgentsWindow(application, chatPage);
+	await expect(reopened.locator('[data-part="panel"]')).toBeHidden();
 });
 
 focusTest('Code connects tool commands to the shared editor groups', async ({ application, target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const editor = page.locator('[data-part="editor"]');
 	const files = editor.locator('.ash-desktop-auxiliarybar');
 	const commands = new QuickAccess(page);
@@ -360,8 +354,7 @@ focusTest('Code connects tool commands to the shared editor groups', async ({ ap
 });
 
 test('Code keeps Files open until its tab closes', async ({ application, target, workbench }, testInfo) => {
-	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	const editor = () => page.locator('[data-part="editor"]');
 	const files = () => editor().locator('.ash-desktop-auxiliarybar');
 	await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
@@ -422,15 +415,14 @@ test.describe('Sessions from an Electron Workbench', () => {
 			await mkdir(join(testWorkspace.directory, 'nested'), { recursive: true });
 			await writeFile(join(testWorkspace.directory, 'nested', 'child.ts'), 'export const child = 1;\n');
 		}
-		const page = await workbench.openAgentsWindow(target.kind);
+		const chatPage = await workbench.openAgentsWindow(target.kind);
+		await expect(chatPage.locator('.ash-desktop-auxiliarybar')).toBeHidden();
+		await expect(chatPage.getByText('Session details', { exact: true })).toHaveCount(0);
+		const page = await new Workbench(chatPage).switchAgentWindowMode('code');
 		const failures: string[] = [];
 		page.on('pageerror', error => failures.push(error.message));
 		const auxiliary = page.locator('.ash-desktop-auxiliarybar');
 		const editors = page.locator('[data-part="editor"]');
-		const mode = page.locator('.ash-window-mode-control');
-		await expect(auxiliary).toBeHidden();
-		await expect(page.getByText('Session details', { exact: true })).toHaveCount(0);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 		await expect(auxiliary).toBeVisible();
 		await expect(editors).toBeVisible();
@@ -458,18 +450,18 @@ test.describe('Sessions from an Electron Workbench', () => {
 			await new QuickAccess(page).runCommand('ash.sessions.toggleDetails');
 			await expect(auxiliary).toBeVisible();
 			expect(await editor.input.evaluate((element, original) => element === original, input)).toBe(true);
-			await mode.getByRole('button', { name: /^Chat/u }).click();
-			await expect(auxiliary).toBeHidden();
-			await expect(page.locator('.ash-chatgpt-widget')).toBeVisible();
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			expect(await new Workbench(page).switchAgentWindowMode('chat')).toBe(chatPage);
+			await expect(chatPage.locator('.ash-desktop-auxiliarybar')).toBeHidden();
+			await expect(chatPage.locator('.ash-chatgpt-widget')).toBeVisible();
+			expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 			await expect(editors).toBeVisible();
 			await editor.waitForEditorContents(text => text === 'const value = 42;\n');
 			expect(await editor.input.evaluate((element, original) => element === original, input)).toBe(true);
 			await input?.dispose();
 		} else {
-			await mode.getByRole('button', { name: /^Chat/u }).click();
-			await expect(auxiliary).toBeHidden();
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			expect(await new Workbench(page).switchAgentWindowMode('chat')).toBe(chatPage);
+			await expect(chatPage.locator('.ash-desktop-auxiliarybar')).toBeHidden();
+			expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 			await expect(editors).toBeVisible();
 			await expect(auxiliary).toBeVisible();
 		}
@@ -593,8 +585,7 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 });
 
 test('Dragging onto Add Tab moves an editor to the end of the Code tab strip', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const commands = new QuickAccess(page);
 	await commands.runCommand('workbench.action.files.newUntitledFile');
 	await commands.runCommand('workbench.action.files.newUntitledFile');
@@ -633,8 +624,7 @@ test('Dragging onto Add Tab moves an editor to the end of the Code tab strip', {
 });
 
 test('The empty Code editor area opens Files and Browser through their own actions', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace }, testInfo) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const toggle = page.getByRole('button', { name: 'Toggle Side Panel', exact: true });
 	await toggle.press('Enter');
 	const empty = page.locator('.ash-empty-editor-group-add-tab:visible');
@@ -726,8 +716,7 @@ test('The empty Code editor area opens Files and Browser through their own actio
 });
 
 test('Files, Changes and a document share one editor group', async ({ target, workbench }, testInfo) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const editor = page.locator('[data-part="editor"]');
 	const commands = new QuickAccess(page);
 	await commands.runCommand('workbench.action.agentSessions.newFileTab');
@@ -755,8 +744,7 @@ test('Changes editor places dropdown checks after the labels and exposes review 
 	await language.fill('简体中文');
 	await language.press('Enter');
 	({ workbench } = await restartWorkbench());
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await new QuickAccess(page).runCommand('workbench.agentSessions.action.viewChanges');
 	const editor = page.locator('[data-editor-tool="files"]');
 	const changesPane = editor.locator('.ash-sessions-changes-editor');

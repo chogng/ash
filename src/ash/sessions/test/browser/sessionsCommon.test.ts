@@ -1,43 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../base/common/uri.js';
-import { observableValue } from '../../../base/common/observable.js';
-import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
-import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { getProviderRemoteWorkspace, getRemoteAuthority, getRemoteWorkspacePath } from '../../../platform/remote/common/remote.js';
 import { TelemetryLevel, type ITelemetryService } from '../../../platform/telemetry/common/telemetry.js';
-import { ChatLayoutContext, ChatLayoutPresentation, SESSIONS_LAYOUT_SCOPE_SETTING, type IChatLayoutOwner } from '../../common/chatLayout.js';
 import { agentHostSessionWorkspaceKey, buildAgentHostSessionWorkspace } from '../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { sessionWorkspaceUri } from '../../../workbench/services/sessions/common/session.js';
 import { logSessionsInteraction } from '../../../workbench/contrib/sessions/common/sessionsTelemetry.js';
-import '../../contrib/layout/common/sessionsLayoutConfiguration.js';
-
-test('layout operations expire across Chat, scope, phone and disposal transitions', async () => {
-	using services = new InstantiationService();
-	using configuration = new InMemoryConfigurationService();
-	services.registerInstance(IConfigurationService, configuration);
-	const phone = observableValue('phone', false);
-	using presentation = services.createInstance(ChatLayoutPresentation, true, phone);
-	const first: IChatLayoutOwner = { sessionResource: URI.parse('ash-session:/one'), chatResource: URI.parse('ash-chat:/first') };
-	const owner = observableValue<IChatLayoutOwner | undefined>('owner', first);
-	using context = new ChatLayoutContext(presentation, owner);
-	assert.equal(context.isCurrent(context.state.get()), false);
-	await configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, 'chat');
-	const snapshot = context.state.get();
-	assert.equal(context.isCurrent(snapshot), true);
-	owner.set({ ...first, chatResource: URI.parse('ash-chat:/second') });
-	assert.equal(context.isCurrent(snapshot), false);
-	owner.set(first);
-	assert.equal(context.isCurrent(snapshot), false, 'returning to the same Chat cannot revive an old operation');
-	const returned = context.state.get();
-	phone.set(true);
-	assert.equal(context.isCurrent(returned), false);
-	phone.set(false);
-	const desktop = context.state.get();
-	presentation.dispose();
-	assert.equal(context.isCurrent(desktop), false);
-});
 
 test('runtime workspace identities separate containers, hosts and ambiguous path tuples', () => {
 	const first = buildAgentHostSessionWorkspace({ type: 'provider', providerId: 'ash.dev-containers', workspace: 'C:\\source\\one', root: '/workspace' })!;

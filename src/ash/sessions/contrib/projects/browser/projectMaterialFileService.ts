@@ -1,4 +1,6 @@
 import { CancellationError } from '../../../../base/common/errors.js';
+import { combinedDisposable, Disposable } from '../../../../base/common/lifecycle.js';
+import { observableFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { extname } from '../../../../base/common/path.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -13,30 +15,47 @@ import { IWorkbenchEnvironmentService } from '../../../../workbench/services/env
 import { IHistoryService } from '../../../../workbench/services/history/common/history.js';
 import { retireDocumentConversation } from '../../chat/browser/documentConversation.js';
 import { IPdfWorkingCopyService } from '../../pdf/browser/pdfWorkingCopyService.js';
-import { ProjectMaterialFiles } from './projectMaterialFiles.js';
+import { ProjectMaterialFileOperations, ProjectMaterialFiles } from './projectMaterialFiles.js';
 
 export const IProjectMaterialFileService = createServiceIdentifier<IProjectMaterialFileService>('projectMaterialFileService');
 export interface IProjectMaterialFileService {
-	copies(key: string): ProjectMaterialFiles | undefined;
+	readonly fileRoot: IObservable<URI | undefined>;
+	copies(key: string, root?: URI): ProjectMaterialFiles | undefined;
 	removeCopy(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }, replacement?: URI): Promise<void>;
-	prepareTransfer(resource: URI): Promise<void>;
+	readCopyForTransfer(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }): Promise<Uint8Array | undefined>;
 }
 
-export class ProjectMaterialFileService implements IProjectMaterialFileService {
+export class ProjectMaterialFileService extends Disposable implements IProjectMaterialFileService {
+	readonly fileRoot: IObservable<URI | undefined>;
+	private readonly operations: ProjectMaterialFileOperations;
+
 	constructor(
 		@IFileService private readonly files: IFileService,
-		@IWorkbenchEnvironmentService private readonly environment: IWorkbenchEnvironmentService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IWorkbenchEnvironmentService environment: IWorkbenchEnvironmentService,
+		@IConfigurationService configuration: IConfigurationService,
 		@IEditorPart private readonly editors: IEditorPart,
 		@IPdfWorkingCopyService private readonly pdfWorkingCopies: IPdfWorkingCopyService,
 		@IHistoryService private readonly history: IHistoryService,
 		@IStorageService private readonly storage: IStorageService,
-	) { }
+	) {
+		super();
+		this.operations = this._register(new ProjectMaterialFileOperations(files));
+		this.fileRoot = observableFromEvent(this, listener => combinedDisposable(
+			configuration.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration(projectMaterialFilesLocation)) listener(undefined);
+			}),
+			files.onDidChangeFileSystemProviderRegistrations(event => {
+				if (event.scheme === projectMaterialFilesScheme) listener(undefined);
+			}),
+		), () => {
+			const profile = environment.userRoamingDataHome;
+			return profile && files.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))
+				? projectMaterialFilesRoot(profile, configuration.getValue<string>(projectMaterialFilesLocation)) : undefined;
+		});
+	}
 
-	public copies(key: string): ProjectMaterialFiles | undefined {
-		const profile = this.environment.userRoamingDataHome;
-		if (!profile || !this.files.hasProvider(URI.from({ scheme: projectMaterialFilesScheme }))) return undefined;
-		return new ProjectMaterialFiles(this.files, projectMaterialFilesRoot(profile, this.configuration.getValue<string>(projectMaterialFilesLocation)), key);
+	public copies(key: string, root = this.fileRoot.get()): ProjectMaterialFiles | undefined {
+		return root ? new ProjectMaterialFiles(this.operations, root, key) : undefined;
 	}
 
 	public removeCopy(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }, replacement?: URI): Promise<void> {
@@ -51,7 +70,14 @@ export class ProjectMaterialFileService implements IProjectMaterialFileService {
 		});
 	}
 
-	public async prepareTransfer(resource: URI): Promise<void> {
+	public readCopyForTransfer(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }): Promise<Uint8Array | undefined> {
+		return copies.read(file, async resource => {
+			await this.prepareTransfer(resource);
+			return (await this.files.readFileBytes(resource)).bytes;
+		});
+	}
+
+	private async prepareTransfer(resource: URI): Promise<void> {
 		const editors = this.editorsFor(resource);
 		if (editors.length && !await this.editors.closeAllEditors({ reason: 'reset' }, editors)) throw new CancellationError();
 		if (!editors.length && extname(resource.path).toLowerCase() === '.pdf' && await this.pdfWorkingCopies.backups.resolve(resource)) {

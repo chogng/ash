@@ -90,11 +90,9 @@ emptyWorkspaceTest(
 	'Code sidebar shows its merged title and retains Recents expansion',
 	{ tag: ['@electron-ui'] },
 	async ({ target, workbench }, testInfo) => {
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const list = page.locator('.ash-sessions-list:visible');
 		const recent = list.locator('[data-section=recent] > h3 button');
-		const modes = page.locator('.ash-window-mode-control');
-		await modes.getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox').focus();
 		await page.keyboard.type('Sidebar fixture draft');
 		const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
@@ -107,8 +105,8 @@ emptyWorkspaceTest(
 		await recent.focus();
 		await recent.press('ArrowLeft');
 		await expect(recent).toHaveAttribute('aria-expanded', 'false');
-		await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-		await modes.getByRole('button', { name: 'Code', exact: true }).click();
+		const chatPage = await new Workbench(page).switchAgentWindowMode('chat');
+		expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 		await expect(recent).toHaveAttribute('aria-expanded', 'false');
 		await recent.press('ArrowRight');
 		await page.screenshot({ path: testInfo.outputPath('sidebar-code-groups-desktop.png') });
@@ -116,8 +114,7 @@ emptyWorkspaceTest(
 );
 
 emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard toggle', { tag: ['@electron-ui'] }, async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const more = page.locator('.ash-sessions-list:visible [data-section="projects"]').getByRole('button', { name: 'More Sessions Actions', exact: true });
 	const openShowMenu = async () => {
 		await more.press('Enter');
@@ -137,8 +134,7 @@ emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard togg
 });
 
 test('Sessions Search opens categorized results and creates a new session', async ({ target, workbench }, testInfo) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const search = page.locator('[data-action-id="sessions.search"] button');
 	await search.click();
 	const picker = page.locator('.ash-sessions-search-dialog');
@@ -1201,8 +1197,7 @@ test('Sessions permissions show only the selected check at the trailing edge', a
 });
 
 test('Code composer shows image preparation on the pasted thumbnail', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
 	const editor = new Editor(form);
@@ -1299,8 +1294,7 @@ test('Code image preview zooms, saves, opens in the system viewer, and attaches 
 				return '';
 			};
 		}, savePath);
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const form = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-container');
 		const editor = new Editor(form);
 		await editor.waitForEditorFocus();
@@ -1441,8 +1435,7 @@ test('Sessions composer attaches files, chooses permissions, and restores the un
 	testWorkspace,
 	workbench,
 }) => {
-	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	let composer = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first();
 	let editor = new Editor(composer);
 	if (target.kind === 'electron') {
@@ -2054,8 +2047,7 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 }
 
 test('Code Sessions opens its environment picker and restores focus', async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const environment = page.getByRole('button', { name: 'Run on: This Computer', exact: true });
 	await environment.press('ArrowDown');
 	const environmentMenu = page.locator('.ash-sessions-environment-menu');
@@ -2653,10 +2645,7 @@ focusTest(
 			.first();
 		await sourceDraft.focus();
 		await workbenchPage.keyboard.insertText('Continue reviewing this change in Agents Window');
-		await workbenchPage
-			.locator('[data-part="titlebar"]')
-			.getByRole('button', { name: 'Hide Secondary Side Bar', exact: true })
-			.click();
+		await workbenchPage.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 		const auxiliaryBar = workbenchPage.locator('[data-part="auxiliarybar"]');
 		await expect(auxiliaryBar).toBeHidden();
 
@@ -2671,10 +2660,7 @@ focusTest(
 		);
 		await expect(auxiliaryBar).toBeHidden();
 		await expect(sourceLine).toHaveText('');
-		await sessionsPage
-			.locator('.ash-window-mode-control')
-			.getByRole('button', { name: 'Code', exact: true })
-			.click();
+		await expect(sessionsPage.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', 'code');
 		await replaceChatInput(targetEditor, 'Keep this Code draft during handoff');
 
 		const sessionsWindow = await application.browserWindow(sessionsPage);
@@ -2690,13 +2676,10 @@ focusTest(
 		await expect(workbenchPage.getByRole('region', { name: 'Notifications', exact: true })
 			.getByText('The Agents Window already has an unsent draft in this chat.')).toBeVisible();
 		targetEditor = new Editor(sessionsPage.locator('.ash-sessions-chat-slot.active:visible'));
-		// Chat and Code share this Session's draft, including the edit made before close.
 		await targetEditor.waitForEditorContents(contents => contents === 'Keep this Code draft during handoff');
 		await expect(sourceLine).toHaveText('Keep this second draft in the IDE');
-		await sessionsPage
-			.locator('.ash-window-mode-control')
-			.getByRole('button', { name: 'Code', exact: true })
-			.click();
+		const chatPage = await new Workbench(sessionsPage).switchAgentWindowMode('chat');
+		expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(sessionsPage);
 		await targetEditor.waitForEditorContents(contents => contents === 'Keep this Code draft during handoff');
 	},
 );
@@ -3669,8 +3652,7 @@ test('Sessions replace a conversation in their own grid and restore its draft th
 	target,
 	workbench,
 }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const host = page.locator('[data-part="sessions"]');
 	const editor = new Editor(host.locator('.ash-sessions-chat-slot.active:visible'));
 	await replaceChatInput(editor, 'Keep the replaced conversation draft');
@@ -4084,8 +4066,10 @@ test(
 					(globalThis as typeof globalThis & { ashOpenAgentsShortcut: () => void; }).ashOpenAgentsShortcut(),
 				);
 				await editor.waitForEditorContents(contents => contents === 'From the system shortcut');
-				await driver.workbench.page.close();
-				await expect.poll(() => application.windows().length).toBe(1);
+				const ide = await application.browserWindow(driver.workbench.page);
+				await Promise.all([driver.workbench.page.waitForEvent('close'), ide.evaluate(window => window.close())]);
+				await ide.dispose();
+				await expect(child.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', 'code');
 				await expect
 					.poll(() =>
 						application.evaluate(({ globalShortcut }) =>

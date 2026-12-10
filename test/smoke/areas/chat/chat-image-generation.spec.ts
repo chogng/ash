@@ -58,7 +58,7 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
 		await testInfo.attach(name, { path, contentType: 'image/png' });
 	};
 	try {
-		let page = await workbench.openAgentsWindow(target.kind);
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		imagePage = page;
 		imageData = await page.evaluate(() => {
 			const canvas = document.createElement('canvas'); canvas.width = 360; canvas.height = 220;
@@ -83,7 +83,6 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
 			const thread = await read();
 			return { sequence: thread.sequence, turns: thread.turns.map(turn => ({ turnId: turn.turnId, status: turn.status, items: turn.items })) };
 		};
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Generated image test' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);

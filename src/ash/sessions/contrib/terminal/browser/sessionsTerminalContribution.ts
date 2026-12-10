@@ -15,11 +15,11 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { TerminalLocation } from '../../../../platform/terminal/common/terminal.js';
 import type { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
-import { ActiveEditorContext, AppServerAvailableContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { ActiveEditorContext, AppServerAvailableContext, EditorGroupEditorsCountContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { ITerminalConfigurationService, ITerminalEditorService, ITerminalGroupService, ITerminalService, type ITerminalInstance } from '../../../../workbench/contrib/terminal/browser/terminal.js';
 import { TerminalEditor } from '../../../../workbench/contrib/terminal/browser/terminalEditor.js';
 import { TerminalEditorCanSplitContext } from '../../../../workbench/contrib/terminal/common/terminalContextKey.js';
-import { TERMINAL_CONFIG_SECTION } from '../../../../workbench/contrib/terminal/common/terminal.js';
+import { TERMINAL_CONFIG_SECTION, TerminalCommandId } from '../../../../workbench/contrib/terminal/common/terminal.js';
 import { resolveCommandsContext } from '../../../../workbench/browser/parts/editor/editorCommandsContext.js';
 import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { TerminalEditorInput } from '../../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
@@ -36,7 +36,7 @@ export function registerSessionsTerminalContribution(
 	layout: IAgentWorkbenchLayoutService,
 	contextKeys: IContextKeyService,
 	editor: EditorParts,
-): IDisposable & { startRestoringTabs(accessor: ServicesAccessor): Promise<void>; } {
+): IDisposable & { startRestoringTabs(accessor: ServicesAccessor, workspaceReady?: Promise<void>): Promise<void>; } {
 	const disposables = new DisposableStore();
 	const terminalVisible = terminalVisibleContext.bindTo(contextKeys);
 	const updateVisibility = (): void => {
@@ -109,12 +109,15 @@ export function registerSessionsTerminalContribution(
 		return operation;
 	};
 
-	const startRestoringTabs = (accessor: ServicesAccessor): Promise<void> => {
+	const startRestoringTabs = async (accessor: ServicesAccessor, workspaceReady?: Promise<void>): Promise<void> => {
 		const terminals = accessor.get(ITerminalService);
 		const terminalEditors = accessor.get(ITerminalEditorService);
 		const workspace = accessor.get(IWorkspaceContextService);
 		const lifecycle = accessor.get(ILifecycleService);
 		const log = accessor.get(ILogService);
+		await terminals.whenConnected;
+		await workspaceReady;
+		if (disposables.isDisposed || lifecycle.willShutdown) return;
 		const attempted = new WeakSet<TerminalEditorInput>();
 		const restoreVisibleTabs = async (): Promise<void> => {
 			if (disposables.isDisposed || lifecycle.willShutdown) return;
@@ -255,6 +258,17 @@ export function registerSessionsTerminalTitleActions(
 	const terminalInCode = ContextKeyExpr.and(codeVisible, ActiveEditorContext.isEqualTo(TerminalEditorInput.ID));
 	const liveShell = TerminalEditorCanSplitContext.isEqualTo(true);
 	const appServerAvailable = AppServerAvailableContext.isEqualTo(true);
+	const addTabTitle = localize2({ bundle: 'ash', key: 'sessions.layout.addTab.terminal' }, 'Terminal');
+	for (const [id, when] of [
+		[TerminalCommandId.CreateTerminalEditor, ContextKeyExpr.not(EditorGroupEditorsCountContext.key)],
+		[TerminalCommandId.CreateTerminalEditorSameGroup, ContextKeyExpr.has(EditorGroupEditorsCountContext.key)],
+	] as const) {
+		disposables.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+			command: { id, title: addTabTitle, icon: Lxicon.terminalSession },
+			when: ContextKeyExpr.and(codeVisible, appServerAvailable, when),
+			group: 'navigation', order: 2,
+		}));
+	}
 	const canSplit = ContextKeyExpr.and(liveShell, appServerAvailable);
 	const flatLayout = SessionsFlatLayoutContext.isEqualTo(true);
 	const modernLayout = ContextKeyExpr.not(SessionsFlatLayoutContext.key);

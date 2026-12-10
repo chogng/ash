@@ -43,11 +43,11 @@ test('Session files preserve their original directory through selection, directo
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 		services.registerInstance(ISessionsManagementService, management);
 		services.registerInstance(IStorageService, storage);
-		using customViews = new CustomViewService(new NullLoggerService(), storage);
+		using customViews = new CustomViewService(undefined, new NullLoggerService(), storage);
 		services.registerInstance(ICustomViewService, customViews);
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
-		using sessions = services.createInstance(SessionsService);
+		using sessions = services.createInstance(SessionsService, undefined);
 		services.registerInstance(ISessionsService, sessions);
 		await sessions.initialize();
 		using workspace = new TestWorkspaceService({ id: 'host', folders: [] });
@@ -211,11 +211,11 @@ test('restored file identity waits for backend routing independently of Session 
 		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'directory-restore', flushInterval: 0 });
 		services.registerInstance(ISessionsManagementService, management);
 		services.registerInstance(IStorageService, storage);
-		using customViews = new CustomViewService(new NullLoggerService(), storage);
+		using customViews = new CustomViewService(undefined, new NullLoggerService(), storage);
 		services.registerInstance(ICustomViewService, customViews);
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
-		using sessions = services.createInstance(SessionsService);
+		using sessions = services.createInstance(SessionsService, undefined);
 		services.registerInstance(ISessionsService, sessions);
 		using workspace = new TestWorkspaceService({ id: 'host', folders: [] });
 		services.registerInstance(ISessionsWorkspaceContextService, {

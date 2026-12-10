@@ -259,19 +259,19 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	if (projectPdfPreview) {
 		const { registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
 		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/sessions/common/chatWorkspace.js');
-		const { ISessionsEntryService } = await import('../../../src/ash/sessions/services/layout/common/sessionsEntryService.js');
+		const { IAgentWindowService } = await import('../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js');
 		const { InMemoryFileSystemProvider } = await import('../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js');
 		const { projectMaterialFilesScheme } = await import('../../../src/ash/platform/projects/common/projectMaterialFiles.js');
 		const { DisposableStore } = await import('../../../src/ash/base/common/lifecycle.js');
 		const registrations = new DisposableStore();
 		registrations.add(registerChatWorkspaceNavigation({ verbositySetting: AccessibilityVerbositySettingId.Chat, hint: () => '' }));
 		const entry = {
-			id: 'chat', workspaceMode: 'chat', content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID,
+			id: 'chat', agentWindowMode: 'chat', content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID,
 			restoreCommand: SHOW_CHAT_WORKSPACE_COMMAND, conversationKind: 'chat', activityContext: 'sessions.activity.chatSelected', focus: 'conversation',
 		} as const;
 		registrations.add(CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, (accessor, source) => source === CHAT_WORKSPACE_ENTRY_REQUEST
-			? entry : accessor.get(ISessionsEntryService).openEntry(entry)));
-		registrations.add(CommandsRegistry.register('sessions.open.new', accessor => accessor.get(ISessionsEntryService).openEntry(entry)));
+			? entry : accessor.get(IAgentWindowService).openEntry(entry)));
+		registrations.add(CommandsRegistry.register('sessions.open.new', accessor => accessor.get(IAgentWindowService).openEntry(entry)));
 		window.addEventListener('pagehide', () => registrations.dispose(), { once: true });
 		const resource = URI.parse('fixture-project:/report.pdf');
 		const content = new TextEncoder().encode('Fixture PDF');

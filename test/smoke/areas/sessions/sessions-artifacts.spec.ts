@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { Menus } from '../../../automation/menus.js';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import type { Page } from '@playwright/test';
+import { Workbench } from '../../../automation/workbench.js';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
@@ -312,26 +313,23 @@ test.describe('Artifacts conversation ownership', () => {
 });
 
 test('Sessions mode and page-tab activation reuse Parts while retaining the conversation and dirty document', async ({ target, workbench, testWorkspace }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	const navigation = page.locator('.ash-sessions-activity-content');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await navigation.getByRole('button', { name: 'New Chat', exact: true }).click();
-	const recent = page.getByRole('group', { name: 'Recent projects', exact: true });
+	const codePage = await workbench.openAgentsWindow(target.kind, 'code');
+	await new QuickAccess(codePage).runCommand('workbench.action.chat.newChat');
+	const recent = codePage.getByRole('group', { name: 'Recent projects', exact: true });
 	const projectName = basename(testWorkspace.directory);
 	await recent.getByRole('button', { name: projectName, exact: true }).click();
-	await expect(page.locator('.ash-sessions-workspace-picker:visible')).toHaveText(projectName);
-	const chat = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
+	await expect(codePage.locator('.ash-sessions-workspace-picker:visible')).toHaveText(projectName);
+	const chat = new Editor(codePage.locator('.ash-sessions-chat-slot.active:visible'));
 	await chat.waitForEditorFocus();
 	await chat.waitForTypeInEditor('Retained conversation draft');
-	const selectors = ['[data-part="sidebar"]', '[data-part="sessions"]', '[data-part="editor"]:not(.ash-sessions-chat-grid)', '[data-part="auxiliarybar"]:not(.ash-desktop-auxiliarybar)'];
-	const parts = await Promise.all(selectors.map(selector => page.locator(selector).elementHandle()));
-	await new QuickAccess(page).runCommand('workbench.action.files.newUntitledFile');
-	const document = new Editor(page.locator('[data-part="editor"]'));
+	await new QuickAccess(codePage).runCommand('workbench.action.files.newUntitledFile');
+	const document = new Editor(codePage.locator('[data-part="editor"]'));
 	await document.waitForEditorFocus();
 	await document.waitForTypeInEditor('Retained dirty document');
-	await chat.waitForEditorFocus();
-	await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	const page = await new Workbench(codePage).switchAgentWindowMode('chat');
+	const navigation = page.locator('.ash-sessions-activity-content');
+	const selectors = ['[data-part="sidebar"]', '[data-part="sessions"]', '[data-part="editor"]:not(.ash-sessions-chat-grid)', '[data-part="auxiliarybar"]:not(.ash-desktop-auxiliarybar)'];
+	const parts = await Promise.all(selectors.map(selector => page.locator(selector).elementHandle()));
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const creatorNavigation = page.locator('.ash-artifacts-home');
 	await expect(creatorNavigation).toBeVisible();
@@ -361,14 +359,14 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 		try { expect(await page.locator(selectors[index]).evaluate((element, original) => element === original, part)).toBe(true); }
 		finally { await part!.dispose(); }
 	}
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	expect(await new Workbench(page).switchAgentWindowMode('code')).toBe(codePage);
 	await chat.waitForEditorContents(text => text === 'Retained conversation draft');
 	await document.waitForEditorContents(text => text === 'Retained dirty document');
-	await expect(page.getByRole('dialog', { name: 'Save Changes', exact: true })).toHaveCount(0);
+	await expect(codePage.getByRole('dialog', { name: 'Save Changes', exact: true })).toHaveCount(0);
 	await retainedSidebar!.dispose();
-	await document.waitForEditorFocus();
-	await new QuickAccess(page).runCommand('workbench.action.closeActiveEditor');
-	await page.getByRole('dialog', { name: 'Save Changes', exact: true }).getByRole('button', { name: "Don't Save", exact: true }).click();
+	await document.input.focus();
+	await new QuickAccess(codePage).runCommand('workbench.action.closeActiveEditor');
+	await codePage.getByRole('dialog', { name: 'Save Changes', exact: true }).getByRole('button', { name: "Don't Save", exact: true }).click();
 });
 
 test('Sessions Artifacts retains Design and Slides canvases independently', async ({ target, workbench }) => {
@@ -1272,14 +1270,18 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const parsedLink = new URL(link);
 		expect(parsedLink.searchParams.get('workspace')).toBe(workspaceId);
 		expect(parsedLink.searchParams.get('folder')).toBe(URI.file(workspaceRoot).toString());
+		const codePage = await workbench.openAgentsWindow(target.kind, 'code');
+		const draft = codePage.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+		await expect(draft).toHaveAttribute('data-untitled-session-id', /.+/u);
+		const draftId = (await draft.getAttribute('data-untitled-session-id'))!;
+		await new Editor(draft).waitForTypeInEditor('Existing unsent Code draft');
+		await page.bringToFront();
 		await artifactTitle.press('Enter');
 		await actions.getByText('Handoff to Ash Code', { exact: true }).click();
-		const conversation = page.locator('[data-part="sessions"]');
-		await expect(conversation.getByText('Studio launch.ash-design.json', { exact: true })).toBeVisible();
-		await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-		await openArtifacts(page);
-		await page.locator(`[data-artifact-workspace="canvas:${id}"]`).press('Enter');
+		await expect(draft.getByText('Studio launch.ash-design.json', { exact: true })).toBeVisible();
+		await expect(draft).not.toHaveAttribute('data-untitled-session-id', draftId);
+		await expect(codePage.locator(`[data-item="untitled:${draftId}"]`)).toBeVisible();
+		await page.bringToFront();
 		const pages = workspace.getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option');
 		await expect(pages).toHaveCount(2);
 		const opening = application.waitForEvent('window');
@@ -1322,7 +1324,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const reopenedPages = page.locator('[data-artifact-mode="slides"]:visible').getByRole('combobox', { name: 'Pages', exact: true }).getByRole('option');
 		await expect(reopenedPages).toHaveCount(3);
 		await expect(page.getByText('The Agents Window already has an unsent draft in this chat.', { exact: false })).toHaveCount(0);
-		await page.getByRole('button', { name: 'Close artifact', exact: true }).click();
+		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
 		const chatInput = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 		await chatInput.focus();
 		await page.keyboard.insertText('Keep this unsent draft while opening the artifact.');
@@ -1330,7 +1332,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		const legacyLink = `ash://artifact${parsedLink.pathname}?${legacyQuery.toString().replaceAll('%', '%25')}`;
 		await application.evaluate(({ app }, url) => { app.emit('open-url', { preventDefault() { } }, url); }, legacyLink);
 		await expect(reopenedPages).toHaveCount(3);
-		await page.getByRole('button', { name: 'Close artifact', exact: true }).click();
+		await page.getByRole('button', { name: 'Close editor', exact: true }).click();
 		await expect(page.locator('[data-part="sessions"] .stanza-editor:visible'))
 			.toContainText('Keep this unsent draft while opening the artifact.');
 		await openArtifacts(page);

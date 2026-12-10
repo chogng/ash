@@ -163,8 +163,7 @@ const documentTest = test.extend<{
 			await client.request(APP_SERVER_METHODS['session/request'], { commandId: 'editor-review-ready', sessionId: identity.sessionId, request: { type: 'startTurn', threadId: identity.threadId, expectedSequence: before.thread.sequence, approvalMode: 'manual', model, input: [{ type: 'text', text: 'Return the review fixture ready message without using tools.' }] } });
 			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], identity)).thread.turns.at(-1)?.status).toBe('completed');
 			if (before.directory?.type !== 'local') throw new Error('The Session has no local directory');
-			const page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const page = await workbench.openAgentsWindow(target.kind, 'code');
 			await page.locator('.ash-sessions-list-item').filter({ hasText: 'Editor document fixture' }).click();
 			const sessions = new Workbench(page);
 			const composer = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
@@ -396,8 +395,7 @@ test('Agent file edits preserve user text and a failed review save remains retry
 		const file = join(before.directory.root, 'main.ts');
 		sessionFile = file;
 		expect(sessionFile).not.toBe(testWorkspace.file);
-		let page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'K file review fixture' }).click();
 		let sessions = new Workbench(page);
 		await sessions.quickaccess.runCommand('workbench.sessions.auxiliaryBar.filesContainer');

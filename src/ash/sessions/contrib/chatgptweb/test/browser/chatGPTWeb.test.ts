@@ -29,7 +29,7 @@ import { ChatModelPreferences, LanguageModelsConfigurationService } from '../../
 import { LanguageModelsService } from '../../../../../workbench/contrib/chat/common/languageModels.js';
 import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, OPEN_ASH_CHAT_WITH_MODEL_COMMAND, OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
 import { ISessionsService, SessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { loadChatSelection } from '../../../../services/sessions/browser/sessionGridState.js';
@@ -80,7 +80,7 @@ function chatSelectionFixture(storage: IStorageService, sessions: readonly ISess
 		setUntitledSessionCreationKind(id: string, creationKind: ChatCreationKind | undefined) { drafts = drafts.map(draft => draft.untitledSessionId === id ? { ...draft, creationKind } : draft); },
 	} as unknown as ISessionsManagementService;
 	const customViews = { activeCustomViewOpen: constObservable(undefined) } as unknown as ICustomViewService;
-	const view = new SessionsService(management, storage, customViews, {} as ICommandService);
+	const view = new SessionsService(undefined, management, storage, customViews, {} as ICommandService);
 	return { management, view };
 }
 
@@ -111,6 +111,7 @@ suite('ChatGPT entry', () => {
 				}
 			}],
 			[ICommandService, { executeCommand: async (id: string) => { calls.push(id); } }],
+			[IAgentWindowService, { hostMode: 'chat' }],
 			[ISessionsConversationService, { focus: () => { calls.push('focus'); } }],
 		));
 		const open = CommandsRegistry.getCommand(OPEN_EXTERNAL_CHAT_CONVERSATION_COMMAND_ID)!;
@@ -172,7 +173,7 @@ suite('ChatGPT entry', () => {
 	test('open and restore reuse the Sessions Part content and the shared Chat sidebar', async () => {
 		assert.equal(SessionsViewRegistry.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id, CHAT_WORKSPACE_NAVIGATION_ID);
 		using resources = new DisposableStore();
-		const entries: { entry: ISessionsEntry; source?: string; }[] = [];
+		const entries: { entry: IAgentWindowEntry; source?: string; }[] = [];
 		let initialized = 0;
 		const services = resources.add(new InstantiationService(new ServiceCollection(
 			[IChatViewFactory, chatViews],
@@ -181,7 +182,7 @@ suite('ChatGPT entry', () => {
 			[IChatGPTService, { state: observableValue('chatgpt', newChatState), initialize: () => initialized++, setNetworkAvailable() { } } as unknown as IChatGPTService],
 			[ISessionsSearchService, { registerSource: () => Disposable.None } as unknown as ISessionsSearchService],
 			[ISessionsConversationService, {} as ISessionsConversationService],
-			[ISessionsEntryService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as ISessionsEntryService],
+			[IAgentWindowService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as IAgentWindowService],
 		)));
 		resources.add(services.createInstance(ChatGPTWebContribution));
 		await services.invokeFunction(CommandsRegistry.getCommand('sessions.show.chatgptNative')!, undefined);
@@ -205,7 +206,7 @@ suite('ChatGPT entry', () => {
 
 	test('the explicit Web New command uses the retained Web chat owner and focuses its input', async () => {
 		using resources = new DisposableStore();
-		let entry: ISessionsEntry | undefined;
+		let entry: IAgentWindowEntry | undefined;
 		let created = 0;
 		let focused = 0;
 		const state = observableValue<Partial<ChatGPTState>>('chatgpt', { ...newChatState, conversationId: 'existing' });
@@ -216,7 +217,7 @@ suite('ChatGPT entry', () => {
 			[IChatGPTService, { state, initialize() { }, setNetworkAvailable() { }, newChat: () => { created++; state.set(newChatState); } } as unknown as IChatGPTService],
 			[ISessionsSearchService, { registerSource: () => Disposable.None } as unknown as ISessionsSearchService],
 			[ISessionsConversationService, { focus: () => { focused++; } } as unknown as ISessionsConversationService],
-			[ISessionsEntryService, { openEntry: async value => { entry = value; } } as ISessionsEntryService],
+			[IAgentWindowService, { openEntry: async value => { entry = value; } } as IAgentWindowService],
 		)));
 		resources.add(services.createInstance(ChatGPTWebContribution));
 		await services.invokeFunction(CommandsRegistry.getCommand('sessions.show.chatgptNative')!, undefined);
@@ -236,7 +237,7 @@ suite('ChatGPT entry', () => {
 	test('Desktop New uses the configured ChatGPT entry and explicit Web restore preserves the conversation', async () => {
 		using resources = new DisposableStore();
 		let created = 0;
-		const entries: { entry: ISessionsEntry; source?: string; }[] = [];
+		const entries: { entry: IAgentWindowEntry; source?: string; }[] = [];
 		const experimentalOpens: (readonly unknown[])[] = [];
 		const configuration = resources.add(new InMemoryConfigurationService());
 		const services = resources.add(new InstantiationService(new ServiceCollection(
@@ -248,7 +249,7 @@ suite('ChatGPT entry', () => {
 			[IChatGPTService, { state: observableValue('chatgpt', newChatState), initialize() { }, setNetworkAvailable() { }, newChat: () => { created++; } } as unknown as IChatGPTService],
 			[ISessionsSearchService, { registerSource: () => Disposable.None } as unknown as ISessionsSearchService],
 			[ISessionsConversationService, {} as ISessionsConversationService],
-			[ISessionsEntryService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as ISessionsEntryService],
+			[IAgentWindowService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as IAgentWindowService],
 		)));
 		resources.add(services.createInstance(ChatGPTWebContribution));
 		resources.add(CommandsRegistry.register(SHOW_EXPERIMENTAL_CHATGPT, (_accessor, ...args) => { experimentalOpens.push(args); }));
@@ -276,7 +277,7 @@ suite('ChatGPT entry', () => {
 		using selection = view;
 		let linkOpener: IOpener | undefined;
 		using contexts = new ContextKeyService();
-		const entries: ISessionsEntry[] = [];
+		const entries: IAgentWindowEntry[] = [];
 		using services = new InstantiationService(new ServiceCollection(
 			[IChatViewFactory, chatViews],
 			[IStorageService, storage],
@@ -288,7 +289,7 @@ suite('ChatGPT entry', () => {
 			[IChatGPTService, { state: observableValue('chatgpt', newChatState), initialize() { } } as unknown as IChatGPTService],
 			[ISessionsSearchService, { registerSource: () => Disposable.None } as unknown as ISessionsSearchService],
 			[ISessionsConversationService, {} as ISessionsConversationService],
-			[ISessionsEntryService, { openEntry: async entry => { entries.push(entry); } } as ISessionsEntryService],
+			[IAgentWindowService, { openEntry: async entry => { entries.push(entry); } } as IAgentWindowService],
 		));
 		using contribution = services.createInstance(ChatWorkspaceContribution, chatGPTWorkspaceSource.resumeCommand, chatGPTWorkspaceSource.draftModels);
 		await services.invokeFunction(CommandsRegistry.getCommand(SHOW_ASH_CHAT_COMMAND)!, 'restore');
@@ -298,7 +299,7 @@ suite('ChatGPT entry', () => {
 		assert.deepEqual(selection.chatSelection.get(), { kind: 'thread', sessionId: 'saved', threadId: 'old-root' });
 		assert.equal(entries.length, 2);
 		for (const entry of entries) {
-			assert.equal(entry.workspaceMode, 'chat');
+			assert.equal(entry.agentWindowMode, 'chat');
 			assert.equal(entry.activityContext, ASH_CHAT_SELECTED_CONTEXT);
 			assert.equal(entry.content, 'conversation');
 			assert.equal(entry.focus, 'conversation');
@@ -347,14 +348,14 @@ suite('ChatGPT entry', () => {
 				[ISessionsService, selection],
 				[ISessionsManagementService, management],
 				[IOpenerService, { registerOpener: (value: IOpener) => { linkOpener = value; return Disposable.None; } } as IOpenerService],
-				[ISessionsEntryService, {
-					openEntry: async (entry: ISessionsEntry) => {
+				[IAgentWindowService, {
+					openEntry: async (entry: IAgentWindowEntry) => {
 						assert.equal(entry.id, 'ashChat');
 						assert.deepEqual(selection.chatSelection.get(), target);
 						assert.equal(selection.getChatSelection()?.kind, 'session');
 						opened++;
 					},
-				} as ISessionsEntryService],
+				} as IAgentWindowService],
 			));
 			using contribution = services.createInstance(ChatWorkspaceContribution, chatGPTWorkspaceSource.resumeCommand, chatGPTWorkspaceSource.draftModels);
 			assert.equal(await linkOpener!.open(buildOpenSessionLinkUri('target', 'target-root', 'local')), true);
@@ -452,7 +453,7 @@ suite('ChatGPT entry', () => {
 		using services = new InstantiationService(new ServiceCollection(
 			[IChatViewFactory, chatViews],
 			[IConfigurationService, { getValue: () => false } as unknown as IConfigurationService],
-			[IContextKeyService, { getValue: (key: string) => key === 'sessions.workspaceMode' ? mode : key === (experimental ? experimentalChatGPTSelected : 'sessions.activity.chatgptSelected') } as unknown as IContextKeyService],
+			[IContextKeyService, { getValue: (key: string) => key === 'sessions.agentWindowMode' ? mode : key === (experimental ? experimentalChatGPTSelected : 'sessions.activity.chatgptSelected') } as unknown as IContextKeyService],
 			[ISessionProviderScopeService, {
 				getProviderScope: (provider: string) => {
 					assert.equal(provider, LOCAL_AGENT_HOST_PROVIDER_ID);
@@ -529,7 +530,7 @@ suite('ChatGPT entry', () => {
 				registerSource: value => { source = value; return toDisposable(() => { source = undefined; }); },
 			} as ISessionsSearchService],
 			[ISessionsConversationService, { focus: () => { opened.push('focus'); } } as unknown as ISessionsConversationService],
-			[ISessionsEntryService, { openEntry: async () => { opened.push('open'); } } as unknown as ISessionsEntryService],
+			[IAgentWindowService, { openEntry: async () => { opened.push('open'); } } as unknown as IAgentWindowService],
 		)));
 		const contribution = resources.add(services.createInstance(ChatGPTWebContribution));
 		assert.deepEqual(source!.get().map(({ id, category, title, description }) => ({ id, category, title, description })), [

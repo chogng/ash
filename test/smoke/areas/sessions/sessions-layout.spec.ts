@@ -1,6 +1,7 @@
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 
@@ -43,6 +44,7 @@ test('Sessions content has one inset frame and shares window chrome with the sid
 });
 
 test('Sessions shared layout preserves user geometry across views, resize and reload', async ({ application, target, workbench }) => {
+	test.skip(target.kind === 'electron', 'Desktop Chat and Code restore independent window geometry.');
 	let page = await workbench.openAgentsWindow(target.kind);
 	const failures: string[] = [];
 	page.on('pageerror', error => failures.push(error.message));
@@ -115,6 +117,7 @@ test('Sessions shared layout preserves user geometry across views, resize and re
 });
 
 test('Sessions merges legacy pane arrangements and retains shared selections and drafts after reload', async ({ application, target, workbench }) => {
+	test.skip(target.kind === 'electron', 'The embedded Workbench retains the shared conversation grid.');
 	let page = await workbench.openAgentsWindow(target.kind);
 	const failures: string[] = [];
 	page.on('pageerror', error => failures.push(error.message));
@@ -240,8 +243,8 @@ test('Sessions merges legacy pane arrangements and retains shared selections and
 });
 
 test('Sessions migrates nested editor geometry into its conversation grid and restores drafts after reopening', async ({ application, target, workbench }) => {
-	let page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	let page = await workbench.openAgentsWindow(target.kind, 'code');
+	const stateKey = target.kind === 'electron' ? 'sessions.viewState.code' : 'sessions.viewState';
 	await page.setViewportSize({ width: 1900, height: 950 });
 	const references: { kind: 'untitled'; session: { untitledSessionId: string; title: string; workspace: { type: 'current'; }; }; }[] = [];
 	for (let index = 0; index < 3; index++) {
@@ -254,15 +257,15 @@ test('Sessions migrates nested editor geometry into its conversation grid and re
 	}
 	const identity = { scope: StorageScope.WORKSPACE, id: 'sessions' };
 	await expect.poll(async () => {
-		const stored = (await readStorageEntries(application, page, identity))['sessions.viewState'];
+		const stored = (await readStorageEntries(application, page, identity))[stateKey];
 		return stored && JSON.parse(stored.value).drafts.length;
 	}).toBe(3);
 	const entries = await readStorageEntries(application, page, identity);
-	const selection = JSON.parse(entries['sessions.viewState'].value);
+	const selection = JSON.parse(entries[stateKey].value);
 	const groupIds = ['saved-left', 'saved-top', 'saved-bottom'];
 	const leaf = (groupId: string, size: number) => ({ type: 'leaf', data: { groupId }, size, visible: true, priority: 'normal' });
 	await seedStorageOnNextLoad(application, page, identity, {
-		'sessions.viewState': { value: JSON.stringify({ ...selection, visible: references, active: 2 }), target: StorageTarget.MACHINE },
+		[stateKey]: { value: JSON.stringify({ ...selection, visible: references, active: 2 }), target: StorageTarget.MACHINE },
 		'sessions.gridState': {
 			value: JSON.stringify({
 				version: 2, groups: references.map((reference, index) => ({ groupId: groupIds[index], id: `untitled:${reference.session.untitledSessionId}` })),
@@ -303,9 +306,8 @@ test('Sessions migrates nested editor geometry into its conversation grid and re
 
 
 test('Sessions navigates and maximizes a split without replacing its saved geometry', async ({ application, target, workbench }, testInfo) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	const code = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
-	await code.click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	const stateKey = target.kind === 'electron' ? 'sessions.viewState.code' : 'sessions.viewState';
 	const active = page.locator('.ash-sessions-chat-slot.active .ash-chat');
 	await expect(active).toHaveAttribute('data-untitled-session-id', /.+/);
 	const first = (await active.getAttribute('data-untitled-session-id'))!;
@@ -315,12 +317,12 @@ test('Sessions navigates and maximizes a split without replacing its saved geome
 	const second = (await active.getAttribute('data-untitled-session-id'))!;
 	const identity = { scope: StorageScope.WORKSPACE, id: 'sessions' };
 	await expect.poll(async () => {
-		const stored = (await readStorageEntries(application, page, identity))['sessions.viewState'];
+		const stored = (await readStorageEntries(application, page, identity))[stateKey];
 		return stored && JSON.parse(stored.value).drafts.length;
 	}).toBe(2);
-	const stored = (await readStorageEntries(application, page, identity))['sessions.viewState'].value;
+	const stored = (await readStorageEntries(application, page, identity))[stateKey].value;
 	await seedStorageOnNextLoad(application, page, identity, {
-		'sessions.viewState': {
+		[stateKey]: {
 			value: JSON.stringify({
 				...JSON.parse(stored), active: 1,
 				visible: [first, second].map(untitledSessionId => ({ kind: 'untitled', session: { untitledSessionId, title: 'New session', workspace: { type: 'current' } } })),
@@ -339,10 +341,10 @@ test('Sessions navigates and maximizes a split without replacing its saved geome
 	const splitWidths = await widths();
 	const grid = page.locator('[data-part="sessions"] .ash-sessions-chat-grid');
 	const gridHandle = await grid.elementHandle();
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-	await expect(grid.locator('.ash-sessions-chat-slot .ash-chatgpt-widget')).toBeVisible();
-	await expect(panes).toHaveCount(1);
-	await code.click();
+	const chatPage = await new Workbench(page).switchAgentWindowMode('chat');
+	if (target.kind === 'electron') await expect(panes).toHaveCount(2);
+	else await expect(panes).toHaveCount(1);
+	expect(await new Workbench(chatPage).switchAgentWindowMode('code')).toBe(page);
 	await expect(panes).toHaveCount(2);
 	await expect(active).toHaveAttribute('data-untitled-session-id', first);
 	await expect.poll(widths).toEqual(splitWidths);

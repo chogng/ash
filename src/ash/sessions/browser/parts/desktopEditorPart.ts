@@ -200,6 +200,11 @@ export class DesktopMainEditorPart extends EditorPart {
 		if (changed) this.detailsVisibility.fire();
 	}
 
+	public toggleDetails(): void {
+		if (this.detailsRequested) this.hideDetails();
+		else this.showDetails();
+	}
+
 	public setEditorVisible(visible: boolean): void {
 		this.showEditors = visible;
 		this.layoutDetails();

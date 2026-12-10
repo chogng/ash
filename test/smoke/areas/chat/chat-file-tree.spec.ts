@@ -86,9 +86,8 @@ for (const surface of ['IDE', 'Agent Window'] as const) {
 	test(`${surface} MCP tree snapshots open sources and code blocks stream into review`, { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, webAppServer, testWorkspace, workbench, treeModel }) => {
 		test.setTimeout(90_000);
 		const agents = surface === 'Agent Window';
-		const page = agents ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+		const page = agents ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 		await page.bringToFront();
-		if (agents) await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const window = new Workbench(page);
 		const connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		try {

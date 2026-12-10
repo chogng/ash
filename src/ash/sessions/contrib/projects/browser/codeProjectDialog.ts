@@ -1,0 +1,237 @@
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
+import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { localize } from '../../../../nls.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
+import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import { ProjectAppearancePicker } from './projectAppearancePicker.js';
+import { createProjectFormDialog } from './projectFormDialog.js';
+
+/** Owns the Code project form and its folder selection. */
+export class CodeProjectDialog {
+	constructor(
+		@IProjectService private readonly projects: IProjectService,
+		@IFileDialogService private readonly files: IFileDialogService,
+		@ICommandService private readonly commands: ICommandService,
+		@ISessionsService private readonly sessions: ISessionsService,
+		@ISessionFolderAuthorizationService private readonly folderAuthorization: ISessionFolderAuthorizationService,
+	) { }
+
+	async show(container: HTMLElement, store: DisposableStore, editProjectId?: string, prepareFocus?: () => void): Promise<(() => Promise<void>) | undefined> {
+		const editing = editProjectId !== undefined;
+		let base: Project | undefined;
+		if (editing) {
+			try {
+				base = await this.projects.read(editProjectId, 'code');
+			} catch (error) {
+				if (store.isDisposed) return;
+				throw error;
+			}
+			if (store.isDisposed) return;
+		}
+		const document = container.ownerDocument;
+		const nameLabel = localize('projects.nameLabel', 'What are you working on?');
+		const name = h(document, 'input', {
+			attributes: { 'aria-label': nameLabel },
+			properties: { type: 'text', maxLength: 200, placeholder: nameLabel, value: base?.name ?? '' },
+		});
+		const nameField = h(document, 'div', { className: 'ash-project-name' });
+		const appearance = store.add(new ProjectAppearancePicker(container, nameField, Lxicon.folder, base));
+		nameField.append(name);
+		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
+		const form = h(document, 'form', { className: 'ash-projects-form' }, nameField);
+		form.id = generateUuid();
+		const id = generateUuid();
+		const initialMaterials = base?.materials.filter(material => material.kind === 'folder') ?? [];
+		const materials = new Map(initialMaterials.map(material => [extUriBiasedIgnorePathCase.getComparisonKey(material.resource), material]));
+		const rows = store.add(new DisposableStore());
+		const sourceLabel = localize('projects.code.sourceFolders', 'Source folders');
+		const list = h(document, 'ul', { className: 'ash-code-project-folder-list', attributes: { 'aria-label': sourceLabel }, properties: { hidden: true } });
+		const panel = h(document, 'div', { className: 'ash-code-project-folder-panel' }, list);
+		const source = h(document, 'fieldset', { className: 'ash-code-project-source' },
+			h(document, 'legend', sourceLabel), panel);
+		form.append(source, feedback);
+		let picking = false;
+		let saving = false;
+		let created: { readonly projectId: string; readonly workspace: SessionWorkspaceSelection; readonly navigationRevision: number; } | undefined;
+		const add = store.add(new Button(panel, {
+			...defaultButtonStyles,
+			label: localize('projects.code.addFolder', 'Add folder'),
+			icon: Lxicon.newFolder,
+			presentation: 'quiet',
+			onClick: async () => {
+				if (picking || saving) return;
+				picking = true;
+				feedback.textContent = '';
+				updateSubmit();
+				try {
+					const folders = await this.files.showOpenDialog({
+						title: localize('sessions.workspace.browseTitle', 'Choose a folder'),
+						canSelectFiles: false, canSelectFolders: true, canSelectMany: true, availableFileSystems: ['file'],
+					});
+					if (store.isDisposed) return;
+					for (const resource of folders ?? []) {
+						if (resource.scheme !== 'file' || resource.authority) continue;
+						const folderName = basename(resource);
+						materials.set(extUriBiasedIgnorePathCase.getComparisonKey(resource), {
+							kind: 'folder', resource, name: folderName.trim() ? folderName : resource.fsPath,
+						});
+					}
+					renderFolders();
+				} catch {
+					if (!store.isDisposed) feedback.textContent = localize('projects.code.pickFailed', 'Could not add folders. Try again.');
+				} finally {
+					picking = false;
+					if (!store.isDisposed) {
+						updateSubmit();
+						add.focus();
+					}
+				}
+			},
+		}));
+		function firstFolderName(): string | undefined {
+			return materials.values().next().value?.name;
+		}
+
+		function renderFolders(): void {
+			rows.clear();
+			list.replaceChildren();
+			list.hidden = materials.size === 0;
+			name.placeholder = firstFolderName() ?? nameLabel;
+			for (const [key, material] of materials) {
+				const path = material.resource.fsPath;
+				const row = h(document, 'li');
+				appendIcon(Lxicon.folder, row);
+				row.append(h(document, 'span', { className: 'ash-code-project-folder-name', attributes: { title: path } }, material.name));
+				list.append(row);
+				const label = localize('projects.code.removeFolder', 'Remove {0}', path);
+				rows.add(new Button(row, {
+					...defaultButtonStyles,
+					label,
+					title: label,
+					icon: Lxicon.close,
+					iconOnly: true,
+					presentation: 'quiet',
+					onClick: () => {
+						materials.delete(key);
+						renderFolders();
+						updateSubmit();
+						add.focus();
+					},
+				}));
+			}
+		}
+		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
+		const foldersChanged = (): boolean => {
+			const savedFolders = base?.materials.filter(material => material.kind === 'folder') ?? [];
+			return materials.size !== savedFolders.length ||
+				savedFolders.some(material => !materials.has(extUriBiasedIgnorePathCase.getComparisonKey(material.resource)));
+		};
+		const dialog = store.add(createProjectFormDialog(container, editing
+			? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
+			: localize('projects.createTitle', 'Create a project'), form, actions, {
+			canClose: () => !picking && !saving,
+			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() ||
+				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
+		}));
+		store.add(new Button(actions, {
+			...defaultButtonStyles,
+			label: localize('projects.cancel', 'Cancel'),
+			presentation: 'secondary',
+			onClick: () => void dialog.requestClose(),
+		}));
+		const submit = store.add(new Button(actions, {
+			...defaultButtonStyles, label: editing ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
+			presentation: 'primary', type: 'submit', enabled: false,
+		}));
+		submit.element.setAttribute('form', form.id);
+		function projectName(): string | undefined {
+			return name.value.trim() || firstFolderName();
+		}
+
+		function updateSubmit(): void {
+			submit.enabled = !!projectName() && !picking && !saving;
+		}
+		store.add(addDisposableListener(name, 'input', updateSubmit));
+		store.add(addDisposableListener(form, 'submit', async event => {
+			event.preventDefault();
+			const title = projectName();
+			if (picking || saving || !title) return;
+			saving = name.disabled = source.disabled = true;
+			appearance.enabled = false;
+			feedback.textContent = '';
+			updateSubmit();
+			try {
+				if (base) {
+					if (title !== base.name || foldersChanged()) {
+						const files = base.materials.filter(material => material.kind !== 'folder');
+						base = await this.projects.update(base, title, base.description, [...files, ...materials.values()]);
+					}
+					// Keep each committed revision so a retry only saves the remaining draft fields.
+					const draft = appearance.appearance;
+					for (const field of ['icon', 'color'] as const) {
+						if (base[field] !== draft[field]) {
+							base = await this.projects.setAppearance(base, field, draft[field]);
+						}
+					}
+				} else {
+					const navigationRevision = this.sessions.navigationRevision;
+					const folders = [...materials.values()].map(material => material.resource.fsPath);
+					const firstFolder = folders[0];
+					let workspace: SessionWorkspaceSelection = { type: 'current' };
+					if (firstFolder) {
+						const controller = new AbortController();
+						using cancelOnClose = store.add(toDisposable(() => controller.abort()));
+						using navigation = this.sessions.onDidChange(() => {
+							if (this.sessions.navigationRevision !== navigationRevision) controller.abort();
+						});
+						try {
+							const accepted = await this.folderAuthorization.authorize(folders, controller.signal, { explicitGrant: true });
+							if (!accepted || controller.signal.aborted || this.sessions.navigationRevision !== navigationRevision) return;
+						} finally {
+							store.delete(cancelOnClose);
+						}
+						workspace = { type: 'local', root: firstFolder };
+					}
+					const project = await this.projects.create(id, title, '', [...materials.values()], 'code', appearance.appearance);
+					if (!store.isDisposed) created = { projectId: project.id, workspace, navigationRevision };
+				}
+				if (!store.isDisposed) dialog.dispose();
+			} catch (error) {
+				if (!store.isDisposed && !isCancellationError(error)) feedback.textContent = toErrorMessage(error);
+			} finally {
+				if (!store.isDisposed && !dialog.isDisposed) {
+					saving = name.disabled = source.disabled = false;
+					appearance.enabled = true;
+					updateSubmit();
+					if (form.isConnected) name.focus();
+				}
+			}
+		}));
+		renderFolders();
+		updateSubmit();
+		prepareFocus?.();
+		const closed = dialog.show();
+		name.focus();
+		await closed;
+		if (!created) return;
+		const { projectId, workspace, navigationRevision } = created;
+		return async () => {
+			if (this.sessions.navigationRevision !== navigationRevision) return;
+			this.sessions.openNewSession(undefined, { providerId: LOCAL_AGENT_HOST_PROVIDER_ID, projectId, workspace });
+			await this.commands.executeCommand('sessions.open.code', 'conversation');
+		};
+	}
+}

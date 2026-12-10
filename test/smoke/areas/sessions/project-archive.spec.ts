@@ -35,8 +35,7 @@ test('Code project removal runs member archives concurrently and retries a parti
 
 		const probe = await holdArchives(application, [member, sibling]);
 		try {
-			const page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const page = await workbench.openAgentsWindow(target.kind, 'code');
 			const removeProject = async () => {
 				await page.getByRole('button', { name: project.name, exact: true }).press('Shift+F10');
 				await page.getByRole('menuitem', { name: 'Remove project', exact: true }).click();

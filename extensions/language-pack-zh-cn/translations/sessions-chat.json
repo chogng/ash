@@ -43,7 +43,7 @@
     "sessions.browser.clearData.detail": "这将清除浏览历史、已保存密码、Cookies、网站存储、缓存和网站权限。网站可能需要重新登录。",
     "sessions.browser.followSession": "浏览器跟随会话切换",
     "sessions.browser.followSession.description": "在 Chat 中为每个对话保留独立的浏览器标签。",
-    "sessions.chat.browserHelp": "在网页链接上按 Enter，在 Chat 右侧打开内置浏览器。切换到 Code 时，浏览器标签仍保留在 Chat。关闭最后一个浏览器标签后，对话恢复完整宽度。浏览器工具栏也提供「在外部浏览器中打开」。在「设置 → 浏览器」中开启「浏览器跟随会话切换」，即可为每个对话保留独立标签。",
+    "sessions.chat.browserHelp": "在网页链接上按 Enter，在 Chat 右侧打开内置浏览器。默认情况下，每个会话保留自己的浏览器标签。关闭最后一个浏览器标签后，会话恢复完整宽度。浏览器工具栏也提供「在外部浏览器中打开」。在「设置 → 浏览器」中关闭「浏览器跟随会话切换」，即可在会话之间共用标签。",
     "sessions.requestVersions.run": "另跑一个版本",
     "sessions.requestVersions.compare": "比较结果",
     "sessions.requestVersions.original": "原始版本",

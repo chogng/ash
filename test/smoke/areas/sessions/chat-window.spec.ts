@@ -126,8 +126,7 @@ for (const surface of ['IDE', 'Agents Code'] as const) {
 test('restores chat window edge editors, input-only layout, and terminal position after restarting Ash', { tag: ['@electron-app-server'] }, async ({ application, workbench, target, testWorkspace, restartWorkbench }, testInfo) => {
 	if (target.kind !== 'electron' || !('windows' in application)) return;
 	test.setTimeout(100_000);
-	const agents = await workbench.openAgentsWindow('electron');
-	await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const agents = await workbench.openAgentsWindow('electron', 'code');
 	await agents.locator('[data-action-id="sessions.newSession"] button').click();
 	const slot = agents.locator('.ash-sessions-chat-slot.active:visible');
 	const input = slot.getByRole('textbox', { name: 'Chat message', exact: true });
@@ -282,8 +281,7 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 test('restores the detached window after its last chat tab closes', { tag: ['@electron-app-server'] }, async ({ application, workbench, target, testWorkspace, restartWorkbench }) => {
 	if (target.kind !== 'electron' || !('windows' in application)) return;
 	test.setTimeout(100_000);
-	const agents = await workbench.openAgentsWindow('electron');
-	await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const agents = await workbench.openAgentsWindow('electron', 'code');
 	await agents.locator('[data-action-id="sessions.newSession"] button').click();
 	await agents.locator('.ash-sessions-chat-slot.active:visible').getByRole('textbox', { name: 'Chat message', exact: true }).focus();
 	await agents.keyboard.insertText('Draft to close');

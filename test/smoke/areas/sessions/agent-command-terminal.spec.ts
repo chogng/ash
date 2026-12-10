@@ -85,9 +85,8 @@ test('Manually approved Agent terminal keeps the original command across handoff
 				effect: { type: 'requireApproval' }, justification: 'Exercise manual approval of the synthetic PTY launches.',
 			},
 		});
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.setViewportSize({ width: 1440, height: 1000 });
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
 			commandId: randomUUID(), kind: 'code', title: 'Agent command terminal fixture', agent: { type: 'default' },
 			executionTarget: { type: 'local', root: testWorkspace.directory },

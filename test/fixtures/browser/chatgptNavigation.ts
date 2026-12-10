@@ -13,7 +13,7 @@ import '../../../src/ash/sessions/contrib/projects/browser/projects.contribution
 import { IProjectDialogService, ProjectDialogService } from '../../../src/ash/sessions/contrib/projects/browser/projectDialogService.js';
 import { IProjectsViewService, projectsViewContainerId } from '../../../src/ash/sessions/contrib/projects/browser/projectsViewService.js';
 import { ILifecycleService } from '../../../src/ash/workbench/services/lifecycle/common/lifecycle.js';
-import { ProjectsEditorPane } from '../../../src/ash/sessions/contrib/projects/browser/projectsEditor.js';
+import { ProjectsEditor } from '../../../src/ash/sessions/contrib/projects/browser/projectsEditor.js';
 import { Menus } from '../../../src/ash/sessions/browser/menus.js';
 import { ISessionFolderAuthorizationService } from '../../../src/ash/sessions/services/workspace/common/sessionFolderAuthorizationService.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../src/ash/platform/actions/browser/toolbar.js';
@@ -68,7 +68,7 @@ import { ISessionsListModelService, SessionsListModelService } from '../../../sr
 import type { ChatView } from '../../../src/ash/sessions/contrib/chat/browser/chatView.js';
 import { ChatViewFactory } from '../../../src/ash/sessions/contrib/chat/browser/chatViewFactory.js';
 import { ISessionsConversationService } from '../../../src/ash/sessions/services/sessions/common/sessionsConversation.js';
-import { ISessionsEntryService } from '../../../src/ash/sessions/services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js';
 import { chatGPTViewSource, chatGPTScrollOptimization } from '../../../src/ash/sessions/contrib/chatgptweb/electron-browser/chatGPTWeb.js';
 import { registerChatGPTResponseActions } from '../../../src/ash/sessions/contrib/chatgptweb/electron-browser/chatGPTResponseActions.js';
 import { ChatCopyActionRendering } from '../../../src/ash/workbench/contrib/chat/browser/actions/chatCopyActions.js';
@@ -119,7 +119,7 @@ import { ISessionsService, type SessionsSelection } from '../../../src/ash/sessi
 import { ISessionSectionOrderService } from '../../../src/ash/workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { IGitHubService } from '../../../src/ash/sessions/contrib/github/browser/githubService.js';
 import { BlockedSessionsIndicatorModel, IBlockedSessionsIndicatorService } from '../../../src/ash/sessions/contrib/sessions/browser/blockedSessionsIndicatorModel.js';
-import { SessionsWorkspaceModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
 import { ISessionGroupsService } from '../../../src/ash/sessions/services/sessions/browser/sessionGroupsService.js';
 import { IVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
@@ -228,14 +228,14 @@ const services = resources.add(new InstantiationService(new ServiceCollection(
 	[ILayoutService, resources.add(new BrowserLayoutService({ root: document.body }))],
 	// The standalone page has no embedded browser or Sessions window layout.
 	[IBrowserViewWorkbenchService, undefined],
-	[ISessionsEntryService, {
+	[IAgentWindowService, {
 		openEntry: openProjectsEntry,
 		activeSidebarFile: constObservable(undefined),
 		async openSidebarFile(input, { signal }) {
 			signal.throwIfAborted();
 			await services.get(IEditorService).openEditor(input);
 		},
-	} satisfies Pick<ISessionsEntryService, 'openEntry' | 'openSidebarFile' | 'activeSidebarFile'>],
+	} satisfies Pick<IAgentWindowService, 'openEntry' | 'openSidebarFile' | 'activeSidebarFile'>],
 	[IImageEditorService, {} as IImageEditorService],
 	[IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService()],
 	[IAppServerApi, testAppServerApi({})],
@@ -432,14 +432,14 @@ services.registerInstance(ILifecycleService, { onWillShutdown: Event.None } as I
 const chat = resources.add(services.createInstance(ChatGPTService));
 services.registerInstance(IChatGPTService, chat);
 const ashChatSelected = services.get(IContextKeyService).createKey<boolean>(ASH_CHAT_SELECTED_CONTEXT, false);
-const workspaceMode = SessionsWorkspaceModeContext.bindTo(services.get(IContextKeyService));
+const agentWindowMode = AgentWindowModeContext.bindTo(services.get(IContextKeyService));
 resources.add(CommandsRegistry.register('sessions.show.chatgpt', () => {
 	ashChatSelected.set(false);
-	workspaceMode.set('chat');
+	agentWindowMode.set('chat');
 }));
 resources.add(CommandsRegistry.register('sessions.open.code', () => {
 	ashChatSelected.set(false);
-	workspaceMode.set('code');
+	agentWindowMode.set('code');
 }));
 window.ashChatGPTIntegration = {
 	setConfiguration: (key, value) => configuration.updateValue(key, value),
@@ -575,7 +575,7 @@ if (parameters.has('mixedCatalog')) {
 	ashServices.registerInstance(ISessionsSearchService, { registerSource: () => Disposable.None, show: async () => { }, focus: () => { } });
 	resources.add(CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => {
 		ashChatSelected.set(true);
-		workspaceMode.set('chat');
+		agentWindowMode.set('chat');
 	}));
 	sources.push(resources.add(ashServices.createInstance(NativeChatCatalogSource)));
 }
@@ -600,7 +600,7 @@ widget.setVisible(true);
 const host = document.getElementById('navigation')!;
 const title = document.getElementById('navigation-title')!;
 resources.add(registerChatWorkspaceNavigation(chatGPTViewSource.accessibility));
-let activePane: ProjectsEditorPane | undefined;
+let activePane: ProjectsEditor | undefined;
 services.registerInstance(IEditorPart, { get activePane() { return activePane; }, activeGroup: { get activePane() { return activePane; } }, groups: [], onDidChangeEditors: Event.None } as unknown as IEditorPart);
 services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 services.registerSingleton(IPdfWorkingCopyService, () => services.createInstance(PdfWorkingCopyService));
@@ -662,12 +662,12 @@ Object.assign(services.get(ILayoutService), { showPart: () => { host.hidden = fa
 
 function showProjectsEditor(): void {
 	if (!activePane) {
-		activePane = resources.add(services.createInstance(ProjectsEditorPane));
+		activePane = resources.add(services.createInstance(ProjectsEditor));
 		activePane.create(document.getElementById('editor')!);
 		activePane.setVisible(true);
 	}
 }
-async function openProjectsEntry(entry: Parameters<ISessionsEntryService['openEntry']>[0]): Promise<void> {
+async function openProjectsEntry(entry: Parameters<IAgentWindowService['openEntry']>[0]): Promise<void> {
 	if (entry.sidebarContainerId !== projectsViewContainerId) throw new Error(`Unsupported fixture entry: ${entry.id}`);
 	showProjectsEditor();
 	await views.openViewContainer(projectsViewContainerId);

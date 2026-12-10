@@ -52,10 +52,12 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
 
 function fixture() {
 	const resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
+	services.registerInstance(IAgentWindowService, {} as IAgentWindowService);
 	const registry = resources.add(new SessionsProvidersService());
 	services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 	services.registerInstance(ISessionsProvidersService, registry);
@@ -582,7 +584,7 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 		value.resources.add(toDisposable(() => storageWindow.window.close()));
 		const storage = value.resources.add(new BrowserStorageService({ ownerWindow: storageWindow.window as unknown as Window, workspaceId: 'automation-test', flushInterval: 0 }));
 		storage.store('sessions.activeCustomView', AUTOMATIONS_CUSTOM_VIEW_ID, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		const custom = value.resources.add(new CustomViewService(new NullLoggerService(), storage));
+		const custom = value.resources.add(new CustomViewService(undefined, new NullLoggerService(), storage));
 		value.services.registerInstance(ICustomViewService, custom);
 		using commands = new CommandService(value.services);
 		value.services.registerInstance(ICommandService, commands);
@@ -598,7 +600,7 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 		await value.facade.refresh();
 		assert.equal(custom.activeCustomViewOpen.get()?.source, 'restore');
 		assert.deepEqual(navigation(), []);
-		contexts.setContext('sessions.workspaceMode', 'code');
+		contexts.setContext('sessions.agentWindowMode', 'code');
 		assert.deepEqual(navigation().map(action => ({ id: action.id, checked: action.checked, enabled: action.enabled })), [{ id: 'sessionsView.manageAutomations', checked: true, enabled: true }]);
 		assert.equal(navigation()[0]?.icon?.id, 'clockface');
 		assert.equal(menus.getMenuActions(Menus.SessionsViewFilter).flatMap(([, actions]) => actions).some(action => action.id === 'sessionsView.manageAutomations'), false);
@@ -624,7 +626,7 @@ test('An offline automation host does not suppress another host failure or dupli
 		const storageWindow = new JSDOM('', { url: 'https://automation-notifications.test' });
 		value.resources.add(toDisposable(() => storageWindow.window.close()));
 		const storage = value.resources.add(new BrowserStorageService({ ownerWindow: storageWindow.window as unknown as Window, workspaceId: 'automation-notifications', flushInterval: 0 }));
-		value.services.registerInstance(ICustomViewService, value.resources.add(new CustomViewService(new NullLoggerService(), storage)));
+		value.services.registerInstance(ICustomViewService, value.resources.add(new CustomViewService(undefined, new NullLoggerService(), storage)));
 		value.services.registerInstance(ICommandService, value.resources.add(new CommandService(value.services)));
 		const offline = value.host('offline');
 		const online = value.host('online');

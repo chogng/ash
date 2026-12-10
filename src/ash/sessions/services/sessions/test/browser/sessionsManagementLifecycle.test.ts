@@ -220,10 +220,10 @@ test('closing a sibling while it opens preserves both visible and management sel
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'pending-sibling', flushInterval: 0 });
 		const visible = provider.items.map(value => ({ kind: 'session', sessionId: value.sessionId, threadId: value.chats[0]!.threadId }));
 		storage.store('sessions.viewState', JSON.stringify({ version: 2, drafts: [], visible, active: 0 }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using customViews = new CustomViewService(new NullLoggerService(), storage);
+		using customViews = new CustomViewService(undefined, new NullLoggerService(), storage);
 		using services = new InstantiationService();
 		using commands = new CommandService(services);
-		using view = new SessionsService(management, storage, customViews, commands);
+		using view = new SessionsService(undefined, management, storage, customViews, commands);
 		await view.initialize();
 		const opening = view.openThread('second', 'second-thread');
 		await subscribed.p;

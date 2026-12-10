@@ -34,7 +34,10 @@ import type { ChatContextAttachment } from '../../../../../workbench/services/ch
 import { IEditorGroupsService } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
-import { registerDesktopEditorLayoutActions } from '../../../../browser/layoutActions.js';
+import { registerHideEditorToolAction, showDocumentEditor } from '../../../../browser/parts/editorPartActions.js';
+import { registerFilesEditorActions } from '../../../files/browser/filesEditorActions.js';
+import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
+import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { Menus, SessionsFlatLayoutContext } from '../../../../browser/menus.js';
 import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
@@ -42,8 +45,7 @@ import type { EditorParts } from '../../../../browser/parts/editorParts.js';
 import type { SessionsPart } from '../../../../browser/parts/sessionsPart.js';
 import { NEW_FILE_TAB_COMMAND_ID } from '../../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import type { IAgentWorkbenchLayoutService } from '../../../../browser/workbench.js';
-import type { DesktopLayoutController, IDesktopLayoutContext } from '../../../layout/browser/desktopLayoutController.js';
-import { registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
+import { registerChangesEditorActions, registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
 import { registerSessionsTerminalTitleActions } from '../../../terminal/browser/sessionsTerminalContribution.js';
 import { EditorTitleMenuBridgeContribution, registerAddFileAsContextAction, registerSessionsModalEditorActions } from '../../browser/editor.contribution.js';
 
@@ -131,53 +133,53 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const codeEditor = SessionsCodeEditorContext.bindTo(contextKeys);
 	using entryContext = autorun(reader => codeEditor.set(documentContent.read(reader)));
 	const parts = { editor: false, auxiliarybar: true };
-	const filesDetails = { isEditorVisible: false, onDidChangeDetailsVisibility: Event.None };
+	const filesDetails = {
+		isEditorVisible: false, onDidChangeDetailsVisibility: Event.None,
+		setEditorVisible(visible: boolean) { this.isEditorVisible = visible; },
+		showDetails() { parts.auxiliarybar = true; },
+		toggleDetails() { parts.auxiliarybar = !parts.auxiliarybar; },
+	};
 	const effects: string[] = [];
 	const pending = new DeferredPromise<void>();
 	const started = new DeferredPromise<void>();
 	let queue = Promise.resolve();
-	let supportsDetails = true;
 	let changesVisible = false;
-	const context: IDesktopLayoutContext = {
-		isSessionContent: true,
-		sessionEditorRestorationEnabled: observableValue('restoreEditors', true),
-		get isDocumentContent() { return documentContent.get(); },
-		documentContent,
-		isChangingContent: false,
-		isDraftMounted: () => false,
-		isConversationEditorGroup: () => false,
-		isActiveConversationEditorGroup: () => false,
-		runOperation(operation) {
-			queue = queue.then(operation);
-			return queue;
-		},
+	const runOperation = (operation: () => Promise<void>): Promise<void> => {
+		queue = queue.then(operation);
+		return queue;
 	};
-	const controller = {
-		get supportsDetails() { return supportsDetails; },
-		async openFiles() {
-			await started.complete();
-			await pending.p;
-			effects.push('files');
-		},
-		async openChanges() { effects.push('changes'); },
-		async toggleChanges() { parts.editor = true; changesVisible = !changesVisible; },
-		async hideEditor() { filesDetails.isEditorVisible = false; parts.auxiliarybar = true; },
-		async showEditor() { parts.editor = true; filesDetails.isEditorVisible = true; },
-		async toggleDetails() { parts.auxiliarybar = !parts.auxiliarybar; },
-	} as unknown as DesktopLayoutController;
+	const runCode = (operation: () => Promise<void>) => documentContent.get() && runOperation(operation);
 	const layout = {
 		isPartVisible: (part: keyof typeof parts) => parts[part],
+		showPart: (part: keyof typeof parts) => { parts[part] = true; layoutChanged.fire(); },
+		hidePart: (part: keyof typeof parts) => { parts[part] = false; layoutChanged.fire(); },
 		onDidLayoutMainContainer: layoutChanged.event,
 	} as unknown as IAgentWorkbenchLayoutService;
 	const editor = {
 		onDidChangeEditors: editorChanged.event, filesPart: filesDetails,
 		groups: [{ id: 2, activeInput: { resource: URI.parse('ash-session-changes:/test') } }],
-		resolveAddTabTarget() { return undefined; },
+		resolveAddTabTarget(argument?: unknown) { return argument; },
 		isGroupVisible() { return changesVisible; },
 		get filesDetailsOpen() { return parts.auxiliarybar; },
 		get filesDetailsVisible() { return parts.editor && parts.auxiliarybar; },
 		get fileEditorsVisible() { return true; },
+		async openFiles() {
+			await started.complete();
+			await pending.p;
+			effects.push('files');
+		},
+		showDocumentEditors() { filesDetails.setEditorVisible(true); return true; },
+		focus() { },
+		focusDocuments() { },
 	} as unknown as EditorParts;
+	services.registerInstance(ISessionsService, {} as ISessionsService);
+	services.registerInstance(ISessionChangesService, {
+		openChangesEditor: async (_resource, _options, target) => {
+			if (target) effects.push('changes');
+			else { parts.editor = true; changesVisible = true; }
+			return undefined;
+		},
+	} as ISessionChangesService);
 	const menus = new MenuService(commands, contextKeys);
 	using addTab = menus.createMenu(Menus.EditorAddTab);
 	const addTabLabels = () => addTab.getActions().flatMap(([, actions]) => actions.map(action => action.label));
@@ -188,13 +190,13 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const existingPaletteIds = paletteIds();
 	const registerEntryActions = () => {
 		const registrations = new DisposableStore();
-		registrations.add(registerDesktopEditorLayoutActions(
-			controller, context, contextKeys, layout, editor, configuration,
-			async () => { effects.push('chat files'); },
-		));
+		registrations.add(registerHideEditorToolAction(editor, layout, contextKeys, documentContent, runOperation));
+		registrations.add(registerFilesEditorActions(editor, layout, contextKeys, configuration, documentContent, runOperation, runCode, true,
+			() => showDocumentEditor(editor, layout, async () => { }), async () => { effects.push('chat files'); }));
+		registrations.add(registerChangesEditorActions(editor, layout, contextKeys, documentContent, runCode));
 		registrations.add(registerChangesEditorTitleActions(editor));
 		registrations.add(registerSessionsTerminalTitleActions(editor, contextKeys, configuration));
-		registrations.add(registerSessionsModalEditorActions(editor, () => context.isDocumentContent));
+		registrations.add(registerSessionsModalEditorActions(editor, () => documentContent.get()));
 		return registrations;
 	};
 	using contribution = registerEntryActions();
@@ -312,9 +314,6 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	await commands.executeCommand('ash.sessions.toggleDetails');
 	assert.equal(contextKeys.getValue('sessions.detailsVisible'), false);
 	assert.equal(contextKeys.getValue('sessions.filesVisible'), true, 'Files remains selected while its editor is visible without the attached tree');
-	supportsDetails = false;
-	editorChanged.fire();
-	assert.equal(layoutTitleActions().find(action => action.id === 'ash.sessions.toggleDetails')?.enabled, false);
 	editorTool.set('terminal');
 	ActiveEditorContext.bindTo(contextKeys).set(TerminalEditorInput.ID);
 	assert.deepEqual(headerActions().map(action => action.id), ['ash.sessions.hideTool']);
@@ -335,7 +334,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 
 	const files = commands.executeCommand(NEW_FILE_TAB_COMMAND_ID);
 	await started.p;
-	const changes = commands.executeCommand('workbench.agentSessions.action.viewChanges');
+	const changes = commands.executeCommand('workbench.agentSessions.action.viewChanges', { groupId: 2 });
 	assert.deepEqual(effects, []);
 	await pending.complete();
 	await Promise.all([files, changes]);
@@ -344,8 +343,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	await changesAction().run();
 	assert.equal(changesVisible, true);
 	assert.equal(changesAction().checked, true);
-	await changesAction().run();
-	assert.equal(changesVisible, false);
+	changesVisible = false;
+	editorChanged.fire();
 	assert.equal(changesAction().checked, false);
 	changesVisible = true;
 	editorChanged.fire();

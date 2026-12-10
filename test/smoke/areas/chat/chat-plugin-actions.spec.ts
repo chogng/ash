@@ -27,9 +27,8 @@ for (const surface of ['IDE', 'Agent Window']) {
 		const installed = await workbench.dialogs.expectMessage(application, 'Information', () => installation.getByRole('textbox').press('Enter'));
 		expect(installed.message).toContain('Installed acme/chat-plugin 1.0.0');
 
-		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind) : source;
+		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind, 'code') : source;
 		await page.bringToFront();
-		if (surface === 'Agent Window') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const commands = new QuickAccess(page);
 		await commands.runCommand('workbench.action.chat.newChat');
 		const chat = page.locator(surface === 'Agent Window' ? '.ash-sessions-chat-slot :is(.ash-chat,.ash-native-chat):visible' : '.ash-chat-view-pane .ash-chat:visible').first();
@@ -97,9 +96,8 @@ for (const surface of ['IDE', 'Agent Window']) {
 		await writeFile(join(source, 'SKILL.md'), instructions);
 		await writeFile(join(source, 'scripts', 'check.txt'), asset);
 		await workbench.waitForReady();
-		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 		await page.bringToFront();
-		if (surface === 'Agent Window') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const window = new Workbench(page);
 		await window.quickaccess.runCommand('workbench.action.chat.newChat');
 		const chat = page.locator(surface === 'Agent Window' ? '.ash-sessions-chat-slot.active:visible .ash-chat' : '.ash-chat-view-pane .ash-chat:visible').first();

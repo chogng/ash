@@ -422,12 +422,30 @@ suite('ChatGPT catalog in the Ash chat list', () => {
 		await save.click();
 		await expect(project('Updated research')).toBeVisible();
 		expect(writes).toEqual([{ name: 'Updated research', instructions: 'Saved notes', emoji: null, theme: 'blue' }]);
-		await project('Updated research').press('Shift+F10');
-		await action('归档').click();
-		await page.getByRole('dialog').getByRole('button', { name: '归档', exact: true }).click();
-		await expect(project('Updated research')).toHaveCount(0);
+		for (const name of ['Updated research', 'Writing']) {
+			await project(name).press('Shift+F10');
+			await action('归档').click();
+			await page.getByRole('dialog').getByRole('button', { name: '归档', exact: true }).click();
+			await expect(project(name)).toHaveCount(0);
+		}
 		await page.evaluate(() => window.ashChatGPTIntegration.toggleArchivedProjects());
-		await projectsSidebar(page).getByRole('button', { name: '取消归档 Updated research' }).click();
+		const archived = projectsSidebar(page);
+		await expect(archived.getByRole('heading', { name: '已归档', exact: true })).toBeFocused();
+		const restoreResearch = archived.getByRole('button', { name: '取消归档 Updated research', exact: true });
+		const restoreWriting = archived.getByRole('button', { name: '取消归档 Writing', exact: true });
+		await restoreResearch.focus();
+		await page.keyboard.press('ArrowDown');
+		await expect(restoreWriting).toBeFocused();
+		await page.keyboard.press('ArrowUp');
+		await expect(restoreResearch).toBeFocused();
+		await page.keyboard.press('End');
+		await expect(restoreWriting).toBeFocused();
+		await page.keyboard.press('Home');
+		await expect(restoreResearch).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(restoreResearch).toHaveCount(0);
+		await restoreWriting.click();
+		await expect(restoreWriting).toHaveCount(0);
 		await page.evaluate(() => window.ashChatGPTIntegration.showChatSidebar());
 		await expect(project('Updated research')).toBeVisible();
 

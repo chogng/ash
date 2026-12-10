@@ -2094,7 +2094,7 @@ suite('sessions browser component', () => {
 		await expect(navigation).toBeHidden();
 		await expect(accounts).toBeHidden();
 		await expect(modes).toBeHidden();
-		await expect(page.getByRole('toolbar', { name: chinese ? '界面模式' : 'Workspace mode', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('toolbar', { name: chinese ? '聊天与代码' : 'Chat and Code', exact: true })).toHaveCount(0);
 		await expect(page.locator('[data-action-id="sessions.newSession"] button')).toBeHidden();
 		await expect(newChat).toHaveCount(0);
 		await expect(page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true })).toHaveCount(0);

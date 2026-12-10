@@ -88,7 +88,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 	try {
 		const address = server.address();
 		if (!address || typeof address === 'string') throw new Error('Missing synthetic model address');
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		const { client } = connection;
 		let config = await client.request(methods['config/read'], {});
@@ -104,7 +104,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 		const sessionId = created.session.sessionId;
 		const threadId = created.session.threads[0]!.threadId;
 		const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'MCP optional form' }).click();
 		const bypass = APPROVAL_MODE_DEFINITIONS.find(mode => mode.id === 'bypassPermissions')!;
 		await page.locator('.ash-sessions-chat-slot.active:visible').getByRole('button', { name: /^Permissions:/ }).click();

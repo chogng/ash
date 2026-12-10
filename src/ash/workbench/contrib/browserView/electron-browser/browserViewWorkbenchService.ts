@@ -233,8 +233,9 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		// Capture policy before initialization/trust IPC: selection can change while those are pending.
 		const network = request.session ? getBrowserViewSessionNetwork(request.session) : this.resolveNetwork(request.owner);
 		const affinity = request.session ? getBrowserViewSessionAffinity(request.session) : this.networkResolver?.resolveStorageAffinity?.(request.owner);
+		const target = [...this.openHandlers].reduce((target, handler) => handler.resolveOpenTarget?.(request.owner, target) ?? target, openOptions?.target);
 		const id = 'browser_target_' + crypto.randomUUID();
-		const created = [...this.openHandlers].map(handler => handler.onWillCreateBrowserView?.(request.owner, id));
+		const created = [...this.openHandlers].map(handler => handler.onWillCreateBrowserView?.(request.owner, id, undefined, target));
 		let input: BrowserEditorInput | undefined;
 		let targetCreated = false;
 		try {
@@ -254,7 +255,7 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 			this.assertNotDisposed();
 			if (this.inputs.get(id) !== input) { throw new Error('BrowserTargetUnavailable'); }
 			if (!input.model) { input.model = this.instantiationService.createInstance(BrowserViewModel, info); }
-			await this.openEditor(input, { index: openOptions?.index }, await this.getPreferredGroup(openOptions));
+			await this.openEditor(input, { index: openOptions?.index }, target ?? await this.getPreferredGroup(openOptions));
 			this.assertNotDisposed();
 			if (this.inputs.get(id) !== input) { throw new Error('BrowserTargetUnavailable'); }
 			for (const callback of created) { callback?.(input); }
@@ -328,7 +329,11 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		await this.closingInputs.get(id);
 		if (this.isDisposed || this.inputs.get(id) !== input) { return; }
 		const owner = input.model?.info.owner ?? { type: 'user' as const };
-		if (![...this.openHandlers].every(handler => handler.shouldOpenEditor(input, owner, options))) { return; }
+		for (const handler of this.openHandlers) {
+			const resolved = handler.resolveEditorOpenOptions?.(input, owner, options, target);
+			if (resolved === false) return;
+			if (resolved) options = resolved;
+		}
 		await this.editors.openEditor(input, { pinned: true, ...options }, target);
 		if (typeof target === 'object' && !options.preserveFocus && !options.inactive) {
 			const window = this.editorPart.groups.find(group => group.id === target.groupId)?.domNode.ownerDocument.defaultView;

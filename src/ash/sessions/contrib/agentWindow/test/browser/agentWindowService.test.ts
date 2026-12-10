@@ -1,15 +1,17 @@
-import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../common/sessionsLayoutConfiguration.js';
-import { ISessionEditorWorkingSetService, SessionEditorWorkingSetService } from '../../common/sessionEditorWorkingSet.js';
+import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../../browserView/common/sessionBrowserConfiguration.js';
+import { ISessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { SessionEditorWorkingSetService } from '../../../../services/editorWorkingSet/browser/sessionEditorWorkingSetService.js';
 import { IOutputService } from '../../../../../workbench/services/output/common/output.js';
 import { IViewDescriptorService, ViewContainerLocation, WorkbenchViewContainerId } from '../../../../../workbench/common/views.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { CustomViewService, ICustomViewService } from '../../../../services/customView/browser/customViewService.js';
 import assert from 'node:assert/strict';
-import { suite, test } from 'mocha';
+import { suite, suiteSetup, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
+import { getWindows } from '../../../../../base/browser/window.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -46,12 +48,37 @@ import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/view
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { NewSessionDraftVisibleContext, SessionsEditorPageHasConversationContext } from '../../../../common/contextkeys.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { SessionsEntryService, documentEntry } from '../../browser/sessionsEntryService.js';
+import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
-import type { ISessionsEntry } from '../../../../services/layout/common/sessionsEntryService.js';
+import type { IAgentWindowEntry } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
 
-suite('SessionsEntryService lifecycle and focus', () => {
+suite('AgentWindowService lifecycle and focus', () => {
+	suiteSetup(() => { getWindows(); });
+
+	test('opens Code and uses the registered Chat entry for the current host', async () => {
+		using fixture = new EntryFixture();
+		const calls: string[] = [];
+		using browserChat = CommandsRegistry.register('sessions.open.chat', () => {
+			calls.push('browser');
+			return fixture.service.openEntry(chatEntry);
+		});
+		await fixture.service.open('code');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
+		await fixture.service.open('chat');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
+
+		using desktopChat = CommandsRegistry.register(SHOW_CHAT_WORKSPACE_COMMAND, () => {
+			calls.push('desktop');
+			return fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat' });
+		});
+		await fixture.service.open('code');
+		await fixture.service.open('chat');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
+		assert.equal(fixture.chatSource.at(-1), 'desktop-chat');
+		assert.deepEqual(calls, ['browser', 'desktop']);
+	});
+
 	test('the shared side panel command is scoped to conversation pages', async () => {
 		using fixture = new EntryFixture();
 		const commands = fixture.commands;
@@ -147,8 +174,9 @@ suite('SessionsEntryService lifecycle and focus', () => {
 
 	test('browser follow adopts current tabs and restores each conversation independently', async () => {
 		using fixture = new EntryFixture();
+		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, false);
 		const browserContext = observableValue('conversation', 'one');
-		const entry = { ...chatEntry, chatSource: 'desktop-chat', browserContext };
+		const entry = { ...chatEntry, chatSource: 'desktop-chat', browserContext: browserContext.map(id => ({ id })) };
 		await fixture.service.openEntry(entry);
 		const first = { resource: URI.parse('ash-browser:/one') };
 		await fixture.service.openConversationBrowser(target => fixture.openEditor(first, target));
@@ -199,9 +227,8 @@ suite('SessionsEntryService lifecycle and focus', () => {
 
 	test('browser tab operations stay in the committed Chat working set', async () => {
 		using fixture = new EntryFixture();
-		await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, true);
 		const context = observableValue('browser context', 'one');
-		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext: context });
+		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext: context.map(id => ({ id })) });
 		const firstContext = fixture.service.conversationBrowserContext.get();
 		const first = { resource: URI.parse('ash-browser:/first') };
 		const second = { resource: URI.parse('ash-browser:/second') };
@@ -220,6 +247,24 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		assert.equal(fixture.service.conversationBrowserContext.get(), undefined);
 	});
 
+	test('a materialized Chat conversation adopts the browser tabs from its draft', async () => {
+		using fixture = new EntryFixture();
+		const browserContext = observableValue<{ id: string; draftId?: string; }>('browser context', { id: 'draft-one' });
+		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext });
+		const tab = { resource: URI.parse('ash-browser:/reference') };
+		await fixture.service.openConversationBrowser(target => fixture.openEditor(tab, target));
+		browserContext.set({ id: 'thread-one', draftId: 'draft-one' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.deepEqual(fixture.service.conversationEditors, [tab]);
+		assert.equal(fixture.visible.get('editor'), true);
+		browserContext.set({ id: 'draft-two' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.deepEqual(fixture.service.conversationEditors, []);
+		browserContext.set({ id: 'thread-one' }, undefined);
+		await fixture.service.runOperation(async () => { });
+		assert.deepEqual(fixture.service.conversationEditors, [tab]);
+	});
+
 	test('removing an empty browser group retires its working-set identity', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat' });
@@ -228,7 +273,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		const groupId = fixture.activeGroupId;
 		await fixture.service.closeConversationEditor(input);
 		fixture.editorChanged.fire({ kind: 'groupRemoved', groupId });
-		assert.equal(fixture.service.isConversationEditorGroup(groupId), false);
+		assert.equal(fixture.service.isEntryToolGroup(groupId), false);
 		await fixture.service.openEntry(documentEntry);
 	});
 
@@ -323,7 +368,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		const browserContext = observableValue('browser context', 'first');
 		const openedDocuments: URI[] = [];
 		const entry = {
-			...chatEntry, chatSource: 'desktop-chat', browserContext,
+			...chatEntry, chatSource: 'desktop-chat', browserContext: browserContext.map(id => ({ id })),
 			openDocumentConversation: async (resource: URI) => {
 				openedDocuments.push(resource);
 				browserContext.set('first', undefined);
@@ -396,7 +441,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	test('entry visits replay feature selection, layout and focus without losing their initializer', async () => {
 		using fixture = new EntryFixture();
 		let workspace = 'home';
-		const artifact: ISessionsEntry = {
+		const artifact: IAgentWindowEntry = {
 			id: 'artifacts.home', content: 'editor', activityContext: 'sessions.activity.artifactsSelected',
 			restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
 		};
@@ -416,16 +461,16 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	test('history restores the workspace mode captured by a shared page', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(documentEntry);
-		await fixture.service.openEntry({ ...chatEntry, id: 'customize', content: 'editor', workspaceMode: 'current' });
+		await fixture.service.openEntry({ ...chatEntry, id: 'customize', content: 'editor', agentWindowMode: 'current' });
 		const customize = fixture.visits.at(-1)!;
-		await fixture.service.openEntry({ ...chatEntry, workspaceMode: 'chat' });
+		await fixture.service.openEntry({ ...chatEntry, agentWindowMode: 'chat' });
 		await customize.open();
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'code');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 	});
 
 	test('different resources in one entry have distinct history destinations', async () => {
 		using fixture = new EntryFixture();
-		const entry: ISessionsEntry = { ...chatEntry, id: 'docs', content: 'editor', focus: 'editor' };
+		const entry: IAgentWindowEntry = { ...chatEntry, id: 'docs', content: 'editor', focus: 'editor' };
 		await fixture.service.openEntry({ ...entry, editorInput: { resource: URI.parse('file:///first.md') } });
 		await fixture.service.openEntry({ ...entry, editorInput: { resource: URI.parse('file:///second.md') } });
 		assert.notEqual(fixture.visits[0]!.id, fixture.visits[1]!.id);
@@ -434,9 +479,9 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	});
 
 	test('Artifacts borrows the ordinary Chat entry from Code and on restore', async () => {
-		const chat: ISessionsEntry = { ...chatEntry, chatSource: 'desktop-chat' };
-		const artifact: ISessionsEntry = {
-			id: 'creator.slides', activityContext: 'sessions.activity.artifactsSelected', workspaceMode: 'chat', content: 'editor',
+		const chat: IAgentWindowEntry = { ...chatEntry, chatSource: 'desktop-chat' };
+		const artifact: IAgentWindowEntry = {
+			id: 'creator.slides', activityContext: 'sessions.activity.artifactsSelected', agentWindowMode: 'chat', content: 'editor',
 			conversation: 'visible', sidebarContainerId: 'sessions.artifacts.navigation', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
 		};
 		for (const source of ['navigation', 'restore'] as const) {
@@ -452,7 +497,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 			assert.equal(resolves, 1);
 			assert.deepEqual(fixture.chatSource, source === 'restore' ? ['desktop-chat'] : [undefined, 'desktop-chat']);
 			assert.deepEqual(fixture.conversationKinds, source === 'restore' ? [] : ['code']);
-			assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'chat');
+			assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
 			assert.equal(fixture.contextKeys.getValue(artifact.activityContext), true);
 			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), true);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), true);
@@ -473,7 +518,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	test('New follows the active entry draft and clears while a custom view covers it', async () => {
 		using fixture = new EntryFixture();
 		const entryDraft = observableValue('entry draft', true);
-		const replyEntry: ISessionsEntry = { ...chatEntry, id: 'reply', activityContext: 'test.replySelected', newDraft: entryDraft };
+		const replyEntry: IAgentWindowEntry = { ...chatEntry, id: 'reply', activityContext: 'test.replySelected', newDraft: entryDraft };
 		const showingDraft = () => fixture.contextKeys.getValue(NewSessionDraftVisibleContext.key);
 		using registration = fixture.customViews.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 
@@ -513,9 +558,9 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(documentEntry);
 		await fixture.service.openEntry({
-			...chatEntry, id: 'collaboration', workspaceMode: 'current', conversationKind: 'chat',
+			...chatEntry, id: 'collaboration', agentWindowMode: 'current', conversationKind: 'chat',
 		});
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'code');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		assert.deepEqual(fixture.conversationKinds, ['code', 'chat']);
 	});
 
@@ -524,7 +569,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 			using fixture = new EntryFixture();
 			if (saved) { fixture.storage.store('sessions.layout.activeEntry', saved, StorageScope.WORKSPACE, StorageTarget.MACHINE); }
 			const calls: (readonly unknown[])[] = [];
-			const freshEntry: ISessionsEntry = { ...chatEntry, id: 'reply', content: 'editor', restoreCommand: 'sessions.open.new' };
+			const freshEntry: IAgentWindowEntry = { ...chatEntry, id: 'reply', content: 'editor', restoreCommand: 'sessions.open.new' };
 			using entry = CommandsRegistry.register('sessions.open.new', (_accessor, source) => {
 				calls.push([source]);
 				assert.equal(source, 'startup');
@@ -572,7 +617,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		const command = 'test.sessions.restoreEntry';
 		fixture.storage.store('sessions.layout.activeEntry', command, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		const calls: (readonly unknown[])[] = [];
-		const savedEntry: ISessionsEntry = { ...chatEntry, content: 'editor', restoreCommand: command };
+		const savedEntry: IAgentWindowEntry = { ...chatEntry, content: 'editor', restoreCommand: command };
 		using entry = CommandsRegistry.register(command, (_accessor, source) => {
 			calls.push([source]);
 			assert.equal(source, 'restore');
@@ -832,19 +877,19 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	test('Code child entries retain the Code workspace and a declared Custom View restores its underlying entry', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'chat');
-		await fixture.service.openEntry({ ...chatEntry, id: 'collaboration', workspaceMode: 'code', activityContext: 'sessions.activity.collaborationSelected' });
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'code');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
+		await fixture.service.openEntry({ ...chatEntry, id: 'collaboration', agentWindowMode: 'code', activityContext: 'sessions.activity.collaborationSelected' });
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		using command = CommandsRegistry.register('sessions.open.code', async () => fixture.service.openEntry(documentEntry, undefined, { source: 'restore' }));
 		using registration = fixture.customViews.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView), entryCommand: 'sessions.open.code' });
 		fixture.customViews.showCustomView('automations');
 		await fixture.service.restore();
 		assert.equal(fixture.customViews.activeCustomView.get()?.id, 'automations');
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'code');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		assert.equal(fixture.contextKeys.getValue('sessions.activity.codeSelected'), false);
 		assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), 'sessions.open.code');
 		await fixture.service.openEntry(chatEntry);
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'chat');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
 		assert.equal(fixture.customViews.activeCustomView.get(), undefined);
 	});
 
@@ -942,13 +987,13 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
 		await fixture.service.openEntry({
-			id: 'collaboration', workspaceMode: 'current', content: 'conversation', conversationKind: 'chat',
+			id: 'collaboration', agentWindowMode: 'current', content: 'conversation', conversationKind: 'chat',
 			sidebarContainerId: 'ash.collaboration', activityContext: 'sessions.activity.collaborationSelected',
 			restoreCommand: 'sessions.open.collaboration', focus: 'sidebar',
 		});
 		assert.equal(fixture.opened.at(-1)?.id, 'ash.collaboration');
 		await fixture.service.openEntry({
-			id: 'artifacts.home', workspaceMode: 'chat', content: 'editor', sidebarContainerId: 'sessions.artifacts.navigation',
+			id: 'artifacts.home', agentWindowMode: 'chat', content: 'editor', sidebarContainerId: 'sessions.artifacts.navigation',
 			activityContext: 'sessions.activity.artifactsSelected', restoreCommand: 'sessions.show.artifacts', focus: 'editor',
 		});
 		assert.equal(fixture.opened.at(-1)?.id, 'sessions.artifacts.navigation');
@@ -977,15 +1022,15 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	});
 
 	test('an editor sidebar override retains the workspace mode and gives way to workspace navigation', async () => {
-		const entry: ISessionsEntry = {
-			id: 'customize', workspaceMode: 'current', content: 'editor',
+		const entry: IAgentWindowEntry = {
+			id: 'customize', agentWindowMode: 'current', content: 'editor',
 			sidebarContainerId: 'customize.navigation',
 			activityContext: 'sessions.activity.customizeSelected', restoreCommand: 'sessions.open.customize', focus: 'editor',
 		};
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(documentEntry);
 		await fixture.service.openEntry(entry);
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'code');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		assert.deepEqual(fixture.opened, [{ id: documentEntry.sidebarContainerId, focus: false }, { id: entry.sidebarContainerId, focus: false }]);
 		assert.equal(fixture.contextKeys.getValue(entry.activityContext), true);
 
@@ -993,7 +1038,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		await fixture.service.openEntry(chatEntry);
 		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		await fixture.service.openEntry(entry);
-		assert.equal(fixture.contextKeys.getValue('sessions.workspaceMode'), 'chat');
+		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
 		assert.equal(fixture.opened.at(-1)?.id, entry.sidebarContainerId);
 		await fixture.service.openEntry({
 			id: 'website', content: 'editor', activityContext: 'website', restoreCommand: 'sessions.show.website', focus: 'editor',
@@ -1004,7 +1049,7 @@ suite('SessionsEntryService lifecycle and focus', () => {
 		using restored = new EntryFixture();
 		restored.storage.store('sessions.layout.activeEntryMode', savedMode, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		await restored.service.openEntry(entry, undefined, { source: 'restore' });
-		assert.equal(restored.contextKeys.getValue('sessions.workspaceMode'), 'code');
+		assert.equal(restored.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 		assert.deepEqual(restored.opened, [{ id: entry.sidebarContainerId, focus: false }]);
 	});
 
@@ -1030,12 +1075,12 @@ suite('SessionsEntryService lifecycle and focus', () => {
 	});
 });
 
-const chatEntry: ISessionsEntry = { id: 'chat', content: 'conversation', activityContext: 'sessions.activity.chatSelected', sidebarContainerId: 'navigation', restoreCommand: 'sessions.open.chat', focus: 'conversation' };
+const chatEntry: IAgentWindowEntry = { id: 'chat', content: 'conversation', activityContext: 'sessions.activity.chatSelected', sidebarContainerId: 'navigation', restoreCommand: 'sessions.open.chat', focus: 'conversation' };
 const projectsEntry = {
-	id: 'projects', workspaceMode: 'chat', content: 'editor', sidebarContainerId: 'projects-sidebar',
+	id: 'projects', agentWindowMode: 'chat', content: 'editor', sidebarContainerId: 'projects-sidebar',
 	activityContext: 'sessions.activity.projectsSelected', restoreCommand: 'sessions.show.projects', focus: 'editor',
 	showEditorTabs: false, editorInput: { resource: URI.parse('ash-projects:/page') },
-} satisfies ISessionsEntry;
+} satisfies IAgentWindowEntry;
 class TestLifecycle extends AbstractLifecycleService { }
 class TestCustomView extends AbstractCustomView {
 	readonly title = constObservable('Automations');
@@ -1055,7 +1100,7 @@ class EntryFixture extends Disposable {
 	public readonly storage = this._register(new BrowserStorageService({ ownerWindow: browserEnvironment.window as unknown as Window, workspaceId: 'sessions', backend: this.dom.window.localStorage, flushInterval: 0 }));
 	public readonly lifecycle: TestLifecycle;
 	public readonly contextKeys = this._register(new ContextKeyService());
-	public readonly customViews = this._register(new CustomViewService(new NullLoggerService(), this.storage));
+	public readonly customViews = this._register(new CustomViewService(undefined, new NullLoggerService(), this.storage));
 	private readonly workspace = this._register(new TestWorkspaceService({ id: 'sessions', folders: [] }));
 	public readonly editorChanged = this._register(new Emitter<EditorPartChangeEvent>());
 	public readonly visibleEditorsChanged = this._register(new Emitter<void>());
@@ -1083,7 +1128,7 @@ class EntryFixture extends Disposable {
 	public activeInput: IResourceEditorInput | undefined;
 	public readonly groupVisibility = new Map<string, boolean>();
 	public modalVisible = false;
-	public readonly service: SessionsEntryService;
+	public readonly service: AgentWindowService;
 	public readonly outputReveal = this._register(new Emitter<void>());
 	public readonly viewVisibility = this._register(new Emitter<{ id: string; location: ViewContainerLocation; visible: boolean; }>());
 	public async openEditor(input: IResourceEditorInput, target: import('../../../../../workbench/services/editor/common/editorService.js').EditorOpenTarget): Promise<void> {
@@ -1129,7 +1174,6 @@ class EntryFixture extends Disposable {
 			this.focused = 'editor';
 			this.editorFocuses.push({ group: activeGroup.id, visible: this.visible.get('editor'), sidebar: this.sidebarId });
 		};
-		this.services.registerInstance(ISessionEditorWorkingSetService, this.services.createInstance(SessionEditorWorkingSetService));
 		this.services.registerInstance(IStorageService, this.storage);
 		this.services.registerInstance(IConfigurationService, this.configuration);
 		this.services.registerInstance(ICustomViewService, this.customViews);
@@ -1138,6 +1182,17 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(IWorkspaceContextService, this.workspace);
 		this.services.registerInstance(IEditorPart, {
 			bindWindowEditorReturn: () => Disposable.None,
+			get documentGroups() { return groups.filter(group => group.id !== pageGroup.id && !group.id.startsWith('chat-browser-')); },
+			get hasDocumentEditors() { return documentGroup.inputs.length > 0; },
+			onDidCloseLastDocumentEditor: () => Disposable.None,
+			setDocumentGroupsVisible: (visible: boolean) => { if (!visible) fixture.groupVisibility.set(documentGroup.id, false); },
+			activateDocumentGroup: () => { if (activeGroup.id === pageGroup.id) activeGroup = documentGroup; },
+			showDocumentEditors: () => {
+				fixture.groupVisibility.set(documentGroup.id, true);
+				return documentGroup.inputs.length > 0;
+			},
+			focusDocuments: () => { fixture.focused = fixture.filesDetailsOpen ? 'files' : 'editor'; },
+
 			setGroupScope: () => Disposable.None,
 			saveWorkingSet: () => ({}),
 			restoreLayout() { },
@@ -1152,7 +1207,7 @@ class EntryFixture extends Disposable {
 			},
 			openFiles: async () => { fixture.filesDetailsOpen = true; fixture.focused = 'files'; },
 			isGroupVisible: (id: string) => this.groupVisibility.get(id) ?? true,
-			filesPart: { isEditorVisible: false, onDidChangeDetailsVisibility: Event.None, setEditorVisible() { }, hideDetails() { fixture.filesDetailsOpen = false; }, showDetails() { fixture.filesDetailsOpen = true; }, auxiliaryBar: { focus() { fixture.focused = 'files'; } }, fileGroups: [documentGroup] },
+			filesPart: { isEditorVisible: false, onDidChangeDetailsVisibility: Event.None, setEditorVisible() { }, hideDetails() { fixture.filesDetailsOpen = false; }, toggleDetails() { fixture.filesDetailsOpen = !fixture.filesDetailsOpen; }, showDetails() { fixture.filesDetailsOpen = true; }, auxiliaryBar: { focus() { fixture.focused = 'files'; } }, fileGroups: [documentGroup] },
 			createRetainedGroup: () => {
 				const inputs: IResourceEditorInput[] = [];
 				const group = {
@@ -1261,6 +1316,7 @@ class EntryFixture extends Disposable {
 			setPartAvailable: (id: string, available: boolean) => { this.visible.set(id, available); this.partChanges.push('available:' + id); },
 			updateParts: (update: () => void) => update(), focus: () => { this.focused = 'conversation'; },
 		} as unknown as ILayoutService);
-		this.service = this._register(this.services.createInstance(SessionsEntryService));
+		this.services.registerInstance(ISessionEditorWorkingSetService, this._register(this.services.createInstance(SessionEditorWorkingSetService)));
+		this.service = this._register(this.services.createInstance(AgentWindowService, undefined));
 	}
 }

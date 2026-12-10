@@ -59,6 +59,7 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 	private readonly restoration;
 
 	constructor(
+		stateScope: string | undefined,
 		@IAuxiliaryWindowService private readonly auxiliaryWindows: IAuxiliaryWindowService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IStorageService storage: IStorageService,
@@ -67,7 +68,7 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 		@ILifecycleService lifecycle: ILifecycleService,
 	) {
 		super();
-		this.restoration = instantiationService.createInstance(ChatWindowsRestoration);
+		this.restoration = instantiationService.createInstance(ChatWindowsRestoration, stateScope);
 		this._register(storage.onWillSaveState(({ reason }) => {
 			// Terminal shutdown can flush again after disposing live terminal tabs.
 			if (reason !== WillSaveStateReason.SHUTDOWN && lifecycle.willShutdown) return;

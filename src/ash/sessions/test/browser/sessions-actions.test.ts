@@ -36,7 +36,7 @@ import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
-import { ISessionsEntryService } from '../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
 import { ILayoutService } from '../../../platform/layout/browser/layoutService.js';
 import { ISessionGroupsService } from '../../services/sessions/browser/sessionGroupsService.js';
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
@@ -127,7 +127,7 @@ test('navigation New uses the active entry owner before the default ChatGPT entr
 	const calls: string[] = [];
 	let entryCommand: string | undefined = 'test.entry.newChat';
 	services.registerInstance(IContextKeyService, { getValue: () => 'chat' } as unknown as IContextKeyService);
-	services.registerInstance(ISessionsEntryService, { get newSessionCommand() { return entryCommand; } } as ISessionsEntryService);
+	services.registerInstance(IAgentWindowService, { get newSessionCommand() { return entryCommand; } } as IAgentWindowService);
 	using native = CommandsRegistry.register('test.entry.newChat', () => { calls.push('native'); });
 	using chatgpt = CommandsRegistry.register('sessions.open.new', () => { calls.push('chatgpt'); });
 	using commands = new CommandService(services);
@@ -143,7 +143,7 @@ test('artifact creation from Code opens Chat before choosing a draft type', asyn
 	const calls: string[] = [];
 	let mode = 'code';
 	services.registerInstance(IContextKeyService, { getValue: () => mode } as unknown as IContextKeyService);
-	services.registerInstance(ISessionsEntryService, { newSessionCommand: 'test.entry.newChat' } as ISessionsEntryService);
+	services.registerInstance(IAgentWindowService, { newSessionCommand: 'test.entry.newChat' } as IAgentWindowService);
 	services.registerInstance(IChatWidgetService, { get lastFocusedWidget() { assert.equal(mode, 'chat'); return undefined; } } as IChatWidgetService);
 	using openChat = CommandsRegistry.register('sessions.open.chat', () => { calls.push('chat'); mode = 'chat'; });
 	using newChat = CommandsRegistry.register('test.entry.newChat', () => { calls.push('new'); });
@@ -173,7 +173,7 @@ test('Code navigation New creates a Session and opens its workspace without the 
 		}
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IContextKeyService, { getValue: () => 'code', onDidChangeContext: contextChanged.event } as unknown as IContextKeyService);
-	services.registerInstance(ISessionsEntryService, { newSessionCommand: undefined } as ISessionsEntryService);
+	services.registerInstance(IAgentWindowService, { newSessionCommand: undefined } as IAgentWindowService);
 	services.registerInstance(ISessionsService, {
 		get navigationRevision() { return revision; }, openNewSession: (_title: undefined, options: unknown) => {
 			assert.deepEqual(options, target);
@@ -223,9 +223,9 @@ test('shared Chat commands coexist with Sessions actions and delegate to the win
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
 	using contexts = new ContextKeyService();
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
-	services.registerInstance(ISessionsEntryService, { newSessionCommand: undefined } as unknown as ISessionsEntryService);
+	services.registerInstance(IAgentWindowService, { newSessionCommand: undefined } as unknown as IAgentWindowService);
 	services.registerInstance(ILayoutService, { focus: () => focus.push('composer') } as unknown as ILayoutService);
 	using code = CommandsRegistry.register('sessions.open.code', () => { focus.push('code'); });
 	using commands = new CommandService(services);
@@ -286,7 +286,7 @@ test('Sessions History ranks recent active chats ahead of unvisited chats', asyn
 	using commands = new CommandService(services);
 
 	using contexts = new ContextKeyService();
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	await commands.executeCommand('sessions.chat.history');
 
@@ -306,7 +306,7 @@ test('Chat history lists Ash Chat threads and opens them without revealing Code'
 		sessionId: 'chat', kind: 'chat', title: 'Ash conversation', status: 'active', nextApprovalMode: 'manual',
 		chats: [{ threadId: 'root', origin: { type: 'root' }, status: 'active' }],
 	};
-	contexts.setContext('sessions.workspaceMode', 'chat');
+	contexts.setContext('sessions.agentWindowMode', 'chat');
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IQuickInputService, input);
@@ -346,7 +346,7 @@ test('Session History shows each branch management state in Chinese before openi
 	services.registerInstance(IQuickInputService, quickInput);
 	using commands = new CommandService(services);
 	using contexts = new ContextKeyService();
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	try {
 		await commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID);
@@ -377,7 +377,7 @@ test('Session History has an unread group for new background activity since the 
 	} as unknown as ISessionsService);
 	services.registerInstance(IQuickInputService, quickInput);
 	using contexts = new ContextKeyService();
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	await commands.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID);
 	assert.deepEqual(quickInput.picker?.items.map(item => item.label), ['Unread', 'unread', 'Other sessions', 'read', 'working']);
@@ -408,7 +408,7 @@ test('Session Details opens a localized read-only snapshot of active user sessio
 		using contexts = new ContextKeyService();
 		contexts.setContext('isSessionsWindow', true);
 		contexts.setContext('chatIsEnabled', true);
-		contexts.setContext('sessions.workspaceMode', 'code');
+		contexts.setContext('sessions.agentWindowMode', 'code');
 		services.registerInstance(IContextKeyService, contexts);
 		await commands.executeCommand('sessions.showSessionDetails');
 		const [[input, options]] = opened;
@@ -441,11 +441,11 @@ test('Show Conversation Recap opens the latest saved text for the selected branc
 	using contexts = new ContextKeyService();
 	contexts.setContext('isSessionsWindow', true);
 	contexts.setContext('chatIsEnabled', true);
-	contexts.setContext('sessions.workspaceMode', 'chat');
+	contexts.setContext('sessions.agentWindowMode', 'chat');
 	services.registerInstance(IContextKeyService, contexts);
 	await commands.executeCommand('sessions.showConversationRecap');
 	assert.equal(opened.length, 0);
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	await commands.executeCommand('sessions.showConversationRecap');
 	assert.equal(opened[0]?.[0].initialText, 'Branch recap');
 	assert.equal(opened[0]?.[0].readOnly, true);

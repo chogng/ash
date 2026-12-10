@@ -35,7 +35,7 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDis
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
@@ -399,7 +399,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		let projectId: string | undefined;
 		let projectResource: URI | undefined;
 		if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID && projectFolder?.type === 'local'
-			&& this.contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code') {
+			&& this.contextKeys.getValue(AgentWindowModeContext.key) === 'code') {
 			const resource = URI.file(projectFolder.root);
 			const projects = await readCodeProjects(this.projects);
 			if (!isCurrent()) return;
@@ -623,7 +623,7 @@ export class SessionEnvironmentPicker extends Disposable {
 
 	private async resolveWorkspace(draft: IUntitledChatSession, provider: ISessionsProvider, environmentId?: string) {
 		const remembered = await this.sessions.resolveUntitledSessionWorkspace(draft.untitledSessionId, provider, environmentId);
-		if (remembered?.projectId && this.contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code') {
+		if (remembered?.projectId && this.contextKeys.getValue(AgentWindowModeContext.key) === 'code') {
 			const projects = await readCodeProjects(this.projects);
 			if (!projects.some(project => project.id === remembered.projectId && !project.archived)) return undefined;
 		}

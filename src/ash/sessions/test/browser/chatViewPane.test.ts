@@ -1,7 +1,7 @@
 import { IDocsService } from '../../contrib/docs/common/docsService.js';
 import { ISessionFolderTrustRetryService, SessionFolderTrustRetryService } from '../../services/workspace/browser/sessionFolderTrustRetryService.js';
 import { ISessionContext } from '../../services/sessions/browser/sessionContext.js';
-import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { unavailableOperation } from '../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { createDisconnectedLocalGitService } from '../../../platform/git/browser/appServerLocalGitService.js';
 import { ISessionFolderAuthorizationService } from '../../services/workspace/common/sessionFolderAuthorizationService.js';
@@ -273,7 +273,7 @@ type SessionChatViewPaneTestArguments = ConstructorParameters<typeof SessionChat
 function registerTestChatWindowService(services: InstantiationService, root: HTMLElement, windows: IAuxiliaryWindowService): void {
 	services.registerInstance(IAuxiliaryWindowService, windows);
 	registerTestChatWindowParts(inputResources, services, root, windows);
-	services.registerSingleton(IChatWindowService, () => services.createInstance(ChatWindowService));
+	services.registerSingleton(IChatWindowService, () => services.createInstance(ChatWindowService, undefined));
 }
 
 function createSessionChatViewPane(...args: SessionChatViewPaneTestArguments): InstanceType<typeof SessionChatViewPane> {
@@ -1372,7 +1372,7 @@ test('Sessions Chat and Code virtualize the first full page of prompt and reply 
 	using fixture = await sessionsWidgetFixture(undefined, undefined, history);
 	const virtualized = () => fixture.widget.element.querySelector('.ash-chat-transcript-virtualized');
 	assert.ok(virtualized());
-	const mode = SessionsWorkspaceModeContext.bindTo(fixture.services.get(IContextKeyService));
+	const mode = AgentWindowModeContext.bindTo(fixture.services.get(IContextKeyService));
 	for (const value of ['code', 'chat'] as const) {
 		mode.set(value);
 		assert.ok(virtualized(), value);
@@ -1826,11 +1826,11 @@ for (const background of [false, true]) test(background
 		await sessions.initialize();
 		editorServices.registerInstance(ISessionsManagementService, sessions);
 		editorServices.registerInstance(ISessionsChatViewStateService, new SessionsChatViewStateService());
-		using customViews = editorServices.createInstance(CustomViewService);
+		using customViews = editorServices.createInstance(CustomViewService, undefined);
 		editorServices.registerInstance(ICustomViewService, customViews);
 		using commands = new CommandService(editorServices);
 		editorServices.registerInstance(ICommandService, commands);
-		using view = editorServices.createInstance(SessionsService);
+		using view = editorServices.createInstance(SessionsService, undefined);
 		editorServices.registerInstance(ISessionsService, view);
 		await view.initialize();
 		view.openNewSession();
@@ -3520,6 +3520,8 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using chat = createChatService(api);
 		using sessions = new SessionsManagementService(api);
 		using services = new InstantiationService();
+		using commands = new CommandService(services);
+		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAppServerSkillApi, api.skills);
@@ -3627,6 +3629,8 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	const draft = sessions.createUntitledSession();
 	using code = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
 	using services = new InstantiationService();
+	using commands = new CommandService(services);
+	services.registerInstance(ICommandService, commands);
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerInstance(IConfigurationService, configuration);
@@ -4047,6 +4051,8 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using sessions = new SessionsManagementService(fake.api);
 		await sessions.openThread('session-1', 'thread-1');
 		using services = new InstantiationService();
+		using commands = new CommandService(services);
+		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAppServerSkillApi, fake.api.skills);
@@ -4084,6 +4090,8 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using sessions = new SessionsManagementService(fake.api);
 		await sessions.openThread('session-1', 'thread-1');
 		using services = new InstantiationService();
+		using commands = new CommandService(services);
+		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAppServerSkillApi, fake.api.skills);
@@ -7602,6 +7610,8 @@ for (const kind of ['Chat', 'Cowork']) {
 		using submitted = chat.onDidSubmitRequest(event => submissions.push(event));
 		using sessions = new SessionsManagementService(fake.api);
 		using services = new InstantiationService();
+		using commands = new CommandService(services);
+		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => [] });
 		services.registerInstance(IAppServerSkillApi, fake.api.skills);

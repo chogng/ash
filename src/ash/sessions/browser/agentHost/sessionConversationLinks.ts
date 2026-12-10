@@ -58,6 +58,7 @@ export class SessionConversationLinks {
 		options?: {
 			readonly connectMissingHost?: (providerId: string, assertCurrent: () => void) => Promise<boolean>;
 			readonly sideBySide?: boolean;
+			readonly reveal?: 'code';
 		},
 	): Promise<{ readonly sessionId: string; readonly threadId: string; }> {
 		const providerId = parseSessionProviderAuthority(address.connectionAuthority, this.defaultProviderId);
@@ -79,7 +80,7 @@ export class SessionConversationLinks {
 		const threadId = sessionIdentity(providerId, address.threadId, this.defaultProviderId);
 		await this.prepare(sessionId, threadId);
 		assertCurrent();
-		await navigation.openThread(sessionId, threadId, options?.sideBySide ? { sideBySide: true } : undefined);
+		await navigation.openThread(sessionId, threadId, options);
 		return { sessionId, threadId };
 	}
 }

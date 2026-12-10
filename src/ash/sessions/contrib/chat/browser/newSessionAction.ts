@@ -5,8 +5,8 @@ import { CommandsRegistry, ICommandService } from '../../../../platform/commands
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
@@ -33,8 +33,8 @@ export class NewSessionFromNavigationAction extends Action2 {
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const commands = accessor.get(ICommandService);
 		const contextKeys = accessor.get(IContextKeyService);
-		const mode = contextKeys.getValue(SessionsWorkspaceModeContext.key);
-		const entryCommand = accessor.get(ISessionsEntryService).newSessionCommand;
+		const mode = contextKeys.getValue(AgentWindowModeContext.key);
+		const entryCommand = accessor.get(IAgentWindowService).newSessionCommand;
 		if (entryCommand) {
 			await commands.executeCommand(entryCommand);
 			return;
@@ -55,7 +55,7 @@ export class NewSessionFromNavigationAction extends Action2 {
 				}
 			});
 			const target = await accessor.get(ISessionsManagementService).resolveNewSessionTarget();
-			if (pageChanged || revision !== sessions.navigationRevision || contextKeys.getValue(SessionsWorkspaceModeContext.key) !== mode) return;
+			if (pageChanged || revision !== sessions.navigationRevision || contextKeys.getValue(AgentWindowModeContext.key) !== mode) return;
 			created = sessions.openNewSession(undefined, target);
 		} else {
 			created = await commands.executeCommand<IUntitledChatSession | undefined>(NEW_SESSION_ACTION_ID);

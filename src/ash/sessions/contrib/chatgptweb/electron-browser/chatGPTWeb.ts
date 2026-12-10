@@ -20,7 +20,7 @@ import type { IWorkbenchContribution } from '../../../../workbench/common/contri
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
-import { ISessionsEntryService, type ISessionsEntry } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_LAST_BACKEND_KEY, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../common/chatWorkspace.js';
 import { IChatViewFactory, type ChatDraftModelSource, type ICompactChatModel, type IChatViewSource } from '../../chat/browser/chatViewFactory.js';
 import { chatGPTModelEntries, ChatGPTWidgetModel } from './chatGPTWidgetModel.js';
@@ -171,7 +171,7 @@ function documentConversations(chat: IChatGPTService, storage: IStorageService, 
 export class ChatGPTWebContribution extends Disposable implements IWorkbenchContribution {
 	public static readonly ID = 'sessions.chatgpt.web';
 	constructor(
-		@ISessionsEntryService layout: ISessionsEntryService,
+		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IChatGPTService chat: IChatGPTService,
 		@ISessionsSearchService search: ISessionsSearchService,
 		@ISessionsConversationService conversationPart: ISessionsConversationService,
@@ -183,10 +183,10 @@ export class ChatGPTWebContribution extends Disposable implements IWorkbenchCont
 		const documents = this._register(documentConversations(chat, storage, documentConversationStorageKeys.chatgpt));
 		this._register(chatViews.registerSource(chatSource, chatGPTViewSource));
 		const newDraft = chat.state.map(isChatGPTNewDraft);
-		const entry: ISessionsEntry = {
+		const entry: IAgentWindowEntry = {
 			id: chatSource, activityContext: chatGPTSelectedContext, content: 'conversation',
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
-			browserContext: chat.state.map(state => JSON.stringify([state.catalogScope, state.localConversationId])),
+			browserContext: chat.state.map(state => ({ id: JSON.stringify([state.catalogScope, state.localConversationId]) })),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
 			restoreCommand: SHOW_CHATGPT_COMMAND, newSessionCommand: 'sessions.open.new', newDraft, focus: 'conversation',
 		};
@@ -199,7 +199,7 @@ export class ChatGPTWebContribution extends Disposable implements IWorkbenchCont
 				storage.store(CHAT_WORKSPACE_LAST_BACKEND_KEY, 'chatgpt', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 				return entry;
 			}
-			await layout.openEntry(entry, undefined, source === 'restore' || source === 'startup' ? { source } : undefined);
+			await agentWindow.openEntry(entry, undefined, source === 'restore' || source === 'startup' ? { source } : undefined);
 			storage.store(CHAT_WORKSPACE_LAST_BACKEND_KEY, 'chatgpt', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		};
 		this._register(search.registerSource(derived<readonly SearchResult[]>(reader => {
@@ -241,7 +241,7 @@ export class ChatGPTExperimentalContribution extends Disposable implements IWork
 	static readonly ID = 'sessions.chatgpt.experimental';
 
 	constructor(
-		@ISessionsEntryService layout: ISessionsEntryService,
+		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IChatGPTNativeService chat: IChatGPTService,
 		@IChatGPTNativeTransport transport: IChatGPTTransport,
 		@ISessionsConversationService conversationPart: ISessionsConversationService,
@@ -255,10 +255,10 @@ export class ChatGPTExperimentalContribution extends Disposable implements IWork
 		this._register(chatViews.registerSource(chatSource, experimentalChatGPTViewSource));
 		const newDraft = chat.state.map(isChatGPTNewDraft);
 		const newChatCommand = 'sessions.experimentalChatgpt.newChat';
-		const entry: ISessionsEntry = {
+		const entry: IAgentWindowEntry = {
 			id: chatSource, activityContext: experimentalChatGPTSelected, content: 'conversation',
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
-			browserContext: chat.state.map(state => JSON.stringify([state.catalogScope, state.localConversationId])),
+			browserContext: chat.state.map(state => ({ id: JSON.stringify([state.catalogScope, state.localConversationId]) })),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
 			restoreCommand: SHOW_EXPERIMENTAL_CHATGPT, newSessionCommand: 'sessions.open.new', newDraft, focus: 'conversation',
 		};
@@ -285,7 +285,7 @@ export class ChatGPTExperimentalContribution extends Disposable implements IWork
 				return entry;
 			}
 			if (create === true && source !== 'restore') { chat.newChat(source === 'startup' ? { clearDraft: true } : undefined); }
-			await layout.openEntry(entry, undefined, source === 'restore' || source === 'startup' ? { source } : undefined);
+			await agentWindow.openEntry(entry, undefined, source === 'restore' || source === 'startup' ? { source } : undefined);
 			storage.store(CHAT_WORKSPACE_LAST_BACKEND_KEY, 'chatgpt-native', StorageScope.WORKSPACE, StorageTarget.MACHINE);
 			if (source === 'startup' || source === 'restore') {
 				void connect();

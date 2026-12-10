@@ -73,7 +73,7 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-titlebar-left > .ash-sessions-workspace-mode {
+.ash-sessions-titlebar-left > .ash-sessions-window-mode {
 	margin-left: auto;
 }
 

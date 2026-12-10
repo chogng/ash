@@ -57,7 +57,7 @@ import { BrowserStorageService } from '../../../workbench/services/storage/brows
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
-import { ISessionsEntryService } from '../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
@@ -168,10 +168,10 @@ services.registerInstance(IFileDialogService, {
 });
 services.registerInstance(IDialogService, { onWillShowDialog: AshEvent.None, onDidShowDialog: AshEvent.None, showMessage: unexpected, info: unexpected, warn: unexpected, error: async message => { errors.push(message); }, confirm: unexpected, prompt: unexpected, input: unexpected, about: unexpected });
 services.registerInstance(IAssetService, { getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: unexpected });
-services.registerInstance(ISessionsEntryService, {
-	...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, checkpointEditorLayout: unexpected,
-	conversationEditors: [], isConversationEditor: () => false, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
-	openEntry: unexpected, whenCustomViewReady: unexpected, replaceEditorResource: unexpected, restore: unexpected,
+services.registerInstance(IAgentWindowService, {
+	...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
+	conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
+	open: unexpected, openEntry: unexpected, whenCustomViewReady: unexpected, replaceEditorResource: unexpected, restore: unexpected,
 });
 const fileProvider: IFileSystemProvider = {
 	capabilities: FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy,
@@ -1294,9 +1294,10 @@ class ArtifactFixture extends Disposable {
 			onDidChangeEditors: AshEvent.None,
 			get activePane() { return { page: fixture.page }; },
 		} as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
-		child.registerInstance(ISessionsEntryService, {
-			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, checkpointEditorLayout: unexpected,
-			conversationEditors: [], isConversationEditor: () => false, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
+		child.registerInstance(IAgentWindowService, {
+			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
+			conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
+			open: unexpected,
 			openEntry: async (_entry, initialize) => { initialize?.(); },
 			whenCustomViewReady: unexpected,
 			replaceEditorResource: unexpected, restore: unexpected,
@@ -3047,11 +3048,11 @@ test('Table artifact commands open resource inputs and restore the same file wit
 		fixture.child.get(IWorkspaceContextService).getWorkspace().id);
 	using tables = fixture.child.createInstance(ArtifactTableService);
 	fixture.child.registerInstance(IArtifactTableService, tables);
-	const entries: import('../../services/layout/common/sessionsEntryService.js').ISessionsEntry[] = [];
-	fixture.child.registerInstance(ISessionsEntryService, {
-		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, checkpointEditorLayout: unexpected,
-		conversationEditors: [], isConversationEditor: () => false, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
-		replaceEditorResource: unexpected, restore: unexpected,
+	const entries: import('../../services/agentWindow/common/agentWindowService.js').IAgentWindowEntry[] = [];
+	fixture.child.registerInstance(IAgentWindowService, {
+		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
+		conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
+		open: unexpected, replaceEditorResource: unexpected, restore: unexpected,
 		openEntry: async (entry, initialize) => { entries.push(entry); initialize?.(); },
 		whenCustomViewReady: unexpected,
 	});

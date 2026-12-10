@@ -3,7 +3,7 @@ import './artifactCanvasCatalog.js';
 import { AuxiliaryBarVisibleContext } from '../../../../workbench/common/contextkeys.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { SessionsEntryDetailsContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { Menus } from '../../../browser/menus.js';
 import { ArtifactWorkspace } from './artifactWorkspace.js';
@@ -261,7 +261,7 @@ ArtifactWorkspace.registerFileActions();
 
 registerAction2(class ToggleArtifactDetails extends Action2 {
 	constructor() {
-		const when = ContextKeyExpr.and(SessionsWorkspaceModeContext.isEqualTo('chat'), SessionsEntryDetailsContext.isEqualTo(ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID));
+		const when = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), SessionsEntryDetailsContext.isEqualTo(ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID));
 		const show = localize2({ bundle: 'ash.actions', key: 'showSecondarySidebar' }, 'Show Secondary Side Bar');
 		const hide = localize2({ bundle: 'ash.actions', key: 'hideSecondarySidebar' }, 'Hide Secondary Side Bar');
 		super({

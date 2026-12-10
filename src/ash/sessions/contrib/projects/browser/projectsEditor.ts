@@ -26,10 +26,9 @@ import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPan
 import { IProjectsViewService, type ProjectsState } from './projectsViewService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ProjectChatInput } from './projectChatInput.js';
-import { IProjectDialogService, readCatalogProjectEdit, type ChatProjectEdit } from './projectDialogService.js';
+import { IProjectDialogService } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
-import { ProjectsActions } from './projectsActions.js';
-import { ProjectsWelcomePage } from './projectsWelcomePage.js';
+import { ProjectsActions, readCatalogProjectEdit, type ChatProjectEdit } from './projectsActions.js';
 import './projects.css';
 
 type ProjectTab = 'overview' | 'sources';
@@ -43,7 +42,7 @@ interface ProjectDetail extends IDisposable {
 }
 
 /** Hosts the Projects overview and opened project details. */
-export class ProjectsEditorPane extends EditorPane implements IEditorPane {
+export class ProjectsEditor extends EditorPane implements IEditorPane {
 	public readonly id = 'sessions.editor.projects';
 	public readonly showEditorTab = false;
 	public domNode!: HTMLElement;
@@ -51,7 +50,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
 	private projectMaterials!: ProjectMaterials;
 	private projectActions!: ProjectsActions;
-	private welcomePage!: ProjectsWelcomePage;
+	private emptyState!: HTMLElement;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
 	private retry!: Button;
@@ -124,8 +123,8 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		);
 		feedback.prepend(this.message);
 		this.body = h(document, 'div', { className: 'ash-projects-body' });
-		this.welcomePage = this._register(new ProjectsWelcomePage(document, () => this.createProject()));
-		main.append(feedback, this.welcomePage.element, this.body);
+		this.emptyState = this.createEmptyState(document);
+		main.append(feedback, this.emptyState, this.body);
 		this.domNode.append(main);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
@@ -225,6 +224,23 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 				: undefined,
 		}));
 		toolbar.setActions([this.pinAction, this.moreAction]);
+	}
+
+	private createEmptyState(document: Document): HTMLElement {
+		const emptyState = h(document, 'div', { className: 'ash-projects-empty', properties: { hidden: true } },
+			h(document, 'div', { className: 'ash-projects-illustration', attributes: { 'aria-hidden': 'true' } },
+				h(document, 'span'), h(document, 'span'), h(document, 'span'),
+			),
+			h(document, 'h2', {}, localize('projects.noSelection', 'No project selected')),
+			h(document, 'p', {}, localize('projects.welcomeDescription', 'Projects keep conversations, files, and instructions together.')),
+		);
+		this._register(new Button(emptyState, {
+			...defaultButtonStyles,
+			label: localize('projects.newProject', 'New project'),
+			presentation: 'primary',
+			onClick: () => this.createProject(),
+		}));
+		return emptyState;
 	}
 
 	private selectTab(tab: ProjectTab): void {
@@ -358,7 +374,7 @@ export class ProjectsEditorPane extends EditorPane implements IEditorPane {
 		this.retry.element.hidden = !message;
 		this.retry.enabled = !state.loading && !state.busy;
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
-		this.welcomePage.element.hidden = projectId !== undefined || loadingProject || !!state.selectedId;
+		this.emptyState.hidden = projectId !== undefined || loadingProject || !!state.selectedId;
 		if (projectId !== undefined) {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
 			this.renderProject(projectId, project, state, data, detailsPhase);

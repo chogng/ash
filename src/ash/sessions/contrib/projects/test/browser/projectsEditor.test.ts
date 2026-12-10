@@ -647,6 +647,14 @@ suite('Projects toolbar', () => {
 			const row = sidebar.getByRole('button', { name: 'Search project fixture', exact: true });
 			const sort = page.getByRole('menuitem', { name: chinese ? /^排序方式 / : /^Sort By / });
 			const menu = page.locator('.ash-sessions-list-menu');
+			const emptyState = page.locator('.ash-projects-empty');
+			const dialog = page.getByRole('dialog', { name: chinese ? '创建项目' : 'Create a project', exact: true });
+
+			await expect(emptyState.getByRole('heading', { name: chinese ? '未选择项目' : 'No project selected' })).toBeVisible();
+			await emptyState.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true }).press('Enter');
+			await expect(dialog).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(dialog).toHaveCount(0);
 
 			await expect(toolbar.getByRole('button')).toHaveCount(2);
 			await expect(filter.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
@@ -682,7 +690,6 @@ suite('Projects toolbar', () => {
 			await page.keyboard.press('ArrowRight');
 			await expect(create).toBeFocused();
 			await page.keyboard.press('Enter');
-			const dialog = page.getByRole('dialog', { name: chinese ? '创建项目' : 'Create a project', exact: true });
 			const title = dialog.getByRole('textbox', { name: chinese ? '你正在做什么？' : 'What are you working on?', exact: true });
 			await expect(title).toBeFocused();
 			await title.fill('Unavailable project save');

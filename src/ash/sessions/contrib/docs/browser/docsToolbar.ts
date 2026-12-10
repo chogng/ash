@@ -17,7 +17,7 @@ import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/cont
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ArtifactToolbar, type ArtifactToolbarAction } from '../../artifact/browser/widget/artifactToolbar.js';
 import { checklistIcon, tableIcon } from './docsIcons.js';
 import { parseDocsDropdown, writeDocsDropdown } from '../../../../workbench/contrib/markdown/common/arkdownDropdown.js';
@@ -64,7 +64,7 @@ export class DocsToolbar extends Disposable {
 		private readonly showComments: () => void,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IChatSessionNavigationService private readonly chats: IChatSessionNavigationService,
-		@ISessionsEntryService private readonly entries: ISessionsEntryService,
+		@IAgentWindowService private readonly entries: IAgentWindowService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IFileDialogService private readonly fileDialogs: IFileDialogService,

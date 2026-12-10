@@ -2,7 +2,7 @@
 
 > **Specification change gate:** A bug fix that restores an existing scenario belongs in a regression test, not this document. Update it only when the intended state or transition matrix changes.
 
-The Agents window uses retained Workbench Parts. Session state and working-set restoration remain governed by [LAYOUT_CONTROLLER.md](LAYOUT_CONTROLLER.md).
+The Agents window uses retained Workbench Parts. Session state and working-set restoration remain governed by [EDITOR_WORKING_SETS.md](EDITOR_WORKING_SETS.md).
 
 ## Code composition
 
@@ -41,7 +41,7 @@ Environment shows the selected execution directory and available repository refe
 
 ## Session lifecycle
 
-The layout controller captures the outgoing session's editor working set and reuses its live group identities when selected again. Other sessions' cached groups stay hidden and do not receive current-session file opens. Session identity materialization rekeys the existing binding. Removing a session releases its layout binding without discarding dirty documents or live processes.
+SessionEditorWorkingSetService captures the outgoing editor working set. EditorParts reuses live groups when the user returns and routes file opens to the active set. Draft materialization transfers the binding to the created identity. Removing a Session releases the binding while retaining dirty documents and running tools.
 
 Workspace selection changes Files content without replacing its Explorer View or group. No workspace displays an accessible empty message. A new draft follows the existing policy of adopting the current composition until it owns a saved working set. Multiple visible conversations continue to use SessionsPart's independent conversation grid.
 
@@ -51,4 +51,4 @@ Legacy Card trees are migration input only. Migration writes the owning editor w
 
 Layout and editor tests cover group transfer, maximization, cached session restoration, visibility and focus. Desktop scenarios exercise real shell retention, browser page identity, unsaved documents, native browser drop targets, keyboard resizing and mode restoration through Ash itself.
 
-DesktopWorkbenchLayout owns outer Workbench Parts. DesktopLayoutController owns session working sets and temporary entry visibility. DesktopMainEditorPart supplies session scope and group-local Files navigation; EditorPart owns the group Grid and shared drag lifecycle. Existing TerminalEditor and Browser editor services keep ownership of their live models. Lower Workbench layers do not import Sessions.
+DesktopWorkbenchLayout owns the outer Grid. EditorParts owns tool geometry and hides Code groups when an entry covers them. DesktopMainEditorPart hosts the Files Details view. Workbench EditorPart owns the group Grid and shared drag lifecycle. TerminalEditor and BrowserView own their live models.

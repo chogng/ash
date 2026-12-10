@@ -163,7 +163,7 @@ test('desktop handoff waits for the existing window service to acknowledge the e
 	void pending.then(() => { acknowledged = true; });
 	await entered.p;
 	assert.equal(acknowledged, false);
-	assert.deepEqual(f.conversations, [{ conversation: { sessionId: 'session', threadId: 'thread' } }]);
+	assert.deepEqual(f.conversations, [{ mode: 'code', conversation: { sessionId: 'session', threadId: 'thread' } }]);
 	assert.equal(f.opened.length, 0);
 	void finish.complete();
 	assert.deepEqual((await pending).result, { type: 'opened' });

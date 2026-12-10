@@ -1,7 +1,6 @@
 import { EditorPanes } from '../../editor.js';
 import { binaryDiffEditorDescriptor } from './binaryDiffEditor.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { QuickAccessRegistry } from '../../../../platform/quickinput/common/quickAccess.js';
 import { localize } from '../../../../nls.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { CopyEditorToNewWindowCommandId, MoveEditorToNewWindowCommandId, ToggleEditorGroupLockCommandId } from './editorActions.js';
@@ -17,7 +16,6 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { ConfigureEditorAction } from '../../actions/layoutActions.js';
 import { DIFF_EDITOR_ID } from '../../../common/editor/diffEditorInput.js';
 import { EditorAutoSave } from './editorAutoSave.js';
-import { ActiveGroupEditorsByMostRecentlyUsedQuickAccess, AllEditorsByMostRecentlyUsedQuickAccess } from './editorQuickAccess.js';
 import { ChangeEncodingAction, ChangeEOLAction, ChangeLanguageAction, EditorStatusContribution } from './editorStatus.js';
 import { DynamicEditorConfigurations } from './editorConfiguration.js';
 import { getFontSnippets } from '../../../../base/browser/fonts.js';
@@ -107,20 +105,6 @@ for (const [id, key, title, icon, order] of [
 }
 
 registerWorkbenchContribution2(DynamicEditorConfigurations.ID, DynamicEditorConfigurations, WorkbenchPhase.AfterRestored);
-
-QuickAccessRegistry.register({
-	prefix: AllEditorsByMostRecentlyUsedQuickAccess.PREFIX,
-	get placeholder() { return localize('workbench.editorQuickAccessPlaceholder', 'Select an open editor'); },
-	get helpLabel() { return localize('workbench.showAllEditors', 'Show All Editors'); },
-	ctor: AllEditorsByMostRecentlyUsedQuickAccess,
-});
-
-QuickAccessRegistry.register({
-	prefix: ActiveGroupEditorsByMostRecentlyUsedQuickAccess.PREFIX,
-	get placeholder() { return localize('workbench.editorQuickAccessPlaceholder', 'Select an open editor'); },
-	get helpLabel() { return localize('workbench.showOpenedEditors', 'Show Opened Editors'); },
-	ctor: ActiveGroupEditorsByMostRecentlyUsedQuickAccess,
-});
 
 registerWorkbenchContribution2(EditorStatusContribution.ID, EditorStatusContribution, WorkbenchPhase.AfterRestored);
 registerWorkbenchContribution2(EditorAutoSave.ID, EditorAutoSave, WorkbenchPhase.AfterRestored);

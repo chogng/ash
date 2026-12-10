@@ -1,22 +1,22 @@
-import { ISessionEditorWorkingSetService, SessionEditorWorkingSetService } from '../../common/sessionEditorWorkingSet.js';
+import { SessionEditorWorkingSetService } from '../../browser/sessionEditorWorkingSetService.js';
+import { DOCS_ARKDOWN_EDITOR_ID } from '../../../../contrib/docs/common/docs.js';
+import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../../contrib/browserView/common/sessionBrowserConfiguration.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
-import { IPaneCompositePartService } from '../../../../../workbench/services/panecomposite/browser/panecomposite.js';
-import { ViewContainerLocation } from '../../../../../workbench/common/views.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import { DeferredPromise, raceCancellationError } from '../../../../../base/common/async.js';
-import { Emitter, Event } from '../../../../../base/common/event.js';
+import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../../common/chatLayout.js';
+import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../common/sessionEditorWorkingSetConfiguration.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
@@ -29,7 +29,6 @@ import { BrowserStorageService } from '../../../../../workbench/services/storage
 import { TestConfigurationFiles } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { UserDataProfileService } from '../../../../../workbench/services/userDataProfile/browser/userDataProfileService.js';
 import { IUserDataProfileService } from '../../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
 import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../workbench/services/editor/common/editorWorkingSet.js';
@@ -38,16 +37,11 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { ConfigurationService } from '../../../../services/configuration/browser/configurationService.js';
 import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
-import { IViewsService } from '../../../../../workbench/services/views/common/viewsService.js';
-import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 
 const { IEditorPart } = await import('../../../../../workbench/browser/parts/editor/editorPart.js');
-const { DesktopLayoutController } = await import('../../browser/desktopLayoutController.js');
-const { BaseLayoutController } = await import('../../browser/baseSessionLayoutController.js');
-class WorkingSetController extends BaseLayoutController { }
 const storageKey = 'sessions.singlePane.layoutState';
 
-suite('DesktopLayoutController', () => {
+suite('SessionEditorWorkingSetService', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	test('hidden Canvas retention preserves split geometry while still capturing new tabs', async () => {
@@ -62,7 +56,7 @@ suite('DesktopLayoutController', () => {
 		await fixture.open('b'); await fixture.open('a');
 		const retained = { resource: URI.parse('session-canvas:/live') };
 		fixture.editor.groups = [{ inputs: [retained] }];
-		using lease = fixture.services.get(ISessionEditorWorkingSetService).registerEditorToRetain(retained);
+		using lease = fixture.workingSets.registerEditorToRetain(retained);
 		fixture.editor.set({ ...initial, groups: initial.groups.map((group, index) => ({ ...group, size: 0.5, editors: index ? group.editors : [...group.editors, workingSet('new', 'new.ts').groups[0]!.editors[0]!] })) });
 		fixture.editorVisible = false;
 		await fixture.open('b'); await fixture.open('a');
@@ -76,7 +70,7 @@ suite('DesktopLayoutController', () => {
 		using fixture = await createFixture();
 		fixture.editor.set(workingSet('live', 'unsaved.ts'));
 		await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, 'chat');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.editor.current, workingSet('chat:["a","a-thread"]', 'unsaved.ts'));
 	});
 
@@ -84,7 +78,7 @@ suite('DesktopLayoutController', () => {
 		test(`Chat visibility restores only when scope owns visibility (${mode})`, async () => {
 			using fixture = await createFixture();
 			await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, mode);
-			await fixture.controller.whenSettled();
+			await fixture.workingSets.whenSettled();
 			fixture.editorVisible = true; fixture.auxiliaryVisible = false;
 			fixture.partsChanged.fire();
 			await fixture.open('b');
@@ -105,16 +99,16 @@ suite('DesktopLayoutController', () => {
 			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a'
 				? { ...session, chats: [...session.chats, { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace: null }] }
 				: session);
-			await fixture.controller.whenSettled();
+			await fixture.workingSets.whenSettled();
 			fixture.editor.set(workingSet('main', 'main.ts'));
 			fixture.sessions.openSession('a', 'peer');
-			await fixture.controller.whenSettled();
+			await fixture.workingSets.whenSettled();
 			fixture.editor.set(workingSet('peer', 'peer.ts'));
 			fixture.sessions.openSession('a', 'a-thread');
-			await fixture.controller.whenSettled();
+			await fixture.workingSets.whenSettled();
 			assert.deepEqual(fixture.editor.current, workingSet('chat:["a","a-thread"]', 'main.ts'));
 			fixture.sessions.openSession('a', 'peer');
-			await fixture.controller.whenSettled();
+			await fixture.workingSets.whenSettled();
 			assert.deepEqual(fixture.editor.current, workingSet('chat:["a","peer"]', 'peer.ts'));
 		});
 	}
@@ -122,7 +116,9 @@ suite('DesktopLayoutController', () => {
 		const saved = workingSet('session:b', 'retained.ts');
 		const file = saved.groups[0]!.editors[0]!;
 		const page = (resource: string): typeof file => ({ input: { typeId: 'workbench.editorInput.resource', value: { resource } }, preview: false });
-		const mixed = { ...saved, groups: [{ ...saved.groups[0]!, editors: [page('ash-design:/canvas'), file], activeEditorIndex: 1 }] };
+		const docsResource = { ...page('file:///old-docs.md'), input: { ...file.input, value: { resource: 'file:///old-docs.md', editorId: DOCS_ARKDOWN_EDITOR_ID } } };
+		const docsPane = { ...page('file:///other-docs.md'), paneId: DOCS_ARKDOWN_EDITOR_ID };
+		const mixed = { ...saved, groups: [{ ...saved.groups[0]!, editors: [page('ash-design:/canvas'), docsResource, file, docsPane], activeEditorIndex: 2 }] };
 		using fixture = await createFixture([{ sessionResource: 'session:b', editorWorkingSet: mixed }]);
 		await fixture.open('b');
 		assert.deepEqual(fixture.editor.current, saved);
@@ -145,7 +141,7 @@ suite('DesktopLayoutController', () => {
 		fixture.partsChanged.fire();
 		fixture.sessionsVisible = true;
 		fixture.partsChanged.fire();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.applied.length, restores);
 	});
 
@@ -154,12 +150,12 @@ suite('DesktopLayoutController', () => {
 		fixture.editor.set(workingSet('a', 'a.ts'));
 		fixture.followWorkspace = false;
 		fixture.sessions.openSession('b', 'b-thread');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.applied.length, 0);
 		await fixture.storage.flush();
 		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:a']);
 		fixture.workspace.updateWorkspace({ id: 'b', folders: [] });
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.current, 'empty');
 	});
 
@@ -172,7 +168,7 @@ suite('DesktopLayoutController', () => {
 		fixture.sessions.openSession('b', 'b-thread');
 		fixture.workspace.updateWorkspace({ id: 'b', folders: [{ id: 'b-source', index: 0, name: 'source', uri: URI.file('/source/b') }] });
 		let settled = false;
-		const restoring = fixture.controller.whenSettled().then(() => { settled = true; });
+		const restoring = fixture.workingSets.whenSettled().then(() => { settled = true; });
 		await Promise.resolve();
 		assert.equal(settled, false);
 		assert.equal(fixture.editor.applied.length, 0);
@@ -198,8 +194,14 @@ suite('DesktopLayoutController', () => {
 			fixture.sessions.openSession('a', 'a-thread');
 			fixture.workspace.updateWorkspace({ id: 'a', folders: [{ id: 'workspace-a', index: 0, name: 'a', uri: URI.file('/workspace/a') }] });
 			fixture.lifecycle.phase = LifecyclePhase.Restored;
-			fixture.controller.start();
-			await fixture.controller.whenSettled();
+			fixture.workingSets.start({
+				restoreEnabled: fixture.restoreEnabled,
+				canCapture: () => true,
+				isDocumentEntry: () => fixture.sessionsVisible,
+				onRestored: async () => { },
+				onEmptyDraftReleased: () => { },
+			});
+			await fixture.workingSets.whenSettled();
 			assert.deepEqual(fixture.catalog.directoryRequests, [requested]);
 			assert.deepEqual(fixture.editor.applied, [saved]);
 		});
@@ -213,7 +215,7 @@ suite('DesktopLayoutController', () => {
 		fixture.sessions.openSession('b', 'b-thread');
 		fixture.catalog.directoryReady = undefined;
 		fixture.sessions.openSession('a', 'a-thread');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.errors, []);
 		assert.equal(fixture.editor.applied.length, 0);
 		await directory.complete();
@@ -246,7 +248,7 @@ suite('DesktopLayoutController', () => {
 		fixture.sessions.openSession('b', 'b-second');
 		fixture.workspace.updateWorkspace({ id: 'b', folders: [{ id: 'second', index: 0, name: 'second', uri: URI.file('/managed/b/second') }] });
 		await directory.complete();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.editor.applied, [saved]);
 		const selection = fixture.sessions.activeSelection;
 		assert.equal(selection?.kind === 'session' ? selection.active.threadId : undefined, 'b-second');
@@ -266,32 +268,32 @@ suite('DesktopLayoutController', () => {
 		fixture.sessions.openSession('c', 'c-thread');
 		fixture.sessions.openSession('a', 'a-thread');
 		await pending.complete();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.editor.applied, ['empty', workingSet('session:a', 'a.ts')]);
 		assert.deepEqual(fixture.errors, []);
 	});
 
-	test('editor restoration preserves explicit visibility and focus', async () => {
+	test('editor restoration preserves explicit visibility', async () => {
 		using fixture = await createFixture();
 		fixture.editor.set(workingSet('a', 'a.ts'));
 		await fixture.open('b');
 		fixture.editor.set(workingSet('b', 'b.ts'));
 		fixture.editorVisible = false;
 		await fixture.open('a');
-		assert.deepEqual({ visible: fixture.editorVisible, options: fixture.editor.options }, { visible: false, options: [{ preserveFocus: true }, { preserveFocus: true }] });
+		assert.equal(fixture.editorVisible, false);
 	});
 
 	test('retains the primary editor while Design covers Sessions and defers Code restoration until it returns', async () => {
 		using fixture = await createFixture();
 		fixture.sessionsVisible = false;
-		fixture.partsChanged.fire();
+		fixture.editorVisible = true;
 		fixture.editor.set('empty');
 		fixture.sessions.openSession('b', 'b-thread');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.deepEqual({ restores: fixture.editor.applied, editorVisible: fixture.editorVisible }, { restores: [], editorVisible: true });
 		fixture.sessionsVisible = true;
 		fixture.partsChanged.fire();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.deepEqual(fixture.editor.applied, ['empty']);
 	});
 
@@ -302,13 +304,35 @@ suite('DesktopLayoutController', () => {
 		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!)[0].editorWorkingSet, workingSet('session:a', 'saved.ts'));
 	});
 
+	test('keeps the legacy Browser snapshot until it captures a document working set', async () => {
+		using fixture = new LayoutFixture();
+		fixture.storage.store(LEGACY_CODE_BROWSER_STATE_KEY, 'legacy', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		fixture.start();
+		await fixture.workingSets.checkpoint();
+		assert.equal(fixture.storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE), 'legacy');
+
+		await fixture.sessions.initialize();
+		await fixture.open('a');
+		fixture.editor.set(workingSet('a', 'restored.ts'));
+		await fixture.workingSets.checkpointEntry();
+		assert.equal(fixture.storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE), undefined);
+		const [entry] = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
+		assert.deepEqual(entry.editorWorkingSet, workingSet('session:a', 'restored.ts'));
+	});
+
 	test('catalog readiness does not discard editor state before local Code drafts are restored', async () => {
 		using fixture = new LayoutFixture([{ sessionResource: 'untitled:draft-0', editorWorkingSet: workingSet('saved', 'saved.ts') }]);
 		fixture.lifecycle.phase = LifecyclePhase.Ready;
-		fixture.controller.start();
+		fixture.workingSets.start({
+			restoreEnabled: fixture.restoreEnabled,
+			canCapture: () => true,
+			isDocumentEntry: () => fixture.sessionsVisible,
+			onRestored: async () => { },
+			onEmptyDraftReleased: () => { },
+		});
 		fixture.sessions.openNewSession('Saved draft');
 		await fixture.sessions.initialize();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		fixture.lifecycle.phase = LifecyclePhase.Restored;
 		await fixture.storage.flush();
 		assert.deepEqual(fixture.editor.current, workingSet('saved', 'saved.ts'));
@@ -329,7 +353,13 @@ suite('DesktopLayoutController', () => {
 			});
 			fixture.workspace.updateWorkspace(empty, projection.p);
 			fixture.lifecycle.phase = LifecyclePhase.Ready;
-			fixture.controller.start();
+			fixture.workingSets.start({
+				restoreEnabled: fixture.restoreEnabled,
+				canCapture: () => true,
+				isDocumentEntry: () => fixture.sessionsVisible,
+				onRestored: async () => { },
+				onEmptyDraftReleased: () => { },
+			});
 			await Promise.resolve();
 			assert.deepEqual(fixture.editor.applied, []);
 
@@ -337,7 +367,7 @@ suite('DesktopLayoutController', () => {
 				await fixture.open('b');
 			}
 			await projection.complete(outcome === 'unavailable' ? empty : mounted);
-			await fixture.controller.whenSettled();
+			await fixture.workingSets.whenSettled();
 			assert.equal(fixture.workspace.getWorkspace().id, outcome === 'switched' ? 'b' : 'host');
 			assert.deepEqual(fixture.workspace.getWorkspace().folders.map(folder => folder.uri.path), outcome === 'bound' ? [root] : []);
 			assert.deepEqual(addedFolders, outcome === 'bound' ? [root] : []);
@@ -349,10 +379,10 @@ suite('DesktopLayoutController', () => {
 	test('materializing a Code draft carries live editors into the created session', async () => {
 		using fixture = await createFixture();
 		const draft = fixture.sessions.openNewSession('Code draft');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		fixture.editor.set(workingSet('draft', 'draft.ts'));
 		fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		assert.equal(fixture.editor.applied.length, 0);
 		await fixture.open('c');
 		await fixture.open('b');
@@ -364,7 +394,7 @@ suite('DesktopLayoutController', () => {
 		fixture.editor.set(workingSet('a', 'a.ts'));
 		await fixture.open('b');
 		fixture.catalog.remove('a');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		await fixture.storage.flush();
 		assert.deepEqual(JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!).map((entry: { sessionResource: string; }) => entry.sessionResource), ['session:b']);
 	});
@@ -372,7 +402,7 @@ suite('DesktopLayoutController', () => {
 	test('draft materialization during restoration preserves the created identity for later saves', async () => {
 		using fixture = await createFixture();
 		const draft = fixture.sessions.openNewSession('Draft');
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		fixture.editor.set(workingSet('draft', 'draft.ts'));
 		await fixture.open('c');
 		const pending = new DeferredPromise<void>();
@@ -382,7 +412,7 @@ suite('DesktopLayoutController', () => {
 		await fixture.editor.started.p;
 		fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
 		await pending.complete();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		await fixture.open('a');
 		await fixture.open('b');
 		assert.deepEqual(fixture.editor.current, workingSet('session:b', 'draft.ts'));
@@ -396,23 +426,23 @@ suite('DesktopLayoutController', () => {
 		await fixture.editor.started.p;
 		const failure = new Error('Could not restore the Files grid');
 		await pending.error(failure);
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		await fixture.open('c');
 		assert.deepEqual(fixture.errors, ['Could not restore the editors for this session. See the Window log for details.']);
 		assert.deepEqual(fixture.loggedErrors, [failure]);
 		assert.equal(fixture.editor.current, 'empty');
 	});
 
-	test('disposal stops queued restores and unregisters editor visibility automation', async () => {
+	test('disposal stops queued restores and persistence', async () => {
 		using fixture = await createFixture();
 		const pending = new DeferredPromise<void>();
 		fixture.editor.pending = pending.p;
 		fixture.sessions.openSession('b', 'b-thread');
 		await fixture.editor.started.p;
 		fixture.sessions.openSession('c', 'c-thread');
-		fixture.controller.dispose();
+		fixture.workingSets.dispose();
 		await pending.complete();
-		await fixture.controller.whenSettled();
+		await fixture.workingSets.whenSettled();
 		fixture.editor.set(workingSet('later', 'later.ts'));
 		assert.deepEqual({ applied: fixture.editor.applied, visible: fixture.editorVisible }, { applied: ['empty'], visible: false });
 	});
@@ -440,45 +470,34 @@ suite('DesktopLayoutController', () => {
 		fixture.editor.set(workingSet('session:a', 'saved.ts'));
 		await fixture.lifecycle.shutdown('pageHide');
 		const saved = fixture.storage.get(storageKey, StorageScope.WORKSPACE);
-		assert.equal(fixture.controller.isDisposed, true);
+		assert.equal(fixture.workingSets.isDisposed, true);
 		fixture.editor.set(workingSet('session:a', 'after-shutdown.ts'));
 		await fixture.storage.flush();
 		assert.equal(fixture.storage.get(storageKey, StorageScope.WORKSPACE), saved);
 	});
 
-	test('required controller services are resolved by the production creation path', () => {
+	test('requires the Sessions dependency through the production creation path', () => {
 		using services = new InstantiationService();
-		assert.throws(() => services.createInstance(DesktopLayoutController, 'pages', {
-			isSessionContent: true, sessionEditorRestorationEnabled: observableValue('restoreEditors', true),
-			isDocumentContent: true, documentContent: observableValue('documents', true), isChangingContent: false,
-			isDraftMounted: () => false, isConversationEditorGroup: () => false, isActiveConversationEditorGroup: () => false,
-			runOperation: async (operation: () => Promise<void>) => operation(),
-		}), /sessionsService/);
+		assert.throws(() => services.createInstance(SessionEditorWorkingSetService), /sessionsService/);
 	});
 });
 
 class TestEditors extends Disposable {
 	public groups: { inputs: { resource: URI; }[]; }[] = [];
-	private readonly changed = this._register(new Emitter<void>());
-	public readonly onDidVisibleEditorsChange = this.changed.event;
 	public started = new DeferredPromise<void>();
 	public current: EditorWorkingSetTarget = 'empty';
 	public readonly applied: EditorWorkingSetTarget[] = [];
-	public readonly options: { preserveFocus?: boolean; }[] = [];
 	public pending: Promise<void> | undefined;
-	public get visibleEditors(): readonly unknown[] {
-		return this.current === 'empty' ? [] : this.current.groups.flatMap(group => group.editors);
-	}
 	public set(value: EditorWorkingSetTarget): void {
 		this.current = value;
-		this.changed.fire();
 	}
-	public saveWorkingSet(id: string): EditorWorkingSet {
+	public renameDocumentWorkingSet(): void { }
+	public forgetDocumentWorkingSet(): void { }
+	public saveDocumentWorkingSet(id: string): EditorWorkingSet {
 		return this.current === 'empty' ? workingSet(id) : { ...this.current, id };
 	}
-	public async applyWorkingSet(value: EditorWorkingSetTarget, options: { preserveFocus?: boolean; }): Promise<void> {
+	public async restoreDocumentWorkingSet(value: EditorWorkingSetTarget): Promise<readonly string[]> {
 		this.applied.push(value);
-		this.options.push(options);
 		this.set('empty');
 		if (!this.started.isSettled) {
 			await this.started.complete();
@@ -487,6 +506,7 @@ class TestEditors extends Disposable {
 		this.pending = undefined;
 		await pending;
 		this.set(value);
+		return [];
 	}
 }
 
@@ -551,22 +571,20 @@ class LayoutFixture extends Disposable {
 	public readonly errors: string[] = [];
 	public readonly loggedErrors: unknown[] = [];
 	public readonly partsChanged = this._register(new Emitter<void>());
-	public readonly panelOpened = this._register(new Emitter<string>());
-	public panelVisible = false;
-	public panelView: string | undefined;
-	public sessionsVisible = true;
+	public readonly restoreEnabled = observableValue('document restoration', true);
+	public get sessionsVisible(): boolean { return this.restoreEnabled.get(); }
+	public set sessionsVisible(visible: boolean) { this.restoreEnabled.set(visible, undefined); }
 	public editorVisible = false;
 	public auxiliaryVisible = false;
 	public followWorkspace = true;
 	public readonly sessions: SessionsService;
-	public readonly controller: WorkingSetController;
+	public readonly workingSets: SessionEditorWorkingSetService;
 	constructor(saved?: readonly unknown[]) {
 		super();
 		this._register(toDisposable(() => this.storageEnvironment.window.close()));
 		if (saved) {
 			this.storage.store(storageKey, JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		}
-		this.services.registerInstance(ISessionEditorWorkingSetService, this.services.createInstance(SessionEditorWorkingSetService));
 		this.services.registerInstance(IStorageService, this.storage);
 		this.services.registerInstance(IConfigurationService, this.configuration);
 		this.services.registerInstance(IFileService, this._register(new TestConfigurationFiles()));
@@ -575,18 +593,17 @@ class LayoutFixture extends Disposable {
 		this.workspace = this._register(this.services.createInstance(ConfigurationService, { workspace: { id: 'a', folders: [] } }));
 		this.services.registerInstance(ILifecycleService, this.lifecycle);
 		this.services.registerInstance(ISessionsManagementService, this.catalog as unknown as ISessionsManagementService);
-		this.services.registerInstance(ICustomViewService, this._register(new CustomViewService(new NullLoggerService(), this.storage)));
+		this.services.registerInstance(ICustomViewService, this._register(new CustomViewService(undefined, new NullLoggerService(), this.storage)));
 		this.services.registerInstance(ICommandService, this._register(new CommandService(this.services)));
-		this.sessions = this._register(this.services.createInstance(SessionsService));
+		this.sessions = this._register(this.services.createInstance(SessionsService, undefined));
 		this.services.registerInstance(ISessionsService, this.sessions);
 		this.services.registerInstance(IEditorPart, this.editor as unknown as import('../../../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
-		this.services.registerInstance(IEditorService, this.editor as unknown as IEditorService);
 		this.services.registerInstance(IWorkspaceContextService, this.workspace);
 		this.services.registerInstance(ILayoutService, {
 			onDidChangePartVisibility: this.partsChanged.event,
 			isEditorPartAutoVisibilitySuppressed: () => false,
 			isPartRequested: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
-			isPartVisible: (part: string) => part === 'sessions' ? this.sessionsVisible : part === 'panel' ? this.panelVisible : part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
+			isPartVisible: (part: string) => part === 'auxiliarybar' ? this.auxiliaryVisible : this.editorVisible,
 			showPart: (part: string) => { if (part === 'auxiliarybar') { this.auxiliaryVisible = true; } else { this.editorVisible = true; } },
 			hidePart: (part: string) => { if (part === 'auxiliarybar') { this.auxiliaryVisible = false; } else { this.editorVisible = false; } },
 		} as unknown as ILayoutService);
@@ -597,27 +614,20 @@ class LayoutFixture extends Disposable {
 				this.workspace.updateWorkspace({ id: selected.active.session.sessionId, folders: [] });
 			}
 		}));
-		this.services.registerInstance(IPaneCompositePartService, {
-			getProgressIndicator: () => undefined,
-			onDidPaneCompositeOpen: listener => this.panelOpened.event(id => listener({ composite: { id } as import('../../../../../workbench/browser/panecomposite.js').PaneComposite, viewContainerLocation: ViewContainerLocation.Panel })),
-			onDidPaneCompositeClose: Event.None,
-			getActivePaneComposite: () => undefined,
-			getPartId: () => 'panel',
-			hideActivePaneComposite: () => { this.panelVisible = false; },
-			getLastActivePaneCompositeId: () => this.panelView,
-			openPaneComposite: async (id: string | undefined) => {
-				if (id !== undefined && id !== this.panelView) {
-					this.panelView = id;
-					this.panelOpened.fire(id);
-				}
-				return undefined;
-			},
+		this.workingSets = this._register(this.services.createInstance(SessionEditorWorkingSetService));
+	}
+	public start(): void {
+		this.workingSets.start({
+			restoreEnabled: this.restoreEnabled,
+			canCapture: () => true,
+			isDocumentEntry: () => this.sessionsVisible,
+			onRestored: async () => { },
+			onEmptyDraftReleased: () => { },
 		});
-		this.controller = this._register(this.services.createInstance(WorkingSetController));
 	}
 	public async open(id: string): Promise<void> {
 		this.sessions.openSession(id, `${id}-thread`);
-		await this.controller.whenSettled();
+		await this.workingSets.whenSettled();
 	}
 }
 
@@ -626,8 +636,8 @@ async function createFixture(saved?: readonly unknown[]): Promise<LayoutFixture>
 	await fixture.sessions.initialize();
 	fixture.sessions.openSession('a', 'a-thread');
 	fixture.lifecycle.phase = LifecyclePhase.Restored;
-	fixture.controller.start();
-	await fixture.controller.whenSettled();
+	fixture.start();
+	await fixture.workingSets.whenSettled();
 	return fixture;
 }
 

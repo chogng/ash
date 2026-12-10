@@ -216,8 +216,7 @@ test('Open IDE hands off the selected SSH project and worktree threads', { tag: 
 
 		const definition = { name: 'ssh-ide-fixture', host: ssh.host, workspace: remoteRoot };
 		await workbench.page.evaluate(connection => (globalThis as unknown as { ash: ISandboxGlobals; }).ash.ipcRenderer.invoke('ash:remote:connection:save', { connection }), definition);
-		const agents = await workbench.openAgentsWindow('electron');
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const agents = await workbench.openAgentsWindow('electron', 'code');
 		await new QuickAccess(agents).runCommand('sessions.action.manageAgentHosts');
 		const hosts = agents.getByRole('dialog', { name: 'Remote Environments' });
 		await hosts.getByRole('button', { name: `Connect: ${definition.name}`, exact: true }).click();

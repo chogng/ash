@@ -1,29 +1,106 @@
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import type { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { CanGoBackContext, CanGoForwardContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
+import { hasSelectedCodeWorkspace, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { groupSessionsForPicker, pickSessionDestination, type ISessionPickItem } from './sessionsPicker.js';
 import { runSessionsListMove } from './views/sessionsListChatMove.js';
 import { Menus } from '../../../browser/menus.js';
+import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, BotsPageContext, IsNewSessionContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext } from '../../../common/contextkeys.js';
+
+/** Binds history commands and draft-dependent tool availability to the window selection. */
+export function registerSessionSelectionActions(
+	sessions: ISessionsService,
+	contextKeys: IContextKeyService,
+	layout: IAgentWorkbenchLayoutService,
+	workspace: IWorkspaceContextService,
+	hasDesktopChatSource: IObservable<boolean>,
+): IDisposable {
+	const disposables = new DisposableStore();
+	const backEnabled = CanGoBackContext.bindTo(contextKeys);
+	const forwardEnabled = CanGoForwardContext.bindTo(contextKeys);
+	const isNewSession = IsNewSessionContext.bindTo(contextKeys);
+	const hasUsableWorkspace = NewSessionHasUsableWorkspaceContext.bindTo(contextKeys);
+	const updateContext = (): void => contextKeys.bufferChangeEvents(() => {
+		backEnabled.set(sessions.canNavigateBack);
+		forwardEnabled.set(sessions.canNavigateForward);
+		const selection = sessions.activeSelection;
+		isNewSession.set(!hasDesktopChatSource.get() && layout.isPartVisible('sessions') && selection?.kind === 'untitled' && !selection.session.forkSource);
+		hasUsableWorkspace.set(selection?.kind === 'untitled' && hasSelectedCodeWorkspace(selection.session)
+			&& workspace.getWorkspace().folders.length > 0);
+	});
+	disposables.add(autorun(reader => {
+		hasDesktopChatSource.read(reader);
+		updateContext();
+	}));
+	disposables.add(sessions.onDidChange(updateContext));
+	disposables.add(workspace.onDidChangeWorkspace(updateContext));
+	disposables.add(workspace.onDidChangeWorkspaceFolders(updateContext));
+	disposables.add(layout.onDidChangePartVisibility(updateContext));
+	disposables.add(toDisposable(() => contextKeys.bufferChangeEvents(() => {
+		backEnabled.reset();
+		forwardEnabled.reset();
+		isNewSession.reset();
+		hasUsableWorkspace.reset();
+	})));
+	disposables.add(CommandsRegistry.register('ash.sessions.back', async accessor => {
+		const commands = accessor.get(ICommandService);
+		const fromBots = contextKeys.getValue(BotsPageContext.key);
+		await sessions.openPreviousSession();
+		if (fromBots && contextKeys.getValue(BotsPageContext.key)) {
+			await commands.executeCommand('sessions.open.code');
+		}
+	}));
+	disposables.add(CommandsRegistry.register('ash.sessions.forward', () => sessions.openNextSession()));
+	for (const [id, title, icon, precondition, order] of [
+		[
+			'ash.sessions.back',
+			localize2({ bundle: 'ash', key: 'sessions.navigation.back' }, 'Back'),
+			Lxicon.chevronLeft,
+			ContextKeyExpr.or(CanGoBackContext.isEqualTo(true), BotsPageContext.isEqualTo(true)),
+			1,
+		],
+		[
+			'ash.sessions.forward',
+			localize2({ bundle: 'ash', key: 'sessions.navigation.forward' }, 'Forward'),
+			Lxicon.chevronRight,
+			CanGoForwardContext.isEqualTo(true),
+			2,
+		],
+	] as const) {
+		const command = { id, title, icon, precondition };
+		disposables.add(
+			MenusRegistry.appendMenuItems([
+				{ id: Menus.TitleBarLeftLayout, item: { command, group: 'navigation', order } },
+				{ id: MenuId.MenubarGoMenu, item: { command, group: 'navigation', order } },
+			]),
+		);
+	}
+
+	return disposables;
+}
 
 export const SHOW_SESSIONS_PICKER_COMMAND_ID = 'sessions.showSessionsPicker';
 
 function showSessionsPicker(accessor: ServicesAccessor): void {
 	const contextKeys = accessor.get(IContextKeyService);
-	const mode = contextKeys.getValue(SessionsWorkspaceModeContext.key);
+	const mode = contextKeys.getValue(AgentWindowModeContext.key);
 	const nativeChat = mode === 'chat' && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);
 	const commands = nativeChat ? accessor.get(ICommandService) : undefined;
 	const catalog = accessor.get(ISessionsManagementService);
@@ -54,10 +131,10 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 		const item = picker.selectedItems[0];
 		if (!item) return;
 		picker.hide();
-		if (contextKeys.getValue(SessionsWorkspaceModeContext.key) !== mode) return;
+		if (contextKeys.getValue(AgentWindowModeContext.key) !== mode) return;
 		if (commands) {
 			void commands.executeCommand(SHOW_ASH_CHAT_COMMAND).then(() => {
-				if (contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'chat') sessions.selectChatThread(item.sessionId, item.threadId);
+				if (contextKeys.getValue(AgentWindowModeContext.key) === 'chat') sessions.selectChatThread(item.sessionId, item.threadId);
 			}).catch(onUnexpectedError);
 		} else {
 			void sessions.openSession(item.sessionId, item.threadId, mode === 'code' ? { reveal: 'code' } : undefined).catch(onUnexpectedError);

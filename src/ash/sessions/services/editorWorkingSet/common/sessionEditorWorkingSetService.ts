@@ -1,0 +1,36 @@
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
+import type { IObservable } from '../../../../base/common/observable.js';
+import type { URI } from '../../../../base/common/uri.js';
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+
+export interface ISessionEditorWorkingSetRestoreState {
+	readonly owner: { readonly sessionResource: URI; readonly chatResource: URI | undefined; } | undefined;
+	readonly restoring: boolean;
+	readonly applying: boolean;
+}
+
+/** Entry composition supplied by the Code or embedded window. */
+export interface ISessionEditorWorkingSetHost {
+	readonly restoreEnabled: IObservable<boolean>;
+	canCapture(): boolean;
+	isDocumentEntry(): boolean;
+	onRestored(): Promise<void>;
+	onEmptyDraftReleased(draftId: string): void;
+}
+
+export const ISessionEditorWorkingSetService = createServiceIdentifier<ISessionEditorWorkingSetService>('sessionEditorWorkingSetService');
+
+export interface ISessionEditorWorkingSetService {
+	readonly restoreState: IObservable<ISessionEditorWorkingSetRestoreState>;
+	readonly isRestoringEditors: boolean;
+	start(host: ISessionEditorWorkingSetHost): void;
+	whenSettled(): Promise<void>;
+	captureOutgoingEditors(): Promise<void>;
+	/** Checkpoint restored Browser and Terminal tabs when startup completes. */
+	checkpoint(): Promise<void>;
+	checkpointEntry(): Promise<void>;
+	/** Retain a live editor while its Part is hidden. Its owner still handles session switches. */
+	registerEditorToRetain(input: IResourceEditorInput): IDisposable;
+	shouldRetainEditor(input: IResourceEditorInput): boolean;
+}

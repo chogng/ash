@@ -1,4 +1,5 @@
-import { localize2 } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { QuickAccessRegistry } from '../../../../platform/quickinput/common/quickAccess.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -421,6 +422,20 @@ registerAction2(class NavigateEditorMruBackwardsAction extends Action2 {
 });
 
 export const ShowAllEditorsCommandId = 'workbench.action.showAllEditors';
+
+QuickAccessRegistry.register({
+	prefix: AllEditorsByMostRecentlyUsedQuickAccess.PREFIX,
+	get placeholder() { return localize('workbench.editorQuickAccessPlaceholder', 'Select an open editor'); },
+	get helpLabel() { return localize('workbench.showAllEditors', 'Show All Editors'); },
+	ctor: AllEditorsByMostRecentlyUsedQuickAccess,
+});
+
+QuickAccessRegistry.register({
+	prefix: ActiveGroupEditorsByMostRecentlyUsedQuickAccess.PREFIX,
+	get placeholder() { return localize('workbench.editorQuickAccessPlaceholder', 'Select an open editor'); },
+	get helpLabel() { return localize('workbench.showOpenedEditors', 'Show Opened Editors'); },
+	ctor: ActiveGroupEditorsByMostRecentlyUsedQuickAccess,
+});
 
 registerAction2(class ShowAllEditorsAction extends Action2 {
 	constructor() {

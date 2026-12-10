@@ -6,6 +6,7 @@ import { expect, test } from '../../../automation/test.js';
 import { Menus } from '../../../automation/menus.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { FileKind } from '../../../../src/ash/platform/files/common/files.js';
@@ -20,12 +21,11 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 		{ key: 'ctrl+alt+shift+f9', command: 'sessions.artifacts.open.design' },
 		{ key: 'ctrl+alt+shift+f10', command: 'workbench.action.chat.openAgentPicker' },
 	]));
-	const page = await workbench.openAgentsWindow(target.kind);
+	let page = await workbench.openAgentsWindow(target.kind);
 	const mode = page.locator('.ash-window-mode-control');
 	const chat = mode.getByRole('button', { name: 'Chat / Agents', exact: true });
-	const code = mode.getByRole('button', { name: 'Code', exact: true });
-	const commands = new QuickAccess(page);
 	const checkCommand = async (id: string, count: number) => {
+		const commands = new QuickAccess(page);
 		await commands.open(`>${id}`);
 		await expect(commands.items.filter({ has: page.locator('.ash-quick-pick-row-description').getByText(id, { exact: true }) })).toHaveCount(count);
 		await commands.close();
@@ -57,7 +57,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(chat).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('.ash-bots-page')).toBeHidden();
 
-	await code.click();
+	page = await new Workbench(page).switchAgentWindowMode('code');
 	for (const id of codeCommands) await checkCommand(id, 1);
 	if (target.appServerMode !== 'disabled') for (const id of serverCommands) await checkCommand(id, 1);
 	for (const id of chatCommands) await checkCommand(id, 0);
@@ -70,7 +70,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(page.locator('.ash-chat-input-agent-menu')).toHaveCount(0);
 	await expect(input).toBeFocused();
 	await page.keyboard.press('Control+Alt+Shift+F9');
-	await expect(code).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('.ash-sessions-design-view')).toBeHidden();
 
 	await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+E' : 'Control+Shift+E');
@@ -79,7 +79,7 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await page.keyboard.press('Control+Alt+Shift+F8');
 	await expect(page.locator('.ash-bots-page')).toBeVisible();
 	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true }).click();
-	await chat.click();
+	page = await new Workbench(page).switchAgentWindowMode('chat');
 	await page.keyboard.press('Control+Alt+Shift+F9');
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });
@@ -87,11 +87,9 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 const sidebarActivityBarTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
 
 sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
-	const chat = modeControl.getByRole('button', { name: 'Chat / Agents', exact: true });
-	await code.click();
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const sidebarPart = page.locator('[data-part="sidebar"]');
 	const sessionsView = sidebarPart.locator('.ash-sessions-navigation-view:visible');
@@ -126,7 +124,7 @@ sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity 
 	await expect(navigation.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
 	const navigationBounds = (await navigation.boundingBox())!;
 	expect((await tree.boundingBox())!.y).toBeGreaterThanOrEqual(navigationBounds.y + navigationBounds.height);
-	await expect(page.getByRole('toolbar', { name: 'Workspace mode', exact: true })).toBeVisible();
+	await expect(page.getByRole('toolbar', { name: 'Chat and Code', exact: true })).toBeVisible();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	const titlebar = page.locator('[data-part="titlebar"]');
 	await titlebar.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
@@ -154,18 +152,17 @@ sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity 
 	await expect(page.locator('.ash-bots-page')).toBeHidden();
 	await expect(code).toHaveAttribute('aria-pressed', 'true');
 	await navigation.getByRole('button', { name: 'Bots', exact: true }).click();
-	await chat.press('Enter');
-	await expect(page.locator('.ash-bots-page')).toBeHidden();
-	await expect(chat).toHaveAttribute('aria-pressed', 'true');
-	await expect(navigation.getByRole('button', { name: 'Bots', exact: true })).toHaveCount(0);
+	const chat = await new Workbench(page).switchAgentWindowMode('chat');
+	await expect(chat.locator('.ash-bots-page')).toBeHidden();
+	await expect(chat.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(chat.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Bots', exact: true })).toHaveCount(0);
 });
 
 test.describe('Bots with Side navigation', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'sessions.activityBar.location': 'default' } });
 
 	test('opening Bots preserves Side navigation and its Code actions', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const rail = sidebar.locator('.ash-sessions-activity-host.top.integrated');
 		const navigation = rail.locator('.ash-sessions-activity-content');
@@ -177,7 +174,7 @@ test.describe('Bots with Side navigation', () => {
 		const order = await actions();
 		await bots.press('Enter');
 		await expect(botsPage).toBeVisible();
-		await expect(page.getByRole('toolbar', { name: '界面模式', exact: true })
+		await expect(page.getByRole('toolbar', { name: '聊天与代码', exact: true })
 			.getByRole('button', { name: '代码', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await expect(bots).toHaveAttribute('aria-current', 'page');
 		await expect.poll(actions).toEqual(order);
@@ -517,6 +514,9 @@ test('Sessions discards an unavailable saved entry and completes restoration wit
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText(draft);
 	const identity = { scope: StorageScope.WORKSPACE, id: 'sessions' };
+	const readEntryCommand = async () => (await readStorageEntries(application, page, identity))['sessions.layout.activeEntry']?.value;
+	await expect.poll(readEntryCommand).toBeTruthy();
+	const initialChatEntry = await readEntryCommand();
 	await seedStorageOnNextLoad(application, page, identity, {
 		'sessions.layout.activeEntry': { value: 'sessions.show.library', target: StorageTarget.MACHINE },
 	});
@@ -527,7 +527,7 @@ test('Sessions discards an unavailable saved entry and completes restoration wit
 	const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true });
 	await expect(chatMode).toHaveAttribute('aria-pressed', 'true');
 	await new Editor(page.locator('.ash-sessions-chat-slot.active:visible')).waitForEditorContents(text => text === draft);
-	await expect.poll(async () => (await readStorageEntries(application, page, identity))['sessions.layout.activeEntry']?.value).toBe('sessions.open.chat');
+	await expect.poll(readEntryCommand).toBe(initialChatEntry);
 	await chatMode.click();
 	await navigation.getByRole('button', { name: 'Projects', exact: true }).click();
 	await expect(page.locator('.ash-projects')).toBeVisible();
@@ -973,26 +973,21 @@ test('Artifacts keeps creation and ownership controls legible across themes', { 
 });
 
 test('Sessions pages keep Code tabs separate and retain dirty files and Design state', async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.setViewportSize({ width: 1440, height: 860 });
-	const navigation = page.locator('.ash-sessions-activity-content');
-	const modes = page.locator('.ash-window-mode-control');
-	const code = modes.getByRole('button', { name: 'Code', exact: true });
-	const chat = modes.getByRole('button', { name: 'Chat / Agents', exact: true });
-	const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
-	const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
-	await code.click();
-	await new QuickAccess(page).runCommand('workbench.action.files.newUntitledFile');
-	const codeEditor = page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)');
+	const code = await workbench.openAgentsWindow(target.kind, 'code');
+	await new QuickAccess(code).runCommand('workbench.action.files.newUntitledFile');
+	const codeEditor = code.locator('[data-part="editor"]:not(.ash-sessions-chat-grid)');
 	const file = new Editor(codeEditor);
 	await file.waitForEditorFocus();
 	await file.waitForTypeInEditor('Keep this unsaved Code file');
-	await chat.click();
+	const page = await new Workbench(code).switchAgentWindowMode('chat');
+	await page.setViewportSize({ width: 1440, height: 860 });
+	const navigation = page.locator('.ash-sessions-activity-content');
+	const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+	const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
 	await creator.click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await expect(creator).toHaveAttribute('aria-current', 'page');
-	await expect(codeEditor).toBeVisible();
-	await expect(file.input).toBeHidden();
+	await expect(page.getByRole('tab', { name: /^Untitled-1/u })).toHaveCount(0);
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	await expect(canvas).toBeVisible();
 	await canvas.focus();
@@ -1010,10 +1005,10 @@ test('Sessions pages keep Code tabs separate and retain dirty files and Design s
 	await search.fill('Keep this Projects search');
 	await expect(canvas).toBeHidden();
 	await expect(page.locator('.ash-projects-empty').getByRole('heading', { name: 'No project selected', exact: true })).toBeVisible();
-	await code.click();
+	expect(await new Workbench(page).switchAgentWindowMode('code')).toBe(code);
 	await expect(codeEditor).toBeVisible();
 	await file.waitForEditorContents(text => text === 'Keep this unsaved Code file');
-	await chat.click();
+	expect(await new Workbench(code).switchAgentWindowMode('chat')).toBe(page);
 	await creator.press('Enter');
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await expect(canvas).toBeVisible();

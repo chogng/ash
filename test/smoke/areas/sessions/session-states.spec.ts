@@ -105,8 +105,7 @@ test.describe('Saved conversations shared with the IDE', () => {
 		await expect(ideChat).toHaveAttribute('data-thread-id', threadId);
 		await send(workbench.page, ideChat, 'Sent from IDE', 'Shared reply 1');
 
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await page.locator(`.ash-sessions-list ${row} .ash-sessions-list-item`).press('Enter');
 		const codeChat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(codeChat).toHaveAttribute('data-session-id', session.sessionId);

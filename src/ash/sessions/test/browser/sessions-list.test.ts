@@ -40,7 +40,7 @@ import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService, type SessionsViewSelection } from '../../services/sessions/browser/sessionsService.js';
 import { Menus } from '../../browser/menus.js';
-import { SessionsWorkspaceModeContext } from '../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../common/contextkeys.js';
 import { SessionsList } from '../../contrib/sessions/browser/views/sessionsList.js';
 import { BlockedSessionsIndicatorModel } from '../../contrib/sessions/browser/blockedSessionsIndicatorModel.js';
 import type { SessionsCatalogRow, SessionsCatalogSnapshot } from '../../contrib/sessions/browser/views/sessionsCatalogList.js';
@@ -74,7 +74,7 @@ const noAttention = { blockedSessions: constObservable([]), ignore: () => undefi
 
 test('Code project actions use the saved workspace and yield to later navigation', async () => {
 	using context = new ContextKeyService();
-	SessionsWorkspaceModeContext.bindTo(context).set('code');
+	AgentWindowModeContext.bindTo(context).set('code');
 	const folder = URI.file('/project/source');
 	const project: Project = {
 		id: 'project', name: 'Project', revision: 1, archived: false, sessionCount: 0,

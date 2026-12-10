@@ -76,8 +76,7 @@ entry.chmod(0o755)
 		const threadRoot = savedThread.directory.root;
 		console.info('WSL Thread directory:', threadRoot, fixture.workspace);
 		await closeSeed();
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const commands = new QuickAccess(page);
 		await commands.runCommand('sessions.action.connectWSLAgentHost');
 		await commands.select(distro!);

@@ -25,7 +25,7 @@ import { selectionFromResource } from '../../../../workbench/services/sessions/c
 import { Menus } from '../../../browser/menus.js';
 import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
 import { worktreeBranchPrefix } from '../../../common/configuration.js';
-import { SessionsMenuActiveConversationContext, SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, SessionsMenuActiveConversationContext } from '../../../common/contextkeys.js';
 import { parseSessionIdentity, sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { comparisonAttemptTurn, comparisonTurn, ISessionComparisonService, parseComparisonVerdict, type SessionComparisonService } from '../../../services/sessions/browser/sessionComparisonService.js';
 import type { ComparisonAttempt, ComparisonParticipantSettings, ComparisonThread, SessionComparison } from '../../../services/sessions/common/sessionComparison.js';
@@ -34,7 +34,7 @@ import { ISessionsProvidersService } from '../../../../workbench/contrib/session
 import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
-const canCompareAgents = ContextKeyExpr.and(SessionsWorkspaceModeContext.isEqualTo('code'), ContextKeyExpr.not(`config.${ChatAIDisabledSettingId}`));
+const canCompareAgents = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.not(`config.${ChatAIDisabledSettingId}`));
 
 registerAction2(class CompareAgentsAction extends Action2 {
 	constructor() {

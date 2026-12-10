@@ -22,7 +22,7 @@ test('Custom View restoration waits for registration and repeated opens retain t
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		storage.store('sessions.activeCustomView', 'test', StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using service = new CustomViewService(new NullLoggerService(), storage);
+		using service = new CustomViewService(undefined, new NullLoggerService(), storage);
 		assert.equal(service.activeCustomView.get(), undefined);
 		using registration = service.registerCustomView({ id: 'test', ctor: new SyncDescriptor(TestView) });
 		assert.equal(service.activeCustomViewOpen.get()?.source, 'restore');
@@ -43,7 +43,7 @@ test('An unavailable Custom View cannot restore, and unregistering the active de
 	try {
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'test', flushInterval: 0 });
 		storage.store('sessions.activeCustomView', 'test', StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		using service = new CustomViewService(new NullLoggerService(), storage);
+		using service = new CustomViewService(undefined, new NullLoggerService(), storage);
 		using registration = service.registerCustomView({ id: 'test', ctor: new SyncDescriptor(TestView) }, { restore: false });
 		assert.equal(service.activeCustomView.get(), undefined);
 		assert.equal(storage.get('sessions.activeCustomView', StorageScope.WORKSPACE), undefined);

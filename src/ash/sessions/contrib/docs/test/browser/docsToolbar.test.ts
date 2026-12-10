@@ -8,7 +8,7 @@ import type { IFileDialogService } from '../../../../../platform/dialogs/common/
 import type { IFileService } from '../../../../../platform/files/common/files.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import type { ISessionsEntryService } from '../../../../services/layout/common/sessionsEntryService.js';
+import type { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
 import type { ArtifactToolbar, ArtifactToolbarAction } from '../../../artifact/browser/widget/artifactToolbar.js';
 import type { ArkdownEditorPane } from '../../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
 import { DocsToolbar } from '../../browser/docsToolbar.js';
@@ -33,7 +33,7 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 	const editor = { isReadonly: options.readOnly === true, getEditingActions: () => edits, getControl: () => widget } as unknown as ArkdownEditorPane;
 	const host = { createActionGroup: () => ({ setActions: (value: readonly ArtifactToolbarAction[]) => { actions = value; } }) } as unknown as ArtifactToolbar;
 	const configuration = { onDidChangeConfiguration: Event.None, getValue: () => false } as unknown as IConfigurationService;
-	const toolbar = new DocsToolbar(editor, host, () => 'Document', () => { }, {} as IDialogService, {} as IChatSessionNavigationService, {} as ISessionsEntryService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService);
+	const toolbar = new DocsToolbar(editor, host, () => 'Document', () => { }, {} as IDialogService, {} as IChatSessionNavigationService, {} as IAgentWindowService, configuration, { error: (error: unknown) => { throw error; } } as unknown as INotificationService, options.fileDialogs ?? {} as IFileDialogService, {} as IFileService);
 	toolbar.update();
 	return { toolbar, actions: () => actions };
 }

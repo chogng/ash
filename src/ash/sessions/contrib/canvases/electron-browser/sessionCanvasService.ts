@@ -13,9 +13,9 @@ import { autorun, derived, observableSignalFromEvent, observableValue, type IRea
 import { URI } from '../../../../base/common/uri.js';
 import { IAgentHostCanvasCollection } from '../../../../workbench/contrib/canvases/common/agentHostCanvas.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ISessionEditorWorkingSetService } from '../../layout/common/sessionEditorWorkingSet.js';
+import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SESSIONS_LAYOUT_SCOPE_SETTING, type ChatLayoutMode } from '../../../common/chatLayout.js';
+import { SESSIONS_LAYOUT_SCOPE_SETTING, type SessionEditorWorkingSetScope } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
 import { ICanvasContextService, ICanvasService, getCanvasDefinitionInstanceId, type ICanvasDefinition } from '../../../../workbench/contrib/canvases/common/canvas.js';
 import { CanvasDefinitionStore } from '../../../../workbench/contrib/canvases/common/canvasDefinitionStore.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -114,7 +114,7 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 			&& this.configuration.getValue<boolean>(CanvasesEnabledSettingId) !== false
 			&& this.configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true
 			&& this.sessions.visibleSelections.some(selection => selection.kind === 'session' && (selection.active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === owner.providerId && selection.active.session.sessionId === owner.session.path.slice(1)
-				&& (selection.active.threadId === owner.chat.path.slice(1) || (this.configuration.getValue<ChatLayoutMode>(SESSIONS_LAYOUT_SCOPE_SETTING) ?? 'session-shared') === 'session-shared' && this.owners.has(canvasOwnerKey(owner))));
+				&& (selection.active.threadId === owner.chat.path.slice(1) || (this.configuration.getValue<SessionEditorWorkingSetScope>(SESSIONS_LAYOUT_SCOPE_SETTING) ?? 'session-shared') === 'session-shared' && this.owners.has(canvasOwnerKey(owner))));
 	}
 
 	getEditorGroup(_owner: ICanvasOwner, input: CanvasInput, _restore: boolean): IEditorGroup | undefined {

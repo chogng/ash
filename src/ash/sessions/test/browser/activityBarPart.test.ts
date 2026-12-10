@@ -33,7 +33,7 @@ const { CommandRegistry, CommandsRegistry, ICommandService } = await import('../
 const { CommandService } = await import('../../../workbench/services/commands/common/commandService.js');
 const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
-const { ISessionsEntryService } = await import('../../services/layout/common/sessionsEntryService.js');
+const { IAgentWindowService } = await import('../../services/agentWindow/common/agentWindowService.js');
 const { IProjectsViewService } = await import('../../contrib/projects/browser/projectsViewService.js');
 const { IArtifactCanvasEditorService } = await import('../../contrib/artifact/browser/artifactCanvasEditorService.js');
 const { URI } = await import('../../../base/common/uri.js');
@@ -318,7 +318,7 @@ test('navigation and ordering labels use the Chinese language catalog', async ()
 		assert.deepEqual({ navigation: bar.domNode.querySelector('.ash-sessions-navigation')!.getAttribute('aria-label'), moves: actions.slice(0, 2).map(action => action.label) }, {
 			navigation: '导航', moves: ['向前移动', '向后移动'],
 		});
-		services.get(IContextKeyService).setContext('sessions.workspaceMode', 'code');
+		services.get(IContextKeyService).setContext('sessions.agentWindowMode', 'code');
 		assert.equal(bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')?.textContent, '更多');
 		assert.match(localize('sessions.activity.moreHelp', ''), /固定项显示在“更多”之前/u);
 		assert.match(localize('sessions.activity.help', ''), /空间不足会优先将固定入口收进“更多”/u);
@@ -346,7 +346,7 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	const contexts = services.get(IContextKeyService);
 	contexts.setContext('sessions.automationsAvailable', true);
 	contexts.setContext('sessions.scheduledAvailable', true);
-	contexts.setContext('sessions.workspaceMode', 'chat');
+	contexts.setContext('sessions.agentWindowMode', 'chat');
 	const chatOrder = ['sessions.open.artifacts', 'sessions.newSession', 'sessions.search', 'sessions.open.projects'];
 	const codeOrder = ['sessions.newSession', 'sessions.open.customize', 'sessions.open.symphony', 'sessions.open.collaboration'];
 	storage.store('sessions.activityBar.actionOrder', JSON.stringify(chatOrder), StorageScope.PROFILE, StorageTarget.USER);
@@ -361,7 +361,7 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	assert.equal(storage.get('sessions.activityBar.codeActionOrder', StorageScope.PROFILE), undefined);
 	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder, ...codeOrder.slice(1)]);
 	const newButton = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.newSession"] button')!;
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	assert.deepEqual(labels(), ['New Session', 'Search', 'Customize', 'Bots', 'Symphony', 'More']);
 	assert.equal(divider()?.previousElementSibling?.textContent, 'Bots');
 	assert.equal(divider()?.nextElementSibling?.textContent, 'Symphony');
@@ -379,13 +379,13 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	bar.domNode.querySelector('[data-action-id="sessions.open.customize"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
 	await shown[0]!.run();
 	assert.deepEqual(labels(), ['New Session', 'Customize', 'Search', 'Bots', 'Symphony', 'More']);
-	contexts.setContext('sessions.workspaceMode', 'chat');
+	contexts.setContext('sessions.agentWindowMode', 'chat');
 	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Customize', 'Projects', 'Search', 'Scheduled', 'More']);
 	assert.equal(divider()?.nextElementSibling?.textContent, 'More');
 	more.click();
 	assert.deepEqual(shown.map(action => action.label), ['Collab']);
 	hideMenu?.();
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	const symphony = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.open.symphony"] button')!;
 	const openOrderingMenu = (button: HTMLElement) => button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
 	using shortcut = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.pinnedCanvas', title: 'Pinned Canvas' }, group: 'pinned' });
@@ -443,6 +443,7 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 
 test('workspace mode controls switch retained pages and follow their owner selection', async () => {
 	const { WindowModeControl } = await import('../../browser/parts/titlebar/windowModeControl.js');
+	const { OPEN_AGENT_WINDOW_MODE_COMMAND } = await import('../../services/agentWindow/common/agentWindowService.js');
 	const { observableValue } = await import('../../../base/common/observable.js');
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
@@ -454,21 +455,24 @@ test('workspace mode controls switch retained pages and follow their owner selec
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IHoverService, hovers);
-	const active = observableValue<'agents' | 'code'>('test mode', 'agents');
+	const active = observableValue<'chat' | 'code'>('test mode', 'chat');
 	const opened: string[] = [];
-	using codeCommand = CommandsRegistry.register('sessions.open.code', () => { opened.push('code'); active.set('code'); });
-	using chatCommand = CommandsRegistry.register('sessions.open.chat', () => { opened.push('agents'); active.set('agents'); });
-	using control = services.createInstance(WindowModeControl, ownerDocument.body, active, { agents: 'sessions.open.chat', code: 'sessions.open.code' });
+	using openMode = CommandsRegistry.register(OPEN_AGENT_WINDOW_MODE_COMMAND, (_accessor, mode) => {
+		assert.ok(mode === 'chat' || mode === 'code');
+		opened.push(mode);
+		active.set(mode);
+	});
+	using control = services.createInstance(WindowModeControl, ownerDocument.body, active);
 	const buttons = [...ownerDocument.querySelectorAll<HTMLButtonElement>('.ash-window-mode-control .ash-segmented-control-option')];
 	assert.equal(buttons[0]!.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'chat');
 	buttons[0]!.click();
-	assert.deepEqual(opened, ['agents']);
+	assert.deepEqual(opened, ['chat']);
 	buttons[1]!.click();
 	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
 	buttons[1]!.click();
-	assert.deepEqual(opened, ['agents', 'code', 'code']);
+	assert.deepEqual(opened, ['chat', 'code', 'code']);
 	buttons[0]!.click();
-	assert.deepEqual(opened, ['agents', 'code', 'code', 'agents']);
+	assert.deepEqual(opened, ['chat', 'code', 'code', 'chat']);
 	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['true', 'false']);
 	active.set('code');
 	assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
@@ -485,24 +489,24 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	contexts.setContext('sessions.activity.newSessionDraftVisible', true);
 	contexts.setContext('sessions.activity.chatNavigationSelected', true);
-	contexts.setContext('sessions.workspaceMode', 'chat');
+	contexts.setContext('sessions.agentWindowMode', 'chat');
 	const keys = new Map(['chat', 'collaboration', 'teams', 'projects', 'code', 'artifacts', 'symphony', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
 	const select = (id: string): void => contexts.bufferChangeEvents(() => {
-		contexts.setContext('sessions.workspaceMode', ['code', 'collaboration', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
+		contexts.setContext('sessions.agentWindowMode', ['code', 'collaboration', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
 		contexts.setContext('sessions.activity.newSessionDraftVisible', id === 'chat' || id === 'code');
 		contexts.setContext('sessions.activity.chatNavigationSelected', id === 'chat');
 		for (const [candidate, key] of keys) { key.set(candidate === id); }
 	});
-	services.registerInstance(ISessionsEntryService, {
+	services.registerInstance(IAgentWindowService, {
 		openEntry: async (entry: { activityContext?: string; }) => {
 			const id = entry.activityContext?.match(/^sessions\.activity\.(.+)Selected$/u)?.[1];
 			if (id) select(id);
 		}
-	} as unknown as import('../../services/layout/common/sessionsEntryService.js').ISessionsEntryService);
+	} as unknown as import('../../services/agentWindow/common/agentWindowService.js').IAgentWindowService);
 	services.registerInstance(IEditorPart, { activePane: undefined } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
 	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../contrib/projects/browser/projectsViewService.js').IProjectsViewService);
 	resources.add(registry.register('sessions.open.customize', CommandsRegistry.getCommand('sessions.open.customize')!));
-	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.workspaceMode') === 'code' ? 'code' : 'chat')));
+	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.agentWindowMode') === 'code' ? 'code' : 'chat')));
 	for (const id of ['chat', 'collaboration', 'teams', 'code', 'symphony']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }
 	for (const id of ['projects', 'artifacts']) {
 		resources.add(registry.register(`sessions.open.${id}`, CommandsRegistry.getCommand(`sessions.open.${id}`)!));

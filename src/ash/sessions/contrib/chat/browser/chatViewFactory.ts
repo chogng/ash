@@ -29,14 +29,14 @@ import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } fr
 import { ChatView, NewChatView } from './chatView.js';
 import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
 import { IBrowserViewWorkbenchService } from '../../../../workbench/contrib/browserView/common/browserView.js';
-import { BrowserEditorInput } from '../../../../workbench/contrib/browserView/common/browserEditorInput.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { openChatBrowserTab } from '../../browserView/browser/chatBrowserView.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from '../../../browser/chatPresentation.js';
 
 export function getChatBrowserAccessibilityHelp(): string {
-	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Browser tabs stay with Chat when switching to Code. Close the last browser tab to return to the full conversation. The browser toolbar also offers Open in External Browser. In Settings > Browser, turn on Browser follows session to keep separate tabs for each conversation.');
+	return localize({ bundle: 'ash', key: 'sessions.chat.browserHelp' }, 'Press Enter on a web link to open it in the browser beside Chat. Each conversation keeps its own browser tabs by default. Close the last browser tab to return to the full conversation. The browser toolbar also offers Open in External Browser. In Settings > Browser, turn off Browser follows session to share tabs across conversations.');
 }
 
 export interface ICompactChatModel extends IChatWidgetModel, ChatCreationModel {
@@ -117,7 +117,7 @@ class CompactChatWidgetFactory {
 		@IOpenerService private readonly opener: IOpenerService,
 		@IEditorService private readonly editors: IEditorService,
 		@IBrowserViewWorkbenchService private readonly browsers: IBrowserViewWorkbenchService,
-		@ISessionsEntryService private readonly entries: ISessionsEntryService,
+		@IAgentWindowService private readonly entries: IAgentWindowService,
 	) { }
 
 	private async openWebLink(resource: URI): Promise<void> {
@@ -130,12 +130,7 @@ class CompactChatWidgetFactory {
 			await this.opener.open(resource, { openExternal: true, allowContributedOpeners: false, allowCommands: false });
 			return;
 		}
-		await this.entries.openConversationBrowser(async target => {
-			const existing = this.entries.conversationEditors.find((input): input is BrowserEditorInput =>
-				input instanceof BrowserEditorInput && input.model?.state.url === url);
-			if (existing) await this.editors.openEditor(existing, { pinned: true }, target);
-			else await this.browsers.createBrowserView({ initialUrl: url, owner: { type: 'user' } }, undefined, { target });
-		});
+		await openChatBrowserTab(url, this.entries, this.browsers, this.editors, true);
 	}
 
 	createView(container: HTMLElement, options: IChatViewSource): ChatView {

@@ -843,8 +843,7 @@ defaultsTest('Effective effort reaches direct and queued model requests', { tag:
 		expect(catalog.models.find(entry => entry.model.provider === model.provider && entry.model.model === model.model)).toMatchObject({
 			default_reasoning_effort: 'medium', effective_reasoning_effort: 'high',
 		});
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const composer = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await chooseEffortFixtureProject(client, page, composer, testWorkspace.directory);
 		const modelButton = composer.locator('.ash-chat-input-model-action');
@@ -955,8 +954,7 @@ for (const locale of ['en', 'zh-CN']) {
 				const advisor = catalog.models.find(entry => entry.model.provider === 'openai' && entry.model.model === 'gpt-6-astra');
 				if (!primary || !advisor) throw new Error('Expected the real product model metadata');
 				expect(primary.supported_reasoning_efforts.some(option => option.effort === 'high')).toBe(true);
-				let page = await workbench.openAgentsWindow(target.kind);
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: copy.code, exact: true }).click();
+				let page = await workbench.openAgentsWindow(target.kind, 'code');
 				const composer = (): ReturnType<Page['locator']> => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 				const modelButton = () => composer().locator('.ash-chat-input-model-action');
 				await modelButton().press('ArrowDown');

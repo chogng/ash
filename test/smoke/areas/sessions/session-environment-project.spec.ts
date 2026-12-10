@@ -62,9 +62,7 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 			materials: [{ kind: 'folder', name: 'Worktree', path: pathToFileURL(checkout).href }],
 		});
 		await enableFixtureModel(workbench, model, 'en');
-		let page = await workbench.openAgentsWindow(target.kind);
-		const code = async () => page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await code();
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 		const picker = () => active().locator('.ash-sessions-environment-picker');
 		await active().locator('.ash-sessions-workspace-picker').click();
@@ -89,7 +87,6 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		await page.screenshot({ path: testInfo.outputPath('created-worktree-environment.png') });
 
 		page = await workbench.reopenAgentsWindow(application, page);
-		await code();
 		await page.locator('[data-action-id="sessions.newSession"] button').click();
 		await expect(active()).not.toHaveAttribute('data-untitled-session-id', originalDraft!);
 		await expect(picker()).toHaveText('This Computer');
@@ -107,7 +104,7 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		await expect(selectedProject()).toHaveText(project.name);
 		const activeDraft = await active().getAttribute('data-untitled-session-id');
 		await expect.poll(async () => {
-			const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState'];
+			const stored = (await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' }))['sessions.viewState.code'];
 			const state = stored && JSON.parse(stored.value);
 			return state?.drafts.find((draft: { untitledSessionId: string; }) => draft.untitledSessionId === activeDraft)?.workspace;
 		}).toEqual({ type: 'local', root: checkout });
@@ -132,7 +129,6 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		expect(await members(project.projectId)).toEqual([sessionId]);
 		expect(await members(competing.projectId)).toEqual([]);
 		page = await workbench.reopenAgentsWindow(application, page);
-		await code();
 		await expect(active()).toHaveAttribute('data-session-id', sessionId);
 		expect(await members(project.projectId)).toEqual([sessionId]);
 		expect(await members(competing.projectId)).toEqual([]);

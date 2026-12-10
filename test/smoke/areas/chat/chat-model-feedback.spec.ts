@@ -4,9 +4,8 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 for (const surface of ['IDE', 'Agent Window']) {
 	test(`Model feedback opens an editable report and preserves both drafts in ${surface}`, { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, workbench }) => {
 		await expect(workbench.page.getByRole('tab', { name: /Welcome/u }).first()).toBeVisible();
-		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+		const page = surface === 'Agent Window' ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 		await page.bringToFront();
-		if (surface === 'Agent Window') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const commands = new QuickAccess(page);
 		await commands.runCommand('workbench.action.chat.newChat');
 		const chat = page.locator(surface === 'Agent Window' ? '.ash-sessions-chat-slot.active:visible .ash-chat' : '.ash-chat-view-pane .ash-chat:visible').first();

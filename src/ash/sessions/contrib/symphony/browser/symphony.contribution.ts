@@ -17,8 +17,8 @@ import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISymphonyService, SymphonyService, SymphonyNavigationId, SymphonyMonitorResource } from './symphonyService.js';
 import { SymphonyTasksView, SymphonyMonitorEditor, symphonyAccessibleContent } from './symphonyViews.js';
 
@@ -38,8 +38,8 @@ registerEditorPane({ id: 'sessions.editor.symphony', name: 'Symphony', canOpen: 
 async function openSymphony(accessor: ServicesAccessor, source?: 'restore'): Promise<void> {
 	const symphony = accessor.get(ISymphonyService);
 	await symphony.refresh();
-	await accessor.get(ISessionsEntryService).openEntry({
-		id: 'symphony', workspaceMode: 'current', activityContext: 'sessions.activity.symphonySelected', content: 'editor',
+	await accessor.get(IAgentWindowService).openEntry({
+		id: 'symphony', agentWindowMode: 'current', activityContext: 'sessions.activity.symphonySelected', content: 'editor',
 		sidebarContainerId: SymphonyNavigationId, restoreCommand: 'sessions.open.symphony', focus: 'editor',
 		editorInput: { resource: SymphonyMonitorResource, label: 'Symphony', readOnly: true, showBreadcrumbs: false },
 	}, undefined, source ? { source } : undefined);
@@ -49,12 +49,12 @@ registerAction2(class OpenSymphony extends Action2 {
 	constructor() {
 		super({
 			id: 'sessions.open.symphony', title: localize2('symphony.title', 'Symphony'), f1: true, icon: Lxicon.bot,
-			precondition: SessionsWorkspaceModeContext.isEqualTo('code'),
-			toggled: ContextKeyExpr.has('sessions.activity.symphonySelected'), menu: { id: Menus.ActivityBar, group: 'more', order: 40, when: SessionsWorkspaceModeContext.isEqualTo('code') }
+			precondition: AgentWindowModeContext.isEqualTo('code'),
+			toggled: ContextKeyExpr.has('sessions.activity.symphonySelected'), menu: { id: Menus.ActivityBar, group: 'more', order: 40, when: AgentWindowModeContext.isEqualTo('code') }
 		});
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
-		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(SessionsWorkspaceModeContext.key) !== 'code') return;
+		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'code') return;
 		await openSymphony(accessor, source === 'restore' ? source : undefined);
 	}
 });

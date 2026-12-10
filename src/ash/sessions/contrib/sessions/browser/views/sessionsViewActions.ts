@@ -7,11 +7,12 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
+import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import type { AgentWindowMode } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -29,9 +30,9 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/s
 import { projectFolders } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { SidebarProjectIsCodeContext } from '../../../projects/browser/projectsActions.js';
 
-const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), SessionsWorkspaceModeContext.isEqualTo('code'));
-const routinesAvailable = ContextKeyExpr.and(SessionsWorkspaceModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsAvailable'));
-const scheduledAvailable = ContextKeyExpr.and(SessionsWorkspaceModeContext.isEqualTo('chat'), ContextKeyExpr.has('sessions.scheduledAvailable'));
+const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
+const routinesAvailable = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsAvailable'));
+const scheduledAvailable = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), ContextKeyExpr.has('sessions.scheduledAvailable'));
 
 registerAction2(class CloseSessionAction extends Action2 {
 	constructor() {
@@ -106,7 +107,7 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 			throw new TypeError(localize('projects.invalidId', 'Choose a valid project.'));
 		}
 		const context = accessor.get(IContextKeyService);
-		if (context.getValue(SessionsWorkspaceModeContext.key) !== 'code') return;
+		if (context.getValue(AgentWindowModeContext.key) !== 'code') return;
 		const sessions = accessor.get(ISessionsService);
 		const projects = accessor.get(IProjectService);
 		const commands = accessor.get(ICommandService);
@@ -115,7 +116,7 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 		let pageChanged = false;
 		using pageListener = context.onDidChangeContext(event => {
 			for (const key of event.keys) {
-				if (key === SessionsWorkspaceModeContext.key || key.startsWith('sessions.activity.') && key.endsWith('Selected')) pageChanged = true;
+				if (key === AgentWindowModeContext.key || key.startsWith('sessions.activity.') && key.endsWith('Selected')) pageChanged = true;
 			}
 		});
 		const stillCurrent = () => !pageChanged && revision === sessions.navigationRevision;
@@ -147,7 +148,7 @@ registerAction2(class AddSessionToProjectAction extends Action2 {
 		const projects = accessor.get(IProjectService);
 		const input = accessor.get(IQuickInputService);
 		const scope = projectScope === 'code' || projectScope === 'chat' ? projectScope
-			: accessor.get(IContextKeyService).getValue<'chat' | 'code'>(SessionsWorkspaceModeContext.key) ?? 'chat';
+			: accessor.get(IContextKeyService).getValue<AgentWindowMode>(AgentWindowModeContext.key) ?? 'chat';
 		const available = (await projects.list(scope)).filter(project => !project.archived);
 		if (!available.length) throw new Error(localize('sessions.list.noProjects', 'Create a project before adding this chat.'));
 		const selected = await pickSessionDestination(input, localize('sessions.list.addToProject', 'Add to project'), available.map(project => ({ label: project.name, id: project.id })));

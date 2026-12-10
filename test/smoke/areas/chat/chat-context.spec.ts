@@ -145,8 +145,7 @@ test('host clipboard image becomes a decoded context attachment in Workbench and
 			await page.evaluate(async ({ png, marker }) => navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([Uint8Array.from(atob(png), character => character.charCodeAt(0))], { type: 'image/png' }), 'text/plain': new Blob([marker], { type: 'text/plain' }) })]), { png, marker });
 		}
 		for (const surface of ['workbench', 'sessions']) {
-			const surfacePage = surface === 'workbench' ? page : await workbench.openAgentsWindow(target.kind);
-			if (surface === 'sessions') await surfacePage.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const surfacePage = surface === 'workbench' ? page : await workbench.openAgentsWindow(target.kind, 'code');
 			const composer = surface === 'workbench' ? chat : surfacePage.locator('.ash-sessions-chat-slot.active:visible');
 			await composer.getByRole('button', { name: 'Add context', exact: true }).press('Enter');
 			await surfacePage.getByRole('dialog').getByRole('option', { name: 'Image from Clipboard', exact: true }).click();
@@ -456,10 +455,7 @@ instructionTest('Sessions instruction context is available before its first turn
 
 for (const surface of ['Workbench', 'Sessions']) {
 	test(`${surface} tool selection persists in the composer and removal restores tools`, { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
-		const page = surface === 'Sessions' ? await workbench.openAgentsWindow(target.kind) : workbench.page;
-		if (surface === 'Sessions') {
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		}
+		const page = surface === 'Sessions' ? await workbench.openAgentsWindow(target.kind, 'code') : workbench.page;
 		if (surface === 'Workbench' && !await page.locator('.ash-chat-view-pane').isVisible()) {
 			await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 		}

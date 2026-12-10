@@ -59,8 +59,7 @@ for (const surface of ['workbench', 'sessions']) {
 			});
 			await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: provider, apiKey: 'synthetic-fixture-key' });
 			if (surface === 'sessions') {
-				page = await workbench.openAgentsWindow(target.kind);
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+				page = await workbench.openAgentsWindow(target.kind, 'code');
 			} else if (!await page.locator('.ash-chat-view-pane').isVisible()) {
 				await page.getByRole('button', { name: 'Toggle Chat', exact: true }).click();
 			}

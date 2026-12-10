@@ -42,7 +42,7 @@ import '../../../../../workbench/contrib/chat/browser/chat.contribution.js';
 import { TestSessionsManagementService as SessionsManagementService } from '../../../../services/sessions/test/browser/testSessionsManagementService.js';
 import type { IActiveSessionThread, ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import type { ISessionsProvider } from '../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { SessionActionsService } from '../../../../browser/sessionActionsService.js';
 import type { ChatListSnapshot, IChatListCatalog } from '../../../chat/browser/chatListModel.js';
@@ -488,7 +488,7 @@ test('Session naming retains its captured Session across navigation and cancella
 
 test('sidebar destination commands act on the captured chat and reread the project revision', async () => {
 	using current = await fixture('archive');
-	SessionsWorkspaceModeContext.bindTo(current.services.get(IContextKeyService)).set('code');
+	AgentWindowModeContext.bindTo(current.services.get(IContextKeyService)).set('code');
 	const added: unknown[] = [];
 
 	const projectScopes: (string | undefined)[] = [];

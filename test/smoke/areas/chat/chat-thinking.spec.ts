@@ -31,7 +31,7 @@ test('Real reasoning streams keep disclosure and focus through canonical complet
 	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
-		const page = await workbench.openAgentsWindow(target.kind);
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 		const { client } = connection;
 		const address = server.address();
@@ -53,7 +53,6 @@ test('Real reasoning streams keep disclosure and focus through canonical complet
 		const sessionId = created.session.sessionId;
 		const threadId = created.session.threads[0].threadId;
 		const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list-item').filter({ hasText: 'Reasoning disclosure' }).click();
 		const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 		await expect(chat).toHaveAttribute('data-thread-id', threadId);

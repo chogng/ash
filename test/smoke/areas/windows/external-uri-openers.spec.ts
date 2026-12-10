@@ -239,8 +239,7 @@ test('Local links follow the window default and the user can choose the system b
 		await expect.poll(openedExternally).toEqual([`${root}/ide`]);
 		await expect(workbench.page.locator('.ash-browser-editor')).toHaveCount(0);
 
-		const agents = await workbench.openAgentsWindow(target.kind);
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const agents = await workbench.openAgentsWindow(target.kind, 'code');
 		const { quickaccess, settingsEditor } = new Workbench(agents);
 		const openLocalLinkSettings = async () => {
 			await quickaccess.runCommand('workbench.action.openSettings2');
@@ -345,8 +344,7 @@ test('URL rules open editor links in the Ash browser and default links in the sy
 		await expect.poll(views).toEqual([]);
 
 		// The dedicated Agents window loads the same desktop provider and browser editor.
-		const agents = await workbench.openAgentsWindow(target.kind);
-		await agents.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const agents = await workbench.openAgentsWindow(target.kind, 'code');
 		await agents.evaluate(url => { window.open(url, '_blank', 'noopener,noreferrer'); }, `${root}/internal?source=agents`);
 		const agentBrowser = agents.locator('.ash-browser-editor:visible');
 		await expect(agentBrowser).toBeVisible();

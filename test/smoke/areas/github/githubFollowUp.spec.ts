@@ -24,8 +24,7 @@ test('PR follow-up persists across Agents windows and pauses without dropping it
 			},
 		});
 		const run = await connection.client.request(APP_SERVER_METHODS['automation/run'], { id: 'follow-up', commandId: 'check-without-account' });
-		let page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		await new Menus(page).select(application, () => page.locator('.ash-sessions-activity-more').click(), ['Routines']);
 		const card = () => page.locator('.ash-automation-card').filter({ hasText: 'Follow PR fixture' });
 		await expect(card()).toHaveAttribute('data-enabled', 'true');
@@ -83,8 +82,7 @@ test('removing and reattaching a PR artifact retires its pending follow-up in th
 		await expect(client.request(APP_SERVER_METHODS['automation/write'], {
 			commandId: 'reuse-revoked-artifact', id: plan.id, expectedRevision: plan.revision, status: 'enabled', definition,
 		})).rejects.toThrow('InvalidParams');
-		const page = await workbench.openAgentsWindow(target.kind);
-		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		await new Menus(page).select(application, () => page.locator('.ash-sessions-activity-more').click(), ['Routines']);
 		await expect(page.locator('.ash-automation-card').filter({ hasText: definition.title })).toHaveAttribute('data-enabled', 'false');
 		const thread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: sessionId });

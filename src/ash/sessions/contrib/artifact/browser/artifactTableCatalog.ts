@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { getArtifactTitle } from './artifactKindPresentation.js';
-import { ISessionsEntryService } from '../../../services/layout/common/sessionsEntryService.js';
+import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -41,7 +41,7 @@ function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableMode
 		...artifactDetailEntry, id: 'artifacts.table', restoreCommand: 'sessions.restore.artifactsTable',
 		editorInput: { resource, editorId: ArtifactTableEditor.ID, label: source.title.get() ?? getTableTitle(source.kind), showBreadcrumbs: false },
 	};
-	return accessor.get(ISessionsEntryService).openEntry(entry, () => {
+	return accessor.get(IAgentWindowService).openEntry(entry, () => {
 		storage.store(activeTableKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		return entry;
 	}, { source: origin });

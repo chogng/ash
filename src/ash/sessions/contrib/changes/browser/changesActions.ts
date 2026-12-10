@@ -1,13 +1,14 @@
-import { Menus } from '../../../browser/menus.js';
+import { Menus, SessionActivityBarVisibleContext } from '../../../browser/menus.js';
 import { getMultiDiffEditorFilesViewTitle, getToggleMultiDiffEditorFileListTitle, MultiDiffEditorFileIsBinaryContext, MultiDiffEditorFileListAvailableContext, MultiDiffEditorFileListEnabledContext, MultiDiffEditorFilesViewMenu, TOGGLE_MULTI_DIFF_EDITOR_FILE_LIST_COMMAND_ID } from '../../../../workbench/contrib/multiDiffEditor/common/multiDiffEditor.js';
-import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerDiffEditorViewMenu } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -17,6 +18,13 @@ import { sessionWorkspaceUri, SessionChangesetOperationStatus } from '../../../.
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChangesCanPreviewCommitContext, ChangesHasWorkspaceContext, ChangesScopeContext, SessionChangesEditor } from './sessionChangesEditor.js';
 import { ISessionChangesService } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
+import type { EditorParts } from '../../../browser/parts/editorParts.js';
+import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { IsNewSessionContext } from '../../../common/contextkeys.js';
+import { ISessionsService } from '../../../services/sessions/browser/sessionsService.js';
+import { registerEditorAddTabAction } from '../../editor/browser/addTabActions.js';
+import { VIEW_SESSION_CHANGES_COMMAND_ID } from '../common/changes.js';
+import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 
 registerDiffEditorViewMenu(ActiveEditorContext.isEqualTo(SessionChangesEditor.ID));
 
@@ -133,6 +141,56 @@ class PreviewChangesetFileAction extends Action2 {
 }
 
 registerAction2(PreviewChangesetFileAction);
+
+const changesVisibleContext = new RawContextKey<boolean>('sessions.changesVisible', false);
+
+export function registerChangesEditorActions(
+	editor: EditorParts,
+	layout: IAgentWorkbenchLayoutService,
+	contextKeys: IContextKeyService,
+	documentContent: IObservable<boolean>,
+	runCode: (operation: () => Promise<void>) => Promise<void> | false,
+): IDisposable {
+	const disposables = new DisposableStore();
+	const code = SessionsCodeEditorContext.isEqualTo(true);
+	const changesVisible = changesVisibleContext.bindTo(contextKeys);
+	const update = (): void => changesVisible.set(documentContent.get() && layout.isPartVisible('editor') && editor.groups.some(group =>
+		editor.isGroupVisible(group.id) && group.activeInput?.resource.scheme === 'ash-session-changes'));
+	disposables.add(layout.onDidLayoutMainContainer(update));
+	disposables.add(editor.onDidChangeEditors(update));
+	disposables.add(toDisposable(() => changesVisible.reset()));
+	disposables.add(autorun(reader => {
+		documentContent.read(reader);
+		update();
+	}));
+	const openChanges = (accessor: ServicesAccessor, argument?: unknown): Promise<void> | false => {
+		if (!documentContent.get()) return false;
+		const sessions = accessor.get(ISessionsService);
+		const changes = accessor.get(ISessionChangesService);
+		return runCode(async () => {
+			const selection = sessions.activeSelection;
+			const resource = selection ? SessionChangesEditorInput.resourceForSelection(selection).with({ scheme: 'ash-session' }) : URI.parse('ash-session:/draft/empty');
+			await changes.openChangesEditor(resource, { changesetSelection: { kind: 'id', id: undefined } }, editor.resolveAddTabTarget(argument));
+			update();
+		});
+	};
+	disposables.add(registerEditorAddTabAction({
+		id: VIEW_SESSION_CHANGES_COMMAND_ID,
+		title: localize2({ bundle: 'ash', key: 'sessions.layout.openChanges' }, 'Open Changes'),
+		icon: Lxicon.diffChanges,
+	}, localize2({ bundle: 'ash', key: 'sessions.layout.addTab.changes' }, 'Changes'), code, 1, openChanges));
+	const toggleChangesId = 'ash.sessions.toggleChanges';
+	disposables.add(CommandsRegistry.register(toggleChangesId, accessor => openChanges(accessor)));
+	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionActivityBar, {
+		command: {
+			id: toggleChangesId, title: localize2({ bundle: 'ash', key: 'sessions.changes.title' }, 'Changes'),
+			icon: Lxicon.diffChanges, toggled: changesVisibleContext.isEqualTo(true),
+		},
+		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true), ContextKeyExpr.not(IsNewSessionContext.key)),
+		group: 'navigation', order: 4,
+	}));
+	return disposables;
+}
 
 /** Contributes actions for the Changes editor group in the Agent Window. */
 export function registerChangesEditorTitleActions(editor: IEditorPart): IDisposable {

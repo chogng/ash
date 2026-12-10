@@ -21,7 +21,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import { REMOVE_CODE_PROJECT_COMMAND } from '../../../../contrib/projects/browser/projectsActions.js';
-import { SessionsWorkspaceModeContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
@@ -111,7 +111,7 @@ test('Code project removal retries after a partial catalog and only requires the
 		},
 	} as unknown as IProjectService;
 	using context = new ContextKeyService();
-	const mode = SessionsWorkspaceModeContext.bindTo(context);
+	const mode = AgentWindowModeContext.bindTo(context);
 	using services = new InstantiationService(new ServiceCollection(
 		[IProjectService, projects],
 		[IContextKeyService, context],

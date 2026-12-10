@@ -101,9 +101,7 @@ test('A saved environment reaches the Agent process and stays scoped to its Sess
 			materials: [{ kind: 'folder', name: 'Workspace', path: pathToFileURL(testWorkspace.directory).href }],
 		});
 		await enableFixtureModel(workbench, model, 'en');
-		let page = await workbench.openAgentsWindow(target.kind);
-		const code = async () => page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await code();
+		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 		const picker = () => active().locator('.ash-sessions-environment-picker');
 		await picker().click();
@@ -116,7 +114,6 @@ test('A saved environment reaches the Agent process and stays scoped to its Sess
 		await dialog.getByRole('button', { name: 'Create environment', exact: true }).click();
 		await expect(picker()).toHaveText('Fixture environment');
 		page = await workbench.reopenAgentsWindow(application, page);
-		await code();
 		await expect(picker()).toHaveText('Fixture environment');
 
 		const send = async (marker: string) => {

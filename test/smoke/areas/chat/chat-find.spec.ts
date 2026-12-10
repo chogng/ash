@@ -28,7 +28,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 		let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 		try {
 			const agents = surface !== 'IDE';
-			const page = agents ? await workbench.openAgentsWindow(target.kind) : workbench.page;
+			const page = agents ? await workbench.openAgentsWindow(target.kind, ashChat ? 'chat' : 'code') : workbench.page;
 			const window = new Workbench(page);
 			connection = await connectProfile(application, webAppServer, testWorkspace.directory, page);
 			const { client } = connection;
@@ -65,7 +65,6 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 				await page.locator(`.ash-chat-navigation [data-item="ash:${sessionId}"] .ash-sessions-list-item`).click();
 			} else if (agents) {
-				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 				await page.locator('.ash-sessions-list-item').filter({ hasText: 'Find earlier conversation' }).click();
 			} else {
 				await window.quickaccess.runCommand('workbench.action.chat.open');

@@ -7,7 +7,7 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Menus } from '../../../automation/menus.js';
 import { Editor } from '../../../automation/editor.js';
 import { drawImageAnnotation } from '../../../automation/design.js';
-import type { Workbench } from '../../../automation/workbench.js';
+import { Workbench } from '../../../automation/workbench.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { simpleChatGPTModelCatalog } from '../../../fixtures/chatGPTModels.js';
@@ -403,6 +403,13 @@ async function installService(application: ElectronApplication, holdInitializati
 						page_info: { has_previous_page: true, start_cursor: 'fixture-before' },
 					});
 				}
+				if (url.pathname === '/backend-api/conversations/history-two') {
+					return Response.json({
+						title: 'Second native history', current_node: 'native-answer-two',
+						messages: [message('native-answer-two', 'assistant', 'History two answer')],
+						page_info: { has_previous_page: false },
+					});
+				}
 				if (url.pathname === '/backend-api/conversations/history-one/messages' && url.searchParams.get('before') === 'fixture-before') {
 					return Response.json({
 						messages: [message('native-question', 'user', 'Experimental earlier question')],
@@ -734,8 +741,31 @@ test.describe('Experimental ChatGPT desktop entry', () => {
 			await expect(share).toHaveCount(0);
 			await sidePane.getByRole('button', { name: chinese ? '还原侧面板大小' : 'Restore Side Panel Size', exact: true }).press('Enter');
 			await expectShareInsetFromDivider();
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
-			await expect(share).toHaveCount(0);
+
+			await page.getByRole('button', { name: 'Second native history', exact: true }).click();
+			await expect(page.getByText('History two answer', { exact: true })).toBeVisible();
+			await expect(tab).toBeHidden();
+			await page.getByRole('button', { name: 'First native history', exact: true }).click();
+			await expect(tab).toBeVisible();
+
+			const code = await new Workbench(page).switchAgentWindowMode('code');
+			expect(code).not.toBe(page);
+			await expect(code.locator('[data-part="titlebar"]').getByRole('button', { name: shareName, exact: true })).toHaveCount(0);
+			const commands = new QuickAccess(code);
+			const codeTabs = code.getByRole('tab', { name: browserName, exact: true });
+			await commands.runCommand('ash.sessions.toggleBrowser');
+			await expect(codeTabs).toHaveCount(1);
+			await expect(code.getByRole('tab', { name: 'First browser tab', exact: true })).toHaveCount(0);
+			await commands.runCommand('workbench.action.browser.closeAll');
+			await expect(codeTabs).toHaveCount(0);
+			await commands.runCommand('ash.sessions.toggleBrowser');
+			expect(await new Workbench(code).switchAgentWindowMode('chat')).toBe(page);
+			await expect(tab).toBeVisible();
+			await expect(page.getByRole('tab', { name: browserName, exact: true })).toHaveCount(1);
+			await new QuickAccess(page).runCommand('workbench.action.closeAllEditors');
+			await expect(tab).toHaveCount(0);
+			expect(await new Workbench(page).switchAgentWindowMode('code')).toBe(code);
+			await expect(codeTabs).toHaveCount(1);
 		});
 	}
 
@@ -808,27 +838,29 @@ test.describe('Unified Chat sidebar', () => {
 		await installService(application as ElectronApplication);
 		const page = await workbench.openAgentsWindow('electron');
 		const chat = new Editor(page.getByRole('region', { name: 'ChatGPT', exact: true }));
-		const mode = page.locator('.ash-window-mode-control');
 		const palette = new QuickAccess(page);
 		const commands = ['reload', 'toggleScrollOptimization', 'signIn', 'useCodexLogin', 'signOut'];
 		const commandItem = (id: string) => palette.items.filter({ has: page.locator('.ash-quick-pick-row-description').getByText(`sessions.chatgpt.${id}`, { exact: true }) });
 		await chat.waitForEditorFocus();
+		const chatMode = page.locator('.ash-window-mode-control').getByRole('button', { name: '聊天 / Agents', exact: true });
+		await chatMode.focus();
 		await palette.open();
 		for (const command of commands) {
 			await palette.search(`>sessions.chatgpt.${command}`);
 			await expect(commandItem(command)).toBeVisible();
 		}
 		await palette.close();
-		await mode.getByRole('button', { name: '代码', exact: true }).click();
-		await new Editor(page.locator('.ash-sessions-chat-slot.active:visible .chat-composer')).waitForEditorFocus();
-		await palette.open();
+		const code = await new Workbench(page).switchAgentWindowMode('code');
+		const codePalette = new QuickAccess(code);
+		await code.locator('.ash-sessions-chat-slot.active:visible').getByRole('textbox').focus();
+		await codePalette.open();
 		for (const command of commands) {
-			await palette.search(`>sessions.chatgpt.${command}`);
-			await expect(commandItem(command)).toHaveCount(0);
+			await codePalette.search(`>sessions.chatgpt.${command}`);
+			await expect(codePalette.items.filter({ hasText: `sessions.chatgpt.${command}` })).toHaveCount(0);
 		}
-		await palette.close();
-		await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
-		await chat.waitForEditorFocus();
+		await codePalette.close();
+		expect(await new Workbench(code).switchAgentWindowMode('chat')).toBe(page);
+		await chatMode.focus();
 		await palette.open('>sessions.chatgpt.reload');
 		await expect(commandItem('reload')).toBeVisible();
 		await palette.close();
@@ -1739,7 +1771,7 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(page.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
 			await expect(openInNewWindow).toHaveCount(0);
 			await page.keyboard.press('Escape');
-			await expect(chat.locator('.ash-chat-file-buttons').getByRole('button', { name: 'Answer from Ash', exact: true })).toBeVisible();
+			await expect(chat.locator('.ash-chat-file-buttons').getByRole('button', { name: '打开 Answer from Ash', exact: true })).toBeVisible();
 			await expect(chat.getByRole('button', { name: '会话产物', exact: true })).toHaveCount(0);
 			await chat.getByRole('button', { name: '添加上下文', exact: true }).press('Enter');
 			await page.getByRole('menuitem', { name: '搜索附件', exact: true }).press('Enter');
@@ -1778,14 +1810,17 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(workspaceActions).toHaveCount(0);
 			await expect(openInNewWindow).toHaveCount(0);
 			await expect(recap).toHaveCount(0);
-			await continueInCode.press('Enter');
-			const code = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
+			const [codePage] = await Promise.all([application.waitForEvent('window'), continueInCode.press('Enter')]);
+			await expect(codePage.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', 'code');
+			const code = codePage.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 			await expect(code).toHaveAttribute('data-session-id', sessionId);
 			await expect(code).toHaveAttribute('data-thread-id', threadId);
 			await expect(share).toBeVisible();
+			await expect(chat).toHaveAttribute('data-thread-id', threadId);
+			await expect(codePage.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true })).toBeVisible();
 			await expect(code).toContainText('Original Chat message');
 			await expect(code).toContainText('Answer from Ash');
-			await expect(code.locator('.ash-chat-file-buttons').getByRole('button', { name: 'Answer from Ash', exact: true })).toBeVisible();
+			await expect(code.locator('.ash-chat-file-buttons').getByRole('button', { name: '打开 Answer from Ash', exact: true })).toBeVisible();
 			await expect(code.getByRole('button', { name: '会话产物', exact: true })).toHaveCount(0);
 			await expect(code.locator('.ash-session-workspace-status')).toHaveCount(0);
 			const originalDirectory = (await readConversation()).directory!.root;
@@ -1804,13 +1839,13 @@ test.describe('Unified Chat sidebar', () => {
 			expect(saved?.executionTarget).toEqual({ type: 'local', root: canonicalFolder });
 			expect(saved?.threads.map(thread => thread.threadId)).toEqual([threadId]);
 			expect(modelRequests).toEqual([ashFixtureModel.model, ashFixtureModel.model]);
-			const titleMenu = page.locator('.ash-sessions-titlebar-menu');
+			const titleMenu = codePage.locator('.ash-sessions-titlebar-menu');
 			await titleMenu.press('Enter');
-			await expect(page.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
-			await expect(openInNewWindow).toBeVisible();
-			await expect(continueInCode).toHaveCount(0);
-			await expect(workspaceActions).toHaveCount(0);
-			await page.keyboard.press('Escape');
+			await expect(codePage.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
+			await expect(codePage.getByRole('menuitem', { name: '在新窗口中打开', exact: true })).toBeVisible();
+			await expect(codePage.getByRole('menuitem', { name: '在 Code 中继续', exact: true })).toHaveCount(0);
+			await expect(codePage.getByRole('menuitem', { name: /^(设置工作区…|更换工作区…|解除工作区)$/ })).toHaveCount(0);
+			await codePage.keyboard.press('Escape');
 			await expect(titleMenu).toBeFocused();
 			const editInCode = async (text: string, editedText: string, turnCount: number, expectedFile: string) => {
 				const prompt = code.locator('.ash-chat-item-userMessage').filter({ hasText: text });
@@ -1831,12 +1866,11 @@ test.describe('Unified Chat sidebar', () => {
 				return editedThreadId;
 			};
 			const editedThreadId = await editInCode('Follow up from Code', 'Edited Code follow-up', 2, 'at submission');
-			const mode = page.locator('.ash-window-mode-control');
-			await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
+			expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
 			await row.press('Enter');
 			await expect(chat).toHaveAttribute('data-thread-id', threadId);
 			await expect(chat).toContainText('Follow up from Code');
-			await expect(workspace).toHaveText(basename(folder));
+			await expect(workspace).toHaveAttribute('title', canonicalFolder);
 			await row.press('Shift+F10');
 			await page.getByRole('menuitem', { name: '对话版本', exact: true }).press('ArrowRight');
 			await page.getByText('版本 1', { exact: true }).click();
@@ -1847,15 +1881,15 @@ test.describe('Unified Chat sidebar', () => {
 			await expect(code).toHaveAttribute('data-session-id', sessionId);
 			await expect(code).toHaveAttribute('data-thread-id', editedThreadId);
 			await expect(code).toContainText('Edited Code follow-up');
-			await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
+			expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
 			await row.press('Enter');
 			await expect(chat).toHaveAttribute('data-thread-id', threadId);
 			await row.press('Shift+F10');
 			await continueInCode.press('Enter');
 			await expect(code).toHaveAttribute('data-thread-id', threadId);
 			await editInCode('Original Chat message', 'Edited pre-workspace message', 1, 'workspace baseline');
-			await page.locator('[data-action-id="sessions.newSession"] button').click();
-			const draft = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat[data-untitled-session-id]');
+			await new QuickAccess(codePage).runCommand('workbench.action.chat.newChat');
+			const draft = codePage.locator('.ash-sessions-chat-slot.active:visible .ash-chat[data-untitled-session-id]');
 			await expect(draft.locator('.ash-sessions-workspace-picker')).toBeVisible();
 			await expect(draft.locator('.ash-session-workspace-status')).toHaveCount(0);
 		} finally { await close(); }
@@ -1895,31 +1929,31 @@ test.describe('Unified Chat sidebar', () => {
 			const chat = page.locator('.ash-native-chat-widget .ash-chat');
 			await expect(chat).toHaveAttribute('data-session-id', session.sessionId);
 			await expect(chat.locator('.ash-chat-goal-banner')).toContainText('Saved native Chat goal');
-			const mode = page.locator('.ash-window-mode-control');
-			await mode.getByRole('button', { name: '代码', exact: true }).click();
-			await expect(chat).toBeHidden();
-			const codeRow = page.locator(`[data-item="session:${code.sessionId}"] .ash-sessions-list-item`);
+			const codePage = await new Workbench(page).switchAgentWindowMode('code');
+			await expect(chat).toBeVisible();
+			const codeRow = codePage.locator(`[data-item="session:${code.sessionId}"] .ash-sessions-list-item`);
 			await expect(codeRow).toBeVisible();
 			await codeRow.press('Enter');
 			await expect(codeRow).toHaveAttribute('aria-current', 'page');
-			const share = page.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
+			const share = codePage.getByRole('toolbar', { name: '对话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
 			await expect(share).toBeVisible();
 			await codeRow.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
-			await page.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
+			await codePage.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+			await codePage.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
 			await expect.poll(copied).toMatch(/^agent-host-session:/u);
 			const address = parseOpenSessionLinkUri(URI.parse((await copied())!));
 			expect(address).toMatchObject({ sessionId: code.sessionId, threadId: code.threads[0]!.threadId });
 			await codeRow.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
-			await page.getByRole('menuitem', { name: '复制工作目录', exact: true }).press('Enter');
+			await codePage.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+			await codePage.getByRole('menuitem', { name: '复制工作目录', exact: true }).press('Enter');
 			const codeHistory = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: code.sessionId, threadId: code.threads[0]!.threadId });
 			await expect.poll(copied).toBe(codeHistory.directory!.root);
 			await codeRow.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
-			await page.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
-			await expect.poll(() => copied().then(value => value && parseOpenSessionLinkUri(URI.parse(value)))).toEqual(address);
-			await mode.getByRole('button', { name: '聊天 / Agents', exact: true }).click();
+			await codePage.getByRole('menuitem', { name: '复制', exact: true }).press('ArrowRight');
+			await codePage.getByRole('menuitem', { name: '复制深度链接', exact: true }).press('Enter');
+			await expect.poll(copied).toMatch(/^agent-host-session:/u);
+			expect(parseOpenSessionLinkUri(URI.parse((await copied())!))).toEqual(address);
+			expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
 			await expect(chat).toHaveAttribute('data-session-id', session.sessionId);
 			const restored = await workbench.reopenAgentsWindow(application, page);
 			const restoredChat = restored.locator('.ash-native-chat-widget .ash-chat');

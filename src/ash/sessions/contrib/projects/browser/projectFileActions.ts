@@ -126,13 +126,12 @@ export class ProjectFileActions {
 					using copies = this.projectMaterialFiles.copies(key);
 					using targetCopies = this.projectMaterialFiles.copies(`local:${destination.id}`);
 					const material = projectMaterialFile(file);
-					const sourceCopy = await copies?.existing(material);
 					let replacement: URI | undefined;
-					if (sourceCopy && targetCopies) {
-						await this.projectMaterialFiles.prepareTransfer(sourceCopy);
-						const { bytes } = await this.files.readFileBytes(sourceCopy);
+					const bytes = copies && targetCopies ? await this.projectMaterialFiles.readCopyForTransfer(copies, material) : undefined;
+					if (bytes && targetCopies) {
 						replacement = await targetCopies.ensure(material, async () => new Blob([new Uint8Array(bytes).buffer]));
-						const targetBytes = (await this.files.readFileBytes(replacement)).bytes;
+						const targetBytes = await targetCopies.read(material, async resource => (await this.files.readFileBytes(resource)).bytes);
+						if (!targetBytes) throw new CancellationError();
 						if (targetBytes.length !== bytes.length || !targetBytes.every((byte, index) => byte === bytes[index])) {
 							throw new Error(localize('projects.fileCopyConflict', 'The destination already has a local copy with different contents.'));
 						}
@@ -168,12 +167,11 @@ export class ProjectFileActions {
 				throw new Error(localize('projects.fileNameInUse', 'A file with that name already exists in the destination project.'));
 			}
 			using copies = this.projectMaterialFiles.copies(details.key);
-			const resource = await copies?.existing(file);
-			if (resource) await this.projectMaterialFiles.prepareTransfer(resource);
+			const bytes = copies ? await this.projectMaterialFiles.readCopyForTransfer(copies, file) : undefined;
 			const remote = await file.read?.(controller.signal);
 			if (!remote) throw new Error(localize('projects.localFileOffline', 'This project file is unavailable offline.'));
 			// PDF edits in the managed copy stay local when the provider file is replaced.
-			const local = resource ? await this.readProjectCopy(resource, file.name) : remote;
+			const local = bytes ? new Blob([new Uint8Array(bytes).buffer], { type: getMediaOrTextMime(file.name) }) : remote;
 			using targetCopies = this.projectMaterialFiles.copies(target.key);
 			let replacement: URI | undefined;
 			await target.upload.addFiles([new File([remote], name, { type: remote.type || getMediaOrTextMime(name) })], async added => {
@@ -193,11 +191,6 @@ export class ProjectFileActions {
 				id: project.id, title: project.title, move: () => transfer(project.details!, file.name),
 			}] : []) : undefined,
 		};
-	}
-
-	private async readProjectCopy(resource: URI, name: string): Promise<Blob> {
-		const { bytes } = await this.files.readFileBytes(resource);
-		return new Blob([new Uint8Array(bytes).buffer], { type: getMediaOrTextMime(name) });
 	}
 }
 

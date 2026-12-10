@@ -23,7 +23,7 @@ async function seedCodeProject(client: Awaited<ReturnType<typeof connectProfile>
 }
 
 test('Closing sessions releases empty editor groups and retains an unsaved tab', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const connection = await connectProfile(application, undefined, testWorkspace.directory, page);
 	const sessions: { title: string; threadId: string; }[] = [];
 	try {
@@ -38,7 +38,6 @@ test('Closing sessions releases empty editor groups and retains an unsaved tab',
 		await connection.close();
 	}
 
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	const commands = new QuickAccess(page);
 	const chat = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
 	const groups = page.locator('[data-part="editor"] .ash-editor-group');
@@ -76,7 +75,7 @@ test('Closing sessions releases empty editor groups and retains an unsaved tab',
 		await expect.poll(() => groups.count()).toBeLessThanOrEqual(count);
 		await expect.poll(async () => {
 			const entries = await readStorageEntries(application, page, { scope: StorageScope.WORKSPACE, id: 'sessions' });
-			const state = JSON.parse(entries['sessions.viewState']?.value ?? '{}') as { drafts?: { untitledSessionId: string; }[]; };
+			const state = JSON.parse(entries['sessions.viewState.code']?.value ?? '{}') as { drafts?: { untitledSessionId: string; }[]; };
 			const drafts = new Set(state.drafts?.map(draft => draft.untitledSessionId));
 			const layout = JSON.parse(entries['sessions.singlePane.layoutState']?.value ?? '[]') as { sessionResource: string; }[];
 			const layouts = new Set(layout.map(item => item.sessionResource));

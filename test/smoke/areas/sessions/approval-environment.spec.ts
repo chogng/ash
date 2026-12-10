@@ -14,8 +14,7 @@ test('Guardian setup shares reviewed project background between IDE Chat and Age
 	}
 	for (const surface of ['IDE', 'Agents']) {
 		if (surface === 'Agents') {
-			page = await workbench.openAgentsWindow(target.kind);
-			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			page = await workbench.openAgentsWindow(target.kind, 'code');
 		}
 		const chat = page.locator(surface === 'IDE' ? '.ash-chat-view-pane .ash-chat:visible' : '.ash-sessions-chat-slot.active:visible');
 		const editor = new Editor(chat);
@@ -56,8 +55,7 @@ test('Guardian setup shares reviewed project background between IDE Chat and Age
 });
 
 test('Sessions review environment scans a draft, accepts entries, and excludes changed sources', async ({ target, workbench, testWorkspace }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
 	await editor.waitForEditorFocus();
 	await page.keyboard.insertText('/permission auto');

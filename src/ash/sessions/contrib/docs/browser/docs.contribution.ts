@@ -16,7 +16,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsWorkspaceModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { Action2, MenuId, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -64,7 +64,7 @@ registerWorkbenchContribution('sessions.docs.resourceOpener', WorkbenchPhase.Blo
 			if (!file) throw new Error(localize({ bundle: 'ash.artifacts', key: 'artifactUnavailable' }, 'This artifact is unavailable.'));
 			if (file.contentType !== 'text/markdown') return false;
 			// Resolve the current presentation after the account-scoped catalog refresh.
-			if (contextKeys.getValue(SessionsWorkspaceModeContext.key) === 'code') return false;
+			if (contextKeys.getValue(AgentWindowModeContext.key) === 'code') return false;
 			await open(file.resource, { label: file.title });
 			return true;
 		}
@@ -111,7 +111,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 });
 
-const chatWorkspace = ContextKeyExpr.notEquals(SessionsWorkspaceModeContext.key, 'code');
+const chatWorkspace = ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code');
 
 registerAction2(class ChooseDocsMode extends Action2 {
 	constructor() { super({ id: 'sessions.docs.chooseEditor', title: localize2({ bundle: 'ash.docs', key: 'chooseMode' }, 'Choose default Docs view'), f1: true, precondition: chatWorkspace }); }

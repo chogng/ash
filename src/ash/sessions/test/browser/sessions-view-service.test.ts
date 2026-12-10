@@ -40,19 +40,19 @@ function createTestStorage(): BrowserStorageService {
 	return new BrowserStorageService({ ownerWindow: storageEnvironment.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 }
 
-function createView(sessions: ISessionsManagementService, storage: IStorageService, customViews = storageResources.add(new CustomViewService(new NullLoggerService(), storage))): SessionsService {
+function createView(sessions: ISessionsManagementService, storage: IStorageService, customViews = storageResources.add(new CustomViewService(undefined, new NullLoggerService(), storage))): SessionsService {
 	const services = storageResources.add(new InstantiationService());
 	services.registerInstance(ISessionsManagementService, sessions);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(ICustomViewService, customViews);
 	services.registerInstance(ICommandService, storageResources.add(new CommandService(services)));
-	return services.createInstance(SessionsService);
+	return services.createInstance(SessionsService, undefined);
 }
 
 test('page entries share Back and Forward with Custom Views and await replay without recording a new visit', async () => {
 	using sessions = new FakeSessionService([session('first', 'root')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	using view = createView(sessions, storage, custom);
 	await view.initialize();
@@ -145,7 +145,7 @@ test('A restored Custom View survives delayed catalog initialization and automat
 	}([session('saved', 'root')]);
 	using storage = createTestStorage();
 	storage.store('sessions.activeCustomView', 'automations', StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using view = createView(sessions, storage, custom);
 	const initializing = view.initialize();
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
@@ -168,7 +168,7 @@ test('The automatic startup draft remains behind the restored Custom View', asyn
 	using sessions = new FakeSessionService([]);
 	using storage = createTestStorage();
 	storage.store('sessions.activeCustomView', 'automations', StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	using view = createView(sessions, storage, custom);
 	await view.initialize();
@@ -186,7 +186,7 @@ test('The automatic startup draft remains behind the restored Custom View', asyn
 test('Explicit Session opens dismiss Custom Views atomically and Back/Forward revisits both destinations', async () => {
 	using sessions = new FakeSessionService([session('first', 'first-thread'), session('second', 'second-thread')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	using view = createView(sessions, storage, custom);
 	await view.initialize();
@@ -214,7 +214,7 @@ test('Explicit Session opens dismiss Custom Views atomically and Back/Forward re
 test('Opening the covered Session again and creating a draft each close the Custom View', async () => {
 	using sessions = new FakeSessionService([session('first', 'first-thread')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	using view = createView(sessions, storage, custom);
 	await view.initialize();
@@ -242,7 +242,7 @@ test('Sessions window usage records the next start in application storage', () =
 test('Custom View navigation supersedes a pending Thread open and survives automatic fallback', async () => {
 	using sessions = new FakeSessionService([session('first', 'first-thread'), session('second', 'second-thread')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	using view = createView(sessions, storage, custom);
 	await view.initialize();
@@ -271,7 +271,7 @@ test('Custom View navigation supersedes a pending Thread open and survives autom
 test('History skips a Custom View whose contribution was removed', async () => {
 	using sessions = new FakeSessionService([session('first', 'first-thread'), session('second', 'second-thread')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	using view = createView(sessions, storage, custom);
 	await view.initialize();
@@ -287,7 +287,7 @@ test('History skips a Custom View whose contribution was removed', async () => {
 test('History distinguishes stateful pages and skips a removed state within the same contribution', async () => {
 	using sessions = new FakeSessionService([session('first', 'first-thread')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	const states = new Set(['pin-one', 'pin-two']);
 	using registration = custom.registerCustomView({ id: 'canvas', ctor: new SyncDescriptor(TestCustomView), acceptsState: state => states.has(state) }, { restore: false });
 	using view = createView(sessions, storage, custom);
@@ -361,7 +361,7 @@ test('Code retains and reopens directoryless conversations through session navig
 	view.openSession('legacy', 'legacy-root');
 	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
 
-	view.setWorkspaceMode('code');
+	view.setAgentWindowMode('code');
 	assert.ok(view.visibleSelections.some(selection => selectionId(selection) === 'session:legacy:legacy-root'));
 	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
 	view.openSession('bound', 'bound-root');
@@ -373,7 +373,7 @@ test('Code retains and reopens directoryless conversations through session navig
 	await view.openNextSession();
 	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
 
-	view.setWorkspaceMode('chat');
+	view.setAgentWindowMode('chat');
 	assert.equal(selectionId(view.activeSelection), 'session:legacy:legacy-root');
 });
 
@@ -590,7 +590,7 @@ test('Restoring a Session window keeps the Forward destination from the saved re
 test('Back and Forward can revisit a custom page after restoring the window', async () => {
 	using sessions = new FakeSessionService([session('first', 'root')]);
 	using storage = createTestStorage();
-	using custom = new CustomViewService(new NullLoggerService(), storage);
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
 	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
 	{
 		using view = createView(sessions, storage, custom);
@@ -614,7 +614,7 @@ test('Reopen Closed Chat or Session restores the closed pane in place and consum
 	using services = new InstantiationService();
 	using contexts = new ContextKeyService();
 	contexts.setContext('isSessionsWindow', true);
-	contexts.setContext('sessions.workspaceMode', 'code');
+	contexts.setContext('sessions.agentWindowMode', 'code');
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(ISessionsService, view);
 	using commands = new CommandService(services);
@@ -726,7 +726,7 @@ test('Code releases unused close placeholders without discarding explicit or edi
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
-	view.setWorkspaceMode('code');
+	view.setAgentWindowMode('code');
 	const explicit = view.openNewSession();
 
 	const closeSession = async (): Promise<IUntitledChatSession> => {
@@ -847,6 +847,24 @@ test('Sessions normalizes legacy creation fields on restore and only saves creat
 	}
 	assert.equal(readUntitledSession({ ...legacy, creationKind: 'slides' })?.creationKind, 'slides');
 	assert.equal(readUntitledSession({ ...legacy, creationKind: 'unknown' }), undefined);
+});
+
+test('Desktop restores the legacy compact draft in Chat and the session grid in Code', () => {
+	using storage = createTestStorage();
+	const chatDraft = { untitledSessionId: 'chat-draft', title: 'Chat draft', kind: 'chat', workspace: { type: 'current' } } as const;
+	const codeDraft = { untitledSessionId: 'code-draft', title: 'Code draft', kind: 'code', workspace: { type: 'current' } } as const;
+	storage.store('sessions.chat.ashSelection', JSON.stringify({ kind: 'draft', id: chatDraft.untitledSessionId }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	storage.store('sessions.viewState', JSON.stringify({
+		version: 2, drafts: [chatDraft, codeDraft], active: 0,
+		visible: [chatDraft, codeDraft].map(session => ({ kind: 'untitled', session })),
+	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const chat = loadSessionGridState(storage, 'chat')!;
+	assert.deepEqual(chat.drafts.map(draft => draft.untitledSessionId), [chatDraft.untitledSessionId]);
+	assert.deepEqual(chat.visible, []);
+	const code = loadSessionGridState(storage, 'code')!;
+	assert.deepEqual(code.drafts.map(draft => draft.untitledSessionId), [codeDraft.untitledSessionId]);
+	assert.deepEqual(code.visible.map(storedReference), [{ kind: 'untitled', untitledSessionId: codeDraft.untitledSessionId }]);
+	assert.equal(code.active, 0);
 });
 
 test('Sessions merges legacy selections and restores one order, active selection and draft identities after restart', async () => {
