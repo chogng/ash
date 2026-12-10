@@ -21,7 +21,6 @@
     "chat-3": [0, 1],
     "chat-3-filled": [0],
     "chat-session": [0],
-    "circle": [0],
     "cloud": [0],
     "collab": [0, 1],
     "collapse-all": [2],
@@ -36,7 +35,6 @@
     "diff-multiple-2": [1],
     "docx": [4],
     "download-file": [0],
-    "error-small": [0, 1],
     "file-code": [0],
     "folder": [0],
     "files": [1],
@@ -52,6 +50,7 @@
     "lock": [1],
     "model": [0],
     "model-filled": [0],
+    "new-chat": [1],
     "new-file": [1],
     "new-folder": [1],
     "open-in-window": [1],
@@ -75,7 +74,6 @@
     "zoom-out": [1]
   },
   "sourceWidths": {
-    "circle": 1.39,
     "debug-pause": 1.5,
     "bold": 1,
     "browser-link": 1,
@@ -83,12 +81,14 @@
     "openai": 0.936
   },
   "insetStrokes": {
+    "circle": [0],
     "collab": [0, 1],
     "comment-session": [0],
     "comment-session-filled": [1],
     "copy": [0],
     "debug-start": [0],
     "desktop": [1],
+    "error-small": [0],
     "global": [0, 2],
     "git-branch": [0, 1, 2],
     "git-branch-changes": [0],

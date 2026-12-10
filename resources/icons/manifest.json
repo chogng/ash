@@ -997,6 +997,11 @@
       "rendering": "symbolic"
     },
     {
+      "id": "layout-sidebar-left-dock",
+      "file": "layout-sidebar-left-dock.svg",
+      "rendering": "symbolic"
+    },
+    {
       "id": "layout-sidebar-left-off",
       "file": "layout-sidebar-left-off.svg",
       "rendering": "multicolor"
@@ -1194,6 +1199,11 @@
     {
       "id": "new-chat",
       "file": "new-chat.svg",
+      "rendering": "symbolic"
+    },
+    {
+      "id": "new-chat-filled",
+      "file": "new-chat-filled.svg",
       "rendering": "symbolic"
     },
     {
